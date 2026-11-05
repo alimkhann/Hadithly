@@ -323,6 +323,10 @@ final class ReaderR5UITests: XCTestCase {
         defer { app.terminate() }
         let arabic = app.staticTexts["reader.arabic"].firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: 10))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.90))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(arabic.exists, "A loaded reader must remain visible after the drag")
         let menu = app.buttons["reader.menu"]
         if !menu.isHittable { arabic.tap() }
         menu.tap()

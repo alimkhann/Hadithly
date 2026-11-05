@@ -17,8 +17,9 @@ The opening and closing zooms are visible in the sampled frames for
 loading collection and do not establish loaded-reader timing.
 
 `ReaderR5UITests.testReaderChildSheetDismissAndFocusedExit` used a fixture
-with the same dismissal restriction. It dragged Settings closed, entered focus,
-revealed the controls, and closed the reader. The failed-page opening fixture
+with the same dismissal restriction. It kept a loaded reader open after a
+downward drag, dragged Settings closed, entered focus, revealed the controls,
+and closed the reader. The failed-page opening fixture
 closed and retried. The Continue fixture saved and restored the same hadith
 anchor and partial-row fraction for short and tall rows. The offline paging
 fixture turned forward and back inside a presentation with the same dismissal
