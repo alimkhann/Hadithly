@@ -38,6 +38,94 @@ class ContentsNavigationTest {
 
     @Test fun idleFocusAndSettingsKeepReaderPosition() = journey("en", false, checkIdleAndSheet = true)
 
+    @Test fun openingOutlineFailureCanRetryAndClose() = openingRecovery(true)
+    @Test fun openingPageFailureCanRetryAndClose() = openingRecovery(false)
+
+    private fun openingRecovery(failOutline: Boolean) {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+        val connected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val open = mutableStateOf(false)
+        val requests = mutableListOf<String>()
+        val destination = page("57")
+        val position = ReadingPosition(
+            anchor = ReadingPositionAnchor("sunnah_now", "bukhari", "57"),
+            contentVersion = requireNotNull(destination.contentVersion), volumeId = "1",
+            pageKey = requireNotNull(destination.pageKey), displayPageIndex = 3.0,
+            rawPageOffset = 60.0, normalizedOffset = 0.4, layoutSignature = "ls1:fixture", updatedAt = 1.0,
+        )
+        lateinit var model: ReaderViewModel
+        fun openReader() {
+            owner.viewModelStore.clear()
+            requests.clear()
+            model = ReaderViewModel(app, "bukhari", null, null, position, ReaderTargetSource.CONTINUE_READING,
+                translationReads = ReaderTranslationReads(defaults = { _, _ -> emptyList() },
+                    publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } }),
+                searchLoader = {
+                    listOf(EnglishSearchResult("fixture-58", "sunnah_now:bukhari:58", "bukhari", "58",
+                        "Bukhari 58", "Show Mercy today. SHOW MERCY tomorrow."))
+                },
+                outlineLoader = {
+                    requests.add("outline")
+                    if (failOutline && !connected.get()) throw java.io.IOException("Disconnected")
+                    CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0)))
+                },
+                pageLoader = { volume, index, target ->
+                    if (target != null) requests.add("$volume:$index:$target")
+                    if (!connected.get()) throw java.io.IOException("Disconnected")
+                    page(target ?: "1")
+                })
+            owner.viewModelStore.put("reader-57", model)
+            open.value = true
+        }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "en") {
+                        if (open.value) {
+                            ReaderScreen("bukhari", "Bukhari", null, null, position, ReaderTargetSource.CONTINUE_READING, 57L, { open.value = false })
+                        } else {
+                            androidx.compose.material3.Button(onClick = ::openReader) {
+                                androidx.compose.material3.Text("Open saved position")
+                            }
+                        }
+                    }
+                }
+            }
+            val source = compose.onNodeWithText("Open saved position")
+            val error = compose.onNodeWithText("Could not open this collection")
+            val expected = if (failOutline) listOf("outline") else listOf("outline", "1:0:57")
+            source.performClick()
+            error.assertIsDisplayed()
+            compose.runOnIdle { assertEquals(expected, requests) }
+            compose.onNodeWithTag("reader.opening.close").performClick()
+            source.assertIsDisplayed()
+            source.performClick()
+            error.assertIsDisplayed()
+            connected.set(true)
+            compose.onNodeWithTag("reader.opening.retry").performClick()
+            compose.waitUntil(10_000) { model.state.value.pageIndex == 2 && !model.state.value.isLoadingPage }
+            compose.onNode(hasTestTag("reader.hadithLabel") and hasContentDescription("Bukhari – 57", substring = true)).assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(expected + listOf("outline", "1:0:57"), requests)
+                assertEquals(position, model.restoredPosition)
+            }
+            if (!failOutline) {
+                compose.onNodeWithContentDescription("Open reader menu").performClick()
+                compose.onNodeWithTag("reader.menu.search").performClick()
+                compose.onNodeWithTag("reader.search.field").performTextInput("show mercy")
+                val hit = compose.onNodeWithTag("reader.search.result.sunnah_now:bukhari:58")
+                compose.waitUntil(5_000) { hit.isDisplayed() }
+                hit.performClick()
+                compose.waitUntil(10_000) { model.currentPageHadiths().firstOrNull()?.providerHadithId == "58" }
+                compose.onNode(hasTestTag("reader.hadithLabel") and hasContentDescription("Bukhari – 58", substring = true)).assertIsDisplayed()
+                compose.runOnIdle { assertEquals("1:0:58", requests.last()) }
+            }
+        } finally {
+            compose.runOnUiThread { owner.viewModelStore.clear() }
+        }
+    }
+
     private fun journey(
         locale: String,
         large: Boolean,

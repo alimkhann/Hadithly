@@ -379,7 +379,10 @@ struct CollectionOutlineSheet: View {
                                 Group {
                                     if let chapters = volume.chapters, !chapters.isEmpty { volumeDisclosure(volume, chapters: chapters) }
                                     else { volumeRow(volume) }
-                                }.listRowBackground(palette.surface)
+                                }
+                                .multilineTextAlignment(.leading)
+                                .environment(\.layoutDirection, .leftToRight)
+                                .listRowBackground(palette.surface)
                             }
                         }
                     }
@@ -474,6 +477,7 @@ struct CollectionOutlineSheet: View {
                         Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
                     }
                 }
+                .padding(.leading, 16)
                 Spacer()
                 Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit()).foregroundStyle(palette.textSecondary)
             }
@@ -506,10 +510,11 @@ struct CollectionOutlineSheet: View {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
         } else { title = name }
         return HStack {
-                Text(title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    .foregroundStyle(palette.textPrimary)
-            Spacer()
+            Text(title)
+                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(palette.textPrimary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(volume.hadithCount.formatted(.number.locale(locale)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.textSecondary)
@@ -792,7 +797,7 @@ struct ReaderSearchSheet: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
     @State private var query = ""
-    @State private var results: [EnglishSearchResult] = []
+    @State private var results: (query: String, rows: [EnglishSearchResult]) = ("", [])
     @State private var isLoading = false
     @State private var didFail = false
     @State private var generation = 0
@@ -816,7 +821,7 @@ struct ReaderSearchSheet: View {
                     failureState
                 } else if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     hintState
-                } else if results.isEmpty {
+                } else if results.rows.isEmpty {
                     emptyState
                 } else {
                     resultsList
@@ -839,11 +844,13 @@ struct ReaderSearchSheet: View {
     private var resultsList: some View {
         List {
             Section {
-                ForEach(Array(results.enumerated()), id: \.element.id) { index, result in
+                ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
                     Button { onOpen(result) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary)
-                            Text(result.snippet).font(.subheadline).foregroundStyle(palette.textSecondary).lineLimit(3)
+                            Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
+                                .font(.subheadline)
+                                .lineLimit(3)
                         }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -851,8 +858,26 @@ struct ReaderSearchSheet: View {
                     .accessibilityLabel(Text(verbatim: AppLocalization.format("%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay)))
                     .accessibilityIdentifier("reader.search.result.\(index)")
                 }
-            } header: { Text(AppLocalization.format("Sunnah.now English (%@)", locale: locale, results.count.formatted(.number.locale(locale)))).textCase(nil).accessibilityIdentifier("reader.search.section") }
+            } header: { Text(AppLocalization.format("Sunnah.now English (%@)", locale: locale, results.rows.count.formatted(.number.locale(locale)))).textCase(nil).accessibilityIdentifier("reader.search.section") }
         }.listStyle(.plain).scrollContentBackground(.hidden)
+    }
+
+    static func highlightedSnippet(_ snippet: String, query: String, palette: ReaderPalette) -> AttributedString {
+        var styled = AttributedString(snippet)
+        styled.foregroundColor = palette.textSecondary
+        let literal = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !literal.isEmpty else { return styled }
+
+        var start = snippet.startIndex
+        while let match = snippet.range(of: literal, options: [.caseInsensitive, .literal], range: start..<snippet.endIndex) {
+            start = match.upperBound
+            guard let lower = AttributedString.Index(match.lowerBound, within: styled),
+                  let upper = AttributedString.Index(match.upperBound, within: styled) else { continue }
+            styled[lower..<upper].foregroundColor = palette.textPrimary
+            styled[lower..<upper].backgroundColor = palette.interactiveSoft
+            styled[lower..<upper].font = .subheadline.weight(.semibold)
+        }
+        return styled
     }
 
     private var loadingState: some View {
@@ -884,7 +909,7 @@ struct ReaderSearchSheet: View {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             isLoading = false
             didFail = false
-            results = []
+            results = ("", [])
             return
         }
         isLoading = true
@@ -898,7 +923,7 @@ struct ReaderSearchSheet: View {
             // the query call itself degrades to [] on failure, and the
             // sheet cannot tell them apart — both render the quiet empty
             // state rather than an alarming error.
-            results = rows
+            results = (text, rows)
             isLoading = false
         }
     }

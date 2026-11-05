@@ -76,6 +76,7 @@ class ReaderViewModel(
         defaults = { hadiths, language -> app.repository.storedReaderTranslations(hadiths.map { it.internalId }, language) },
         publications = { ids -> app.repository.watchPublications(ids) },
     ),
+    private val searchLoader: suspend (String) -> List<EnglishSearchResult> = { app.repository.searchEnglish(it, collectionSlug) },
 ) : ViewModel() {
     private val pageStore = pageStore ?: ReaderPageContentStore { request ->
         pageLoader(request.volume, request.index, request.target)
@@ -724,6 +725,13 @@ class ReaderViewModel(
 
     // Lifecycle
 
+    fun retryOpening() {
+        if (_state.value.phase !is Phase.Failed || _state.value.isLoadingPage) return
+        usedOfflineForEntry = false
+        _state.update { it.copy(phase = Phase.LoadingOutline) }
+        loadOutline()
+    }
+
     /**
      * A fetch that never resolves (dead network, hung socket) must not
      * strand the reader on a spinner when a verified dump is on disk. Each
@@ -751,7 +759,7 @@ class ReaderViewModel(
                 val requested = result.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
                 val restoredVolume = result.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
                 val firstVolume = restoredVolume ?: requested ?: targetVolume ?: result.volumes.firstOrNull()?.volumeId
-                _state.update { it.copy(phase = Phase.Reading, volumes = result.volumes) }
+                _state.update { it.copy(volumes = result.volumes) }
                 if (firstVolume != null) {
                     _state.update { it.copy(selectedVolumeId = firstVolume) }
                     loadPage(0, firstVolume, target.hadithNumber)
@@ -785,7 +793,7 @@ class ReaderViewModel(
         val requested = outline.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
         val restoredVolume = outline.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
         val firstVolume = requested ?: restoredVolume ?: targetVolume ?: outline.volumes.firstOrNull()?.volumeId
-        _state.update { it.copy(phase = Phase.Reading, volumes = outline.volumes) }
+        _state.update { it.copy(volumes = outline.volumes) }
         if (firstVolume != null) {
             _state.update { it.copy(selectedVolumeId = firstVolume) }
             loadPage(0, firstVolume, target.hadithNumber)
@@ -1240,7 +1248,7 @@ class ReaderViewModel(
      * repository.
      */
     suspend fun searchEnglish(text: String): List<EnglishSearchResult> =
-        app.repository.searchEnglish(text, collectionSlug)
+        searchLoader(text)
 
     /**
      * R6 round 3: a search hit navigates exact through the R2 target path

@@ -4,6 +4,18 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Reader Contents, search, and opening recovery checkpoint, November 5
+
+Reader polish session 3 is implemented on iOS and Android. Contents volume
+and chapter labels start at the left, with chapter indentation and natural
+script direction. English search highlights literal matches using the
+query attached to the returned rows. Opening errors offer Retry for the
+original target and Close to return to the source.
+
+[Native verification](READER_CONTENTS_SEARCH_VERIFICATION.md) records mixed
+labels, theme contrast, exact hadith landing, and both injected opening
+failures on the iPhone simulator and Android emulator.
+
 ## Reader focus, Settings, and orientation checkpoint, November 5
 
 Reader polish session 2 is implemented on both native apps. Manual and idle

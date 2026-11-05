@@ -11,6 +11,95 @@ final class ReaderR5UITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testOpeningOutlineFailureCanRetryAndClose() {
+        checkOpeningRecovery(failure: "outline", failedRequests: "outline", retriedRequests: "outline|outline|1:0:57")
+    }
+
+    func testOpeningPageFailureCanRetryAndClose() {
+        checkOpeningRecovery(failure: "page", failedRequests: "outline|1:0:57", retriedRequests: "outline|1:0:57|outline|1:0:57")
+    }
+
+    private func checkOpeningRecovery(failure: String, failedRequests: String, retriedRequests: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderOpeningFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_OPENING_FAILURE": failure]
+        app.launch()
+        let source = app.buttons["opening.source"]
+        let error = app.staticTexts["Could not open this collection"]
+        let requests = app.staticTexts["opening.requests"]
+        source.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: timeout))
+        XCTAssertEqual(requests.label, failedRequests)
+        let close = app.buttons["reader.opening.close"]
+        XCTAssertTrue(close.exists)
+        close.tap()
+        XCTAssertTrue(source.waitForExistence(timeout: timeout))
+        source.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: timeout))
+        app.buttons["opening.reconnect"].tap()
+        app.buttons["reader.opening.retry"].tap()
+        let target = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS '57'")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: timeout))
+        XCTAssertEqual(requests.label, retriedRequests)
+        XCTAssertEqual(app.staticTexts["opening.position"].label, "2:57:0.4")
+    }
+
+    func testHighlightedSearchOpensExactHadithInReader() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderOpeningFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_OPENING_FAILURE": "none"]
+        app.launch()
+        app.buttons["opening.source"].tap()
+        XCTAssertTrue(app.buttons["reader.hadithLabel"].firstMatch.waitForExistence(timeout: timeout))
+        revealChrome(app)
+        let menu = app.buttons["reader.menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: timeout))
+        menu.tap()
+        element("reader.menu.search", in: app).tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: timeout))
+        field.tap()
+        field.typeText("show mercy")
+        let result = app.buttons["reader.search.result.0"]
+        XCTAssertTrue(result.waitForExistence(timeout: timeout))
+        attachScreenshot(app, named: "reader-search-dark")
+        result.tap()
+        let target = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS '58'")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.staticTexts["opening.requests"].label.contains("1:0:58"))
+    }
+
+    func testContentsMixedDirectionLabelsStayLeftInArabicUI() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-R5ContentsFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "R5_LOCALE": "ar", "R5_MIXED_LABELS": "1"]
+        app.launch()
+        func label(_ text: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+        let volume = label("long volume title")
+        let chapter = label("opening chapter")
+        let arabic = label("Bukhari 57")
+        XCTAssertTrue(volume.waitForExistence(timeout: timeout))
+        XCTAssertTrue(chapter.exists)
+        XCTAssertTrue(arabic.exists)
+        XCTAssertLessThan(volume.frame.minX, chapter.frame.minX)
+        XCTAssertEqual(chapter.frame.minX, arabic.frame.minX, accuracy: 2)
+        XCTAssertLessThan(chapter.frame.minX, app.frame.midX)
+        XCTAssertGreaterThan(volume.frame.height, 22)
+        XCTAssertGreaterThan(chapter.frame.height, 22)
+        attachScreenshot(app, named: "contents-mixed-arabic")
+    }
+
+    private func attachScreenshot(_ app: XCUIApplication, named name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]

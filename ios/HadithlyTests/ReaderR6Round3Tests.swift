@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import Hadithly
 
@@ -7,6 +8,42 @@ import XCTest
 /// mapping, prefetch bounds, progress fractions, and relative-time rows.
 /// All pure logic; no network, no layout.
 final class ReaderR6Round3Tests: XCTestCase {
+    func testEnglishHighlightsUseLiteralCaseInsensitiveRangesAndReaderPalette() {
+        let snippet = "Show mercy. SHOW MERCY, show mercy. A+B and a+b."
+        for palette in [ReaderPalette.light, .paper, .dark] {
+            let styled = ReaderSearchSheet.highlightedSnippet(snippet, query: " show mercy ", palette: palette)
+            XCTAssertEqual(String(styled.characters), snippet)
+            let matches = styled.runs.filter { $0.backgroundColor == palette.interactiveSoft }
+            XCTAssertEqual(matches.map { String(styled[$0.range].characters) }, ["Show mercy", "SHOW MERCY", "show mercy"])
+            XCTAssertTrue(matches.allSatisfy { $0.foregroundColor == palette.textPrimary })
+            XCTAssertGreaterThanOrEqual(contrast(palette.textPrimary, over: palette.interactiveSoft, on: palette.background), 4.5)
+            let literal = ReaderSearchSheet.highlightedSnippet(snippet, query: "a+b", palette: palette)
+            XCTAssertEqual(literal.runs.filter { $0.backgroundColor != nil }.map { String(literal[$0.range].characters) }, ["A+B", "a+b"])
+            let absent = ReaderSearchSheet.highlightedSnippet(snippet, query: "unknown", palette: palette)
+            XCTAssertTrue(absent.runs.allSatisfy { $0.backgroundColor == nil })
+        }
+    }
+
+    private func contrast(_ foreground: Color, over highlight: Color, on background: Color) -> Double {
+        func rgba(_ color: Color) -> (channels: [Double], alpha: Double) {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+            XCTAssertTrue(UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+            return ([Double(red), Double(green), Double(blue)], Double(alpha))
+        }
+        func luminance(_ channels: [Double]) -> Double {
+            zip(channels, [0.2126, 0.7152, 0.0722]).reduce(0) { sum, pair in
+                let (value, weight) = pair
+                let linear = value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+                return sum + weight * linear
+            }
+        }
+        let fill = rgba(highlight)
+        let blended = zip(fill.channels, rgba(background).channels).map { $0 * fill.alpha + $1 * (1 - fill.alpha) }
+        let text = luminance(rgba(foreground).channels)
+        let back = luminance(blended)
+        return (max(text, back) + 0.05) / (min(text, back) + 0.05)
+    }
+
     // MARK: - Fixtures
 
     private func hadith(

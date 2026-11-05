@@ -73,6 +73,8 @@ final class ReaderModel {
     private var automaticRequests = ReaderAutomaticTranslationLedger()
 #if DEBUG
     var navigationTraceForUITest: ((String) -> Void)?
+    var searchForUITest: ((String) -> [EnglishSearchResult])?
+    var outlineFetchForUITest: (() async throws -> CollectionOutlineResult)?
     var pageFetchForUITest: ((Int, String, String?) async throws -> ReaderPageResult)?
     var automaticRequestForUITest: ((ReaderHadith) -> Void)?
 #endif
@@ -760,6 +762,13 @@ final class ReaderModel {
         }
     }
 
+    func retryOpening() {
+        guard case .failed = phase, outlineTask == nil, !isLoadingPage else { return }
+        usedOfflineForEntry = false
+        phase = .loadingOutline
+        start()
+    }
+
     func stop() {
         cancelPendingTurn()
         endViewportInteractions()
@@ -819,7 +828,10 @@ final class ReaderModel {
                 return
             }
             let result: CollectionOutlineResult = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
-                try await self.convex.action(
+#if DEBUG
+                if let fetch = await self.outlineFetchForUITest { return try await fetch() }
+#endif
+                return try await self.convex.action(
                     "actions/hadithData:getCollectionOutline",
                     with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
                 )
@@ -1221,6 +1233,9 @@ final class ReaderModel {
     func searchEnglish(text: String, limit: Int = ReaderPrefetchTargets.defaultSearchLimit) async -> [EnglishSearchResult] {
         let queryText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !queryText.isEmpty else { return [] }
+#if DEBUG
+        if let searchForUITest { return EnglishSearchMapping.navigable(searchForUITest(queryText)) }
+#endif
         let clamped = max(1, min(25, limit))
         do {
             for try await rows in convex.subscribe(

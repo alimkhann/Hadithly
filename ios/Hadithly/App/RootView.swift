@@ -36,6 +36,10 @@ struct RootView: View {
 #if DEBUG
             ReaderTypeSizingFixture()
 #endif
+        } else if AutomationContext.allows("-ReaderOpeningFixture") {
+#if DEBUG
+            ReaderOpeningFixture(failure: ProcessInfo.processInfo.environment["READER_OPENING_FAILURE"] ?? "outline")
+#endif
         } else if AutomationContext.allows("-A5ContentsNavigationFixture") {
 #if DEBUG
             ContentsNavigationFixture()

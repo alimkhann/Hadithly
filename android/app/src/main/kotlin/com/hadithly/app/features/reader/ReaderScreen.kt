@@ -155,7 +155,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -282,7 +287,7 @@ fun ReaderScreen(
         ) {
             when (val phase = state.phase) {
                 is ReaderViewModel.Phase.LoadingOutline -> LoadingView(collectionName)
-                is ReaderViewModel.Phase.Failed -> FailureView(phase.message)
+                is ReaderViewModel.Phase.Failed -> FailureView(phase.message, viewModel::retryOpening, ::closeReader)
                 is ReaderViewModel.Phase.Reading -> ReadingView(
                     viewModel = viewModel,
                     state = state,
@@ -405,7 +410,7 @@ private fun LoadingView(collectionName: String) {
 }
 
 @Composable
-private fun FailureView(message: String) {
+private fun FailureView(message: String, onRetry: () -> Unit, onClose: () -> Unit) {
     val colors = LocalHadithlyColors.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -421,6 +426,12 @@ private fun FailureView(message: String) {
             color = colors.textSecondary,
             textAlign = TextAlign.Center,
         )
+        androidx.compose.material3.Button(onClick = onRetry, modifier = Modifier.testTag("reader.opening.retry")) {
+            Text(nativeText("Retry"))
+        }
+        TextButton(onClick = onClose, modifier = Modifier.testTag("reader.opening.close")) {
+            Text(nativeText("Close"))
+        }
     }
 }
 
@@ -3341,74 +3352,77 @@ internal fun ContentsSheet(
         items(volumes, key = { it.volumeId }) { volume ->
             val selected = volume.volumeId == selectedVolumeId
             val expanded = expandedVolumeId == volume.volumeId
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val name = volumeHeaderTitle(volume)
-                val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
-                val title = if (ReaderViewModel.volumeTitleNumber(name) != null || number == null) name
-                    else "${java.text.NumberFormat.getIntegerInstance(locale).format(number)}. $name"
-                ListItem(
-                    headlineContent = {
-                        Text(
-                            text = title,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) colors.interactive else colors.textPrimary,
-                            maxLines = 2,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    },
-                    trailingContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(volume.hadithCount.toInt().toString(), color = colors.textSecondary)
-                            if (volume.chapters.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { expandedVolumeId = if (expanded) null else volume.volumeId },
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                        contentDescription = nativeText(if (expanded) "Collapse chapters in %@" else "Expand chapters in %@", volume.title),
-                                        tint = colors.textSecondary,
-                                    )
-                                }
-                            } else {
-                                Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
-                            }
-                        }
-                    },
-                    colors = ListItemDefaults.colors(
-                        containerColor = if (selected) colors.interactiveSoft else Color.Transparent,
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("reader.contents.volume.${volume.volumeId}").clickable { onSelect(volume.volumeId) },
-                )
-                if (expanded) {
-                    for (chapter in volume.chapters) {
-                        HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
-                        val arabic = visibleArabicChapterTitle(
-                            arabicVisible = arabicVisible,
-                            title = chapter.title,
-                            arabicTitle = chapter.arabicTitle,
-                        )
-                        ListItem(
-                            headlineContent = {
-                                Text(chapter.title, color = colors.textPrimary, maxLines = 2,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            },
-                            supportingContent = arabic?.let { title ->
-                                { Text(title, color = colors.textSecondary, maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                            },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(chapter.firstProviderHadithId, color = colors.textSecondary)
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val name = volumeHeaderTitle(volume)
+                    val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
+                    val title = if (ReaderViewModel.volumeTitleNumber(name) != null || number == null) name
+                        else "${java.text.NumberFormat.getIntegerInstance(locale).format(number)}. $name"
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                text = title,
+                                style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle),
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) colors.interactive else colors.textPrimary,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(volume.hadithCount.toInt().toString(), color = colors.textSecondary)
+                                if (volume.chapters.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { expandedVolumeId = if (expanded) null else volume.volumeId },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            contentDescription = nativeText(if (expanded) "Collapse chapters in %@" else "Expand chapters in %@", volume.title),
+                                            tint = colors.textSecondary,
+                                        )
+                                    }
+                                } else {
                                     Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
                                 }
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(start = 16.dp)
-                                .clickable { onSelectChapter(volume.volumeId, chapter) }
-                                .testTag("reader.contents.chapter.${volume.volumeId}.${chapter.firstProviderHadithId}"),
-                        )
+                            }
+                        },
+                        colors = ListItemDefaults.colors(
+                            containerColor = if (selected) colors.interactiveSoft else Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().testTag("reader.contents.volume.${volume.volumeId}").clickable { onSelect(volume.volumeId) },
+                    )
+                    if (expanded) {
+                        for (chapter in volume.chapters) {
+                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
+                            val arabic = visibleArabicChapterTitle(
+                                arabicVisible = arabicVisible,
+                                title = chapter.title,
+                                arabicTitle = chapter.arabicTitle,
+                            )
+                            ListItem(
+                                headlineContent = {
+                                    Text(chapter.title, style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle), color = colors.textPrimary, maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                },
+                                supportingContent = arabic?.let { title ->
+                                    { Text(title, style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle), color = colors.textSecondary, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                                },
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(chapter.firstProviderHadithId, color = colors.textSecondary)
+                                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                                    }
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .clickable { onSelectChapter(volume.volumeId, chapter) }
+                                    .testTag("reader.contents.chapter.${volume.volumeId}.${chapter.firstProviderHadithId}"),
+                            )
+                        }
                     }
                 }
             }
@@ -3416,6 +3430,8 @@ internal fun ContentsSheet(
         }
     }
 }
+
+private val contentsLabelStyle = TextStyle(textAlign = TextAlign.Left, textDirection = TextDirection.Content)
 
 // Reader settings sheet
 
@@ -3649,6 +3665,22 @@ private fun PlacementRow(
 
 // Search sheet (item 8)
 
+private data class EnglishSearchBatch(val query: String, val rows: List<EnglishSearchResult>)
+
+internal fun highlightedEnglishSnippet(snippet: String, query: String, highlight: SpanStyle): AnnotatedString =
+    buildAnnotatedString {
+        append(snippet)
+        val literal = query.trim()
+        if (literal.isEmpty()) return@buildAnnotatedString
+        var start = 0
+        while (true) {
+            val match = snippet.indexOf(literal, startIndex = start, ignoreCase = true)
+            if (match < 0) break
+            start = match + literal.length
+            addStyle(highlight, match, start)
+        }
+    }
+
 @Composable
 internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
@@ -3657,7 +3689,7 @@ internal fun ReaderSearchSheet(
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<EnglishSearchResult>>(emptyList()) }
+    var results by remember { mutableStateOf(EnglishSearchBatch("", emptyList())) }
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
     var generation by remember { mutableStateOf(0) }
@@ -3667,7 +3699,7 @@ internal fun ReaderSearchSheet(
         generation += 1
         val current = generation
         if (text.isBlank()) {
-            results = emptyList()
+            results = EnglishSearchBatch("", emptyList())
             searching = false
             unavailable = false
             return
@@ -3680,12 +3712,12 @@ internal fun ReaderSearchSheet(
             runCatching { search(text) }
                 .onSuccess { hits ->
                     if (current != generation) return@launch
-                    results = hits
+                    results = EnglishSearchBatch(text, hits)
                     searching = false
                 }
                 .onFailure {
                     if (current != generation) return@launch
-                    results = emptyList()
+                    results = EnglishSearchBatch("", emptyList())
                     searching = false
                     unavailable = true
                 }
@@ -3750,7 +3782,7 @@ internal fun ReaderSearchSheet(
             }
 
             query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState("Search this collection", "Find a word or phrase in the available English text.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.hint"))
-            results.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState("No results", "Try another word or a shorter phrase.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.empty"))
+            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState("No results", "Try another word or a shorter phrase.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.empty"))
 
             else -> Column(
                 modifier = Modifier
@@ -3758,8 +3790,8 @@ internal fun ReaderSearchSheet(
                     .verticalScroll(rememberScrollState())
                     .testTag("reader.search.results"),
             ) {
-                Text(nativeText("Sunnah.now English (%@)", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(results.size)), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("reader.search.section"))
-                for ((resultIndex, result) in results.withIndex()) {
+                Text(nativeText("Sunnah.now English (%@)", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(results.rows.size)), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("reader.search.section"))
+                for ((resultIndex, result) in results.rows.withIndex()) {
                     if (resultIndex > 0) {
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
                     }
@@ -3780,7 +3812,10 @@ internal fun ReaderSearchSheet(
                             )
                             if (result.snippet.isNotEmpty()) {
                                 Text(
-                                    text = result.snippet,
+                                    text = highlightedEnglishSnippet(result.snippet, results.query, SpanStyle(
+                                        color = colors.textPrimary, background = colors.interactiveSoft,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )),
                                     fontSize = 13.sp,
                                     color = colors.textSecondary,
                                     maxLines = 3,

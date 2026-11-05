@@ -13,6 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onRoot
@@ -486,6 +493,39 @@ class ReaderR6Round3Test {
     }
 
     @Test
+    fun literalSearchHighlightsRepeatInEveryReaderPalette() {
+        val snippet = "A+B then a+b, never A B."
+        val themes = listOf(
+            com.hadithly.app.core.preferences.ReaderTheme.LIGHT,
+            com.hadithly.app.core.preferences.ReaderTheme.PAPER,
+            com.hadithly.app.core.preferences.ReaderTheme.DARK,
+        )
+        var theme by androidx.compose.runtime.mutableStateOf(themes.first())
+        compose.setContent {
+            com.hadithly.app.core.theme.LocalizedPreview(theme, "en") {
+                ReaderSearchSheet(search = { listOf(searchHits.first().copy(snippet = snippet)) }, onNavigate = {})
+            }
+        }
+        compose.onNodeWithTag("reader.search.field").performTextInput("a+b")
+        compose.mainClock.advanceTimeBy(1_000)
+        val row = compose.onNodeWithTag("reader.search.result.sunnah_now:bukhari:57")
+        for (selected in themes) {
+            compose.runOnIdle { theme = selected }
+            row.assertIsDisplayed()
+            val styled = row.fetchSemanticsNode().config[SemanticsProperties.Text].single { it.text == snippet }
+            assertEquals(listOf("A+B", "a+b"), styled.spanStyles.map { snippet.substring(it.start, it.end) })
+            val palette = com.hadithly.app.core.theme.ReaderPalettes.resolved(selected, false)
+            for (match in styled.spanStyles) {
+                assertEquals(palette.textPrimary, match.item.color)
+                assertEquals(palette.interactiveSoft, match.item.background)
+                val text = match.item.color.luminance()
+                val fill = match.item.background.compositeOver(palette.surface).luminance()
+                assertTrue((maxOf(text, fill) + 0.05f) / (minOf(text, fill) + 0.05f) >= 4.5f)
+            }
+        }
+    }
+
+    @Test
     fun searchBlankQueryShowsNoResults() {
         compose.setContent {
             HadithlyTheme {
@@ -547,6 +587,49 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.contents.jump").assertIsDisplayed()
         compose.onNodeWithTag("reader.contents.close").performClick()
         compose.runOnIdle { assertEquals(true, dismissed) }
+    }
+
+    @Test
+    fun contentsLongMixedLabelsKeepLeftIndentAndBidiRuns() {
+        val volume = "Revelation الوحي (57) and the beginning of the message in a long volume title"
+        val chapter = "The first revelation (57) بدء الوحي and the opening chapter of the collection"
+        val arabic = "كتاب بدء الوحي (Bukhari 57) وكيف بدأ نزول الوحي"
+        var opened = ""
+        compose.setContent {
+            com.hadithly.app.core.theme.LocalizedPreview(com.hadithly.app.core.preferences.ReaderTheme.DARK, "ar") {
+                ContentsSheet(
+                    volumes = listOf(com.hadithly.app.core.data.OutlineVolume("1", "Volume 1", firstChapterTitle = volume, hadithCount = 100.0,
+                        chapters = listOf(com.hadithly.app.core.data.OutlineChapter(title = chapter, arabicTitle = arabic, firstProviderHadithId = "57")))),
+                    selectedVolumeId = "1",
+                    arabicVisible = true,
+                    onSelect = {},
+                    onSelectChapter = { volumeId, item -> opened = "$volumeId:${item.firstProviderHadithId}" },
+                    onJumpToReference = { false },
+                    onDismiss = {},
+                )
+            }
+        }
+        val title = compose.onNodeWithText(volume, substring = true, useUnmergedTree = true)
+        val nested = compose.onNodeWithText(chapter, useUnmergedTree = true)
+        val subtitle = compose.onNodeWithText(arabic, useUnmergedTree = true)
+        fun layout(node: androidx.compose.ui.test.SemanticsNodeInteraction): TextLayoutResult {
+            val result = mutableListOf<TextLayoutResult>()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(result) }
+            return result.single()
+        }
+        val volumeLayout = layout(title)
+        val chapterLayout = layout(nested)
+        val arabicLayout = layout(subtitle)
+        assertTrue(volumeLayout.lineCount > 1)
+        assertTrue(chapterLayout.lineCount > 1)
+        assertEquals(0f, chapterLayout.getLineLeft(1), 1f)
+        assertEquals(0f, arabicLayout.getLineLeft(0), 1f)
+        assertEquals(ResolvedTextDirection.Rtl, chapterLayout.getBidiRunDirection(chapter.indexOf("بدء")))
+        assertEquals(ResolvedTextDirection.Rtl, arabicLayout.getParagraphDirection(0))
+        assertTrue(nested.fetchSemanticsNode().boundsInRoot.left > title.fetchSemanticsNode().boundsInRoot.left)
+        assertEquals(nested.fetchSemanticsNode().boundsInRoot.left, subtitle.fetchSemanticsNode().boundsInRoot.left, 1f)
+        compose.onNodeWithTag("reader.contents.chapter.1.57").performClick()
+        compose.runOnIdle { assertEquals("1:57", opened) }
     }
 
     @Test

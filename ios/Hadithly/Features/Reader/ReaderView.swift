@@ -310,7 +310,7 @@ struct ReaderView: View {
         case .loadingOutline:
             loadingView
         case .failed(let message):
-            failureView(message)
+            failureView(message, retry: model.retryOpening)
         case .reading:
             readingView(model)
         }
@@ -321,7 +321,7 @@ struct ReaderView: View {
             .accessibilityIdentifier("reader.loading")
     }
 
-    private func failureView(_ message: String) -> some View {
+    private func failureView(_ message: String, retry: @escaping () -> Void) -> some View {
         VStack(spacing: 16) {
             Image(systemName: "wifi.exclamationmark")
                 .font(.title)
@@ -334,6 +334,19 @@ struct ReaderView: View {
                 .foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
+            Button(action: retry) {
+                Text("Retry").frame(minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(palette.interactive)
+            .foregroundStyle(palette.onInteractive)
+            .accessibilityIdentifier("reader.opening.retry")
+            Button { dismiss() } label: {
+                Text("Close").frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .tint(palette.interactive)
+            .accessibilityIdentifier("reader.opening.close")
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2847,6 +2860,7 @@ struct ReaderContentsTestFixtureView: View {
 
     init() {
         let sparse = ProcessInfo.processInfo.environment["R5_SPARSE_VOLUMES"] == "1"
+        let mixed = ProcessInfo.processInfo.environment["R5_MIXED_LABELS"] == "1"
         let provider = ClerkConvexAuthProvider()
         let convex = ConvexClientWithAuth(
             deploymentUrl: "https://example.invalid",
@@ -2864,13 +2878,13 @@ struct ReaderContentsTestFixtureView: View {
                 OutlineVolume(
                     volumeId: "1",
                     title: "Volume 1",
-                    firstChapterTitle: "Revelation",
+                    firstChapterTitle: mixed ? "Revelation الوحي (57) and the beginning of the message in a long volume title" : "Revelation",
                     hadithCount: 7,
                     chapters: [
                         OutlineChapter(
                             chapterId: "1",
-                            title: "Revelation",
-                            arabicTitle: "كتاب بدء الوحي",
+                            title: mixed ? "The first revelation (57) بدء الوحي and the opening chapter of the collection" : "Revelation",
+                            arabicTitle: mixed ? "كتاب بدء الوحي (Bukhari 57) وكيف بدأ نزول الوحي" : "كتاب بدء الوحي",
                             hadithCount: 5,
                             firstProviderHadithId: "1"
                         ),
@@ -3864,6 +3878,67 @@ private struct ReaderOfflineFixtureTransport: OfflineDownloadTransport {
 }
 
 @MainActor
+struct ReaderOpeningFixture: View {
+    @Environment(AppEnvironment.self) private var environment
+    @State private var reader: ReaderModel?
+    @State private var connected = false
+    @State private var requests: [String] = []
+    let failure: String
+
+    var body: some View {
+        Button("Open saved position") {
+            connected = failure == "none"
+            if connected {
+                environment.preferences.setSeparateReaderTheme(true)
+                environment.preferences.setReaderTheme(.dark)
+            }
+            requests = []
+            let page = ContentsNavigationFixture.page("57")
+            let position = ReadingPosition(anchor: .init(provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "57"),
+                contentVersion: page.contentVersion!, volumeId: "1", pageKey: page.pageKey!, displayPageIndex: 3,
+                rawPageOffset: 60, normalizedOffset: 0.4, layoutSignature: "ls1:fixture", updatedAt: 1)
+            let model = ReaderModel(convex: ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
+                openPosition: position, targetSource: .continueReading)
+            model.outlineFetchForUITest = {
+                requests.append("outline")
+                if !connected && failure == "outline" { throw URLError(.notConnectedToInternet) }
+                return CollectionOutlineResult(volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
+            }
+            model.pageFetchForUITest = { index, volume, target in
+                if let target { requests.append("\(volume):\(index):\(target)") }
+                if !connected { throw URLError(.notConnectedToInternet) }
+                return ContentsNavigationFixture.page(target ?? "1")
+            }
+            model.searchForUITest = { _ in
+                [EnglishSearchResult(hadithId: "fixture-58", canonicalId: "sunnah_now:bukhari:58", collectionSlug: "bukhari",
+                    providerHadithId: "58", referenceDisplay: "Bukhari 58", snippet: "Show Mercy today. SHOW MERCY tomorrow.")]
+            }
+            reader = model
+            model.start()
+        }
+        .accessibilityIdentifier("opening.source")
+        .fullScreenCover(isPresented: Binding(get: { reader != nil }, set: { if !$0 { reader = nil } })) {
+            if let reader {
+                ReaderView.fixture(model: reader)
+                    .overlay(alignment: .bottomTrailing) {
+                        VStack {
+                            Text(requests.joined(separator: "|")).accessibilityIdentifier("opening.requests")
+                            if let position = reader.restoredPosition {
+                                Text(verbatim: "\(reader.pageIndex):\(position.anchor.providerHadithId):\(position.normalizedOffset)")
+                                    .accessibilityIdentifier("opening.position")
+                            }
+                            if !connected {
+                                Button("Restore connection") { connected = true }
+                                    .accessibilityIdentifier("opening.reconnect")
+                            }
+                        }.font(.caption2).padding(.bottom, 80)
+                    }
+            }
+        }
+    }
+}
+
 struct ContentsNavigationFixture: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var showReader = true
