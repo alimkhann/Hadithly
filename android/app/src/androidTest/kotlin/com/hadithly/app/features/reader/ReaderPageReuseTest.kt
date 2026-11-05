@@ -43,7 +43,7 @@ class ReaderPageReuseTest {
                     pageLoader = { volume, index, _ ->
                         requests.add("$volume:$index")
                         if (volume == "2") gate.await()
-                        ReaderPageResult(page = 1.0, totalPages = 1.0, pageKey = "pg1:$volume", contentVersion = "cv1:$volume")
+                        page(index).copy(totalPages = 1.0, hasMore = false, pageKey = "pg1:$volume", contentVersion = "cv1:$volume")
                     })
             }
             compose.waitUntil(10_000) { requests.contains("2:0") }
@@ -70,6 +70,20 @@ class ReaderPageReuseTest {
             assertNull(store.peek("bukhari", "2", 0))
             store.load(ReaderPageContentStore.Request("bukhari", "2", 0))
             assertEquals(4, requests.size)
+        }
+    }
+
+    @Test fun emptyFirstPageCanBeRequestedAgain() = runBlocking {
+        withContext(Dispatchers.Main.immediate) {
+            var requests = 0
+            val store = ReaderPageContentStore {
+                if (requests++ == 0) page(0).copy(items = emptyList()) else page(0)
+            }
+            val request = ReaderPageContentStore.Request("bukhari", "2", 0)
+            assertTrue(store.load(request).items.isEmpty())
+            assertNull(store.peek("bukhari", "2", 0))
+            assertEquals(page(0), store.load(request))
+            assertEquals(2, requests)
         }
     }
 

@@ -32,6 +32,17 @@ class ReaderPendingTurnTest {
         publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } },
     )
 
+    private fun pageHadith(index: Int, volume: String = "1"): ReaderHadith {
+        val number = (index + 1).toString()
+        return ReaderHadith(
+            "fixture-$volume-$number", "sunnah_now", "sunnah_now:bukhari:$number", number, "bukhari", volume,
+            arabicText = "نص تجريبي", englishText = "Fixture text",
+            referenceDisplay = "Bukhari $number", collectionName = "Fixture",
+            authenticity = AuthenticityClaim("unknown", claimScope = "hadith", sourceLabel = "Fixture",
+                sourceName = "Fixture", sourceUrl = "", verificationMethod = "fixture"),
+        )
+    }
+
     @Test fun cornerUsesTranslationLanguageWithEnglishAppLanguage() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
@@ -97,15 +108,15 @@ class ReaderPendingTurnTest {
                     outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "One"))) },
                     pageLoader = { _, index, _ ->
                         if (index == 1) gate.await()
-                        ReaderPageResult(page = (index + 1).toDouble(), totalPages = 2.0,
-                            hasMore = index == 0, pageKey = "page-$index", contentVersion = "cv1:test")
+                        ReaderPageResult(items = listOf(pageHadith(index)), page = (index + 1).toDouble(), totalPages = 2.0,
+                            hasMore = index == 0, pageKey = "pg1:page-$index", contentVersion = "cv1:test")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
             compose.runOnIdle {
                 model.onPageSettled(1)
                 assertEquals(0, model.state.value.pageIndex)
-                assertEquals("page-0", model.state.value.pages[0].pageKey)
+                assertEquals("pg1:page-0", model.state.value.pages[0].pageKey)
                 assertEquals(ReaderViewModel.TurnStatus.LOADING, model.state.value.pendingTurn?.status)
                 model.cancelPendingTurn()
                 gate.complete(Unit)
@@ -130,8 +141,8 @@ class ReaderPendingTurnTest {
                     library = UserLibraryModel(GuestDataStore(context), scope),
                     outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "One"))) },
                     pageLoader = { _, index, _ ->
-                        ReaderPageResult(page = 1.0, totalPages = 1.0, hasMore = false,
-                            pageKey = if (index == 0) "page-original" else "page-clamped", contentVersion = "cv1:test")
+                        ReaderPageResult(items = listOf(pageHadith(0)), page = 1.0, totalPages = 1.0, hasMore = false,
+                            pageKey = if (index == 0) "pg1:page-original" else "pg1:page-clamped", contentVersion = "cv1:test")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.isNotEmpty() && !model.state.value.isLoadingPage }
@@ -140,7 +151,7 @@ class ReaderPendingTurnTest {
             compose.runOnIdle {
                 assertEquals(0, model.state.value.pageIndex)
                 assertEquals(1, model.state.value.pages.size)
-                assertEquals("page-clamped", model.state.value.pages[0].pageKey)
+                assertEquals("pg1:page-clamped", model.state.value.pages[0].pageKey)
                 model.closeReaderSession()
             }
         } finally { scope.cancel(); directory.deleteRecursively() }
@@ -160,8 +171,8 @@ class ReaderPendingTurnTest {
                     outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "One"))) },
                     pageLoader = { _, index, _ ->
                         if (index == 1 && !allow) throw java.io.IOException("fixture")
-                        ReaderPageResult(page = (index + 1).toDouble(), totalPages = 2.0,
-                            hasMore = index == 0, pageKey = "page-$index", contentVersion = "cv1:test")
+                        ReaderPageResult(items = listOf(pageHadith(index)), page = (index + 1).toDouble(), totalPages = 2.0,
+                            hasMore = index == 0, pageKey = "pg1:page-$index", contentVersion = "cv1:test")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false && !model.state.value.isLoadingPage }
@@ -175,7 +186,7 @@ class ReaderPendingTurnTest {
             compose.waitUntil(10_000) { model.state.value.pageIndex == 1 }
             compose.runOnIdle {
                 assertNull(model.state.value.pendingTurn)
-                assertEquals("page-1", model.state.value.pages[1].pageKey)
+                assertEquals("pg1:page-1", model.state.value.pages[1].pageKey)
                 assertEquals(1, model.state.value.verticalLanding?.page?.pageIndex)
             }
         } finally { scope.cancel(); directory.deleteRecursively() }
@@ -196,8 +207,8 @@ class ReaderPendingTurnTest {
                     pageLoader = { _, index, _ ->
                         if (index == 1) first.await()
                         if (index == 2) second.await()
-                        ReaderPageResult(page = (index + 1).toDouble(), totalPages = 3.0,
-                            hasMore = index < 2, pageKey = "page-$index", contentVersion = "cv1:test")
+                        ReaderPageResult(items = listOf(pageHadith(index)), page = (index + 1).toDouble(), totalPages = 3.0,
+                            hasMore = index < 2, pageKey = "pg1:page-$index", contentVersion = "cv1:test")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
@@ -212,7 +223,7 @@ class ReaderPendingTurnTest {
             compose.waitForIdle()
             compose.runOnIdle {
                 assertEquals(2, model.state.value.pageIndex)
-                assertEquals("page-2", model.state.value.pages[2].pageKey)
+                assertEquals("pg1:page-2", model.state.value.pages[2].pageKey)
                 assertNull(model.state.value.pendingTurn)
             }
         } finally { first.complete(Unit); second.complete(Unit); scope.cancel(); directory.deleteRecursively() }
@@ -232,8 +243,8 @@ class ReaderPendingTurnTest {
                     outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "One"))) },
                     pageLoader = { _, index, target ->
                         if (index == 1 && target == null) gate.await()
-                        ReaderPageResult(page = (index + 1).toDouble(), totalPages = 2.0,
-                            hasMore = index == 0, pageKey = "page-$index", contentVersion = "cv1:test")
+                        ReaderPageResult(items = listOf(pageHadith(index)), page = (index + 1).toDouble(), totalPages = 2.0,
+                            hasMore = index == 0, pageKey = "pg1:page-$index", contentVersion = "cv1:test")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
@@ -264,8 +275,8 @@ class ReaderPendingTurnTest {
                     pageLoader = { volume, index, _ ->
                         if (volume == "2" && index == 0) first.await()
                         if (volume == "1" && index == 2) last.await()
-                        ReaderPageResult(page = (index + 1).toDouble(), totalPages = 3.0,
-                            hasMore = index < 2, pageKey = "$volume-$index", contentVersion = "cv1:$volume")
+                        ReaderPageResult(items = listOf(pageHadith(index, volume)), page = (index + 1).toDouble(), totalPages = 3.0,
+                            hasMore = index < 2, pageKey = "pg1:$volume-$index", contentVersion = "cv1:$volume")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
@@ -284,7 +295,7 @@ class ReaderPendingTurnTest {
             }
             compose.waitUntil(10_000) { model.state.value.selectedVolumeId == "1" && model.state.value.pageIndex == 2 }
             compose.runOnIdle {
-                assertEquals("1-2", model.state.value.pages[2].pageKey)
+                assertEquals("pg1:1-2", model.state.value.pages[2].pageKey)
                 assertEquals(2, model.state.value.verticalLanding?.page?.pageIndex)
             }
         } finally { first.complete(Unit); last.complete(Unit); scope.cancel(); directory.deleteRecursively() }
@@ -548,7 +559,8 @@ class ReaderPendingTurnTest {
                     pageLoader = { volume, _, _ ->
                         calls++
                         if (volume == "2") warm.await()
-                        ReaderPageResult(page = 1.0, totalPages = 1.0, pageKey = "pg1:$volume", contentVersion = "cv1:$volume")
+                        ReaderPageResult(items = listOf(pageHadith(0, volume)), page = 1.0, totalPages = 1.0,
+                            pageKey = "pg1:$volume", contentVersion = "cv1:$volume")
                     })
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
@@ -581,7 +593,8 @@ class ReaderPendingTurnTest {
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val store = ReaderPageContentStore(capacity = 1) { request ->
-            ReaderPageResult(page = (request.index + 1).toDouble(), totalPages = 2.0, hasMore = request.index == 0,
+            ReaderPageResult(items = listOf(pageHadith(request.index, request.volume)), page = (request.index + 1).toDouble(),
+                totalPages = 2.0, hasMore = request.index == 0,
                 pageKey = "pg1:${request.volume}:${request.index}", contentVersion = "cv1:${request.volume}")
         }
         val evicted = CompletableDeferred<Unit>()
@@ -619,7 +632,8 @@ class ReaderPendingTurnTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         var version = "old"
         val store = ReaderPageContentStore(capacity = 2) { request ->
-            ReaderPageResult(page = 1.0, totalPages = 1.0, pageKey = "pg1:${request.volume}:$version",
+            ReaderPageResult(items = listOf(pageHadith(0, request.volume)), page = 1.0, totalPages = 1.0,
+                pageKey = "pg1:${request.volume}:$version",
                 contentVersion = "cv1:${request.volume}:$version")
         }
         val finished = CompletableDeferred<Unit>()

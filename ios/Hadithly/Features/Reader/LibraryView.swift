@@ -9,6 +9,7 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
 
+    @Namespace private var readerEntry
     @State private var openTarget: ReaderOpenTarget?
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
@@ -75,9 +76,7 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
-        .fullScreenCover(item: $openTarget) { target in
-            ReaderView(collectionSlug: target.slug, collectionName: target.name, openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber, openPosition: target.position, targetSource: target.source)
-        }
+        .readerEntryCover(item: $openTarget, in: readerEntry)
     }
 
     private func collectionGridItem(slug: String, name: String, position: Int) -> some View {
@@ -85,6 +84,7 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 9) {
                 CollectionCover(position: position)
                     .frame(maxWidth: .infinity)
+                    .readerEntrySource(.collection(slug), in: readerEntry)
                 CollectionTitle(number: position, name: name)
                 progressSlot(summary(for: slug))
             }
@@ -99,6 +99,7 @@ struct LibraryView: View {
             HStack(spacing: 14) {
                 CollectionCover(position: position)
                     .frame(width: 56, height: 82)
+                    .readerEntrySource(.collection(slug), in: readerEntry)
                 VStack(alignment: .leading, spacing: 7) {
                     CollectionTitle(number: position, name: name, font: .body)
                     progressSlot(summary(for: slug))
@@ -118,10 +119,10 @@ struct LibraryView: View {
         guard let progress = library.progress.first(where: { $0.collectionSlug == slug }),
               let hadith = progress.hadith,
               let position = progress.position
-        else { return ReaderOpenTarget(slug: slug, name: name) }
+        else { return ReaderOpenTarget(slug: slug, name: name, entrySource: .collection(slug)) }
         return ReaderOpenTarget(slug: slug, name: name, volumeId: hadith.volumeId,
                                 hadithNumber: hadith.hadithNumber, source: .continueReading,
-                                position: position)
+                                position: position, entrySource: .collection(slug))
     }
 
     private func progressSlot(_ summary: LibraryModel.ProgressSummary?) -> some View {

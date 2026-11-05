@@ -84,16 +84,7 @@ struct MainTabsView: View {
         .tint(palette.interactive)
         .toolbarBackground(palette.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .fullScreenCover(item: $linkTarget) { target in
-            ReaderView(
-                collectionSlug: target.slug,
-                collectionName: target.name,
-                openVolumeId: target.volumeId,
-                openHadithNumber: target.hadithNumber,
-                openPosition: target.position,
-                targetSource: target.source
-            )
-        }
+        .readerEntryCover(item: $linkTarget)
         .task {
             environment.library.refresh()
             writeContinueWidget()

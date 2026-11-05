@@ -28,13 +28,14 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
 
 @Composable
 fun ContinueReadingRail(
     entries: List<ProgressEntry>,
     modifier: Modifier = Modifier,
     cardTagPrefix: String = "continue.card",
-    onOpen: (ProgressEntry) -> Unit,
+    onOpen: (ReaderOpenTarget) -> Unit,
 ) {
     if (entries.isEmpty()) return
     LazyRow(
@@ -44,13 +45,15 @@ fun ContinueReadingRail(
     ) {
         itemsIndexed(entries, key = { _, entry -> entry.collectionSlug }) { _, entry ->
             val hadith = entry.hadith ?: return@itemsIndexed
+            val origin = rememberReaderCardOrigin()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .width(218.dp)
+                    .then(origin.modifier)
                     .clip(RoundedCornerShape(16.dp))
                     .background(LocalHadithlyColors.current.surface)
-                    .clickable { onOpen(entry) }
+                    .clickable { onOpen(continueReadingTarget(entry).copy(entryOrigin = origin.capture())) }
                     .padding(10.dp)
                     .testTag("$cardTagPrefix.${entry.collectionSlug}"),
             ) {

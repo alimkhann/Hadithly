@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -289,8 +290,10 @@ fun ReaderScreen(
                 .background(colors.background),
         ) {
             when (val phase = state.phase) {
-                is ReaderViewModel.Phase.LoadingOutline -> LoadingView(collectionName)
-                is ReaderViewModel.Phase.Failed -> FailureView(phase.message, viewModel::retryOpening, ::closeReader)
+                is ReaderViewModel.Phase.LoadingOutline, is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
+                    collectionSlug, collectionName, (phase as? ReaderViewModel.Phase.Failed)?.message,
+                    viewModel::retryOpening, ::closeReader,
+                )
                 is ReaderViewModel.Phase.Reading -> ReadingView(
                     viewModel = viewModel,
                     state = state,
@@ -408,29 +411,37 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun LoadingView(collectionName: String) {
-    com.hadithly.app.core.theme.ArticleLoadingView(nativeText("Opening %1\$s…", collectionName), Modifier.testTag("reader.loading"))
-}
-
-@Composable
-private fun FailureView(message: String, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun ReaderOpeningView(collectionSlug: String, collectionName: String, failure: String?, onRetry: () -> Unit, onClose: () -> Unit) {
     val colors = LocalHadithlyColors.current
+    val cover = com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 32.dp, vertical = 16.dp),
     ) {
-        Text(nativeText("Could not open this collection"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-        Text(
-            text = runtimeNoticeText(message),
-            fontSize = 13.sp,
-            color = colors.textSecondary,
-            textAlign = TextAlign.Center,
-        )
-        androidx.compose.material3.Button(onClick = onRetry, modifier = Modifier.testTag("reader.opening.retry")) {
-            Text(nativeText("Retry"))
+        if (cover > 0) {
+            com.hadithly.app.features.library.CollectionCover(cover, Modifier.size(62.dp, 94.dp))
+        } else {
+            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(44.dp), tint = colors.interactive)
+        }
+        Text(collectionName, style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary, textAlign = TextAlign.Center)
+        if (failure == null) {
+            Text(
+                nativeText("Loading…"), color = colors.textSecondary,
+                modifier = Modifier.testTag("reader.loading").semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        } else {
+            Text(nativeText("Could not open this collection"), color = colors.textPrimary, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(runtimeNoticeText(failure), fontSize = 13.sp, color = colors.textSecondary, textAlign = TextAlign.Center, maxLines = 3)
+            androidx.compose.material3.Button(onClick = onRetry, modifier = Modifier.testTag("reader.opening.retry")) {
+                Text(nativeText("Retry"))
+            }
         }
         TextButton(onClick = onClose, modifier = Modifier.testTag("reader.opening.close")) {
             Text(nativeText("Close"))

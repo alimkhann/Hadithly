@@ -242,13 +242,19 @@ struct OnboardingTranslationView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var phase = FirstReadingPhase.loading
     @State private var retry = 0
-    @State private var openReading: FirstReadingDocument?
+    @Namespace private var readerEntry
+    @State private var openReading: ReaderOpenTarget?
     @State private var recordedReading = false
 
     var body: some View {
         FirstReadingContent(phase: phase.ready?.locale == locale || phase.ready == nil ? phase : .loading,
                             onRetry: { retry += 1 }, onChooseLanguage: onChooseLanguage,
-                            onOpen: { openReading = $0 }, onRendered: {
+                            onOpen: { reading in
+            openReading = ReaderOpenTarget(
+                slug: reading.collectionSlug, name: reading.collectionName, volumeId: reading.volumeId,
+                hadithNumber: reading.providerHadithId, source: .canonicalLink, entrySource: .onboarding
+            )
+        }, readerEntry: readerEntry, onRendered: {
             if !recordedReading { recordedReading = true; environment.analytics.record(.onboardingStepDemoUsed) }
         })
         .task(id: "\(locale)|\(retry)") {
@@ -281,10 +287,7 @@ struct OnboardingTranslationView: View {
                 phase = .result(.unavailable)
             } catch { }
         }
-        .fullScreenCover(item: $openReading) { reading in
-            ReaderView(collectionSlug: reading.collectionSlug, collectionName: reading.collectionName,
-                       openVolumeId: reading.volumeId, openHadithNumber: reading.providerHadithId, targetSource: .canonicalLink)
-        }
+        .readerEntryCover(item: $openReading, in: readerEntry)
     }
 
     @MainActor private func receive(_ result: FirstReadingResult) {
@@ -302,6 +305,7 @@ struct FirstReadingContent: View {
     let onRetry: () -> Void
     let onChooseLanguage: () -> Void
     let onOpen: (FirstReadingDocument) -> Void
+    var readerEntry: Namespace.ID? = nil
     var onRendered: () -> Void = {}
     @Environment(\.readerPalette) private var palette
 
@@ -327,6 +331,7 @@ struct FirstReadingContent: View {
                             .font(.caption).accessibilityIdentifier("onboarding.readingOrigin")
                         Button(item.referenceDisplay) { onOpen(item) }
                             .font(.caption.weight(.semibold)).frame(minHeight: 44)
+                            .readerEntrySource(.onboarding, in: readerEntry)
                             .accessibilityIdentifier("onboarding.openReading")
                         Text(AppLocalization.authenticity(scope: item.authenticity.claimScope, grade: item.authenticity.normalizedGrade, sourceName: item.authenticity.sourceName, locale: locale)).font(.caption)
                     }.foregroundStyle(palette.textSecondary)

@@ -132,7 +132,7 @@ class ReaderPageContentStore(
             if (request.target != null && current.page.items.none { it.providerHadithId == request.target }) throw CancellationException()
             return current.page
         }
-        if (!page.isPlaceholder && page.pageKey != "legacy" && page.contentVersion != "legacy") {
+        if (page.items.isNotEmpty() && !page.isPlaceholder && page.pageKey != "legacy" && page.contentVersion != "legacy") {
             val priorPagination = paginationByCollection[request.collection]
             if (priorPagination != null && priorPagination.first != page.paginationVersion) {
                 if (priorPagination.second > requestSequence) throw CancellationException()

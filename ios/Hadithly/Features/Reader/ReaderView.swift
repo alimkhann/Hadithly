@@ -153,7 +153,7 @@ struct ReaderView: View {
             if let model {
                 readerContent(model)
             } else {
-                palette.background.ignoresSafeArea()
+                openingView()
             }
         }
         .background(palette.background.ignoresSafeArea())
@@ -318,48 +318,58 @@ struct ReaderView: View {
     private func readerContent(_ model: ReaderModel) -> some View {
         switch model.phase {
         case .loadingOutline:
-            loadingView
+            openingView()
         case .failed(let message):
-            failureView(message, retry: model.retryOpening)
+            openingView(recovery: (message, model.retryOpening))
         case .reading:
             readingView(model)
         }
     }
 
-    private var loadingView: some View {
-        ArticleLoadingView(title: "Opening \(collectionName)…")
-            .accessibilityIdentifier("reader.loading")
-    }
-
-    private func failureView(_ message: String, retry: @escaping () -> Void) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.title)
-                .foregroundStyle(palette.textSecondary)
-            Text("Could not open this collection")
-                .font(.headline)
-                .foregroundStyle(palette.textPrimary)
-            RuntimeStatusNotice(source: message)
-                .font(.footnote)
-                .foregroundStyle(palette.textSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-            Button(action: retry) {
-                Text("Retry").frame(minHeight: 44)
+    private func openingView(recovery: (message: String, retry: () -> Void)? = nil) -> some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if let index = ReaderModels.collections.firstIndex(where: { $0.slug == collectionSlug }) {
+                    CollectionCover(position: index + 1)
+                        .frame(width: 62, height: 94)
+                }
+                Text(verbatim: collectionName)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("reader.opening.collection")
+                if let recovery {
+                    Text("Could not open this collection")
+                        .font(.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    RuntimeStatusNotice(source: recovery.message)
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                    Button(action: recovery.retry) {
+                        Text("Retry").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(palette.interactive)
+                    .foregroundStyle(palette.onInteractive)
+                    .accessibilityIdentifier("reader.opening.retry")
+                } else {
+                    Text("Loading…")
+                        .font(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("reader.loading")
+                }
+                Button { dismiss() } label: {
+                    Text("Close").frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(palette.interactive)
+                .accessibilityIdentifier("reader.opening.close")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .accessibilityIdentifier("reader.opening.retry")
-            Button { dismiss() } label: {
-                Text("Close").frame(minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .tint(palette.interactive)
-            .accessibilityIdentifier("reader.opening.close")
+            .multilineTextAlignment(.center)
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .defaultScrollAnchor(.center)
     }
 
     private func readingView(_ model: ReaderModel) -> some View {
@@ -4064,6 +4074,10 @@ struct ReaderOpeningFixture: View {
                 openPosition: position, targetSource: .continueReading)
             model.outlineFetchForUITest = {
                 requests.append("outline")
+                if failure == "stall" {
+                    try await Task.sleep(for: .seconds(6))
+                    throw URLError(.timedOut)
+                }
                 if !connected && failure == "outline" { throw URLError(.notConnectedToInternet) }
                 return CollectionOutlineResult(volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }

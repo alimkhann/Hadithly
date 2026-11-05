@@ -41,6 +41,64 @@ class ContentsNavigationTest {
     @Test fun openingOutlineFailureCanRetryAndClose() = openingRecovery(true)
     @Test fun openingPageFailureCanRetryAndClose() = openingRecovery(false)
 
+    @Test fun stalledOpeningCanCloseAndReopen() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+        val outline = CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0)))
+        val stalledOutline = CompletableDeferred<CollectionOutlineResult>()
+        val stalledRequestEnded = CompletableDeferred<Unit>()
+        val pageTargets = mutableListOf<String?>()
+        val open = mutableStateOf<Long?>(null)
+        fun openReader(id: Long) {
+            val target = id.toString()
+            val model = ReaderViewModel(
+                app, "bukhari", "1", target, null, ReaderTargetSource.TODAY,
+                outlineLoader = {
+                    if (id == 57L) {
+                        try { stalledOutline.await() } finally { stalledRequestEnded.complete(Unit) }
+                    } else outline
+                },
+                pageLoader = { _, _, requested ->
+                    pageTargets += requested
+                    page(target)
+                },
+                translationReads = ReaderTranslationReads(defaults = { _, _ -> emptyList() },
+                    publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } }),
+            )
+            owner.viewModelStore.put("reader-$id", model)
+            open.value = id
+        }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "en") {
+                        val id = open.value
+                        if (id == null) {
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Button(onClick = { openReader(57L) }) { androidx.compose.material3.Text("Open stalled") }
+                                androidx.compose.material3.Button(onClick = { openReader(58L) }) { androidx.compose.material3.Text("Open ready") }
+                            }
+                        } else {
+                            ReaderScreen("bukhari", "Bukhari", "1", id.toString(), null, ReaderTargetSource.TODAY, id, { open.value = null })
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Open stalled").performClick()
+            compose.onNodeWithTag("reader.loading").assertIsDisplayed()
+            compose.onNodeWithText("Bukhari").assertIsDisplayed()
+            compose.onNodeWithTag("reader.opening.close").performClick()
+            compose.waitUntil(2_000) { stalledRequestEnded.isCompleted }
+            compose.onNodeWithText("Open ready").performClick()
+            stalledOutline.complete(outline)
+            val exact = compose.onNode(hasTestTag("reader.hadithLabel") and hasContentDescription("Bukhari – 58", substring = true))
+            compose.waitUntil(5_000) { exact.isDisplayed() }
+            compose.runOnIdle { assertEquals(listOf("58"), pageTargets.filterNotNull()) }
+        } finally {
+            compose.runOnUiThread { owner.viewModelStore.clear() }
+        }
+    }
+
     private fun openingRecovery(failOutline: Boolean) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }

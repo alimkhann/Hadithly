@@ -75,7 +75,7 @@ private fun ContentDrawScope.highlight(progress: Float, color: Color) {
     drawRect(Brush.linearGradient(listOf(Color.Transparent, color, Color.Transparent), start = Offset(start, 0f), end = Offset(start + size.width * .5f, size.height)))
 }
 
-enum class SkeletonKind { Paragraph, Article, Daily, Rows, Compact }
+enum class SkeletonKind { Paragraph, Daily, Rows, Compact }
 
 @Composable
 fun ContentSkeleton(
@@ -91,11 +91,6 @@ fun ContentSkeleton(
         when (kind) {
             SkeletonKind.Compact -> SkeletonLines(listOf(.78f, .48f), 7.dp, 7.dp, progress)
             SkeletonKind.Paragraph -> SkeletonLines(listOf(.96f, .88f, .63f), 11.dp, 10.dp, progress)
-            SkeletonKind.Article -> Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                SkeletonLines(listOf(.44f, .68f), 12.dp, 10.dp, progress)
-                SkeletonLines(listOf(.95f, .89f, .97f, .61f), 20.dp, 22.dp, progress)
-                SkeletonLines(listOf(.96f, .91f, .7f), 11.dp, 12.dp, progress)
-            }
             SkeletonKind.Daily -> Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
                 SkeletonLines(listOf(.48f), 10.dp, 0.dp, progress)
                 SkeletonLines(listOf(.94f, .86f, .58f), 18.dp, 18.dp, progress)
@@ -128,9 +123,6 @@ private fun SkeletonLines(widths: List<Float>, height: Dp, gap: Dp, progress: Fl
 
 @Composable
 fun ArticleLoadingView(title: String, modifier: Modifier = Modifier) {
-    val colors = LocalHadithlyColors.current
-    Column(modifier.fillMaxSize().padding(horizontal = 24.dp).padding(top = 96.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-        ContentSkeleton(SkeletonKind.Article, label = title)
-    }
+    Text(title, modifier.fillMaxSize().padding(horizontal = 24.dp).padding(top = 96.dp),
+        style = MaterialTheme.typography.bodyMedium, color = LocalHadithlyColors.current.textSecondary)
 }

@@ -46,7 +46,9 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.library.LibraryScreen
-import com.hadithly.app.features.reader.ReaderScreen
+import com.hadithly.app.features.reader.ReaderEntry
+import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedScreen
 import com.hadithly.app.features.today.TodayScreen
@@ -70,6 +72,7 @@ data class ReaderOpenTarget(
     val position: ReadingPosition? = null,
     /** A fresh reader session even when the same saved row is reopened. */
     val instanceKey: Long = System.nanoTime(),
+    val entryOrigin: ReaderEntryOrigin? = null,
 )
 
 /**
@@ -158,13 +161,12 @@ fun MainTabs(
     }
 
     Scaffold(
+        modifier = Modifier.readerEntryBackdrop(readerTarget != null),
         containerColor = colors.background,
         bottomBar = {
-            if (readerTarget == null) {
-                Column {
-                    SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    HadithlyBottomNavigation(tab) { tab = it }
-                }
+            Column {
+                SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                HadithlyBottomNavigation(tab) { tab = it }
             }
         },
     ) { padding ->
@@ -175,15 +177,13 @@ fun MainTabs(
         ) {
             when (tab) {
                 0 -> TodayScreen(onOpenTarget = { readerTarget = it })
-                1 -> LibraryScreen(
-                    onOpenCollection = { slug, name ->
-                        readerTarget = app.library.progress.value
-                            .firstOrNull { it.collectionSlug == slug && it.hadith != null && it.position != null }
-                            ?.let { com.hadithly.app.features.library.continueReadingTarget(it) }
-                            ?: ReaderOpenTarget(slug, name)
-                    },
-                    onOpenTarget = { target -> readerTarget = target },
-                )
+                1 -> LibraryScreen { slug, name, origin ->
+                    val target = app.library.progress.value
+                        .firstOrNull { it.collectionSlug == slug && it.hadith != null && it.position != null }
+                        ?.let { com.hadithly.app.features.library.continueReadingTarget(it) }
+                        ?: ReaderOpenTarget(slug, name)
+                    readerTarget = target.copy(entryOrigin = origin)
+                }
                 2 -> SavedScreen(onOpenTarget = { readerTarget = it })
                 else -> SettingsScreen(
                     onShowSignIn = onShowSignIn,
@@ -193,24 +193,10 @@ fun MainTabs(
     }
 
     readerTarget?.let { target ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            ReaderScreen(
-                collectionSlug = target.slug,
-                collectionName = target.name,
-                openVolumeId = target.volumeId,
-                openHadithNumber = target.hadithNumber,
-                openPosition = target.position,
-                targetSource = target.source,
-                instanceKey = target.instanceKey,
-                onClose = { readerTarget = null },
-                // The reader Saved sheet's EDIT affordance opens the full
-                // Saved destination (folders and filters stay H3 scope).
-                onOpenSaved = {
-                    readerTarget = null
-                    tab = 2
-                },
-            )
-        }
+        ReaderEntry(target, onClose = { readerTarget = null }, onOpenSaved = {
+            readerTarget = null
+            tab = 2
+        })
     }
 }
 

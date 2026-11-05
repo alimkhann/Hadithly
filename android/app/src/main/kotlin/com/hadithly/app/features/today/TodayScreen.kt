@@ -83,6 +83,7 @@ import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.library.CollectionCover
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import com.hadithly.app.features.library.LibraryViewModel
 import com.hadithly.app.features.reader.ReaderGrade
 import com.hadithly.app.features.reader.gradeDotColor
@@ -185,9 +186,7 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
         val entries = com.hadithly.app.features.library.continueReadingEntries(progress)
         if (entries.isNotEmpty()) {
             com.hadithly.app.features.library.SectionTitleRow("Continue reading", Modifier.padding(horizontal = 16.dp))
-            com.hadithly.app.features.library.ContinueReadingRail(entries) { entry ->
-                onOpenTarget(com.hadithly.app.features.library.continueReadingTarget(entry))
-            }
+            com.hadithly.app.features.library.ContinueReadingRail(entries, onOpen = onOpenTarget)
         }
         SectionTitle(stringResource(R.string.app_daily_hadith), homeColors, Modifier.padding(horizontal = 16.dp))
         val dailyPresentation = when {
@@ -218,11 +217,14 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
         SectionTitle(stringResource(R.string.app_library), homeColors, Modifier.padding(horizontal = 16.dp))
         LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
+                val origin = rememberReaderCardOrigin(5.dp)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.width(142.dp).combinedClickable(onClick = { onOpenTarget(ReaderOpenTarget(slug, name)) }).testTag("today.library.$slug"),
+                    modifier = Modifier.width(142.dp).combinedClickable(onClick = {
+                        onOpenTarget(ReaderOpenTarget(slug, name, entryOrigin = origin.capture()))
+                    }).testTag("today.library.$slug"),
                 ) {
-                    CollectionCover(index + 1, Modifier.width(126.dp).height(164.dp))
+                    CollectionCover(index + 1, Modifier.width(126.dp).height(164.dp).then(origin.modifier))
                     com.hadithly.app.features.library.CollectionTitle(index + 1, name)
                     HomeCollectionProgress(summaries[slug], progressLoading)
                 }
@@ -264,7 +266,9 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
     val collapse = TodayContentPolicy.needsCollapsedPreview(hadith.arabicText, hadith.translation?.text)
     val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
-    fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, ReaderTargetSource.TODAY))
+    val origin = rememberReaderCardOrigin(18.dp)
+    fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId,
+        hadith.providerHadithId, ReaderTargetSource.TODAY, entryOrigin = origin.capture()))
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun copy() {
@@ -311,7 +315,7 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             }
         }
         val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
-        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface)
+        Box(modifier = Modifier.fillMaxWidth().then(origin.modifier).clip(RoundedCornerShape(18.dp)).background(colors.surface)
             .animateContentSize(if (motionAllowed) tween(com.hadithly.app.core.theme.InterfaceMotion.STEP) else snap())
             .combinedClickable(onClick = { open() }, onLongClick = { menu = true }).semantics { customActions = actions }.testTag("today.dailyCard")) {
             if (expanded && collapse) Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { inner() } else inner()

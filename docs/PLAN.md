@@ -4,6 +4,18 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Collection opening checkpoint, November 5
+
+Reader polish session 5 opens from the tapped card or cover on both native
+apps. Source-less entries fade. The cold reader shows the collection cover,
+name, and Close. Failed entries keep the identity and offer Retry for the
+original target. The bounded page store still shares requests and leaves
+empty responses eligible for retry.
+
+[Collection opening verification](READER_OPENING_VERIFICATION.md) records
+the native warm and cold clips, text timings, reduced motion, and the
+offline evidence available for this session.
+
 ## Reader Ink Reveal checkpoint, November 5
 
 Fresh translations use a short phrase reveal in the production iOS and Android

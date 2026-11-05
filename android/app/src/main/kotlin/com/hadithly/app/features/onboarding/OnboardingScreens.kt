@@ -39,6 +39,10 @@ import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.HadithReadingText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.auth.SignInScreen
+import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderEntry
+import com.hadithly.app.features.reader.readerEntryBackdrop
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.launch
 
 @Composable
@@ -48,8 +52,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
     var step by remember { mutableIntStateOf(prefs.getInt("step", 0).coerceIn(0, 3)) }
     var completedCreation by remember { mutableStateOf<Boolean?>(null) }
     var auth by remember { mutableStateOf(false) }
-    var openedFirstReading by remember { mutableStateOf<FirstReadingDocument?>(null) }
-    val firstReadingSession = remember(openedFirstReading) { System.nanoTime() }
+    var openedFirstReading by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     val readingPreferences by app.preferences.preferences.collectAsState()
     val colors = LocalHadithlyColors.current
     fun advance(value: Int) { prefs.edit().putInt("step", value).apply(); step = value }
@@ -67,13 +70,6 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                 AnalyticsMetric.onboardingStepDemoViewed, AnalyticsMetric.onboardingStepEntryViewed)[step])
         }
         if (step > 0) app.analytics.startOnboarding()
-    }
-    val opened = openedFirstReading
-    if (opened != null) {
-        com.hadithly.app.features.reader.ReaderScreen(collectionSlug = opened.collectionSlug, collectionName = opened.collectionName,
-            openVolumeId = opened.volumeId, openHadithNumber = opened.providerHadithId, openPosition = null,
-            targetSource = ReaderTargetSource.CANONICAL_LINK, instanceKey = firstReadingSession, onClose = { openedFirstReading = null })
-        return
     }
     if (auth) {
         SignInScreen(onAuthenticated = {
@@ -98,7 +94,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
     Box(Modifier.fillMaxSize()) {
         if (step == 0 || step == 3) com.hadithly.app.core.theme.EntryArtworkBackdrop()
         else Box(Modifier.matchParentSize().background(colors.background))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().readerEntryBackdrop(openedFirstReading != null).statusBarsPadding().navigationBarsPadding()) {
             if (step > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { advance(step - 1) }, modifier = Modifier.testTag("onboarding.back")) { Text(stringResource(R.string.la2_back)) }
             }
@@ -137,6 +133,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                 }
             }
         }
+        openedFirstReading?.let { ReaderEntry(it, onClose = { openedFirstReading = null }) }
     }
 }
 
@@ -194,15 +191,22 @@ internal sealed interface FirstReadingPhase {
 }
 
 @Composable
-internal fun TranslationDemonstration(locale: String, onChooseLanguage: () -> Unit = {}, onOpen: (FirstReadingDocument) -> Unit = {}) {
+internal fun TranslationDemonstration(locale: String, onChooseLanguage: () -> Unit = {}, onOpen: (ReaderOpenTarget) -> Unit = {}) {
     val app = LocalContext.current.applicationContext as HadithlyApplication
-    FirstReadingSession(locale, app.repository::observeFirstReading, onChooseLanguage, onOpen) {
-        app.analytics.record(AnalyticsMetric.onboardingStepDemoUsed)
-    }
+    val origin = rememberReaderCardOrigin()
+    FirstReadingSession(
+        locale, app.repository::observeFirstReading, onChooseLanguage,
+        onOpen = { reading ->
+            onOpen(ReaderOpenTarget(reading.collectionSlug, reading.collectionName, reading.volumeId,
+                reading.providerHadithId, ReaderTargetSource.CANONICAL_LINK, entryOrigin = origin.capture()))
+        },
+        openModifier = origin.modifier,
+        onRendered = { app.analytics.record(AnalyticsMetric.onboardingStepDemoUsed) },
+    )
 }
 
 @Composable
-internal fun FirstReadingSession(locale: String, source: (String) -> kotlinx.coroutines.flow.Flow<FirstReadingResult>, onChooseLanguage: () -> Unit = {}, onOpen: (FirstReadingDocument) -> Unit = {}, onRendered: () -> Unit = {}) {
+internal fun FirstReadingSession(locale: String, source: (String) -> kotlinx.coroutines.flow.Flow<FirstReadingResult>, onChooseLanguage: () -> Unit = {}, onOpen: (FirstReadingDocument) -> Unit = {}, openModifier: Modifier = Modifier, onRendered: () -> Unit = {}) {
     var phase by remember(locale) { mutableStateOf<FirstReadingPhase>(FirstReadingPhase.Loading) }
     var retry by remember(locale) { mutableIntStateOf(0) }
     var recorded by remember(locale) { mutableStateOf(false) }
@@ -224,13 +228,15 @@ internal fun FirstReadingSession(locale: String, source: (String) -> kotlinx.cor
         kotlinx.coroutines.delay((expiry - System.currentTimeMillis()).toLong().coerceAtLeast(0))
         if ((phase as? FirstReadingPhase.Result)?.value == ready) phase = FirstReadingPhase.Result(FirstReadingResult.Unavailable(locale, "not_prepared", ready.daily))
     }
-    FirstReadingContent(phase, { retry++ }, onChooseLanguage, onOpen) {
-        if (!recorded) { recorded = true; onRendered() }
-    }
+    FirstReadingContent(
+        phase, { retry++ }, onChooseLanguage, onOpen,
+        onRendered = { if (!recorded) { recorded = true; onRendered() } },
+        openModifier = openModifier,
+    )
 }
 
 @Composable
-internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, onChooseLanguage: () -> Unit, onOpen: (FirstReadingDocument) -> Unit, onRendered: () -> Unit = {}) {
+internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, onChooseLanguage: () -> Unit, onOpen: (FirstReadingDocument) -> Unit, onRendered: () -> Unit = {}, openModifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -250,7 +256,7 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
                     val item = result.reading
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(nativeText(if (result.origin == com.hadithly.app.core.data.FirstReadingOrigin.DAILY) "Today's hadith" else "A first reading"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.testTag("onboarding.readingOrigin"))
-                        TextButton(onClick = { onOpen(item) }, modifier = Modifier.heightIn(min = 48.dp).testTag("onboarding.openReading")) { Text(item.referenceDisplay, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary) }
+                        TextButton(onClick = { onOpen(item) }, modifier = openModifier.heightIn(min = 48.dp).testTag("onboarding.openReading")) { Text(item.referenceDisplay, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary) }
                         Text(com.hadithly.app.core.preferences.authenticityText(item.authenticity.claimScope, item.authenticity.normalizedGrade, item.authenticity.sourceName), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                     }
                     HadithReadingText(arabicText = item.arabicText,

@@ -812,19 +812,19 @@ final class ReaderModel {
     }
 
     private func loadOutline() async {
+        defer { if !Task.isCancelled { outlineTask = nil } }
         do {
 #if DEBUG
             if Self.forceOfflineReader {
                 throw OfflineFetchTimeout.timedOut
             }
 #endif
-            if await backendUnreachable() {
-                if useOfflineOutline() {
-                    outlineTask = nil
-                    return
+            let unreachable = await backendUnreachable()
+            guard !Task.isCancelled else { return }
+            if unreachable {
+                if !(await useOfflineOutline()) {
+                    phase = .failed("You're offline. Connect to load this collection.")
                 }
-                phase = .failed("You're offline. Connect to load this collection.")
-                outlineTask = nil
                 return
             }
             let result: CollectionOutlineResult = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
@@ -836,6 +836,7 @@ final class ReaderModel {
                     with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
                 )
             }
+            guard !Task.isCancelled else { return }
             volumes = result.volumes
             // Explicit deep links (Today/Saved) name a volume; a canonical
             // link carries only the hadith number, so the volume holding it
@@ -866,11 +867,11 @@ final class ReaderModel {
                 phase = .failed("No volumes found for this collection.")
             }
         } catch {
-            if !useOfflineOutline() {
+            guard !Task.isCancelled else { return }
+            if !(await useOfflineOutline()) {
                 phase = .failed(ReaderModels.errorMessage(of: error))
             }
         }
-        outlineTask = nil
     }
 
     /// O2: when the outline fetch fails (airplane mode, revoked session)
@@ -878,7 +879,7 @@ final class ReaderModel {
     /// come from the dump's own volume ids; titles fall back to the id so
     /// nothing is invented. Returns false when no dump is active.
     @discardableResult
-    private func useOfflineOutline() -> Bool {
+    private func useOfflineOutline() async -> Bool {
         usedOfflineForEntry = true
         guard let store = offlineStore,
               let outline = store.offlineOutline(slug: collectionSlug),
@@ -900,9 +901,7 @@ final class ReaderModel {
         let restoredVolume = outline.volumes.first { $0.volumeId == target.volumeId }?.volumeId
         selectedVolumeId = requested ?? restoredVolume ?? targetVolume ?? outline.volumes.first?.volumeId
         if let selectedVolumeId {
-            Task { [weak self] in
-                await self?.loadPage(0, volumeId: selectedVolumeId, jumpToHadithNumber: target.hadithNumber)
-            }
+            await loadPage(0, volumeId: selectedVolumeId, jumpToHadithNumber: target.hadithNumber)
         } else {
             phase = .failed("No volumes found for this collection.")
         }
@@ -1340,6 +1339,12 @@ final class ReaderModel {
                 result = try await fetchReaderPage(index, volumeId: volumeId, targetHadithNumber: jumpToHadithNumber)
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
+            if case .loadingOutline = phase, result.items.isEmpty {
+                if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
+                    phase = .failed("No hadiths found for this collection.")
+                }
+                return
+            }
             if jumpToHadithNumber != nil {
                 // The server picked the page; slot it at its real position
                 // and land there. Earlier pages load on demand when the
@@ -1396,7 +1401,8 @@ final class ReaderModel {
     @discardableResult
     private func useOfflinePage(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> Bool {
         guard jumpToHadithNumber != nil || !pages.contains(where: { !$0.isPlaceholder && !isLegacyPage($0) }) else { return false }
-        guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) else { return false }
+        guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
+              !result.items.isEmpty else { return false }
         usedOfflineForEntry = true
         while pages.count < index { pages.append(emptyPage()) }
         if pages.indices.contains(index) {
@@ -2222,7 +2228,7 @@ final class ReaderPageContentStore {
                 try Task.checkCancellation()
                 return current.page
             }
-            if page.page > 0, let key = page.pageKey, key != "legacy",
+            if !page.items.isEmpty, page.page > 0, let key = page.pageKey, key != "legacy",
                let version = page.contentVersion, version != "legacy", let pagination = page.paginationVersion {
                 if let prior = paginationByCollection[request.collection], prior.version != pagination {
                     guard prior.sequence <= flight.sequence else { throw CancellationError() }

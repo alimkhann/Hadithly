@@ -54,12 +54,14 @@ import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.main.rememberApp
+import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
-fun LibraryScreen(onOpenCollection: (String, String) -> Unit, onOpenTarget: (com.hadithly.app.features.main.ReaderOpenTarget) -> Unit) {
+fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit) {
     val app = rememberApp()
     val viewModel: LibraryViewModel = viewModel()
     val colors = LocalHadithlyColors.current
@@ -98,7 +100,7 @@ fun LibraryScreen(onOpenCollection: (String, String) -> Unit, onOpenTarget: (com
                 modifier = Modifier.fillMaxSize(),
             ) {
                 gridItemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                    GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name) }, modifier = Modifier.testTag("library.collection.$slug"))
+                    GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
                 }
             }
         } else {
@@ -108,7 +110,7 @@ fun LibraryScreen(onOpenCollection: (String, String) -> Unit, onOpenTarget: (com
                 modifier = Modifier.fillMaxSize(),
             ) {
                 listItemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                    ListCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name) }, modifier = Modifier.testTag("library.collection.$slug"))
+                    ListCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
                 }
             }
         }
@@ -122,24 +124,25 @@ private fun summaryFor(slug: String, summary: CollectionProgressSummary?, progre
 }
 
 @Composable
-private fun GridCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalHadithlyColors.current
+private fun GridCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
+    val origin = rememberReaderCardOrigin(5.dp)
     Column(
         verticalArrangement = Arrangement.spacedBy(9.dp),
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).semantics { contentDescription = "$position. $name" },
+        modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = "$position. $name" },
     ) {
-        CollectionCover(position, Modifier.fillMaxWidth().aspectRatio(0.66f))
+        CollectionCover(position, Modifier.fillMaxWidth().aspectRatio(0.66f).then(origin.modifier))
         CollectionTitle(position, name)
         ProgressSlot(summary, loading)
     }
 }
 
 @Composable
-private fun ListCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ListCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
+    val origin = rememberReaderCardOrigin(14.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().background(colors.surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(10.dp).semantics { contentDescription = "$position. $name" },
+        modifier = modifier.fillMaxWidth().then(origin.modifier).background(colors.surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable { onClick(origin.capture()) }.padding(10.dp).semantics { contentDescription = "$position. $name" },
     ) {
         CollectionCover(position, Modifier.width(56.dp).height(82.dp))
         Spacer(Modifier.size(14.dp))

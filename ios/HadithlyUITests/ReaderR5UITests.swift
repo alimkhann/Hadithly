@@ -11,6 +11,76 @@ final class ReaderR5UITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testCollectionOpeningTiming() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark"]
+        for trial in 1...3 {
+            app.launch()
+            let library = app.tabBars.buttons["Library"]
+            XCTAssertTrue(library.waitForExistence(timeout: 20))
+            library.tap()
+            let collection = app.buttons["library.collection.muslim"]
+            XCTAssertTrue(collection.waitForExistence(timeout: 10))
+
+            for temperature in ["cold", "warm"] {
+                let started = ProcessInfo.processInfo.systemUptime
+                collection.tap()
+                let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+                XCTAssertTrue(arabic.waitForExistence(timeout: 30))
+                XCTAssertFalse(arabic.label.isEmpty)
+                let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1000
+                print("COLLECTION_OPENING \(trial) \(temperature) \(Int(elapsed)) ms")
+                app.buttons["reader.close"].tap()
+                XCTAssertTrue(collection.waitForExistence(timeout: 10))
+            }
+            app.terminate()
+        }
+    }
+
+    func testLibraryListAndTodayContinueOpenReader() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 20))
+        library.tap()
+        app.buttons["library.layoutToggle"].tap()
+        let collection = app.buttons["library.collection.muslim"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 10))
+        collection.tap()
+        let text = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 30))
+        let reference = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch.label
+        app.buttons["reader.close"].tap()
+
+        app.tabBars.buttons["Today"].tap()
+        let resume = app.buttons["today.continueCard.muslim"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 10))
+        resume.tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label == %@", reference)).firstMatch.exists)
+    }
+
+    func testStalledOpeningKeepsCollectionAndCanCloseAndReopen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ReaderOpeningFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_OPENING_FAILURE": "stall"]
+        app.launch()
+        let source = app.buttons["opening.source"]
+        let close = app.buttons["reader.opening.close"]
+        let identity = app.staticTexts["reader.opening.collection"]
+
+        for _ in 0..<2 {
+            source.tap()
+            XCTAssertTrue(identity.waitForExistence(timeout: 4))
+            XCTAssertEqual(identity.label, "Bukhari")
+            XCTAssertTrue(app.staticTexts["reader.loading"].exists)
+            close.tap()
+            XCTAssertTrue(source.waitForExistence(timeout: 4))
+        }
+    }
+
     func testOpeningOutlineFailureCanRetryAndClose() {
         checkOpeningRecovery(failure: "outline", failedRequests: "outline", retriedRequests: "outline|outline|1:0:57")
     }

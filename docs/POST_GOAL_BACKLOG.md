@@ -47,9 +47,12 @@ checks](SESSION_PROMPTS.md#reader-polish-sessions).
 
 ### Offline reading regression
 
-The owner reports that reading without internet is broken. The current
-failure has not been reproduced. Earlier Android airplane-mode, iOS
-stalled-network, and offline paging checks covered different conditions.
+The owner reports that reading without internet is broken. Session 5 opened
+downloaded Bukhari 1 after separate Android emulator cold airplane-mode
+launches from Library and Today Continue. The iPhone simulator rendered
+the downloaded base text after a cold relaunch with the reader's network
+fetch disabled by its test hook. The reported failure remains open for the
+full matrix below. [Session 5 evidence](READER_OPENING_VERIFICATION.md).
 
 The owner wants installed collections in the selected reading language and
 recent reads that can continue into unread pages after a cold offline launch.

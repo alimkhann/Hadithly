@@ -464,6 +464,7 @@ class ReaderViewModel(
         saveCurrentProgress()
     }
 
+    private var outlineJob: Job? = null
     private var pageJob: Job? = null
     private sealed interface PageLoadOperation {
         data class Page(val index: Int, val volume: String, val target: String?) : PageLoadOperation
@@ -527,6 +528,7 @@ class ReaderViewModel(
     fun hasKnownVolumeRange(volume: String) = pageStore.hasCompleteVolume(collectionSlug, volume)
 
     fun closeReaderSession() {
+        outlineJob?.cancel()
         cancelPendingTurn()
         saveCurrentProgress()
         clearRecentPositions()
@@ -753,7 +755,7 @@ class ReaderViewModel(
      * offline-fallback path as any other fetch failure.
      */
     private fun loadOutline() {
-        viewModelScope.launch {
+        outlineJob = viewModelScope.launch {
             try {
                 val result = withTimeout(FETCH_TIMEOUT_MS) {
                     outlineLoader()
@@ -781,7 +783,7 @@ class ReaderViewModel(
                     _state.update { it.copy(phase = Phase.Failed("No volumes found for this collection.")) }
                 }
             } catch (error: Exception) {
-                if (!useOfflineOutline()) {
+                if (currentCoroutineContext().isActive && !useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(errorMessage(error))) }
                 }
             }
@@ -1082,6 +1084,9 @@ class ReaderViewModel(
                     fetchPage(volumeId, index, jumpToHadithNumber)
                 }
                 if (generation != pageGeneration) return@launch
+                check(_state.value.phase != Phase.LoadingOutline || result.items.isNotEmpty()) {
+                    "No hadiths found for this collection."
+                }
                 _state.update { s ->
                     val landingIndex = if (jumpToHadithNumber != null) maxOf(0, result.pageNumber - 1) else index
                     val pages = s.pages.toMutableList()
@@ -1158,7 +1163,7 @@ class ReaderViewModel(
                 return true
             }
         }
-        val result = store.offlinePage(collectionSlug, volumeId, index, language) ?: return false
+        val result = store.offlinePage(collectionSlug, volumeId, index, language)?.takeIf { it.items.isNotEmpty() } ?: return false
         _state.update { s ->
             val pages = s.pages.toMutableList()
             while (pages.size < index) pages.add(emptyPage())

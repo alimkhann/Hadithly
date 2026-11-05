@@ -58,6 +58,23 @@ final class TranslationQ1Tests: XCTestCase {
         XCTAssertNil(store.peek(collection: "bukhari", volume: "2", index: 0), "A resolved target cannot alias the requested ordinal")
     }
 
+    func testEmptyPageCanBeRequestedAgain() async throws {
+        let empty = ReaderPageResult(items: [], page: 1, pageSize: 1, totalPages: 1,
+            hasMore: false, contentVersion: "cv1:fixture", paginationVersion: 1, pageKey: "pg1:empty")
+        var requests = 0
+        let store = ReaderPageContentStore { _ in
+            requests += 1
+            return requests == 1 ? empty : self.reusePage(0)
+        }
+        let request = ReaderPageContentStore.Request(collection: "bukhari", volume: "2", index: 0)
+        let first = try await store.load(request)
+        XCTAssertTrue(first.items.isEmpty)
+        XCTAssertNil(store.cachedRequest(request))
+        let retry = try await store.load(request)
+        XCTAssertEqual(retry.items.first?.providerHadithId, "1")
+        XCTAssertEqual(requests, 2)
+    }
+
     func testCachedTargetLoadsBeforeUnreachableProbeWithoutOrdinalAlias() async throws {
         let store = ReaderPageContentStore { request in self.reusePage(request.index) }
         _ = try await store.load(.init(collection: "bukhari", volume: "2", index: 3))

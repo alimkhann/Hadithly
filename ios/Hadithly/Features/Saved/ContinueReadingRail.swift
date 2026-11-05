@@ -6,6 +6,7 @@ import SwiftUI
 struct ContinueReadingRail: View {
     let entries: [ProgressEntry]
     let showsTitle: Bool
+    let readerEntry: Namespace.ID
     let onOpen: (ProgressEntry, HadithRef) -> Void
 
     var body: some View {
@@ -25,6 +26,7 @@ struct ContinueReadingRail: View {
                                 ContinueReadingCard(hadith: hadith, position: collectionPosition(entry.collectionSlug))
                             }
                             .buttonStyle(.plain)
+                            .readerEntrySource(.continueReading(entry.collectionSlug), in: readerEntry)
                             .accessibilityIdentifier("today.continueCard.\(entry.collectionSlug)")
                         }
                     }

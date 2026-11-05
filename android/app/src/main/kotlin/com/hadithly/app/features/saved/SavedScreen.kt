@@ -60,6 +60,7 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import com.hadithly.app.features.main.rememberApp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -156,9 +157,11 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().testTag("saved.list")) {
                 items(visible, key = { it.hadithId }) { item ->
-                    Box(Modifier.animateItem()) {
+                    val origin = rememberReaderCardOrigin()
+                    Box(Modifier.animateItem().then(origin.modifier)) {
                         val open: (HadithRef) -> Unit = { ref ->
-                            onOpenTarget(ReaderOpenTarget(ref.collectionSlug, ref.collectionName, ref.volumeId, ref.hadithNumber, ReaderTargetSource.SAVED))
+                            onOpenTarget(ReaderOpenTarget(ref.collectionSlug, ref.collectionName, ref.volumeId,
+                                ref.hadithNumber, ReaderTargetSource.SAVED, entryOrigin = origin.capture()))
                         }
                         SharedSavedItemRow(
                             item = item,

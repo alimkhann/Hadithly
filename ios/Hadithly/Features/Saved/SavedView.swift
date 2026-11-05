@@ -8,6 +8,7 @@ struct SavedView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var filter: Filter = .all
     @State private var folderId: String?
+    @Namespace private var readerEntry
     @State private var openTarget: ReaderOpenTarget?
     @State private var newFolderName = ""
     @State private var showNewFolder = false
@@ -61,11 +62,12 @@ struct SavedView: View {
                             folders: library.folders,
                             folderName: library.folders.first(where: { $0.id == item.folderId })?.name,
                             showsFolder: folderId == nil,
-                            onOpen: open,
+                            onOpen: { open($0, entrySource: .saved(item.hadithId)) },
                             onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
                             onMove: { [scope = library.actionScope] in if library.isActionCurrent(scope) { library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope) } },
-                            onSuggestTranslation: open
+                            onSuggestTranslation: { open($0, entrySource: nil) }
                         )
+                        .readerEntrySource(.saved(item.hadithId), in: readerEntry)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
@@ -115,7 +117,7 @@ struct SavedView: View {
             Button("Cancel", role: .cancel) { newFolderName = "" }
             Button("Create") { if let scope = newFolderScope { library.createFolder(name: newFolderName, scope: scope) }; newFolderName = "" }
         } message: { Text("Folders are private and can contain saved hadiths.") }
-        .fullScreenCover(item: $openTarget) { target in ReaderView(collectionSlug: target.slug, collectionName: target.name, openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber, targetSource: target.source) }
+        .readerEntryCover(item: $openTarget, in: readerEntry)
     }
 
     private var folders: some View {
@@ -146,8 +148,8 @@ struct SavedView: View {
         }.accessibilityLabel("Saved folders")
     }
 
-    private func open(_ ref: HadithRef) {
-        openTarget = ReaderOpenTarget(slug: ref.collectionSlug, name: ref.collectionName, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber, source: .saved)
+    private func open(_ ref: HadithRef, entrySource: ReaderEntrySource?) {
+        openTarget = ReaderOpenTarget(slug: ref.collectionSlug, name: ref.collectionName, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber, source: .saved, entrySource: entrySource)
     }
 
     private func requestRemoval(_ removal: SavedFacetRemoval, scope: UUID) {

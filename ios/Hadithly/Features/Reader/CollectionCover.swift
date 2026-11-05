@@ -63,3 +63,80 @@ private extension Array {
         indices.contains(index) ? self[index] : nil
     }
 }
+
+enum ReaderEntrySource: Hashable {
+    case collection(String)
+    case daily
+    case continueReading(String)
+    case saved(String)
+    case onboarding
+}
+
+extension View {
+    @ViewBuilder
+    func readerEntrySource(_ source: ReaderEntrySource, in namespace: Namespace.ID?) -> some View {
+        if #available(iOS 18, *), let namespace {
+            matchedTransitionSource(id: source, in: namespace)
+        } else {
+            self
+        }
+    }
+
+    func readerEntryCover(item: Binding<ReaderOpenTarget?>, in namespace: Namespace.ID? = nil) -> some View {
+        modifier(ReaderEntryCover(item: item, namespace: namespace))
+    }
+}
+
+private struct ReaderEntryCover: ViewModifier {
+    @Binding var item: ReaderOpenTarget?
+    let namespace: Namespace.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: $item) { target in
+            destination(target)
+        }
+        .transaction(value: item?.id) { transaction in
+            if reduceMotion {
+                transaction.disablesAnimations = true
+            } else if #unavailable(iOS 27) {
+                if #unavailable(iOS 18) {
+                    transaction.disablesAnimations = true
+                } else if item?.entrySource == nil || namespace == nil {
+                    transaction.disablesAnimations = true
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ target: ReaderOpenTarget) -> some View {
+        let reader = ReaderView(
+            collectionSlug: target.slug, collectionName: target.name,
+            openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
+            openPosition: target.position, targetSource: target.source
+        )
+        if reduceMotion {
+            reader
+        } else if #available(iOS 18, *), let source = target.entrySource, let namespace {
+            reader.navigationTransition(.zoom(sourceID: source, in: namespace))
+        } else if #available(iOS 27, *) {
+            reader.navigationTransition(.crossFade)
+        } else {
+            ReaderEntryFade(content: reader)
+        }
+    }
+}
+
+private struct ReaderEntryFade<Content: View>: View {
+    let content: Content
+    @State private var appeared = false
+
+    var body: some View {
+        content
+            .opacity(appeared ? 1 : 0)
+            .onAppear {
+                withAnimation(.easeOut(duration: 0.15)) { appeared = true }
+            }
+    }
+}
