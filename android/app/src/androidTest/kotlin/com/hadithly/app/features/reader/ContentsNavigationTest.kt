@@ -42,6 +42,38 @@ class ContentsNavigationTest {
     @Test fun openingOutlineFailureCanRetryAndClose() = openingRecovery(true)
     @Test fun openingPageFailureCanRetryAndClose() = openingRecovery(false)
 
+    @Test fun systemBackKeepsReaderOpenUntilExplicitClose() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+        var closeCount = 0
+        val model = ReaderViewModel(
+            app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
+            outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0))) },
+            pageLoader = { _, _, target -> page(target ?: "1") },
+            translationReads = ReaderTranslationReads(defaults = { _, _ -> emptyList() },
+                publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } }),
+        )
+        owner.viewModelStore.put("reader-57", model)
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "en") {
+                        ReaderScreen("bukhari", "Bukhari", null, null, null, ReaderTargetSource.COLLECTION, 57L, { closeCount++ })
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { model.currentPageHadiths().isNotEmpty() }
+            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.runOnIdle { assertEquals("System Back must not close the reader", 0, closeCount) }
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.runOnIdle { assertEquals(1, closeCount) }
+        } finally {
+            compose.runOnUiThread { owner.viewModelStore.clear() }
+        }
+    }
+
     @Test fun stalledOpeningCanCloseAndReopen() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
