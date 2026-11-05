@@ -11,12 +11,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -54,6 +67,7 @@ import com.hadithly.app.core.data.LocalEvidenceChoice
 import com.hadithly.app.core.data.LocalEvidenceDraft
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -179,6 +193,59 @@ internal fun EvidenceAppealContent(appeal: EvidenceAppealState?, onAppeal: (Stri
         TextButton(onClick = { onAppeal(reason) }, enabled = reason.trim().length in 8..2000, modifier = Modifier.heightIn(min = 48.dp).testTag("submission.appeal")) { Text(stringResource(R.string.e4_appeal)) }
     } else if (appeal != null && appeal.status != "not_requested") {
         Text(stringResource(if (appeal.status == "processing") R.string.e4_appeal_processing else R.string.e4_appeal_resolved), modifier = Modifier.testTag("submission.appealStatus"))
+    }
+}
+
+@Composable
+internal fun TranslationSubmissionFields(
+    reference: String, language: String, content: String, onContentChange: (String) -> Unit,
+    urlInput: String, onUrlChange: (String) -> Unit, choices: List<LocalEvidenceChoice>,
+    editable: Boolean, canRemove: Boolean, onAddLink: (java.net.URI?) -> Unit,
+    onAddFile: () -> Unit, onRemove: (LocalEvidenceChoice) -> Unit,
+) {
+    val colors = LocalHadithlyColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Surface(color = colors.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.padding(16.dp)) {
+                Text(reference, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                Text(SupportedLanguages.all.firstOrNull { it.first == language }?.second ?: language,
+                    style = MaterialTheme.typography.labelLarge, color = colors.textSecondary, modifier = Modifier.padding(start = 12.dp).testTag("submission.language"))
+            }
+        }
+        OutlinedTextField(
+            value = content, onValueChange = onContentChange,
+            label = { Text(nativeText("Proposed translation")) },
+            minLines = 5, maxLines = 10,
+            modifier = Modifier.fillMaxWidth().testTag("submission.editor"),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(nativeText("Evidence"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(nativeText("Add one to three source links or files. Evidence stays private while checked."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(value = urlInput, onValueChange = onUrlChange, label = { Text(nativeText("HTTPS source link")) },
+                leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) }, singleLine = true,
+                modifier = Modifier.weight(1f).testTag("submission.evidence.url"))
+            TextButton(onClick = {
+                onAddLink(EvidenceClientPolicy.httpsURL(urlInput)?.takeIf { choices.size < 3 })
+            }, enabled = editable && choices.size < 3, modifier = Modifier.testTag("submission.evidence.addLink")) { Text(nativeText("Add link")) }
+        }
+        OutlinedButton(onClick = onAddFile, enabled = editable && choices.size < 3, modifier = Modifier.fillMaxWidth().testTag("submission.evidence.file")) {
+            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(nativeText("Add image or PDF"), modifier = Modifier.padding(start = 8.dp))
+        }
+        choices.forEach { choice ->
+            Surface(color = colors.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+                    Icon(if (choice.kind == "url") Icons.Default.Link else Icons.Default.Description, contentDescription = null, tint = colors.interactive, modifier = Modifier.size(20.dp))
+                    Text(choice.label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    if (canRemove) {
+                        val removeLabel = nativeText("Remove %1$@", choice.label)
+                        TextButton(onClick = { onRemove(choice) }, modifier = Modifier.semantics { contentDescription = removeLabel }) { Text(nativeText("Remove")) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -354,10 +421,10 @@ fun TranslationSubmissionSheet(
 
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text(nativeText("Suggest a translation"), fontSize = 20.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+            Text(nativeText("Suggest a translation"), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
             TextButton(onClick = { uploadJob?.cancel(); onDone() }) { Text(nativeText("Done"), color = colors.interactive) }
         }
         when {
@@ -408,27 +475,21 @@ fun TranslationSubmissionSheet(
                 }, modifier = Modifier.testTag("submission.deleteDraft")) { Text(nativeText("Withdraw suggestion")) }
             }
             else -> {
-                Text(hadith.referenceDisplay, color = colors.textPrimary)
-                Text(nativeText("Add one to three source links or files. Evidence stays private while checked."), color = colors.textSecondary, fontSize = 12.sp)
-                OutlinedTextField(value = content, onValueChange = { content = it }, modifier = Modifier.fillMaxWidth().height(170.dp).testTag("submission.editor"))
-                Row {
-                    OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text(nativeText("HTTPS source link")) }, modifier = Modifier.weight(1f).testTag("submission.evidence.url"))
-                    TextButton(onClick = {
-                        val url = EvidenceClientPolicy.httpsURL(urlInput)
-                        if (url == null || choices.size >= 3) error = "Enter an HTTPS source link without credentials."
-                        else { choices.add(LocalEvidenceChoice(UUID.randomUUID().toString(), "url", url.host ?: url.toString(), url = url.toString())); urlInput = ""; error = null }
-                    }, enabled = localLoaded && draft == null && choices.size < 3) { Text(nativeText("Add link")) }
-                }
-                TextButton(onClick = { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) }, enabled = localLoaded && draft == null && choices.size < 3, modifier = Modifier.testTag("submission.evidence.file")) { Text(nativeText("Add image or PDF")) }
-                choices.forEach { choice ->
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(choice.label, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                        if (draft == null) {
-                            val removeLabel = nativeText("Remove %1$@", choice.label)
-                            TextButton(onClick = { choice.filePath?.let { File(it).delete() }; choices.remove(choice) }, modifier = Modifier.semantics { contentDescription = removeLabel }) { Text(nativeText("Remove")) }
+                TranslationSubmissionFields(
+                    reference = hadith.referenceDisplay, language = readerState.language,
+                    content = content, onContentChange = { content = it },
+                    urlInput = urlInput, onUrlChange = { urlInput = it }, choices = choices,
+                    editable = localLoaded && draft == null, canRemove = draft == null,
+                    onAddLink = { value ->
+                        if (value == null) error = "Enter an HTTPS source link without credentials."
+                        else {
+                            choices.add(LocalEvidenceChoice(UUID.randomUUID().toString(), "url", value.host ?: value.toString(), url = value.toString()))
+                            urlInput = ""; error = null
                         }
-                    }
-                }
+                    },
+                    onAddFile = { picker.launch(arrayOf("image/jpeg", "image/png", "image/webp", "application/pdf")) },
+                    onRemove = { choice -> choice.filePath?.let { File(it).delete() }; choices.remove(choice) },
+                )
                 draft?.items?.forEach { item ->
                     Row(modifier = Modifier.fillMaxWidth()) {
                         EvidenceItemStatusLine(item.displayName ?: item.url, item.state, Modifier.weight(1f))

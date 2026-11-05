@@ -1,6 +1,61 @@
 import XCTest
 
 final class EvidenceProcessingUITests: XCTestCase {
+    func testEditableEvidenceFormAndSubmissionStates() {
+        for result in ["success", "failure"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-EvidenceSubmissionFixture"]
+            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "EVIDENCE_FIXTURE_RESULT": result]
+            app.launch()
+            let editor = app.textViews["submission.editor"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            editor.tap()
+            editor.typeText("A proposed translation.")
+            let url = app.textFields["submission.evidence.url"]
+            if !url.isHittable { app.swipeUp() }
+            XCTAssertTrue(url.waitForExistence(timeout: 5))
+            url.tap()
+            url.typeText("http://example.org")
+            app.buttons["Add link"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["submission.error"].waitForExistence(timeout: 5))
+            url.tap()
+            let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: "http://example.org".count)
+            url.typeText(clear + "https://example.org/source")
+            app.buttons["Add link"].tap()
+            XCTAssertTrue(app.staticTexts["example.org"].waitForExistence(timeout: 5))
+            let submit = app.buttons["submission.submit"]
+            if !submit.isHittable { app.swipeUp() }
+            XCTAssertTrue(submit.isEnabled)
+            submit.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["submission.uploadProgress"].waitForExistence(timeout: 3))
+            let expected = result == "success" ? "submission.confirmation" : "submission.error"
+            XCTAssertTrue(app.descendants(matching: .any)[expected].waitForExistence(timeout: 8))
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = "Evidence form " + result
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            app.terminate()
+        }
+    }
+
+    func testEditableEvidenceFormAtAccessibilityTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-EvidenceSubmissionFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "EVIDENCE_LARGE_TEXT": "1"]
+        app.launch()
+        let editor = app.textViews["submission.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        editor.typeText("Large text.")
+        let url = app.textFields["submission.evidence.url"]
+        for _ in 0..<4 where !url.isHittable { app.swipeUp() }
+        XCTAssertTrue(url.isHittable)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Evidence form accessibility text"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testE4ContributorAppealAndOperatorAbsence() {
         let app = XCUIApplication()
         app.launchArguments = ["-E2ProcessingFixture"]

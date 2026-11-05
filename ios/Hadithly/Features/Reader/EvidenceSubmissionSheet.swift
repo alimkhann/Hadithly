@@ -243,6 +243,32 @@ struct EvidenceProcessingFixture: View {
         }
     }
 }
+
+struct EvidenceSubmissionFixture: View {
+    @Environment(AppEnvironment.self) private var environment
+    @State private var model: ReaderModel?
+
+    private let hadith = ReaderHadith(
+        _id: "fixture", provider: "fixture", canonicalId: "fixture:1", providerHadithId: "1",
+        collectionSlug: "fixture", volumeId: nil, chapterId: nil, arabicText: "", englishText: nil,
+        narrator: nil, referenceDisplay: "Bukhari 1", collectionName: "Bukhari", chapterName: nil,
+        authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: nil, claimScope: "unknown", sourceLabel: "Fixture", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture")
+    )
+
+    var body: some View {
+        Group {
+            if let model {
+                TranslationSubmissionSheet(model: model, hadith: hadith, existingTranslation: nil, initialContent: "")
+            } else {
+                ProgressView()
+            }
+        }
+        .dynamicTypeSize(ProcessInfo.processInfo.environment["EVIDENCE_LARGE_TEXT"] == "1" ? .accessibility5 : .large)
+        .task {
+            model = ReaderModel(convex: environment.convex, collectionSlug: "fixture", collectionName: "Bukhari", language: "en", isSignedIn: { true })
+        }
+    }
+}
 #endif
 
 private struct EvidenceDraftView: Decodable {
@@ -357,6 +383,14 @@ struct TranslationSubmissionSheet: View {
     @State private var activeUpload: Task<Void, Never>?
     @State private var localReady = false
 
+    private var isSubmissionFixture: Bool {
+#if DEBUG
+        AutomationContext.allows("-EvidenceSubmissionFixture")
+#else
+        false
+#endif
+    }
+
     init(model: ReaderModel, hadith: ReaderHadith, existingTranslation: ReaderTranslation?, initialContent: String) {
         self.model = model
         self.hadith = hadith
@@ -368,7 +402,7 @@ struct TranslationSubmissionSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if !model.canContribute || Clerk.shared.user == nil {
+                if !isSubmissionFixture && (!model.canContribute || Clerk.shared.user == nil) {
                     Text("Sign in from Settings to suggest a translation with evidence.")
                         .foregroundStyle(palette.textSecondary)
                         .padding(28)
@@ -399,6 +433,10 @@ struct TranslationSubmissionSheet: View {
             }
             .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.jpeg, .png, .webP, .pdf], allowsMultipleSelection: true, onCompletion: receiveFiles)
             .task(id: ownerLanguageKey) {
+                if isSubmissionFixture {
+                    localReady = true
+                    return
+                }
                 activeUpload?.cancel()
                 activeUpload = nil
                 isSubmitting = false
@@ -425,6 +463,7 @@ struct TranslationSubmissionSheet: View {
             .onChange(of: ownerLanguageKey) { _, _ in activeUpload?.cancel() }
             .onDisappear { activeUpload?.cancel() }
             .task(id: draft?.submissionId) {
+                guard !isSubmissionFixture else { return }
                 guard let submissionId = draft?.submissionId else { return }
                 await observeProcessing(submissionId, owner: ownerLanguageKey)
             }
@@ -433,62 +472,94 @@ struct TranslationSubmissionSheet: View {
     }
 
     private var form: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(hadith.referenceDisplay).font(.headline)
-            Text("Add one to three public source links or files. Evidence stays private while checked.")
-                .font(.caption).foregroundStyle(palette.textSecondary)
-            TextEditor(text: $content)
-                .frame(minHeight: 170)
-                .padding(8)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .disabled(!localReady)
-                .accessibilityLabel("Proposed translation")
-                .accessibilityIdentifier("submission.editor")
-
-            HStack {
-                TextField("https://source.example/page", text: $urlText)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    .frame(minHeight: 44)
-                    .disabled(!localReady)
-                    .accessibilityIdentifier("submission.evidence.url")
-                Button("Add link") { addURL() }
-                    .frame(minHeight: 44)
-                    .disabled(!localReady || evidence.count >= 3)
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 12) {
+                Image(systemName: "text.book.closed")
+                    .font(.title3)
+                    .foregroundStyle(palette.interactive)
+                    .frame(width: 44, height: 44)
+                    .background(palette.interactiveSoft, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(hadith.referenceDisplay).font(.headline)
+                    Text(SupportedLanguages.all.first(where: { $0.code == model.language })?.name ?? model.language)
+                        .font(.subheadline).foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 0)
             }
-            Button("Add image or PDF") { isPickingFile = true }
-                .frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Proposed translation").font(.headline)
+                TextEditor(text: $content)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 170)
+                    .padding(8)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .disabled(!localReady)
+                    .accessibilityLabel("Proposed translation")
+                    .accessibilityIdentifier("submission.editor")
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Evidence").font(.headline)
+                Text("Add one to three public source links or files. Evidence stays private while checked.")
+                    .font(.subheadline).foregroundStyle(palette.textSecondary)
+
+                HStack(spacing: 10) {
+                    Image(systemName: "link").foregroundStyle(palette.textSecondary)
+                    TextField("https://source.example/page", text: $urlText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .frame(minHeight: 44)
+                        .disabled(!localReady)
+                        .accessibilityIdentifier("submission.evidence.url")
+                    Button("Add link") { addURL() }
+                        .fontWeight(.semibold)
+                        .frame(minHeight: 44)
+                        .disabled(!localReady || evidence.count >= 3)
+                }
+                .padding(.horizontal, 12)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
+
+                Button { isPickingFile = true } label: {
+                    Label("Add image or PDF", systemImage: "paperclip")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
                 .disabled(!localReady || evidence.count >= 3 || draft != nil)
                 .accessibilityIdentifier("submission.evidence.file")
 
-            ForEach(evidence) { item in
-                HStack {
-                    Image(systemName: item.kind == "url" ? "link" : "doc")
-                    Text(item.label).lineLimit(2)
-                    Spacer()
-                    if draft == nil {
-                        Button("Remove") { remove(item) }
-                            .frame(minWidth: 44, minHeight: 44)
-                            .accessibilityLabel(Text(verbatim: AppLocalization.format("Remove %1$@", locale: locale, item.label)))
+                ForEach(evidence) { item in
+                    HStack(spacing: 12) {
+                        Image(systemName: item.kind == "url" ? "link" : "doc")
+                            .foregroundStyle(palette.interactive)
+                            .frame(width: 36, height: 36)
+                            .background(palette.interactiveSoft, in: RoundedRectangle(cornerRadius: 9))
+                        Text(item.label).font(.subheadline).lineLimit(2)
+                        Spacer(minLength: 0)
+                        if draft == nil {
+                            Button("Remove") { remove(item) }
+                                .frame(minHeight: 44)
+                                .accessibilityLabel(Text(verbatim: AppLocalization.format("Remove %1$@", locale: locale, item.label)))
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .font(.subheadline)
-                .padding(12)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            if let draft {
-                ForEach(draft.items) { item in
-                    HStack {
-                        EvidenceItemStatusLine(name: item.displayName ?? item.url, state: item.state)
-                            .font(.caption).foregroundStyle(palette.textSecondary)
-                        if item.kind == "file" && item.state != "quarantined_unscanned" && evidence.first(where: { $0.id == item.clientItemKey })?.fileURL.map({ !FileManager.default.fileExists(atPath: $0.path) }) != false {
-                            Button("Select again") {
-                                replacingItemKey = item.clientItemKey
-                                isPickingFile = true
+                if let draft {
+                    ForEach(draft.items) { item in
+                        HStack {
+                            EvidenceItemStatusLine(name: item.displayName ?? item.url, state: item.state)
+                                .font(.caption).foregroundStyle(palette.textSecondary)
+                            if item.kind == "file" && item.state != "quarantined_unscanned" && evidence.first(where: { $0.id == item.clientItemKey })?.fileURL.map({ !FileManager.default.fileExists(atPath: $0.path) }) != false {
+                                Button("Select again") {
+                                    replacingItemKey = item.clientItemKey
+                                    isPickingFile = true
+                                }
+                                .frame(minHeight: 44)
                             }
-                            .frame(minHeight: 44)
                         }
                     }
                 }
@@ -505,21 +576,28 @@ struct TranslationSubmissionSheet: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("submission.cancelUpload")
             }
-            if draft != nil && !isSubmitting {
-                Button("Delete draft") { Task { await deleteDraft() } }
-                    .frame(minHeight: 44)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("submission.deleteDraft")
+            VStack(alignment: .leading, spacing: 12) {
+                Button(LocalizedStringKey(draft == nil ? "Submit with evidence" : "Retry evidence upload")) {
+                    activeUpload = Task { await submit() }
+                }
+                .fontWeight(.semibold)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(palette.interactive, in: RoundedRectangle(cornerRadius: 12))
+                .foregroundStyle(palette.onInteractive)
+                .disabled(!localReady || isSubmitting || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft == nil && evidence.isEmpty))
+                .opacity(!localReady || isSubmitting || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft == nil && evidence.isEmpty) ? 0.45 : 1)
+                .accessibilityIdentifier("submission.submit")
+                Text("e3.consent").font(.caption).foregroundStyle(palette.textSecondary)
+                if draft != nil && !isSubmitting {
+                    Button("Delete draft") { Task { await deleteDraft() } }
+                        .frame(minHeight: 44)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("submission.deleteDraft")
+                }
             }
-            Button(LocalizedStringKey(draft == nil ? "Submit with evidence" : "Retry evidence upload")) {
-                activeUpload = Task { await submit() }
-            }
-            .frame(minHeight: 44)
-            .disabled(!localReady || isSubmitting || content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (draft == nil && evidence.isEmpty))
-            .accessibilityIdentifier("submission.submit")
-            Text("e3.consent").font(.caption).foregroundStyle(palette.textSecondary)
         }
         .foregroundStyle(palette.textPrimary)
+        .tint(palette.interactive)
         .padding(20)
     }
 
@@ -634,6 +712,7 @@ struct TranslationSubmissionSheet: View {
     }
 
     private func persistLocal() {
+        guard !isSubmissionFixture else { return }
         guard model.canContribute, Clerk.shared.user != nil, localReady else { return }
         if draft == nil && content.isEmpty && evidence.isEmpty && urlText.isEmpty {
             UserDefaults.standard.removeObject(forKey: localKey)
@@ -715,6 +794,22 @@ struct TranslationSubmissionSheet: View {
     }
 
     private func submit() async {
+#if DEBUG
+        if isSubmissionFixture {
+            isSubmitting = true
+            progress = 0.42
+            errorMessage = nil
+            do { try await Task.sleep(for: .seconds(2)) }
+            catch { isSubmitting = false; return }
+            isSubmitting = false
+            if ProcessInfo.processInfo.environment["EVIDENCE_FIXTURE_RESULT"] == "failure" {
+                errorMessage = "Evidence could not be retried right now."
+            } else {
+                draft = EvidenceDraftView(submissionId: "fixture", status: "awaiting_processing", proposedContent: content, items: [], citations: nil, appeal: nil)
+            }
+            return
+        }
+#endif
         let submissionOwner = ownerLanguageKey
         isSubmitting = true
         errorMessage = nil
@@ -796,6 +891,15 @@ struct TranslationSubmissionSheet: View {
     }
 
     private func deleteDraft() async {
+#if DEBUG
+        if isSubmissionFixture {
+            draft = nil
+            evidence = []
+            content = ""
+            urlText = ""
+            return
+        }
+#endif
         let deletingOwner = ownerLanguageKey
         guard let draft else {
             discardLocalDraft()

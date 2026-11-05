@@ -60,6 +60,10 @@ struct RootView: View {
 #if DEBUG
             EvidenceProcessingFixture()
 #endif
+        } else if AutomationContext.allows("-EvidenceSubmissionFixture") {
+#if DEBUG
+            EvidenceSubmissionFixture()
+#endif
         } else if isR3PagingFixture {
 #if DEBUG
             ReaderPagingTestFixtureView()

@@ -4,6 +4,17 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Suggest a translation UI checkpoint, November 6
+
+The iOS and Android suggestion forms now group the hadith, language, proposed
+text, evidence, and submit action. [Verification](SUGGEST_TRANSLATION_UI_VERIFICATION.md)
+records the paired fixture checks and screenshot. The actual Android guest
+sheet passed. The real iOS guest entry remains open because the reader context
+menu clipped the suggestion action in the simulator. Android software-keyboard
+visibility, live submission and draft restoration, spoken accessibility,
+physical devices, and native-language review also remain open. No backend or
+rights rules changed.
+
 ## Active checkpoint, November 5
 
 The owner considers all five reader polish sessions complete and deferred
