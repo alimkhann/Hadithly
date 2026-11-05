@@ -11,6 +11,28 @@ final class ReaderR5UITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testCollectionZoomReaderIgnoresDismissalDrag() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboarding.completed", "YES", "-reader.automaticTranslation", "NO", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 20))
+        library.tap()
+        let collection = app.buttons["library.collection.bukhari"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 20))
+        collection.tap()
+
+        let opening = app.staticTexts["reader.opening.collection"]
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(opening.waitForExistence(timeout: 15) || arabic.exists)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.09))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.90))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertFalse(collection.waitForExistence(timeout: 3), "The collection zoom reader closed after a downward drag")
+    }
+
     func testCollectionOpeningTiming() {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-AppleInterfaceStyle", "Dark"]
