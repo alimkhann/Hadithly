@@ -3,7 +3,6 @@ package com.hadithly.app.core.theme
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.ParcelFileDescriptor
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
@@ -124,21 +123,19 @@ class NativePolishTest {
         capture("light-settings", bitmap)
     }
 
-    @Test fun loadingAndAIStatesRenderAcrossThemes() {
+    @Test fun loadingSkeletonRendersAcrossThemes() {
         compose.setContent {
             var theme by remember { mutableStateOf(ReaderTheme.LIGHT) }
             HadithlyTheme(theme) {
                 Surface(Modifier.fillMaxSize(), color = LocalHadithlyColors.current.background) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         TextButton(onClick = { theme = if (theme == ReaderTheme.LIGHT) ReaderTheme.DARK else ReaderTheme.PAPER }, modifier = Modifier.testTag("next-theme")) { Text("Next theme") }
-                        TranslationThinkingView()
                         ContentSkeleton(SkeletonKind.Daily, label = "Daily content loading")
                     }
                 }
             }
         }
         for (theme in listOf("light", "dark", "paper")) {
-            compose.onNodeWithTag("reader.translationLoading").assertIsDisplayed()
             compose.onNodeWithContentDescription("Daily content loading").assertIsDisplayed()
             capture("loading-$theme", compose.onRoot().captureToImage().asAndroidBitmap())
             compose.onNodeWithTag("next-theme").performClick()
@@ -206,58 +203,6 @@ class NativePolishTest {
         capture("collection-title-large-rtl", compose.onRoot().captureToImage().asAndroidBitmap())
     }
 
-    @Test fun activeAIIndicatorMovesAndRevealsTheFullResult() = checkMotion(reduced = false)
-    @Test fun disabledAnimationsKeepAIIndicatorStaticAndReadable() = checkMotion(reduced = true)
-
-    private fun checkMotion(reduced: Boolean) {
-        val resolver = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
-        val original = Settings.Global.getString(resolver, Settings.Global.ANIMATOR_DURATION_SCALE)
-        shell("settings put global animator_duration_scale ${if (reduced) 0 else 1}")
-        try {
-            assertEquals(if (reduced) 0f else 1f, Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE), 0f)
-            compose.runOnIdle { assertEquals("Platform animation state", !reduced, android.animation.ValueAnimator.areAnimatorsEnabled()) }
-            compose.mainClock.autoAdvance = false
-            compose.setContent {
-                var ready by remember { mutableStateOf(false) }
-                HadithlyTheme(ReaderTheme.LIGHT) {
-                    Surface(Modifier.fillMaxSize(), color = LocalHadithlyColors.current.background) {
-                        Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
-                            if (!ready) TranslationThinkingView()
-                            else TranslationReveal(TranslationPresentationPhase.Available) { Text("Complete prepared translation", Modifier.testTag("result")) }
-                            TextButton(onClick = { ready = true }, modifier = Modifier.testTag("finish")) { Text("Finish") }
-                        }
-                    }
-                }
-            }
-            compose.mainClock.advanceTimeBy(500)
-            compose.waitForIdle()
-            compose.onNodeWithTag("reader.translationLoading").assertIsDisplayed()
-            val beforeImage = captureWaitingIndicator()
-            capture("motion-before-$reduced", beforeImage)
-            val before = pixels(beforeImage)
-            compose.mainClock.advanceTimeBy(350)
-            compose.waitForIdle()
-            val afterImage = captureWaitingIndicator()
-            capture("motion-after-$reduced", afterImage)
-            val after = pixels(afterImage)
-            if (reduced) assertTrue("Reduced motion must be static", before.contentEquals(after))
-            else assertFalse("The active request should animate", before.contentEquals(after))
-            compose.onNodeWithTag("reader.translationLoading").assertIsDisplayed()
-            compose.onNodeWithTag("finish").performClick()
-            compose.mainClock.advanceTimeBy(600)
-            compose.onNodeWithTag("result").assertIsDisplayed()
-            compose.onNodeWithTag("reader.translationLoading").assertDoesNotExist()
-        } finally {
-            shell(if (original == null) "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $original")
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun captureWaitingIndicator(): Bitmap {
-        return compose.onNodeWithTag("reader.translationLoading").captureToImage().asAndroidBitmap()
-    }
-
-    private fun pixels(bitmap: Bitmap) = IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
     private fun shell(command: String) {
         ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)).use { it.readBytes() }
     }

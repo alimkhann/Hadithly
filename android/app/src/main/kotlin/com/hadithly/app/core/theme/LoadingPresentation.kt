@@ -8,9 +8,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -32,14 +29,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hadithly.app.core.preferences.nativeText
-import kotlin.math.sin
 
 object InterfaceMotion {
     const val QUICK = 150
     const val STEP = 250
     const val REVEAL = 400
     const val SHIMMER = 2000
-    const val THINKING_PULSE = 1500
     const val TRAVEL_DP = 8
 }
 
@@ -128,18 +123,6 @@ private fun SkeletonLines(widths: List<Float>, height: Dp, gap: Dp, progress: Fl
                 if (progress != null) highlight(progress, colors.interactive.copy(alpha = .12f))
             })
         }
-    }
-}
-
-@Composable
-fun TranslationThinkingView(modifier: Modifier = Modifier) {
-    val colors = LocalHadithlyColors.current
-    val label = nativeText("Preparing translation…")
-    val progress = shimmerProgress(animated = true, duration = InterfaceMotion.THINKING_PULSE)
-    val opacity = progress?.let { 0.6f + 0.4f * sin(it * Math.PI).toFloat() } ?: 1f
-    Row(modifier.testTag("reader.translationLoading").clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = colors.textSecondary.copy(alpha = opacity), modifier = Modifier.size(18.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
     }
 }
 

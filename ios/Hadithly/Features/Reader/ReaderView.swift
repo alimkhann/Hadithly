@@ -1557,7 +1557,8 @@ struct ReaderPageView: View {
             preferences: preferences,
             palette: palette,
             onRetry: { model.retryTranslation(for: hadith) },
-            onShowPaywall: onShowPaywall
+            onShowPaywall: onShowPaywall,
+            isActivePage: isActive
         )
         .id(hadith.internalId)
         .background(GeometryReader { geometry in
@@ -2157,6 +2158,7 @@ private struct HadithBlock: View {
     let palette: ReaderPalette
     let onRetry: () -> Void
     let onShowPaywall: () -> Void
+    var isActivePage = true
 
     @State private var isEditingNote = false
     @State private var isSharing = false
@@ -2534,35 +2536,73 @@ private struct HadithBlock: View {
 
     @ViewBuilder
     private var translationSection: some View {
-        if language == "en" {
-            if let stored = activeTranslation {
-                translationText(stored.translation, storedTranslation: stored)
-            } else if let english = hadith.englishText, !english.isEmpty {
-                translationText(english)
-            } else {
-                aiTranslationSection
-            }
+        if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
+            translationText(english)
         } else {
-            aiTranslationSection
+            let now = Date()
+            let deadline = translationRetryAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+            let updates = [now] + (deadline.map { $0 > now ? [$0] : [] } ?? [])
+            let ready = activeTranslation != nil
+            VStack(alignment: .leading, spacing: 0) {
+                if let translation = activeTranslation {
+                    VStack(alignment: .leading, spacing: 8) {
+                        translationText(translation.translation, storedTranslation: translation)
+                        if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
+                    }
+                    .padding(.top, 10)
+                } else {
+                    TimelineView(.explicit(updates)) { context in
+                        translationStatus(at: context.date)
+                    }
+                    .padding(.leading, 14)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) {
+                TranslationMarginMark(
+                    ready: ready,
+                    moving: isActivePage && isPreparingTranslation,
+                    tint: palette.textSecondary
+                )
+            }
+            .environment(\.layoutDirection, LocaleFallback.isRTL(ready ? preferences.translationLocale : preferences.uiLocale) ? .rightToLeft : .leftToRight)
+            .onChange(of: translationAnnouncement(at: now)) { previous, status in
+                guard isActivePage, !ready || previous != nil, let status, UIAccessibility.isVoiceOverRunning else { return }
+                var announcement = AttributedString(status)
+                announcement.accessibilitySpeechAnnouncementPriority = .low
+                AccessibilityNotification.Announcement(announcement).post()
+            }
         }
     }
 
-    @ViewBuilder
-    private var aiTranslationSection: some View {
-        TranslationReveal(phase: translationState?.presentationPhase ?? .idle) {
-            if case .loaded(let translation) = translationState {
-                translationText(translation.translation, storedTranslation: translation)
-                if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
-            } else {
-                let now = Date()
-                let deadline = translationRetryAt.map { Date(timeIntervalSince1970: $0 / 1000) }
-                let updates = [now] + (deadline.map { $0 > now ? [$0] : [] } ?? [])
-                TimelineView(.explicit(updates)) { context in
-                    translationStatus(at: context.date)
-                }
-                .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.uiLocale) ? .rightToLeft : .leftToRight)
-            }
+    private func translationAnnouncement(at now: Date) -> String? {
+        switch translationState {
+        case .loaded:
+            return AppLocalization.string("Translation ready", locale: locale)
+        case .failed(.requiresSignIn):
+            return AppLocalization.string("Sign in from Settings to translate this hadith.", locale: locale)
+        case .none:
+            return nil
+        default:
+            return AppLocalization.string(translationStatusTitle(at: now), locale: locale)
         }
+    }
+
+    private func translationStatusTitle(at now: Date) -> String {
+        switch translationState {
+        case .loading: "Preparing translation…"
+        case .failed(.quotaExceeded): "Translation allowance used"
+        case .failed(.failed(let message)):
+            (translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 }
+                ?? (message.contains("AI_RATE_LIMITED") || message.contains("AI_GENERATION_BUSY")))
+                ? "Translation temporarily unavailable" : "Translation couldn’t finish"
+        default: "No translation yet"
+        }
+    }
+
+    private var isPreparingTranslation: Bool {
+        if case .loading = translationState { return true }
+        return false
     }
 
     private var translationAllowance: TranslationAllowance? { model.translationAllowances[hadith.internalId] }
@@ -2577,36 +2617,17 @@ private struct HadithBlock: View {
 
     private func translationStatus(at now: Date) -> some View {
         let waiting = translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 } ?? false
-        let status: (symbol: String, color: Color) = switch translationState {
-        case .none: ("text.bubble", palette.textSecondary)
-        case .loading: ("", palette.textSecondary)
-        case .failed(.quotaExceeded): ("hourglass", Theme.bookmark)
-        case .failed(.requiresSignIn): ("person.crop.circle", palette.textSecondary)
-        case .failed: (waiting ? "clock" : "exclamationmark.circle", waiting ? Theme.bookmark : Theme.destructive)
-        case .loaded: ("", palette.textSecondary)
-        }
-        return VStack(spacing: 8) {
-            if !status.symbol.isEmpty {
-                Image(systemName: status.symbol).font(.title3).foregroundStyle(status.color)
-                    .accessibilityHidden(true)
-            }
-            switch translationState {
-            case .none:
-                Text("No translation yet").font(.subheadline.weight(.medium))
-            case .loading:
-                TranslationThinkingView()
-            case .failed(.requiresSignIn):
-                Text("No translation yet").font(.subheadline.weight(.medium))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(LocalizedStringKey(translationStatusTitle(at: now)))
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier(isPreparingTranslation ? "reader.translationLoading" : "reader.translationTitle")
+            if case .failed(.requiresSignIn) = translationState {
                 Text("Sign in from Settings to translate this hadith.")
                     .font(.footnote).foregroundStyle(palette.textSecondary)
-            case .failed(.quotaExceeded):
-                Text("Translation allowance used").font(.subheadline.weight(.medium))
+            }
+            if case .failed(.quotaExceeded) = translationState {
                 Text("Existing translations are still available.")
                     .font(.footnote).foregroundStyle(palette.textSecondary)
-            case .failed:
-                Text(LocalizedStringKey(waiting ? "Translation temporarily unavailable" : "Translation couldn’t finish"))
-                    .font(.subheadline.weight(.medium))
-            case .loaded: EmptyView()
             }
 
             if let allowance = translationAllowance {
@@ -2637,9 +2658,9 @@ private struct HadithBlock: View {
             }
         }
         .foregroundStyle(palette.textPrimary)
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.translationStatus")
     }
@@ -2681,6 +2702,39 @@ private struct HadithBlock: View {
             return activeTranslation?.translation ?? hadith.englishText
         }
         return activeTranslation?.translation
+    }
+}
+
+private struct TranslationMarginMark: View {
+    let ready: Bool
+    let moving: Bool
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        Capsule()
+            .fill(tint.opacity(0.45))
+            .frame(width: ready ? 36 : 2, height: ready ? 1 : 26)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: ready)
+            .overlay(alignment: .top) {
+                if moving && (reduceMotion || scenePhase != .active) {
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: 2, height: 9)
+                        .offset(y: 8.5)
+                } else if moving {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+                        let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3)
+                        Capsule()
+                            .fill(tint)
+                            .frame(width: 2, height: 9)
+                            .offset(y: 8.5 * (1 - cos(phase * 2 * .pi / 3)))
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 }
 
@@ -3415,7 +3469,7 @@ struct ReaderR6ATestFixtureView: View {
         seeded.seedNotesForUITest(notedIds: ["fixture-59"])
         }
         switch environment["Q1_STATE"] {
-        case "loading":
+        case "loading", "feedback":
             seeded.seedQ1TranslationForUITest(id: "sunnah_now:bukhari:57", state: .loading, allowance: nil)
         case "quota-unknown":
             seeded.seedQ1TranslationForUITest(id: "sunnah_now:bukhari:57", state: .failed(.quotaExceeded), allowance: nil)
@@ -3760,6 +3814,28 @@ struct ReaderR6ATestFixtureView: View {
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("reader.test.reanchor")
             }
+        }
+        .task {
+            let environment = ProcessInfo.processInfo.environment
+            guard environment["Q1_STATE"] == "feedback" else { return }
+            let id = "sunnah_now:bukhari:57"
+            let duration: Duration = .seconds(4)
+            do {
+                try await Task.sleep(for: duration)
+                model.seedQ1TranslationForUITest(id: id, state: .loaded(ReaderTranslation(
+                    translationId: "fixture-feedback", translation: "Actions are judged by intentions, and each person will have what they intended.",
+                    confidence: nil, riskFlags: [], glossaryNotes: [], source: "official", sourceLabel: "Fixture",
+                    aiModel: nil, groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: true
+                )), allowance: nil)
+                try await Task.sleep(for: duration)
+                model.seedQ1TranslationForUITest(id: id, state: .failed(.failed("Fixture failure")), allowance: nil)
+                try await Task.sleep(for: duration)
+                let retryAt = Int(Date().timeIntervalSince1970 * 1000 + 60_000)
+                model.seedQ1TranslationForUITest(id: id, state: .failed(.failed("AI_RATE_LIMITED retryAt: \(retryAt)")), allowance: nil)
+                try await Task.sleep(for: duration)
+                model.seedQ1TranslationForUITest(id: id, state: .failed(.quotaExceeded),
+                    allowance: TranslationAllowance(limit: 5, remaining: 0, retryAt: Double(retryAt) + 86_400_000))
+            } catch { return }
         }
         .sheet(isPresented: $showQuotaPaywallFixture) { QuotaPaywallView {} }
         .transformEnvironment(\.locale) { locale in

@@ -3,6 +3,22 @@ package com.hadithly.app.features.reader
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.provider.Settings
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.test.platform.app.InstrumentationRegistry
+import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.data.TranslationAllowance
+import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import org.junit.Assert.assertFalse
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -120,6 +136,103 @@ class ReaderR6AQuietTest {
                 onReport = {},
                 onShowPaywall = {},
             )
+        }
+    }
+
+    @Test fun translationFeedbackRecording() = checkTranslationFeedback(reducedMotion = false)
+    @Test fun translationFeedbackWithAnimationsDisabled() = checkTranslationFeedback(reducedMotion = true)
+
+    private fun checkTranslationFeedback(reducedMotion: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val resolver = instrumentation.targetContext.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val originalScale = Settings.Global.getString(resolver, setting)
+        fun shell(command: String) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+                it.readBytes()
+            }
+        }
+        shell("settings put global $setting ${if (reducedMotion) 0 else 1}")
+        try {
+            val state = mutableStateOf<TranslationUiState>(TranslationUiState.Loading)
+            val allowance = mutableStateOf<TranslationAllowance?>(null)
+            val originalText = "إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ"
+            val complete = "Actions are judged by intentions, and each person will have what they intended."
+            val row = hadith().copy(arabicText = originalText, narrator = null)
+            val preferences = ReaderPreferences(arabicVisible = true, translationVisible = true, translationLocale = "ru", readerTheme = ReaderTheme.PAPER)
+            var retries = 0
+            var plans = 0
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                HadithlyTheme(ReaderTheme.PAPER) {
+                    Surface(Modifier.fillMaxSize(), color = LocalHadithlyColors.current.background) {
+                        Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 48.dp)) {
+                            HadithBlock(
+                                hadith = row, translationState = state.value, allowance = allowance.value,
+                                language = "ru", arabicFontSize = 26f, preferences = preferences, deps = FakeDeps(),
+                                onTap = {}, onRetry = { retries++ }, onShowSource = {}, onEditNote = {},
+                                onSuggest = {}, onReport = {}, onShowPaywall = { plans++ },
+                            )
+                        }
+                    }
+                }
+            }
+            val heading = compose.onNodeWithTag("reader.translationAnnouncement", useUnmergedTree = true)
+            val retry = compose.onNodeWithTag("reader.retryTranslation", useUnmergedTree = true)
+            fun assertStatus(title: String) {
+                compose.onNodeWithText(originalText, useUnmergedTree = true).assertIsDisplayed()
+                compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
+                heading.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            }
+            fun holdForRecording() { if (!reducedMotion) Thread.sleep(3_000) }
+
+            compose.mainClock.advanceTimeBy(300)
+            assertStatus("Preparing translation…")
+            val before = heading.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(550)
+            val after = heading.captureToImage().asAndroidBitmap()
+            if (reducedMotion) assertTrue("The waiting mark stays still", before.sameAs(after))
+            else {
+                assertFalse("The waiting mark moves", before.sameAs(after))
+                repeat(60) {
+                    compose.mainClock.advanceTimeBy(48)
+                    Thread.sleep(50)
+                }
+            }
+
+            compose.mainClock.autoAdvance = true
+            compose.runOnIdle { state.value = TranslationUiState.Loaded(ReaderTranslation("feedback", complete, source = "official", sourceLabel = "Fixture")) }
+            compose.onNodeWithText(complete, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText(originalText, useUnmergedTree = true).assertIsDisplayed()
+            heading.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation ready")))
+            heading.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            holdForRecording()
+
+            compose.runOnIdle { state.value = TranslationUiState.Failed(TranslationFailure.Failed("Fixture failure")) }
+            assertStatus("Translation couldn’t finish")
+            retry.assertIsEnabled().performClick()
+            compose.runOnIdle { assertEquals(1, retries) }
+            holdForRecording()
+
+            val retryAt = System.currentTimeMillis() + 60_000
+            compose.runOnIdle { state.value = TranslationUiState.Failed(TranslationFailure.Failed("AI_RATE_LIMITED retryAt: $retryAt")) }
+            assertStatus("Translation temporarily unavailable")
+            compose.onNodeWithTag("reader.translationRetryAt", useUnmergedTree = true).assertIsDisplayed()
+            retry.assertIsNotEnabled()
+            holdForRecording()
+
+            compose.runOnIdle {
+                allowance.value = TranslationAllowance(5.0, 0.0, retryAt.toDouble() + 86_400_000)
+                state.value = TranslationUiState.Failed(TranslationFailure.QuotaExceeded)
+            }
+            assertStatus("Translation allowance used")
+            compose.onNodeWithTag("reader.translationRetryAt", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("reader.quotaPaywall", useUnmergedTree = true).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(1, plans) }
+            holdForRecording()
+        } finally {
+            if (originalScale == null) shell("settings delete global $setting")
+            else shell("settings put global $setting $originalScale")
         }
     }
 

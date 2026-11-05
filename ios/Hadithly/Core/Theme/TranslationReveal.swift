@@ -1,27 +1,11 @@
 import SwiftUI
 
-enum TranslationPresentationPhase: Hashable { case idle, requesting, available, recoverableFailure }
-
 enum InterfaceMotion {
     static let quick: Double = 0.15
     static let reveal: Double = 0.4
     static let step: Double = 0.25
     static let shimmerPeriod: Double = 2
-    static let thinkingPulsePeriod: Double = 1.5
     static let travel: CGFloat = 8
-}
-
-struct TranslationReveal<Content: View>: View {
-    let phase: TranslationPresentationPhase
-    @ViewBuilder let content: () -> Content
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-    var body: some View {
-        content()
-            .id(phase)
-            .transition(reducedMotion ? .opacity : .opacity.combined(with: .offset(y: InterfaceMotion.travel)))
-            .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: phase)
-    }
 }
 
 struct QuietPressStyle: ButtonStyle {
@@ -137,31 +121,5 @@ struct ArticleLoadingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-    }
-}
-
-struct TranslationThinkingView: View {
-    @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if reducedMotion {
-                Image(systemName: "hourglass").accessibilityHidden(true)
-            } else {
-                ProgressView().controlSize(.small).tint(palette.textSecondary)
-            }
-            Text("Preparing translation…").font(.subheadline)
-        }
-        .foregroundStyle(palette.textSecondary)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Preparing translation…")
-        .accessibilityIdentifier("reader.translationLoading")
-    }
-}
-
-extension ReaderModel.TranslationState {
-    var presentationPhase: TranslationPresentationPhase {
-        switch self { case .loading: .requesting; case .loaded: .available; case .failed: .recoverableFailure }
     }
 }

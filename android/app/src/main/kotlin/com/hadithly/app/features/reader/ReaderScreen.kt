@@ -9,6 +9,10 @@ import com.hadithly.app.core.preferences.runtimeNoticeText
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -76,11 +80,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.HourglassEmpty
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -125,10 +124,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -192,6 +194,7 @@ import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.SwipeDirection
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -3044,75 +3047,140 @@ internal fun TranslationSection(
 ) {
     val colors = LocalHadithlyColors.current
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
-    if (stored != null) {
-        com.hadithly.app.core.theme.TranslationReveal(com.hadithly.app.core.theme.TranslationPresentationPhase.Available) {
-            TranslationText(text = stored.translation, fontSize = fontSize)
-        }
-        GlossaryNotes(stored.glossaryNotes)
-        return
-    }
-    if (language == "en" && !hadith.englishText.isNullOrEmpty()) {
+    if (stored == null && language == "en" && !hadith.englishText.isNullOrEmpty()) {
         TranslationText(text = hadith.englishText, fontSize = fontSize)
         return
     }
 
+    val loading = translationState == TranslationUiState.Loading
     val failure = (translationState as? TranslationUiState.Failed)?.failure
     val retryAt = if (failure == TranslationFailure.QuotaExceeded) allowance?.retryAt else failure?.retryAt
     var now by remember(retryAt) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(retryAt) {
         if (retryAt != null && retryAt > now) {
-            kotlinx.coroutines.delay((retryAt - System.currentTimeMillis()).toLong().coerceAtLeast(0))
+            delay((retryAt - System.currentTimeMillis()).toLong().coerceAtLeast(0))
             now = System.currentTimeMillis()
         }
     }
     val waiting = retryAt != null && retryAt > now
+    val temporary = waiting || retryAt == null && (failure as? TranslationFailure.Failed)?.message?.let {
+        it.contains("AI_RATE_LIMITED") || it.contains("AI_GENERATION_BUSY")
+    } == true
+    val uiLocale = LocalConfiguration.current.locales[0]
+    val title = when {
+        stored != null -> stringResource(R.string.translation_ready)
+        loading -> nativeText("Preparing translation…")
+        failure == TranslationFailure.QuotaExceeded -> nativeText("Translation allowance used")
+        temporary -> nativeText("Translation temporarily unavailable")
+        failure is TranslationFailure.Failed -> nativeText("Translation couldn’t finish")
+        else -> nativeText("No translation yet")
+    }
     val uiDirection = if (LocalConfiguration.current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
-    CompositionLocalProvider(LocalLayoutDirection provides uiDirection) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("reader.translationStatus"),
-            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (translationState != TranslationUiState.Loading) {
-                    val symbol = when (failure) {
-                        TranslationFailure.QuotaExceeded -> Icons.Default.HourglassEmpty
-                        TranslationFailure.RequiresSignIn -> Icons.Default.PersonOutline
-                        null -> Icons.Default.ChatBubbleOutline
-                        else -> if (waiting) Icons.Default.Schedule else Icons.Default.ErrorOutline
+    Column(
+        modifier = if (stored != null) Modifier else Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("reader.translationStatus"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TranslationStatusHeading(
+            title = title,
+            available = stored != null,
+            loading = loading,
+            direction = if (stored != null) LocalLayoutDirection.current else uiDirection,
+        )
+        if (stored != null) {
+            TranslationText(text = stored.translation, fontSize = fontSize)
+            GlossaryNotes(stored.glossaryNotes)
+        } else {
+            CompositionLocalProvider(LocalLayoutDirection provides uiDirection) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (failure) {
+                        TranslationFailure.RequiresSignIn ->
+                            Text(nativeText("Sign in from Settings to translate this hadith."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        TranslationFailure.QuotaExceeded ->
+                            Text(nativeText("Existing translations are still available."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                        else -> Unit
                     }
-                    val tint = when {
-                        failure == TranslationFailure.QuotaExceeded || waiting -> colors.bookmark
-                        failure != null && failure != TranslationFailure.RequiresSignIn -> colors.destructive
-                        else -> colors.textSecondary
+                    allowance?.let {
+                        val numbers = java.text.NumberFormat.getIntegerInstance(uiLocale)
+                        Text(
+                            nativeText("%1$@ of %2$@ translations left", numbers.format(it.remaining.toInt()), numbers.format(it.limit.toInt())),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("reader.translationAllowance"),
+                        )
                     }
-                    Icon(symbol, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-                }
-                when {
-                    translationState == TranslationUiState.Loading -> com.hadithly.app.core.theme.TranslationThinkingView()
-                    failure == TranslationFailure.RequiresSignIn -> {
-                        Text(nativeText("No translation yet"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                        Text(nativeText("Sign in from Settings to translate this hadith."), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    if (waiting) {
+                        val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, uiLocale).format(java.util.Date(retryAt.toLong()))
+                        Text(nativeText("Try again %@", date), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.testTag("reader.translationRetryAt"))
                     }
-                    failure == TranslationFailure.QuotaExceeded -> {
-                        Text(nativeText("Translation allowance used"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                        Text(nativeText("Existing translations are still available."), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                    when {
+                        translationState == null -> TranslationAction("Translate", "reader.generateTranslation", onClick = onRetry)
+                        failure == TranslationFailure.QuotaExceeded -> {
+                            if (!waiting && retryAt != null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
+                            else if (allowance == null || allowance.limit == 5.0) TranslationAction("See plans", "reader.quotaPaywall", onClick = onShowPaywall)
+                            else if (retryAt == null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
+                        }
+                        failure is TranslationFailure.Failed -> TranslationAction("Try again", "reader.retryTranslation", enabled = !waiting, onClick = onRetry)
                     }
-                    failure != null -> Text(nativeText(if (waiting) "Translation temporarily unavailable" else "Translation couldn’t finish"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                    else -> Text(nativeText("No translation yet"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                 }
-                allowance?.let {
-                    Text(nativeText("%1$@ of %2$@ translations left", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it.remaining.toInt()), java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it.limit.toInt())), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.testTag("reader.translationAllowance"))
-                }
-                if (waiting) {
-                    val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, LocalConfiguration.current.locales[0]).format(java.util.Date(retryAt.toLong()))
-                    Text(nativeText("Try again %@", date), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.testTag("reader.translationRetryAt"))
-                }
-                when {
-                    translationState == null -> TranslationAction("Translate", "reader.generateTranslation", onClick = onRetry)
-                    failure == TranslationFailure.QuotaExceeded -> {
-                        if (!waiting && retryAt != null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
-                        else if (allowance == null || allowance.limit == 5.0) TranslationAction("See plans", "reader.quotaPaywall", onClick = onShowPaywall)
-                        else if (retryAt == null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslationStatusHeading(title: String, available: Boolean, loading: Boolean, direction: LayoutDirection) {
+    val colors = LocalHadithlyColors.current
+    val marker = if (loading && rememberMotionAllowed()) {
+        rememberInfiniteTransition(label = "translation margin").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+            label = "margin position",
+        )
+    } else null
+    val divider by animateFloatAsState(if (available) 1f else 0f, tween(220), label = "translation divider")
+    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        Box(
+            Modifier.fillMaxWidth()
+                .heightIn(min = if (available) 8.dp else 26.dp)
+                .drawBehind {
+                    val lineWidth = if (available) (2 + 34 * divider).dp.toPx() else 2.dp.toPx()
+                    val lineHeight = if (available) 1.dp.toPx() else 26.dp.toPx()
+                    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - lineWidth
+                    val top = if (available) (size.height - lineHeight) / 2 else 0f
+                    drawRoundRect(
+                        color = colors.textSecondary.copy(alpha = 0.45f),
+                        topLeft = Offset(left, top),
+                        size = Size(lineWidth, lineHeight),
+                        cornerRadius = CornerRadius(1.dp.toPx()),
+                    )
+                    if (loading) {
+                        drawRoundRect(
+                            color = colors.textSecondary,
+                            topLeft = Offset(left, 17.dp.toPx() * (marker?.value ?: 0.5f)),
+                            size = Size(lineWidth, 9.dp.toPx()),
+                            cornerRadius = CornerRadius(1.dp.toPx()),
+                        )
                     }
-                    failure is TranslationFailure.Failed -> TranslationAction("Try again", "reader.retryTranslation", enabled = !waiting, onClick = onRetry)
                 }
+                .testTag("reader.translationAnnouncement")
+                .semantics(mergeDescendants = true) {
+                    liveRegion = LiveRegionMode.Polite
+                    if (available) contentDescription = title
+                },
+        ) {
+            if (!available) {
+                Text(
+                    title,
+                    modifier = Modifier.padding(start = 14.dp, top = 4.dp)
+                        .then(if (loading) Modifier.testTag("reader.translationLoading") else Modifier),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (loading) colors.textSecondary else colors.textPrimary,
+                )
+            }
         }
     }
 }

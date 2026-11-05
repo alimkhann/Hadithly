@@ -1202,7 +1202,8 @@ final class VisualPolishUITests: XCTestCase {
             let app = launchPolish("reader", theme: "light", reduced: reduced)
             let waiting = element("reader.translationLoading", app)
             XCTAssertTrue(waiting.waitForExistence(timeout: 10))
-            let rect = waiting.frame
+            let title = waiting.frame
+            let rect = CGRect(x: title.minX - 14, y: title.minY - 4, width: 4, height: 26)
             let before = cropped(app, rect)
             Thread.sleep(forTimeInterval: 0.31)
             let after = cropped(app, rect)

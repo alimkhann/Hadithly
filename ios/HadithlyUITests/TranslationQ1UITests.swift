@@ -119,7 +119,7 @@ final class TranslationQ1UITests: XCTestCase {
         let restore = app.buttons["paywall.restore"]
         if !restore.isHittable { app.swipeUp() }
         restore.tap()
-        XCTAssertTrue(app.staticTexts["Sign in to your original Hadithly account before restoring."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Use your original Hadithly account to finish or restore this purchase."].waitForExistence(timeout: 5))
         app.buttons["Close"].tap()
         XCTAssertTrue(plans.waitForExistence(timeout: 5))
     }

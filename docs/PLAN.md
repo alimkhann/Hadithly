@@ -4,6 +4,18 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Reader translation feedback checkpoint, November 5
+
+Reader polish session 4 uses a moving margin accent in the native translation
+slot. The original remains visible when enabled. The full translation appears
+when ready as the mark settles into a divider. Retry, sign-in, and allowance
+actions keep their existing rules and server-supplied timing.
+
+[Native verification](TRANSLATION_FEEDBACK_VERIFICATION.md) records the
+prototype decision, both five-state fixture recordings, and the reduced-motion
+checks. Spoken VoiceOver and TalkBack output and native-language review of the
+completion announcement remain open.
+
 ## Reader Contents, search, and opening recovery checkpoint, November 5
 
 Reader polish session 3 is implemented on iOS and Android. Contents volume
