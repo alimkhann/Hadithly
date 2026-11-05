@@ -223,11 +223,6 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/**
- * The reader: a quiet dark page. Chrome (top bar, floating pills) hides on
- * tap; swiping turns pages. The close chevron is the explicit exit; system
- * back also closes, per Android convention.
- */
 @Composable
 fun ReaderScreen(
     collectionSlug: String,
@@ -290,7 +285,7 @@ fun ReaderScreen(
         viewModel.closeReaderSession()
         onClose()
     }
-    BackHandler(enabled = !showContents && !showSettings && !showPageJump, onBack = ::closeReader)
+    BackHandler(enabled = !showContents && !showSettings && !showPageJump) {}
 
     // Round 7: the themed reader palette drives EVERY reader surface —
     // the page, the reader menu, and all sheets/dialogs presented from the

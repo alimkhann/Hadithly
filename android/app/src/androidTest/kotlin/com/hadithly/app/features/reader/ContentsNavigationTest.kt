@@ -64,8 +64,19 @@ class ContentsNavigationTest {
             }
             compose.waitUntil(10_000) { model.currentPageHadiths().isNotEmpty() }
             compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            fun pressSystemBack() {
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            }
+            compose.onNodeWithContentDescription("Open reader menu").performClick()
+            compose.onNodeWithTag("reader.menu.contents").performClick()
+            compose.onNodeWithTag("reader.contents.sheet").assertIsDisplayed()
+            pressSystemBack()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("reader.contents.sheet").fetchSemanticsNodes().isEmpty()
+            }
+            compose.runOnIdle { assertEquals("Closing Contents must not close the reader", 0, closeCount) }
+            pressSystemBack()
             compose.runOnIdle { assertEquals("System Back must not close the reader", 0, closeCount) }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.runOnIdle { assertEquals(1, closeCount) }
