@@ -2,9 +2,9 @@
 
 Agreed direction proposed October 31, 2026: a small Matt Pocock workflow with
 selected pstack verification practices. Use Codex as the primary Hadithly agent.
-Keep one writer and one active product unit. The owner has chosen Saved as the
-first pilot. Finish the original product objective before the newer goals in
-[POST_GOAL_BACKLOG.md](POST_GOAL_BACKLOG.md).
+Keep one writer and one active product unit. The owner chose Saved as the first
+pilot. The [active checkpoint](PLAN.md) and [reader roadmap](READER_ROADMAP.md)
+record the current order and the exceptions to the original program sequence.
 
 The five-video review, timestamps and source limitations are in
 [AGENT_WORKFLOW_VIDEO_RESEARCH.md](AGENT_WORKFLOW_VIDEO_RESEARCH.md). The local
@@ -89,24 +89,13 @@ generic growth/gamification or external-account workflows into Hadithly.
 
 ## Product order and later backlog
 
-The owner's October 31 follow-up resumes Saved first. Complete that bounded unit,
-then continue the original PRODUCT_PROGRAM.md objective and its final audit.
-The newer goals and suggested preparation are recorded once in
-[POST_GOAL_BACKLOG.md](POST_GOAL_BACKLOG.md). They come after the original objective.
-An unavailable external gate remains open; finish other authorized original work
-instead of treating a wait as permission to start the later backlog.
+Use [PRODUCT_PROGRAM.md](PRODUCT_PROGRAM.md) for original requirements and the
+final audit. Use [POST_GOAL_BACKLOG.md](POST_GOAL_BACKLOG.md) for deferred work.
+The [reader roadmap](READER_ROADMAP.md) records the current owner-directed
+reader sequence. Keep each original gate tied to its own evidence.
 
 ## Starting the next chat
 
-Restart the clients so changed settings can load. No installation command is
-needed. Paste the continuation prompt below. NEXT_SESSION_PROMPT.md contains
-its exact Saved verification/staging checklist and the current owner order.
-
-> Continue Hadithly using docs/NEXT_SESSION_PROMPT.md. Read the current checkpoint
-> first. Resume the deferred Saved localization unit, verify both native apps,
-> refresh evidence and commit. Preserve the incoming staged/unstaged work and all
-> open gates. Use the bounded workflow; finish this unit and hand off the next
-> original-program task. The continuing objective is to finish PRODUCT_PROGRAM.md,
-> including unfinished A1/A3 acceptance, A4–A7/readiness, E and the final audit,
-> before starting POST_GOAL_BACKLOG.md. Do not repeat completed B/C/D work or the
-> workflow research. Keep GPT-only, no-Relay and action-time approval boundaries.
+Run the goal in [NEXT_SESSION_PROMPT.md](NEXT_SESSION_PROMPT.md). For another
+unit, use its named entry in [SESSION_PROMPTS.md](SESSION_PROMPTS.md). The
+[tracking agreement](agents/issue-tracker.md) describes the Linear pilot.

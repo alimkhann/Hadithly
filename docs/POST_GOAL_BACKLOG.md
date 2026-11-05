@@ -38,12 +38,12 @@ the overlap. Avoid duplicate work or using overlap to authorize a broad redesign
 An external gate that cannot yet pass remains open; it does not make the original
 objective complete or authorize skipping ahead to this backlog.
 
-## November 4 reader polish
+## November 5 reader roadmap
 
-The November 4 requests form five sessions, each covering iOS and Android. Start
-with Saved and dark switches, then reader controls, navigation and recovery,
-translation feedback, and collection opening motion. See the [session goals and
-checks](SESSION_PROMPTS.md#reader-polish-sessions).
+The owner considers all five reader polish sessions done. Further polish can
+wait. See the [completed sessions](SESSION_PROMPTS.md#completed-reader-polish-sessions)
+and the [active roadmap](READER_ROADMAP.md) for the next order. The remaining
+items below are backlog or original-program follow-ups.
 
 ### Offline reading regression
 
@@ -73,7 +73,8 @@ Deliver and verify this in two steps.
   boundaries. Translation packs remain subject to the
   [O2 rights and attribution gate](OPEN_GATES.md).
 
-Use the [offline session goals](SESSION_PROMPTS.md#separate-backlog-goal-offline-reading).
+Use the [base collection goal](SESSION_PROMPTS.md#5-verify-offline-base-collections)
+and [offline continuation goal](SESSION_PROMPTS.md#8-extend-offline-continuation).
 
 ## Owner's November 2 continuation
 
@@ -136,10 +137,12 @@ interaction matrix rather than require the owner to enumerate every bug.
   source actions, privacy and cost controls. Do not mask an incorrect state
   transition with animation or assume Sajda's internal renderer.
 
-### Fast collection/page opening and fetching
+### Collection opening completed
 
-The owner wants opening books, fetching pages and moving through downloaded
-collections to feel immediate, with a considered layout transition.
+The cover transition, cold entry, and recovery are implemented. The recorded
+warm and cold timings do not establish a universal latency improvement. The
+next small fix is [explicit exit](NEXT_SESSION_PROMPT.md). Treat any further
+latency work as a separate measurement session.
 
 - Measure tap-to-first-readable-content and ready-to-interact latency for cold,
   warm and offline openings, separately from animation duration.

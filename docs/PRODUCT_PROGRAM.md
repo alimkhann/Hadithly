@@ -8,6 +8,14 @@ for this program, not session names supplied by the owner.
 Their checksums and every research URL are recorded in
 `product-program/research-manifest.json`. No later phase replaces unfinished work.
 
+## Current owner order, November 5
+
+The owner closed the five reader polish sessions and deferred follow-up polish.
+The [reader roadmap](READER_ROADMAP.md) orders the next reader work. The active
+handoff is [NEXT_SESSION_PROMPT.md](NEXT_SESSION_PROMPT.md). E1 can start with a
+small HAD team pilot once workspace access is verified. The original program
+still needs full Linear readback, its open acceptance gates, and the final audit.
+
 ## Current owner decision: scrolling accepted, November 2
 
 The owner accepted the restored optimized development reader as good enough and

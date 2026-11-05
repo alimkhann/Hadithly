@@ -4,6 +4,20 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Active checkpoint, November 5
+
+The owner considers all five reader polish sessions complete and deferred
+follow-up polish. The [reader roadmap](READER_ROADMAP.md) orders the next work.
+The next coding goal is [explicit reader exit](NEXT_SESSION_PROMPT.md), then
+the Suggest a translation sheet. A [Linear pilot](agents/issue-tracker.md) can
+start independently when the target workspace and team are confirmed.
+
+Capture Apple Books on the owner's iPhone for the later header, Settings,
+typography, and page-motion specs. Reading streaks remain a product-policy
+decision under AGENTS.md. The offline base fix precedes new pager modes, and
+selected-language offline coverage retains its rights gate. Original program
+acceptance, A7 deferral, release gates, and the final audit retain their scope.
+
 ## Collection opening checkpoint, November 5
 
 Reader polish session 5 opens from the tapped card or cover on both native
@@ -76,8 +90,8 @@ assistive technology, and native-language review remain open.
 
 The owner requested Saved reading preferences, dark switch contrast, and
 changes to reader controls, navigation, translation feedback, and collection
-opening. [Reader polish sessions](SESSION_PROMPTS.md#reader-polish-sessions)
-records five bounded native goals. Session 1 covers Saved and dark switches.
+opening. [Completed reader polish](SESSION_PROMPTS.md#completed-reader-polish-sessions)
+records the five native results. Session 1 covers Saved and dark switches.
 The translation feedback session includes native recordings for review.
 
 Expanded Saved previews now share the reader’s text rendering and exact-locale

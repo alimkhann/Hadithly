@@ -1,5 +1,9 @@
 # Post-launch planning handoff
 
+Historical dashboard handoff. Use [NEXT_SESSION_PROMPT.md](NEXT_SESSION_PROMPT.md)
+for the active coding goal and [READER_ROADMAP.md](READER_ROADMAP.md) for the
+current order.
+
 The planning audit described by the former prompt was completed on 2026-09-02.
 Do not run another broad rewrite before executing the dashboard gate.
 

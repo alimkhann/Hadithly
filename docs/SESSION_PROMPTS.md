@@ -4,105 +4,118 @@ Paste one prompt into a fresh task. Use the named model and effort when it is
 available. Each prompt is self-contained and authorizes only its named session.
 Never use Relay.
 
-## Reader polish sessions
+## Active reader roadmap
 
-Run one goal per chat. Read the repository checkpoint and reproduce each report
-on the named surface before changing it. Use the retained iPhone 18 Pro simulator
-and the guarded `emulator-5554` runner. Keep physical-device, language and release
-gates separate. Preserve incoming work, record what passed on each platform,
-and commit the completed unit without pushing. Stop before the next goal.
+Run one goal per chat. Read `AGENTS.md`, the current `PLAN.md` checkpoint, and
+[the roadmap](READER_ROADMAP.md). Reproduce on the named surface. Use the
+retained iPhone 18 Pro simulator and guarded `emulator-5554` runner for native
+checks. Record what passed and any open physical, language, or release gate.
+Preserve incoming work and commit the completed unit without pushing.
 
-### 1. Saved reading preferences and dark switches
+### 0. Set up the HAD Linear pilot
 
-> Goal. Make expanded Saved hadith previews honor the reader's selected
-> translation, Arabic and translation visibility, Arabic typeface, and both
-> text sizes. Keep Saved on the app palette even when the reader uses a
-> separate theme. Use the reader's existing locale and rendering rules where
-> applicable. Verify an existing Saved item with a non-English translation,
-> both single-language settings, and contrasting app and reader themes.
-> Use Reading & Type as the dark switch reference. Audit all native switch
-> call sites and apply the correct palette to affected ones. Verify on, off,
-> and disabled states and that the accessible switch role still works.
+> Goal. Verify access to the Hadithly workspace and the HAD team. Inspect the
+> existing projects and issues for overlap. Use the proposal in
+> [issue-tracker.md](agents/issue-tracker.md) to prepare the exact project and
+> seed issue changes. Obtain approval for the proposed remote writes if it
+> has not already been granted. After writing, read back the team, project,
+> issue IDs, states, and links. Stop at the pilot. Full E1 program coverage
+> requires a separate readback.
+> Skills. `plugin-management`, `technical-writing`.
+
+### 1. Close the reader only from its exit button
+
+> Goal. Keep the reader open when a drag would dismiss it after the
+> card-to-reader transition. Reproduce on the iOS zoom entry. Verify the reader
+> root on both apps, including system Back on Android. Keep Back and drag
+> dismissal for child sheets. Preserve horizontal page turns, the opening and
+> explicit closing transitions, and the saved position. Verify an exit from
+> focused reading, from a failed open via Close, and through an accessible
+> button action. Reopen via Continue and check the same hadith and offset.
+> Stop after the paired native check. Record a parity-only result on any
+> platform that already meets the contract.
 > Skills. `diagnosing-bugs`, `hadithly-native-review`.
 
-### 2. Reader focus, settings sheet, and orientation
+### 2. Improve Suggest a translation
 
-> Goal. Make controls leave focused-view entry as smoothly as they appear
-> on exit. Use the same hide behavior after about eight seconds without
-> interaction in unfocused reading. Reset on interaction and suspend while
-> a sheet, text selection, or accessibility interaction needs the controls.
-> Verify manual focus, a scroll and a page turn, idle focus, Reduce Motion,
-> and stable text position. Preserve the reader Settings sheet's current
-> height when pushing or popping a subpage, with manual expansion available.
-> Add an orientation lock next to Bookmark and briefly expose the same
-> control in a corner on rotation. Hold the current orientation until the
-> reader exits or the user unlocks it. Restore normal app behavior on exit.
-> iOS currently declares portrait only. Verify entry, rotation, lock, unlock,
-> and exit on both platforms, with the current hadith position retained.
-> Checkpoint after focus and sheet if rotation needs a separate native run.
-> Skills. `how`, `hadithly-native-review`, `principle-prove-it-works`.
+> Goal. Redesign the existing sheet on iOS and Android. Make the selected
+> hadith and language, proposed text, supporting evidence, and submit action
+> easy to find. Use the existing evidence form and submission rules. Verify
+> signed-out entry, keyboard and large text, invalid evidence, and submitting,
+> success, and failure with fixtures. Preserve draft behavior and the
+> existing review and rights flow. Stop at the UI and fixture proof.
+> Skills. `hadithly-native-review`, `better-interface`.
 
-### 3. Reader Contents, search highlights, and opening recovery
+### 3. Capture Apple Books and write the specs
 
-> Goal. Left-align volume and nested chapter labels in Contents, preserving
-> script direction and hierarchy. Highlight literal matching words or
-> phrases in the English search results without changing which rows match
-> or where they open. Use the query that produced the displayed results.
-> Verify mixed-direction and long labels, repeated and case-varied matches,
-> theme contrast, and exact landing on both apps. Give the initial collection
-> error screen explicit Retry and Close actions. Retry replays the original
-> collection, page or hadith target, and position. Close returns to the source.
-> Reproduce outline and first-page failures, then verify Retry after recovery
-> and Close while disconnected. Existing in-reader page-turn recovery has
-> its own tests.
-> Skills. `diagnosing-bugs`, `hadithly-native-review`.
+> Goal. Use the owner's iPhone to open Apple Books and read a sample book.
+> Capture screenshots and native recordings of main-tab title collapse and
+> button placement, reader Settings and advanced typography, and page turns.
+> Compare slow forward and reverse drags, cancellation, and fast flicks in
+> available Slide and Curl modes. Record any observed transition comparable to
+> Fast Fade, or mark Fast Fade as a Hadithly design. Inspect the available
+> reading-goal UI and record what the device actually exposes. Use a
+> nonprivate sample and keep personal history out of the artifacts.
+> Write implementation specs for headers, Settings and typography, and page
+> motion. Include capture links, OS version, observable behavior, Android
+> equivalents where needed, and acceptance cases. Keep streak observations
+> separate from product approval. Stop after capture and specs.
+> Skills. `hadithly-native-review`, `apple-hig`, `technical-writing`.
 
-### 4. Translation feedback and recorded previews
+### 4. Apply the iOS main-tab header spec
 
-> Goal. Prototype two short feedback treatments, choose one, then implement
-> it in the real translation slot on both apps. Start with a reading margin
-> accent that moves gently beside a brief status and settles into a divider
-> when the complete translation appears. Compare it with a small page-fold
-> motif. Keep the original text readable when enabled. Reveal the actual
-> translation when ready, with no artificial wait, spinner, or skeleton.
-> Use a related resting state for a retryable error, a temporary rate limit,
-> and an allowance limit. Each state needs its own clear next action and
-> real timing when available. Preserve existing retry, sign-in, and quota
-> behavior. Verify quiet static feedback with Reduce Motion and accessible
-> status announcements. Use deterministic states instead of paid requests
-> and deliver a local native recording per platform covering wait, success,
-> error, rate limit, and usage limit.
-> Skills. `prototype`, `hadithly-native-review`,
-> `principle-exhaust-the-design-space`, `principle-prove-it-works`.
+> Goal. Implement the captured title fade, scroll-edge behavior, and button
+> placement on Today, Library, Saved, and Settings. Preserve scroll state,
+> actions, safe areas, and tab navigation. Verify top, scrolled, and return
+> states, large text, RTL, and Reduce Motion. Provide before and after iOS
+> captures. This is an iOS-specific design with Android parity inspection.
+> Skills. `apple-hig`, `hadithly-native-review`.
 
-### 5. Collection opening motion
+### 5. Verify offline base collections
 
-> Goal. Expand the tapped collection card or cover into the reader from
-> Library, Today, and other entry points that have a visible source element.
-> Use a short transition for entries without a source and respect Reduce
-> Motion. Keep collection identity visible during a cold open until readable
-> text or the collection recovery state arrives. Build on session 3's Retry
-> and Close. Reuse the existing bounded page store and shared requests. Measure
-> tap-to-readable before and after for warm and cold opens on both platforms,
-> separately from the motion duration. Check stalled entry, rapid open/close,
-> Continue's saved landing, and offline behavior within the available proof.
-> Record native warm and cold opens. If offline entry still fails, carry the
-> evidence into the separate offline regression instead of claiming it passed.
-> Skills. `how`, `hadithly-native-review`, `principle-prove-it-works`.
-
-### Separate backlog goal. Offline reading
-
-> Goal A. Restore airplane-mode reading of downloaded base collections on iOS
-> and Android. Fully relaunch with the network disabled, and reproduce from
-> Library and Continue. Trace and repair the failing boundary. Verify the saved
+> Goal. Finish cold airplane-mode reading of downloaded base collections on
+> iOS and Android. Use the recorded Android Bukhari readback as the baseline.
+> Fully relaunch with the network disabled. Reproduce from Library and
+> Continue, then trace and repair any failure. Verify the saved
 > landing, downloaded text, a cross-volume turn, stalled connectivity, and
 > recovery from a missing or corrupt download. Preserve source validation and
 > semantic positions. Commit at the verified base journey.
 > Skills. `diagnosing-bugs`, `principle-fix-root-causes`,
 > `principle-prove-it-works`.
 
-> Goal B. After Goal A, make the selected language available offline where
-> rights permit. Retain a bounded set of recent Continue targets with unread
+### 6. Rework reader Settings and translation typography
+
+> Goal A. Build the captured Settings layout in both native apps. Preserve
+> existing preferences, sheet height, and the current reading position.
+> Verify reader Settings and its relationship to app-wide Reading & Type,
+> including VoiceOver or TalkBack, RTL, and large text. Commit the layout
+> before starting typography.
+>
+> Goal B. Add the agreed translation typefaces and advanced text controls.
+> Specify defaults, reset, and script fallback in the spec. Check font
+> redistribution rights before bundling. Use existing preference ownership.
+> Verify layout and restored position with long Latin, Cyrillic, and RTL
+> translations, and confirm Saved previews follow the relevant settings.
+> Changes to account sync or backend schema have their own approval boundary.
+> Skills. `hadithly-native-review`, `better-typography`.
+
+### 7. Add Slide, Fast Fade, and Curl
+
+> Goal. After the offline base check and the Apple Books motion spec, match
+> Slide to the captured gesture tracking and settle behavior. Add Fast Fade
+> and Curl as separate verifiable slices. Offer the verified modes in reader
+> Settings and check that the chosen mode persists. Keep one turn and landing
+> path on each platform. Preserve configured swipe direction, canceled drags,
+> returning-page position, and current text while an uncached page loads.
+> Compare warm, delayed, and cross-volume turns with native recordings.
+> Verify RTL, Reduce Motion, and accessible page actions for each mode.
+> Stop and commit after each verified mode.
+> Skills. `prototype`, `hadithly-native-review`, `principle-prove-it-works`.
+
+### 8. Extend offline continuation
+
+> Goal. Make the selected language available offline where rights permit.
+> Retain a bounded set of recent Continue targets with unread
 > pages ahead, including recent reads without a full download. Test a candidate
 > window of two unread pages and measure requests and storage before selecting
 > the default. Verify cold airplane-mode Continue, an unread cross-volume turn,
@@ -110,13 +123,37 @@ and commit the completed unit without pushing. Stop before the next goal.
 > record which language coverage the gate still blocks.
 > Skills. `how`, `hadithly-convex-cost`, `principle-prove-it-works`.
 
+### Reading habits decision
+
+> Goal. Use the Apple Books observations to decide whether to pursue a
+> private reading goal or change the current no-streak policy. Define what
+> counts as reading, local-day and timezone behavior, offline handling,
+> privacy, and how success would be evaluated. Obtain an explicit policy
+> decision before writing a streak implementation spec. Stop at the decision
+> and spec. This session is separate from pager and Settings changes.
+> Skills. `grilling`, `hadithly-product-slice`.
+
+## Completed reader polish sessions
+
+The owner considers all five sessions done. Follow-up polish is deferred.
+The verification records retain their physical-device, accessibility, and
+language limits.
+
+| Session | Implementation and verification |
+| --- | --- |
+| Saved preferences and dark switches | `9a02b25` and [the Saved checkpoint](PLAN.md#reader-polish-planning-checkpoint-november-4). |
+| Focus, Settings sheet, and orientation | [Native verification](READER_FOCUS_VERIFICATION.md). |
+| Contents, search highlights, and opening recovery | [Native verification](READER_CONTENTS_SEARCH_VERIFICATION.md). |
+| Translation feedback | [Final feedback refinement](TRANSLATION_FEEDBACK_REFINEMENT_VERIFICATION.md) and [Ink Reveal](INK_REVEAL_VERIFICATION.md). |
+| Collection opening | [Native verification and recordings](READER_OPENING_VERIFICATION.md). |
+
 ## Optimized iPhone reader smoothness
 
 The owner accepted the restored installed build on November 2 and stopped
 marginal tuning at the retained 1.34 ms/s result. The strict below-1 target was
 not achieved. See READER_FEATURE_PRESERVATION_AUDIT.md for capabilities, saving
 guarantees, cache limits and follow-ups. Do not reopen this investigation by
-default. NEXT_SESSION_PROMPT.md now selects page/volume transitions.
+default. Page and volume transitions followed this session and are now complete.
 
 ## Page and volume transitions
 
