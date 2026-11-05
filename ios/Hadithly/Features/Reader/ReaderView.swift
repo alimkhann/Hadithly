@@ -319,14 +319,14 @@ struct ReaderView: View {
         switch model.phase {
         case .loadingOutline:
             openingView()
-        case .failed(let message):
-            openingView(recovery: (message, model.retryOpening))
+        case .failed(let failure):
+            openingView(recovery: (failure, model.retryOpening))
         case .reading:
             readingView(model)
         }
     }
 
-    private func openingView(recovery: (message: String, retry: () -> Void)? = nil) -> some View {
+    private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? = nil) -> some View {
         ScrollView {
             VStack(spacing: 16) {
                 if let index = ReaderModels.collections.firstIndex(where: { $0.slug == collectionSlug }) {
@@ -339,12 +339,15 @@ struct ReaderView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("reader.opening.collection")
                 if let recovery {
-                    Text("Could not open this collection")
+                    Text(openingErrorTitle(recovery.failure))
                         .font(.headline)
                         .foregroundStyle(palette.textPrimary)
-                    RuntimeStatusNotice(source: recovery.message)
-                        .font(.footnote)
-                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("reader.opening.error")
+                    if recovery.failure == .connection {
+                        Text("Check your connection and try again.")
+                            .font(.footnote)
+                            .foregroundStyle(palette.textSecondary)
+                    }
                 } else {
                     Text("Loading…")
                         .font(.subheadline)
@@ -363,32 +366,37 @@ struct ReaderView: View {
         .defaultScrollAnchor(.center)
     }
 
+    private func openingErrorTitle(_ failure: ReaderModel.OpeningFailure) -> LocalizedStringKey {
+        switch failure {
+        case .connection: "Can't reach Hadithly"
+        case .outline: "Couldn't load the collection contents"
+        case .page: "Couldn't load the reading page"
+        case .emptyOutline: "This collection has no volumes available"
+        case .emptyPage: "There are no hadiths available on this page"
+        }
+    }
+
     @ViewBuilder
     private func openingActions(retry: (() -> Void)?) -> some View {
-        openingButton("Close", prominent: false, action: { dismiss() })
+        openingButton("Close", action: { dismiss() })
             .accessibilityIdentifier("reader.opening.close")
         if let retry {
-            openingButton("Retry", prominent: true, action: retry)
+            openingButton("Retry", action: retry)
                 .accessibilityIdentifier("reader.opening.retry")
         }
     }
 
-    private func openingButton(_ title: LocalizedStringKey, prominent: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10)
-        return Button(action: action) {
+    private func openingButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(prominent ? palette.onInteractive : palette.interactive)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(minWidth: 88, minHeight: 44)
-                .background {
-                    if prominent { shape.fill(palette.interactive) }
-                    else { shape.strokeBorder(palette.interactive.opacity(0.35)) }
-                }
-                .contentShape(Rectangle())
+                .foregroundStyle(palette.onInteractive)
+                .frame(minWidth: 76, minHeight: 30)
         }
-        .buttonStyle(.plain)
+        .modifier(ReaderProminentPillStyle())
+        .tint(palette.interactive)
+        .clipShape(Capsule())
+        .frame(minHeight: 44)
     }
 
     private func readingView(_ model: ReaderModel) -> some View {
@@ -4128,7 +4136,7 @@ struct ReaderOpeningFixture: View {
             }
             model.pageFetchForUITest = { index, volume, target in
                 if let target { requests.append("\(volume):\(index):\(target)") }
-                if !connected { throw URLError(.notConnectedToInternet) }
+                if !connected { throw URLError(.badServerResponse) }
                 return ContentsNavigationFixture.page(target ?? "1")
             }
             model.searchForUITest = { _ in

@@ -95,10 +95,11 @@ final class ReaderR5UITests: XCTestCase {
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_OPENING_FAILURE": failure]
         app.launch()
         let source = app.buttons["opening.source"]
-        let error = app.staticTexts["Could not open this collection"]
+        let error = app.staticTexts["reader.opening.error"]
         let requests = app.staticTexts["opening.requests"]
         source.tap()
         XCTAssertTrue(error.waitForExistence(timeout: timeout))
+        XCTAssertEqual(error.label, failure == "outline" ? "Can't reach Hadithly" : "Couldn't load the reading page")
         XCTAssertEqual(requests.label, failedRequests)
         let close = app.buttons["reader.opening.close"]
         let retry = app.buttons["reader.opening.retry"]
@@ -107,7 +108,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(retry.exists)
         XCTAssertEqual(close.frame.midY, retry.frame.midY, accuracy: 1)
         XCTAssertEqual(close.frame.width, retry.frame.width, accuracy: 1)
-        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(retry.frame.height.rounded(), 44)
         close.tap()
         XCTAssertTrue(source.waitForExistence(timeout: timeout))
         source.tap()

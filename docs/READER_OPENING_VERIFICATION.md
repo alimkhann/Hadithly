@@ -69,10 +69,14 @@ Native recordings, frame samples, timing scripts, and logs are under
 
 ## Opening action proportions
 
-The opening error shows an outlined Close and filled Retry side by side.
-Both use a 10-point or 10-dp corner radius and 88-point or 88-dp minimum
-width. The minimum touch height is 44 points on iOS and 48 dp on Android.
+Close and Retry use the progress wheel's Go treatment in a compact row.
+The minimum touch height is 44 points on iOS and 48 dp on Android.
 The loading screen uses the same Close control.
+
+A connection failure shows “Can't reach Hadithly.” Other failures identify
+the collection contents or reading page, or say when the response had no
+volumes or hadiths. Fixtures exercise both a connection failure and a
+first-page service failure.
 
 English Debug fixtures checked equal widths, row alignment, and minimum
 touch height on iPhone 18 Pro with iOS 27 and on the Android 16 emulator.

@@ -4,7 +4,6 @@ package com.hadithly.app.features.reader
 
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.preferences.runtimeNoticeText
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -24,7 +23,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -112,9 +110,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -307,7 +305,7 @@ fun ReaderScreen(
         ) {
             when (val phase = state.phase) {
                 is ReaderViewModel.Phase.LoadingOutline, is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
-                    collectionSlug, collectionName, (phase as? ReaderViewModel.Phase.Failed)?.message,
+                    collectionSlug, collectionName, (phase as? ReaderViewModel.Phase.Failed)?.failure,
                     viewModel::retryOpening, ::closeReader,
                 )
                 is ReaderViewModel.Phase.Reading -> ReadingView(
@@ -427,7 +425,13 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun ReaderOpeningView(collectionSlug: String, collectionName: String, failure: String?, onRetry: () -> Unit, onClose: () -> Unit) {
+private fun ReaderOpeningView(
+    collectionSlug: String,
+    collectionName: String,
+    failure: ReaderViewModel.OpeningFailure?,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
     val colors = LocalHadithlyColors.current
     val cover = com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
     Column(
@@ -452,31 +456,42 @@ private fun ReaderOpeningView(collectionSlug: String, collectionName: String, fa
                 modifier = Modifier.testTag("reader.loading").semantics { liveRegion = LiveRegionMode.Polite },
             )
         } else {
-            Text(nativeText("Could not open this collection"), color = colors.textPrimary, textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Text(runtimeNoticeText(failure), fontSize = 13.sp, color = colors.textSecondary, textAlign = TextAlign.Center, maxLines = 3)
+            val title = when (failure) {
+                ReaderViewModel.OpeningFailure.Connection -> R.string.reader_opening_unreachable
+                ReaderViewModel.OpeningFailure.Outline -> R.string.reader_opening_outline_failed
+                ReaderViewModel.OpeningFailure.Page -> R.string.reader_opening_page_failed
+                ReaderViewModel.OpeningFailure.EmptyOutline -> R.string.reader_opening_empty_outline
+                ReaderViewModel.OpeningFailure.EmptyPage -> R.string.reader_opening_empty_page
+            }
+            Text(stringResource(title), color = colors.textPrimary, textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("reader.opening.error").semantics { liveRegion = LiveRegionMode.Polite })
+            if (failure == ReaderViewModel.OpeningFailure.Connection) {
+                Text(nativeText("Check your connection and try again."), fontSize = 13.sp,
+                    color = colors.textSecondary, textAlign = TextAlign.Center)
+            }
         }
-        val shape = RoundedCornerShape(10.dp)
+        val buttonColors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive)
         val padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-        val buttonSize = Modifier.sizeIn(minWidth = 88.dp, minHeight = 48.dp)
+        val buttonSize = Modifier.sizeIn(minWidth = 100.dp, minHeight = 48.dp)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(
+            Button(
                 onClick = onClose,
                 modifier = buttonSize.testTag("reader.opening.close"),
-                shape = shape,
-                border = BorderStroke(1.dp, colors.interactive.copy(alpha = 0.35f)),
+                shape = CircleShape,
+                colors = buttonColors,
                 contentPadding = padding,
-            ) { Text(nativeText("Close")) }
+            ) { Text(nativeText("Close"), fontWeight = FontWeight.SemiBold) }
             if (failure != null) {
                 Button(
                     onClick = onRetry,
                     modifier = buttonSize.testTag("reader.opening.retry"),
-                    shape = shape,
+                    shape = CircleShape,
+                    colors = buttonColors,
                     contentPadding = padding,
-                ) { Text(nativeText("Retry")) }
+                ) { Text(nativeText("Retry"), fontWeight = FontWeight.SemiBold) }
             }
         }
     }

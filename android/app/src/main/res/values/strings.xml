@@ -116,4 +116,9 @@
     <string name="saved_remove_message" formatted="false">You can undo this action from the message below.</string>
     <string name="reader_orientation_lock">Lock orientation</string>
     <string name="reader_orientation_unlock">Unlock orientation</string>
+    <string name="reader_opening_unreachable">Can\'t reach Hadithly</string>
+    <string name="reader_opening_outline_failed">Couldn\'t load the collection contents</string>
+    <string name="reader_opening_page_failed">Couldn\'t load the reading page</string>
+    <string name="reader_opening_empty_outline">This collection has no volumes available</string>
+    <string name="reader_opening_empty_page">There are no hadiths available on this page</string>
 </resources>

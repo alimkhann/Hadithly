@@ -126,12 +126,12 @@ class ContentsNavigationTest {
                 },
                 outlineLoader = {
                     requests.add("outline")
-                    if (failOutline && !connected.get()) throw java.io.IOException("Disconnected")
+                    if (failOutline && !connected.get()) throw java.net.UnknownHostException()
                     CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0)))
                 },
                 pageLoader = { volume, index, target ->
                     if (target != null) requests.add("$volume:$index:$target")
-                    if (!connected.get()) throw java.io.IOException("Disconnected")
+                    if (!connected.get()) throw java.io.IOException("Service unavailable")
                     page(target ?: "1")
                 })
             owner.viewModelStore.put("reader-57", model)
@@ -152,10 +152,11 @@ class ContentsNavigationTest {
                 }
             }
             val source = compose.onNodeWithText("Open saved position")
-            val error = compose.onNodeWithText("Could not open this collection")
+            val error = compose.onNodeWithTag("reader.opening.error")
+            val errorTitle = if (failOutline) "Can't reach Hadithly" else "Couldn't load the reading page"
             val expected = if (failOutline) listOf("outline") else listOf("outline", "1:0:57")
             source.performClick()
-            error.assertIsDisplayed()
+            error.assertIsDisplayed().assertTextEquals(errorTitle)
             compose.runOnIdle { assertEquals(expected, requests) }
             val close = compose.onNodeWithTag("reader.opening.close")
             val retry = compose.onNodeWithTag("reader.opening.retry")

@@ -111,7 +111,7 @@ struct ReaderJumpSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
             }
-            .modifier(ReaderJumpButtonStyle())
+            .modifier(ReaderProminentPillStyle())
             .tint(palette.interactive)
             .clipShape(Capsule())
     }
@@ -250,7 +250,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     }
 }
 
-private struct ReaderJumpButtonStyle: ViewModifier {
+struct ReaderProminentPillStyle: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
             content.buttonStyle(.glassProminent)

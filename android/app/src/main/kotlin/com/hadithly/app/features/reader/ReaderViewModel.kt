@@ -130,10 +130,19 @@ class ReaderViewModel(
         emitMeasurement(measurement.settleTarget(exact)); app.analytics.flush()
     }
 
+    enum class OpeningFailure {
+        Connection, Outline, Page, EmptyOutline, EmptyPage;
+
+        fun resolving(error: Exception): OpeningFailure = when (error) {
+            is java.net.UnknownHostException, is java.net.ConnectException -> Connection
+            else -> this
+        }
+    }
+
     sealed interface Phase {
         data object LoadingOutline : Phase
         data object Reading : Phase
-        data class Failed(val message: String) : Phase
+        data class Failed(val failure: OpeningFailure) : Phase
     }
 
     data class ReaderState(
@@ -780,11 +789,11 @@ class ReaderViewModel(
                     _state.update { it.copy(selectedVolumeId = firstVolume) }
                     loadPage(0, firstVolume, target.hadithNumber)
                 } else {
-                    _state.update { it.copy(phase = Phase.Failed("No volumes found for this collection.")) }
+                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyOutline)) }
                 }
             } catch (error: Exception) {
                 if (currentCoroutineContext().isActive && !useOfflineOutline()) {
-                    _state.update { it.copy(phase = Phase.Failed(errorMessage(error))) }
+                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Outline.resolving(error))) }
                 }
             }
         }
@@ -814,7 +823,7 @@ class ReaderViewModel(
             _state.update { it.copy(selectedVolumeId = firstVolume) }
             loadPage(0, firstVolume, target.hadithNumber)
         } else {
-            _state.update { it.copy(phase = Phase.Failed("No volumes found for this collection.")) }
+            _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyOutline)) }
         }
         return true
     }
@@ -974,7 +983,7 @@ class ReaderViewModel(
                 // A newer page or volume target replaced this fetch.
             } catch (error: Exception) {
                 if (generation == pageGeneration && _state.value.pages.isEmpty()) {
-                    _state.update { it.copy(phase = Phase.Failed(errorMessage(error))) }
+                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Page.resolving(error))) }
                 }
             } finally {
                 if (generation == pageGeneration) { pageLoadOperation = null; _state.update { it.copy(isLoadingPage = false) } }
@@ -1084,8 +1093,11 @@ class ReaderViewModel(
                     fetchPage(volumeId, index, jumpToHadithNumber)
                 }
                 if (generation != pageGeneration) return@launch
-                check(_state.value.phase != Phase.LoadingOutline || result.items.isNotEmpty()) {
-                    "No hadiths found for this collection."
+                if (_state.value.phase == Phase.LoadingOutline && result.items.isEmpty()) {
+                    if (!useOfflinePage(index, volumeId, jumpToHadithNumber)) {
+                        _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyPage)) }
+                    }
+                    return@launch
                 }
                 _state.update { s ->
                     val landingIndex = if (jumpToHadithNumber != null) maxOf(0, result.pageNumber - 1) else index
@@ -1114,7 +1126,7 @@ class ReaderViewModel(
                 if (generation == pageGeneration && currentCoroutineContext().isActive && !useOfflinePage(index, volumeId, jumpToHadithNumber) &&
                     _state.value.pages.isEmpty()
                 ) {
-                    _state.update { it.copy(phase = Phase.Failed(errorMessage(error))) }
+                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Page.resolving(error))) }
                 }
             } finally {
                 if (generation == pageGeneration) {

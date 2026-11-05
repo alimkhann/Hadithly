@@ -11,8 +11,9 @@ apps. Source-less entries fade. The cold reader shows the collection cover,
 name, and Close. Failed entries keep the identity and offer Retry for the
 original target. The bounded page store still shares requests and leaves
 empty responses eligible for retry.
-Close and Retry use compact rounded rectangles in a shared row. The row
-wraps when the labels need more room.
+Close and Retry use matching compact pills based on the reader's Go button.
+Opening errors distinguish a connection failure, a failed request, and
+unavailable content.
 
 [Collection opening verification](READER_OPENING_VERIFICATION.md) records
 the native warm and cold clips, text timings, reduced motion, and the

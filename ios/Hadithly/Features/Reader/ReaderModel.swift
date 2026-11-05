@@ -38,10 +38,21 @@ enum ReaderScrollProfile {
 @MainActor
 @Observable
 final class ReaderModel {
+    enum OpeningFailure: Equatable {
+        case connection, outline, page, emptyOutline, emptyPage
+
+        func resolving(_ error: Error) -> Self {
+            switch (error as? URLError)?.code {
+            case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost: .connection
+            default: self
+            }
+        }
+    }
+
     enum Phase: Equatable {
         case loadingOutline
         case reading
-        case failed(String)
+        case failed(OpeningFailure)
     }
 
     enum TranslationState {
@@ -823,7 +834,7 @@ final class ReaderModel {
             guard !Task.isCancelled else { return }
             if unreachable {
                 if !(await useOfflineOutline()) {
-                    phase = .failed("You're offline. Connect to load this collection.")
+                    phase = .failed(.connection)
                 }
                 return
             }
@@ -864,12 +875,12 @@ final class ReaderModel {
                     jumpToHadithNumber: target.hadithNumber
                 )
             } else {
-                phase = .failed("No volumes found for this collection.")
+                phase = .failed(.emptyOutline)
             }
         } catch {
             guard !Task.isCancelled else { return }
             if !(await useOfflineOutline()) {
-                phase = .failed(ReaderModels.errorMessage(of: error))
+                phase = .failed(OpeningFailure.outline.resolving(error))
             }
         }
     }
@@ -903,7 +914,7 @@ final class ReaderModel {
         if let selectedVolumeId {
             await loadPage(0, volumeId: selectedVolumeId, jumpToHadithNumber: target.hadithNumber)
         } else {
-            phase = .failed("No volumes found for this collection.")
+            phase = .failed(.emptyOutline)
         }
         return true
     }
@@ -1072,7 +1083,7 @@ final class ReaderModel {
             // A newer page or volume target replaces this fetch.
         } catch {
             if generation == pageGeneration, !Task.isCancelled, pages.isEmpty {
-                phase = .failed(ReaderModels.errorMessage(of: error))
+                phase = .failed(OpeningFailure.page.resolving(error))
             }
         }
     }
@@ -1332,7 +1343,7 @@ final class ReaderModel {
                 if unreachable {
                     if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
                        pages.isEmpty {
-                        phase = .failed("You're offline. Connect to load this collection.")
+                        phase = .failed(.connection)
                     }
                     return
                 }
@@ -1341,7 +1352,7 @@ final class ReaderModel {
             guard generation == pageGeneration, !Task.isCancelled else { return }
             if case .loadingOutline = phase, result.items.isEmpty {
                 if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
-                    phase = .failed("No hadiths found for this collection.")
+                    phase = .failed(.emptyPage)
                 }
                 return
             }
@@ -1389,7 +1400,7 @@ final class ReaderModel {
             if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
                pages.isEmpty
             {
-                phase = .failed(ReaderModels.errorMessage(of: error))
+                phase = .failed(OpeningFailure.page.resolving(error))
             }
         }
     }
