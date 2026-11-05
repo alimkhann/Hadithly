@@ -60,6 +60,9 @@ JAVA_HOME=/Users/alim/Library/Java/JavaVirtualMachines/openjdk-21.0.1/Contents/H
   --class 'com.hadithly.app.features.reader.ReaderPendingTurnTest#renderedVerifiedOfflinePageSwipeAndReturn'
 ```
 
-The checks ran in two invocations. The change adds no strings, backend, schema,
-API, migration, credential, or external-service changes. Existing language,
+The checks ran in two invocations. Android's `ReaderEntry` and its explicit
+close callback are unchanged from the [collection-opening session](READER_OPENING_VERIFICATION.md),
+which recorded the entry motion. This session did not capture a new Android
+motion recording. The change adds no strings, backend, schema, API, migration,
+credential, or external-service changes. Existing language,
 accessibility, physical-device, offline, and release gates remain open.
