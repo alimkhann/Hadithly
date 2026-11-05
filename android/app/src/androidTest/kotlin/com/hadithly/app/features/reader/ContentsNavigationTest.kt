@@ -76,8 +76,21 @@ class ContentsNavigationTest {
                 compose.onAllNodesWithTag("reader.contents.sheet").fetchSemanticsNodes().isEmpty()
             }
             compose.runOnIdle { assertEquals("Closing Contents must not close the reader", 0, closeCount) }
+            if (compose.onAllNodesWithTag("reader.menu.contents").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithContentDescription("Open reader menu").performClick()
+            }
+            compose.onNodeWithTag("reader.menu.contents").performClick()
+            compose.onNodeWithTag("reader.contents.sheet").performTouchInput { swipeDown() }
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("reader.contents.sheet").fetchSemanticsNodes().isEmpty()
+            }
+            compose.runOnIdle { assertEquals("Dragging Contents must not close the reader", 0, closeCount) }
             pressSystemBack()
             compose.runOnIdle { assertEquals("System Back must not close the reader", 0, closeCount) }
+            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.runOnIdle { assertFalse("Tap enters focused reading", model.state.value.chromeVisible) }
+            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
+            compose.runOnIdle { assertTrue("Tap reveals reader controls", model.state.value.chromeVisible) }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.runOnIdle { assertEquals(1, closeCount) }
         } finally {

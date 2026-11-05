@@ -8,15 +8,25 @@ before any Hadithly session. Then open the matching standalone prompt in
 
 The owner considers all five reader polish sessions complete and deferred
 follow-up polish. The [reader roadmap](READER_ROADMAP.md) orders the next work.
-The next coding goal is [explicit reader exit](NEXT_SESSION_PROMPT.md), then
-the Suggest a translation sheet. A [Linear pilot](agents/issue-tracker.md) can
-start independently when the target workspace and team are confirmed.
+The [explicit reader exit](READER_EXIT_VERIFICATION.md) session is complete.
+The next coding goal is the [Suggest a translation sheet](NEXT_SESSION_PROMPT.md).
+A [Linear pilot](agents/issue-tracker.md) can start independently when the
+target workspace and team are confirmed.
 
 Capture Apple Books on the owner's iPhone for the later header, Settings,
 typography, and page-motion specs. Reading streaks remain a product-policy
 decision under AGENTS.md. The offline base fix precedes new pager modes, and
 selected-language offline coverage retains its rights gate. Original program
 acceptance, A7 deferral, release gates, and the final audit retain their scope.
+
+## Reader exit checkpoint, November 5
+
+The reader remains open on an iOS zoom dismissal drag and Android system Back.
+The explicit Close control still exits. Child-sheet dismissal, focused exit,
+page turns, failed-open Close, and saved-position restoration passed the paired
+simulator and emulator checks. [Reader exit verification](READER_EXIT_VERIFICATION.md)
+records the test commands and limits. Physical-device and spoken screen-reader
+acceptance remain open.
 
 ## Collection opening checkpoint, November 5
 

@@ -10,8 +10,8 @@ puts correctness ahead of new reader modes.
 | Order | Session | Result | Dependency |
 | --- | --- | --- | --- |
 | 0 | Linear pilot | Confirm the workspace and team. Use the ready queue to seed a small project, then verify the issues and links in Linear. | Workspace access and approval for the proposed writes. This can run independently of the fixes. |
-| 1 | Reader exit | Only the reader's Exit or Close button leaves the reader. Keep the opening animation and reading position. | None. This is the next coding session. |
-| 2 | Suggest a translation | Clarify the current sheet and its feedback in both apps. Keep the current submission, evidence, and review contract. | None. |
+| 1 | Reader exit | Complete. The reader stays open on an iOS dismissal drag and Android system Back. See [verification](READER_EXIT_VERIFICATION.md). | Physical-device and spoken screen-reader acceptance remain open. |
+| 2 | Suggest a translation | Clarify the current sheet and its feedback in both apps. Keep the current submission, evidence, and review contract. | None. This is the next coding session. |
 | 3 | Apple Books reference | Capture one reference pass for tab headers, reader Settings, text controls, page turns, and the available reading-goal UI. Turn the captures into implementation specs. | A usable Books installation and a sample book. Books was absent from the retained iPhone simulator's installed apps. Use the owner's iPhone for the reference pass. |
 | 4 | iOS tab headers | Apply the observed title fade and button placement to Today, Library, Saved, and Settings. | Header spec from session 3. |
 | 5 | Offline base collections | Cold airplane-mode Library and Continue open installed content and turn across a volume boundary. Close the remaining proof from collection opening. | None. Prioritize this before changing the pager or adding reader preferences. |

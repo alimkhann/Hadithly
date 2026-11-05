@@ -4150,6 +4150,7 @@ struct ReaderOpeningFixture: View {
         .fullScreenCover(isPresented: Binding(get: { reader != nil }, set: { if !$0 { reader = nil } })) {
             if let reader {
                 ReaderView.fixture(model: reader)
+                    .interactiveDismissDisabled()
                     .overlay(alignment: .bottomTrailing) {
                         VStack {
                             Text(requests.joined(separator: "|")).accessibilityIdentifier("opening.requests")
@@ -4361,7 +4362,7 @@ struct ContentsNavigationFixture: View {
                 let disk = probe.progressDrafts().first { $0.collectionSlug == "bukhari" }
                 continueDiagnostic = "closed mem:\(memory != nil) disk:\(disk?.position != nil)" + (memory.map { String(format: " fraction %.4f raw %.1f", $0.normalizedOffset, $0.rawPageOffset) } ?? "")
             }
-                .fullScreenCover(isPresented: $showReader) { reader }
+                .fullScreenCover(isPresented: $showReader) { reader.interactiveDismissDisabled() }
         } else if ProcessInfo.processInfo.environment["A5_CORE_SAVED"] == "1" {
             ReaderSavedShortcutSheet(onOpen: { ref in
                 model.jumpToHadith(volumeId: ref.volumeId, hadithNumber: ref.hadithNumber ?? "57")
@@ -4370,9 +4371,11 @@ struct ContentsNavigationFixture: View {
             .environment(library)
             .environment(\.locale, Locale(identifier: "en"))
             .fullScreenCover(isPresented: $showReader) { reader }
+        } else if ProcessInfo.processInfo.environment["PAGING_OFFLINE"] == "1" {
+            Color.clear.fullScreenCover(isPresented: $showReader) { reader.interactiveDismissDisabled() }
         } else if ProcessInfo.processInfo.environment["A5_RETURN"] == "1" {
             Text("Controlled reader return").accessibilityIdentifier("a5.returned")
-                .fullScreenCover(isPresented: $showReader) { reader }
+                .fullScreenCover(isPresented: $showReader) { reader.interactiveDismissDisabled() }
         } else { reader }
     }
 

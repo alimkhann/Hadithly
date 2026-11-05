@@ -116,6 +116,7 @@ private struct ReaderEntryCover: ViewModifier {
             openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
             openPosition: target.position, targetSource: target.source
         )
+        .interactiveDismissDisabled()
         if reduceMotion {
             reader
         } else if #available(iOS 18, *), let source = target.entrySource, let namespace {

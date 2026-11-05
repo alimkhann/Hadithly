@@ -31,6 +31,11 @@ final class ReaderR5UITests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.90))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
         XCTAssertTrue(opening.exists || arabic.exists, "The reader must remain visible after the drag")
+        let close = opening.exists ? app.buttons["reader.opening.close"] : app.buttons["reader.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(opening.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(arabic.exists)
     }
 
     func testCollectionOpeningTiming() {
@@ -308,6 +313,35 @@ final class ReaderR5UITests: XCTestCase {
             edgeDrag(app, forward: false, rtl: true)
             edgeLocation(app, "2:1")
         }
+    }
+
+    func testReaderChildSheetDismissAndFocusedExit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "A5_RETURN": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let arabic = app.staticTexts["reader.arabic"].firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 10))
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { arabic.tap() }
+        menu.tap()
+        app.buttons["reader.menu.settings"].tap()
+        let done = app.buttons["reader.settings.close"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let top = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        top.press(forDuration: 0.1, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "A child sheet must still dismiss by dragging")
+        XCTAssertTrue(arabic.exists)
+        if !app.buttons["reader.close"].isHittable { arabic.tap() }
+        XCTAssertTrue(app.buttons["reader.close"].isHittable)
+        arabic.tap()
+        XCTAssertTrue(app.buttons["reader.close"].waitForNonExistence(timeout: 5))
+        arabic.tap()
+        let close = app.buttons["reader.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["a5.returned"].waitForExistence(timeout: 5))
     }
 
     func testReaderChromeIdleAndSettingsDetent() {
