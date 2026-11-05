@@ -23,6 +23,7 @@ import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.ReaderTarget
 import com.hadithly.app.core.data.ReaderTargetResolver
 import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.preferences.ReaderPageTurn
@@ -51,6 +52,13 @@ data class ReaderTranslationReads(
     val publications: (List<String>) -> Flow<List<PublicationAvailability>>,
 )
 
+data class ReaderTranslationRequests(
+    val isSignedIn: () -> Boolean,
+    val stored: suspend (ReaderHadith, String) -> ReaderTranslation?,
+    val generate: suspend (String, String) -> ReaderTranslation,
+    val allowance: suspend () -> TranslationAllowance?,
+)
+
 /**
  * Drives the reader: loads the collection outline, pages hadiths by content
  * size through getReaderPage, prefetches forward, and pulls AI translations
@@ -77,6 +85,12 @@ class ReaderViewModel(
         publications = { ids -> app.repository.watchPublications(ids) },
     ),
     private val searchLoader: suspend (String) -> List<EnglishSearchResult> = { app.repository.searchEnglish(it, collectionSlug) },
+    private val translationRequests: ReaderTranslationRequests = ReaderTranslationRequests(
+        isSignedIn = app::isSignedIn,
+        stored = app.repository::storedReaderTranslation,
+        generate = app.repository::translateHadith,
+        allowance = app.repository::translationAllowance,
+    ),
 ) : ViewModel() {
     private val pageStore = pageStore ?: ReaderPageContentStore { request ->
         pageLoader(request.volume, request.index, request.target)
@@ -1322,14 +1336,14 @@ class ReaderViewModel(
         app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultStarted)
         val id = hadith.internalId
         val requestedAccountId = Clerk.user?.id
-        if (!app.isSignedIn()) {
+        if (!translationRequests.isSignedIn()) {
             app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultSignInRequired)
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Failed(TranslationFailure.RequiresSignIn))) }
             return
         }
         _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Loading)) }
         try {
-            val cached = app.repository.storedReaderTranslation(hadith, language)
+            val cached = translationRequests.stored(hadith, language)
             if (cached != null) {
                 if (_state.value.language == language && Clerk.user?.id == requestedAccountId) {
                     _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Loaded(cached))) }
@@ -1340,7 +1354,7 @@ class ReaderViewModel(
                 return
             }
             refreshTranslationAllowance(id, language, requestedAccountId)
-            val result = app.repository.translateHadith(id, language)
+            val result = translationRequests.generate(id, language)
             if (_state.value.language != language || Clerk.user?.id != requestedAccountId) return
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Loaded(result))) }
             app.analytics.record(if (result.cached) com.hadithly.app.core.analytics.AnalyticsMetric.translationResultCache else com.hadithly.app.core.analytics.AnalyticsMetric.translationResultGenerated)
@@ -1359,8 +1373,8 @@ class ReaderViewModel(
     }
 
     private suspend fun refreshTranslationAllowance(id: String, language: String, accountId: String?) {
-        val allowance = runCatching { app.repository.translationAllowance() }.getOrNull() ?: return
-        if (_state.value.language != language || Clerk.user?.id != accountId || !app.isSignedIn()) return
+        val allowance = runCatching { translationRequests.allowance() }.getOrNull() ?: return
+        if (_state.value.language != language || Clerk.user?.id != accountId || !translationRequests.isSignedIn()) return
         _state.update { it.copy(translationAllowances = it.translationAllowances + (id to allowance)) }
     }
 

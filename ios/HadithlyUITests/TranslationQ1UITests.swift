@@ -15,6 +15,81 @@ final class TranslationQ1UITests: XCTestCase {
         return app
     }
 
+    private func launchInk(_ fixture: String, arabic: Bool = true) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-R6AReaderFixture"]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "INK_FIXTURE": fixture, "POLISH_THEME": "paper",
+            "R6A_ARABIC_VISIBLE": arabic ? "true" : "false",
+        ]
+        app.launch()
+        return app
+    }
+
+    func testInkReadingRecording() {
+        for (fixture, arabic, number, prefix) in [
+            ("short", true, "1", "I heard the Messenger"), ("long", false, "3", "Aisha related"),
+        ] {
+            let app = launchInk(fixture, arabic: arabic)
+            let label = app.buttons.matching(identifier: "reader.hadithLabel").firstMatch
+            let generate = app.buttons.matching(identifier: "reader.generateTranslation").firstMatch
+            XCTAssertTrue(generate.waitForExistence(timeout: 20))
+            XCTAssertTrue(label.label.contains(number))
+            let original = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+            XCTAssertEqual(original.exists, arabic)
+            let anchor = label.frame.minY
+            let originalFrame = arabic ? original.frame : .zero
+            generate.tap()
+            let result = app.staticTexts.matching(identifier: "reader.aiTranslation").firstMatch
+            XCTAssertTrue(result.waitForExistence(timeout: 8))
+            XCTAssertTrue(result.label.hasPrefix(prefix))
+            XCTAssertEqual(label.frame.minY, anchor, accuracy: 1)
+            if arabic { XCTAssertEqual(original.frame, originalFrame) }
+            let frame = result.frame
+            Thread.sleep(forTimeInterval: 0.8)
+            XCTAssertEqual(result.frame, frame)
+            capture("ink-" + fixture, app)
+            app.swipeUp()
+            XCTAssertLessThan(result.frame.minY, frame.minY)
+            app.swipeDown()
+            XCTAssertTrue(result.exists)
+            app.terminate()
+        }
+    }
+
+    func testInkFeedbackRecording() {
+        let app = launchInk("feedback", arabic: false)
+        let generate = app.buttons.matching(identifier: "reader.generateTranslation").firstMatch
+        XCTAssertTrue(generate.waitForExistence(timeout: 20))
+        generate.tap()
+        XCTAssertTrue(app.staticTexts.matching(identifier: "reader.aiTranslation").firstMatch.waitForExistence(timeout: 8))
+        let next = app.buttons["reader.nextPage"].firstMatch
+        XCTAssertTrue(next.exists)
+        if next.isHittable { next.tap() }
+        else { app.swipeLeft() }
+        XCTAssertTrue(generate.waitForExistence(timeout: 12))
+        generate.tap()
+        let retry = app.buttons.matching(identifier: "reader.retryTranslation").firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Translation couldn’t finish"].exists)
+        XCTAssertTrue(retry.isEnabled)
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["reader.translationRetryAt"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Translation temporarily unavailable"].exists)
+        XCTAssertFalse(retry.isEnabled)
+        let retryEnabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: retry)
+        XCTAssertEqual(XCTWaiter.wait(for: [retryEnabled], timeout: 24), .completed)
+        retry.tap()
+        let plans = app.buttons.matching(identifier: "reader.quotaPaywall").firstMatch
+        XCTAssertTrue(plans.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Translation allowance used"].exists)
+        XCTAssertTrue(app.staticTexts["reader.translationRetryAt"].firstMatch.exists)
+        plans.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 8))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(plans.waitForExistence(timeout: 8))
+    }
+
     func testOpeningAndPagingWaitForExplicitHadithAction() {
         let app = launch()
         let generate = app.buttons.matching(identifier: "reader.generateTranslation").firstMatch

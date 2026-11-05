@@ -3053,6 +3053,9 @@ internal fun TranslationSection(
     }
 
     val loading = translationState == TranslationUiState.Loading
+    var observedLoading by remember(hadith.internalId, language) { mutableStateOf(false) }
+    val revealInk = remember(stored?.translationId, stored?.translation, hadith.internalId, language) { observedLoading && stored?.cached == false }
+    SideEffect { observedLoading = loading }
     val failure = (translationState as? TranslationUiState.Failed)?.failure
     val retryAt = if (failure == TranslationFailure.QuotaExceeded) allowance?.retryAt else failure?.retryAt
     var now by remember(retryAt) { mutableStateOf(System.currentTimeMillis()) }
@@ -3078,7 +3081,7 @@ internal fun TranslationSection(
     val uiDirection = if (LocalConfiguration.current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
     Column(
         modifier = if (stored != null) Modifier else Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("reader.translationStatus"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (stored == null) 8.dp else 0.dp),
     ) {
         TranslationStatusHeading(
             title = title,
@@ -3087,8 +3090,11 @@ internal fun TranslationSection(
             direction = if (stored != null) LocalLayoutDirection.current else uiDirection,
         )
         if (stored != null) {
-            TranslationText(text = stored.translation, fontSize = fontSize)
-            GlossaryNotes(stored.glossaryNotes)
+            TranslationText(text = stored.translation, fontSize = fontSize, inkReveal = revealInk)
+            if (stored.glossaryNotes.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                GlossaryNotes(stored.glossaryNotes)
+            }
         } else {
             CompositionLocalProvider(LocalLayoutDirection provides uiDirection) {
                 Column(
@@ -3141,31 +3147,27 @@ private fun TranslationStatusHeading(title: String, available: Boolean, loading:
             label = "margin position",
         )
     } else null
-    val divider by animateFloatAsState(if (available) 1f else 0f, tween(220), label = "translation divider")
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        val appearance = if (available) Modifier.height(1.dp) else Modifier.heightIn(min = 26.dp).drawBehind {
+            val lineWidth = 2.dp.toPx()
+            val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - lineWidth
+            drawRoundRect(
+                color = colors.textSecondary.copy(alpha = 0.45f),
+                topLeft = Offset(left, 0f),
+                size = Size(lineWidth, 26.dp.toPx()),
+                cornerRadius = CornerRadius(1.dp.toPx()),
+            )
+            if (loading) {
+                drawRoundRect(
+                    color = colors.textSecondary,
+                    topLeft = Offset(left, 17.dp.toPx() * (marker?.value ?: 0.5f)),
+                    size = Size(lineWidth, 9.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx()),
+                )
+            }
+        }
         Box(
-            Modifier.fillMaxWidth()
-                .heightIn(min = if (available) 8.dp else 26.dp)
-                .drawBehind {
-                    val lineWidth = if (available) (2 + 34 * divider).dp.toPx() else 2.dp.toPx()
-                    val lineHeight = if (available) 1.dp.toPx() else 26.dp.toPx()
-                    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - lineWidth
-                    val top = if (available) (size.height - lineHeight) / 2 else 0f
-                    drawRoundRect(
-                        color = colors.textSecondary.copy(alpha = 0.45f),
-                        topLeft = Offset(left, top),
-                        size = Size(lineWidth, lineHeight),
-                        cornerRadius = CornerRadius(1.dp.toPx()),
-                    )
-                    if (loading) {
-                        drawRoundRect(
-                            color = colors.textSecondary,
-                            topLeft = Offset(left, 17.dp.toPx() * (marker?.value ?: 0.5f)),
-                            size = Size(lineWidth, 9.dp.toPx()),
-                            cornerRadius = CornerRadius(1.dp.toPx()),
-                        )
-                    }
-                }
+            Modifier.fillMaxWidth().then(appearance)
                 .testTag("reader.translationAnnouncement")
                 .semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
@@ -3217,14 +3219,18 @@ internal fun ReaderArabicText(
 internal fun TranslationText(
     text: String,
     fontSize: Float,
+    inkReveal: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val ink = if (inkReveal) rememberTranslationInk(text) else null
         Text(
             text = text,
+            modifier = ink?.modifier ?: Modifier,
             fontSize = fontSize.sp,
             lineHeight = (fontSize + 7).sp,
             color = colors.textPrimary.copy(alpha = 0.92f),
+            onTextLayout = ink?.onTextLayout,
         )
     }
 }

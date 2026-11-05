@@ -1111,6 +1111,8 @@ final class ReaderModel {
     }
 
 #if DEBUG
+    var translationFixture: ((ReaderHadith) async throws -> (TranslationState, TranslationAllowance?))?
+
     /// Seeds outline state for the R5 contents fixture without network.
     func seedQ1TranslationForUITest(id: String, state: TranslationState, allowance: TranslationAllowance?) {
         translations[id] = state
@@ -1512,6 +1514,16 @@ final class ReaderModel {
     }
 
     private func generateTranslation(_ hadith: ReaderHadith, requestedLanguage: String) async {
+#if DEBUG
+        if let translationFixture {
+            translations[hadith.internalId] = .loading
+            if let (state, allowance) = try? await translationFixture(hadith),
+               !Task.isCancelled, requestedLanguage == language {
+                seedQ1TranslationForUITest(id: hadith.internalId, state: state, allowance: allowance)
+            }
+            return
+        }
+#endif
         analytics?.record(.translationResultStarted)
         let id = hadith.internalId
         let requestedAccountId = Clerk.shared.user?.id

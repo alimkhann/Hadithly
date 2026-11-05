@@ -4,6 +4,17 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Reader Ink Reveal checkpoint, November 5
+
+Fresh translations use a short phrase reveal in the production iOS and Android
+reader. The completed text sets the slot height before the animation starts.
+Cached text and Reduce Motion display directly. The five feedback states
+retain the existing reader actions, and iOS now enables Retry when the cooldown
+actually expires.
+
+[Ink Reveal verification](INK_REVEAL_VERIFICATION.md) records both reading
+journeys and both feedback replays. Spoken screen-reader output remains open.
+
 ## Reader translation feedback checkpoint, November 5
 
 Reader polish session 4 uses a moving margin accent in the native translation

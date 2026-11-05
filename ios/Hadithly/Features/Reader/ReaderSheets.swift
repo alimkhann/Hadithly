@@ -1121,15 +1121,138 @@ struct ReaderStoredTranslationView: View {
     let translation: ReaderTranslation?
     let palette: ReaderPalette
     var fontSize: Double = 16
+    var ink: ReaderInkText.Request? = nil
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(text)
-                .font(.system(size: fontSize * textScale, weight: .regular)).lineSpacing(7)
-                .multilineTextAlignment(.leading).foregroundStyle(palette.textPrimary.opacity(0.92))
-                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier(translation?.source == "gemini_ai" ? "reader.aiTranslation" : "reader.translation")
+            Group {
+                if let ink { ReaderInkText(text: text, request: ink) }
+                else { Text(text) }
+            }
+            .font(.system(size: fontSize * textScale, weight: .regular)).lineSpacing(7)
+            .multilineTextAlignment(.leading).foregroundStyle(palette.textPrimary.opacity(0.92))
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(translation?.source == "gemini_ai" ? "reader.aiTranslation" : "reader.translation")
+        }
+    }
+}
+
+struct ReaderInkText: View {
+    fileprivate static let duration = 0.72
+    struct Request {
+        let requested: Bool
+        let active: Bool
+        let consume: () -> Void
+    }
+
+    private let text: String
+    private let request: Request
+    @State private var phrases: [String]?
+    @State private var time: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(text: String, request: Request) {
+        self.text = text
+        self.request = request
+        let words = request.requested ? text.split(whereSeparator: \.isWhitespace).count : 0
+        _phrases = State(initialValue: request.requested ? Self.phrases(in: text, target: max(6, (words + 8) / 9)) : nil)
+        _time = State(initialValue: request.requested ? 0 : Self.duration)
+    }
+
+    var body: some View {
+        let enabled = request.active && !reduceMotion && scenePhase == .active
+        let elapsed = enabled ? time : Self.duration
+        Group {
+            if let phrases, #available(iOS 18, *) {
+                phrases.enumerated().reduce(Text(verbatim: "")) { result, phrase in
+                    result + Text(verbatim: phrase.element).customAttribute(InkPhrase(index: phrase.offset))
+                }
+                .textRenderer(InkRenderer(time: elapsed, phraseCount: phrases.count))
+            } else if phrases != nil {
+                let remaining = pow(1 - min(1, elapsed / 0.34), 3)
+                Text(verbatim: text)
+                    .opacity(1 - remaining)
+                    .blur(radius: 2 * remaining)
+                    .offset(y: 4 * remaining)
+            } else {
+                Text(verbatim: text)
+            }
+        }
+        .accessibilityLabel(Text(verbatim: text))
+        .onAppear {
+            request.consume()
+            guard time == 0 else { return }
+            if !enabled { time = Self.duration }
+            else if #available(iOS 18, *) {
+                withAnimation(.linear(duration: Self.duration)) { time = Self.duration }
+            } else {
+                withAnimation(.easeOut(duration: 0.34)) { time = Self.duration }
+            }
+        }
+    }
+
+    private static func phrases(in text: String, target: Int) -> [String] {
+        var phrases: [String] = []
+        var start = text.startIndex
+        var words = 0
+        var previous: Character?
+        for index in text.indices {
+            let character = text[index]
+            if character.isWhitespace, let previous, !previous.isWhitespace {
+                words += 1
+                if words >= target || (words >= target / 2 && ".!?،؛؟,;".contains(previous)) {
+                    phrases.append(String(text[start..<index]))
+                    start = index
+                    words = 0
+                }
+            }
+            previous = character
+        }
+        if start < text.endIndex { phrases.append(String(text[start...])) }
+        return phrases
+    }
+}
+
+@available(iOS 18, *)
+private struct InkPhrase: TextAttribute {
+    let index: Int
+}
+
+@available(iOS 18, *)
+private struct InkRenderer: TextRenderer {
+    var time: Double
+    let phraseCount: Int
+
+    var animatableData: Double {
+        get { time }
+        set { time = newValue }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let lastGroup = max(1, phraseCount > 0 ? phraseCount - 1 : layout.count - 1)
+        let step = min(0.048, 0.38 / Double(lastGroup))
+        for (lineIndex, line) in layout.enumerated() {
+            if time >= ReaderInkText.duration {
+                context.draw(line)
+                continue
+            }
+            for run in line {
+                let index = phraseCount > 0 ? run[InkPhrase.self]?.index ?? lineIndex : lineIndex
+                let progress = min(1, (time - Double(index) * step) / 0.34)
+                guard progress > 0 else { continue }
+                if progress >= 1 {
+                    context.draw(run)
+                    continue
+                }
+                let remaining = pow(1 - progress, 3)
+                var ink = context
+                ink.opacity *= 1 - remaining
+                ink.translateBy(x: 0, y: 4 * remaining)
+                ink.addFilter(.blur(radius: 2 * remaining))
+                ink.draw(run)
+            }
         }
     }
 }

@@ -37,12 +37,22 @@ struct ReaderView: View {
     }
 
 #if DEBUG
-    static func fixture(model: ReaderModel) -> ReaderView {
+    private var fixturePreferences: ReaderPreferences?
+
+    static func fixture(model: ReaderModel, preferences: ReaderPreferences? = nil) -> ReaderView {
         var view = ReaderView(collectionSlug: model.collectionSlug, collectionName: model.collectionName)
         view._model = State(initialValue: model)
+        view.fixturePreferences = preferences
         return view
     }
 #endif
+
+    private var readingPreferences: ReaderPreferences {
+#if DEBUG
+        if let fixturePreferences { return fixturePreferences }
+#endif
+        return environment.preferences.preferences
+    }
 
     @State private var model: ReaderModel?
     @State private var showIndex = false
@@ -86,7 +96,7 @@ struct ReaderView: View {
         #if DEBUG
         if ProcessInfo.processInfo.environment["PAGING_JUMP_DARK"] == "1" { return .dark }
         #endif
-        return environment.preferences.preferences.theme
+        return readingPreferences.theme
     }
 
     private var palette: ReaderPalette {
@@ -615,8 +625,8 @@ struct ReaderView: View {
                         let active = model.isCommitted(context)
                         ReaderPageView(
                             model: model, context: context,
-                            arabicFontSize: arabicFontSizeBinding.wrappedValue,
-                            preferences: environment.preferences.preferences,
+                            arabicFontSize: readingPreferences.arabicFontSize,
+                            preferences: readingPreferences,
                             topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
                             horizontalSafeInset: horizontalSafeInset,
                             viewportIsResizing: { orientation.isResizing },
@@ -2160,6 +2170,8 @@ private struct HadithBlock: View {
     let onShowPaywall: () -> Void
     var isActivePage = true
 
+    @State private var pendingInk = false
+    @State private var expiredRetryAt: Double?
     @State private var isEditingNote = false
     @State private var isSharing = false
     @State private var isSubmittingTranslation = false
@@ -2539,31 +2551,50 @@ private struct HadithBlock: View {
         if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
             translationText(english)
         } else {
-            let now = Date()
-            let deadline = translationRetryAt.map { Date(timeIntervalSince1970: $0 / 1000) }
-            let updates = [now] + (deadline.map { $0 > now ? [$0] : [] } ?? [])
+            let retryAt = translationRetryAt
+            let now = Date(timeIntervalSince1970: max(
+                Date().timeIntervalSince1970,
+                expiredRetryAt == retryAt ? (retryAt ?? 0) / 1000 : 0
+            ))
             let ready = activeTranslation != nil
             VStack(alignment: .leading, spacing: 0) {
                 if let translation = activeTranslation {
                     VStack(alignment: .leading, spacing: 8) {
-                        translationText(translation.translation, storedTranslation: translation)
+                        ReaderStoredTranslationView(
+                            text: translation.translation,
+                            translation: translation,
+                            palette: palette,
+                            fontSize: preferences.translationFontSize,
+                            ink: .init(
+                                requested: pendingInk && !translation.cached && isActivePage,
+                                active: isActivePage,
+                                consume: { pendingInk = false }
+                            )
+                        )
+                        .id(translation.translation)
                         if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
                     }
-                    .padding(.top, 10)
                 } else {
-                    TimelineView(.explicit(updates)) { context in
-                        translationStatus(at: context.date)
-                    }
-                    .padding(.leading, 14)
+                    translationStatus(at: now).padding(.leading, 14)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topLeading) {
-                TranslationMarginMark(
-                    ready: ready,
-                    moving: isActivePage && isPreparingTranslation,
-                    tint: palette.textSecondary
-                )
+                if !ready {
+                    TranslationMarginMark(moving: isActivePage && isPreparingTranslation, tint: palette.textSecondary)
+                }
+            }
+            .task(id: retryAt) {
+                guard let retryAt else { return }
+                let delay = retryAt / 1000 - Date().timeIntervalSince1970
+                guard delay > 0 else { return }
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                    expiredRetryAt = retryAt
+                } catch { return }
+            }
+            .onChange(of: isPreparingTranslation, initial: true) { _, loading in
+                if loading || !ready { pendingInk = loading }
             }
             .environment(\.layoutDirection, LocaleFallback.isRTL(ready ? preferences.translationLocale : preferences.uiLocale) ? .rightToLeft : .leftToRight)
             .onChange(of: translationAnnouncement(at: now)) { previous, status in
@@ -2706,7 +2737,6 @@ private struct HadithBlock: View {
 }
 
 private struct TranslationMarginMark: View {
-    let ready: Bool
     let moving: Bool
     let tint: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2715,8 +2745,7 @@ private struct TranslationMarginMark: View {
     var body: some View {
         Capsule()
             .fill(tint.opacity(0.45))
-            .frame(width: ready ? 36 : 2, height: ready ? 1 : 26)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: ready)
+            .frame(width: 2, height: 26)
             .overlay(alignment: .top) {
                 if moving && (reduceMotion || scenePhase != .active) {
                     Capsule()
@@ -3362,6 +3391,8 @@ struct ReaderR6ATestFixtureView: View {
     private let fullyCached: Bool
     private let volumeDelay: Double
 
+    private var inkFixture: String? { ProcessInfo.processInfo.environment["INK_FIXTURE"] }
+
     private var volumes: [OutlineVolume] {
         [
             OutlineVolume(volumeId: "1", title: "Volume 1", hadithCount: 1),
@@ -3389,7 +3420,11 @@ struct ReaderR6ATestFixtureView: View {
 
     /// Pages per volume, in outline order.
     private var volumeHadiths: [String: [[ReaderHadith]]] {
-        [
+        if let inkFixture {
+            let primary = inkFixture == "long" ? Self.inkHadith(long: true) : Self.inkHadith(long: false)
+            return ["2": inkFixture == "feedback" ? [[primary], [Self.inkHadith(long: true)]] : [[primary, hadith58, hadith59]]]
+        }
+        return [
             "1": [[hadith55]],
             "2": [[hadith57, hadith58], [hadith59]],
             "3": [[hadith61]],
@@ -3500,6 +3535,30 @@ struct ReaderR6ATestFixtureView: View {
         default: break
         }
 
+        if let mode = environment["INK_FIXTURE"] {
+            var attempts: [String: Int] = [:]
+            seeded.translationFixture = { hadith in
+                let attempt = attempts[hadith.internalId, default: 0] + 1
+                attempts[hadith.internalId] = attempt
+                try await Task.sleep(for: .milliseconds(1_100))
+                if mode == "feedback", hadith.providerHadithId == "3" {
+                    switch attempt {
+                    case 1: return (.failed(.failed("Fixture failure")), nil)
+                    case 2:
+                        let retryAt = Int(Date().timeIntervalSince1970 * 1000 + 14_000)
+                        return (.failed(.failed("AI_RATE_LIMITED retryAt: \(retryAt)")), nil)
+                    default:
+                        return (.failed(.quotaExceeded), .init(limit: 5, remaining: 0, retryAt: Date().timeIntervalSince1970 * 1000 + 86_400_000))
+                    }
+                }
+                let text = hadith.providerHadithId == "3" ? Self.revelation : Self.intentions
+                return (.loaded(.init(translationId: "ink-" + hadith.providerHadithId,
+                    translation: text, confidence: nil, riskFlags: [], glossaryNotes: [], source: "gemini_ai",
+                    sourceLabel: "Fixture", aiModel: nil, groundingUsed: false, citations: [],
+                    sourceReferenceUrl: nil, cached: false)), nil)
+            }
+        }
+
         seeded.seedForUITest(
             volumes: [
                 OutlineVolume(
@@ -3521,6 +3580,33 @@ struct ReaderR6ATestFixtureView: View {
         )
         _model = State(initialValue: seeded)
     }
+
+    private static func inkHadith(long: Bool) -> ReaderHadith {
+        let number = long ? "3" : "1"
+        return ReaderHadith(_id: "ink-" + number, provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:" + number,
+            providerHadithId: number, collectionSlug: "bukhari", volumeId: "2", chapterId: nil,
+            arabicText: long
+                ? "أَوَّلُ مَا بُدِئَ بِهِ رَسُولُ اللَّهِ ﷺ مِنَ الْوَحْيِ الرُّؤْيَا الصَّالِحَةُ فِي النَّوْمِ، فَكَانَ لاَ يَرَى رُؤْيَا إِلاَّ جَاءَتْ مِثْلَ فَلَقِ الصُّبْحِ."
+                : "سَمِعْتُ رَسُولَ اللَّهِ ﷺ يَقُولُ: إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى، فَمَنْ كَانَتْ هِجْرَتُهُ إِلَى دُنْيَا يُصِيبُهَا، أَوْ إِلَى امْرَأَةٍ يَنْكِحُهَا، فَهِجْرَتُهُ إِلَى مَا هَاجَرَ إِلَيْهِ.",
+            englishText: nil, narrator: long ? "Narrated by Aisha" : "Narrated by Umar ibn al-Khattab",
+            referenceDisplay: "Sahih al-Bukhari · Hadith " + number, collectionName: "Sahih al-Bukhari", chapterName: nil,
+            authenticity: .init(kind: "collection_scope", normalizedGrade: "sahih", claimScope: "collection",
+                sourceLabel: "Reader fixture", sourceName: "Sahih al-Bukhari", sourceUrl: "", verificationMethod: "fixture"))
+    }
+
+    private static let intentions = """
+        I heard the Messenger of God say that actions are judged by intentions, and every person will have what they intended. If someone set out to gain something of this world, or to marry a woman, then their journey was for the purpose for which they set out.
+        """
+
+    private static let revelation = """
+        Aisha related that revelation first came to the Messenger of God as true dreams. Each dream came to pass as clearly as daybreak. He grew fond of solitude and would spend several nights at a time in worship in the cave of Hira. He took provisions with him and returned to Khadija for more.
+
+        The truth came to him while he was in the cave. The angel told him to read. He answered that he could not read. The angel held him tightly until he could bear no more, then released him and told him to read again. This happened three times. The angel then told him to read in the name of his Lord who created, who created the human being from a clinging form, and whose generosity is beyond measure.
+
+        He returned to Khadija trembling and asked her to cover him. They covered him until his fear subsided. He told her what had happened and said he feared for himself. She reassured him that God would never disgrace him. He kept ties with his relatives, helped those who were burdened, cared for guests, and stood with people in hardship.
+
+        Khadija took him to her cousin Waraqa ibn Nawfal, who had become a Christian and had grown old and blind. Waraqa listened to what had happened and said that this was the same messenger God had sent to Moses. He wished he were young and could be alive when the Messenger's people drove him out. The Messenger asked whether they really would drive him out. Waraqa said that anyone who had brought a message like his had faced hostility. If he lived to see that day, he would give him his full support. Waraqa died soon afterward, and revelation paused for a time.
+        """
 
     private var hadith57: ReaderHadith {
         ReaderHadith(
@@ -3719,8 +3805,8 @@ struct ReaderR6ATestFixtureView: View {
     var body: some View {
         ZStack {
             palette.background.ignoresSafeArea()
-            if ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
-                if productionFixtureReady { ReaderView.fixture(model: model) }
+            if inkFixture != nil || ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
+                if productionFixtureReady { ReaderView.fixture(model: model, preferences: inkFixture == nil ? nil : preferences) }
                 else { Color.clear.task { model.seedPagesForUITest(cachedPages(for: selectedVolumeId)); productionFixtureReady = true } }
             } else if ProcessInfo.processInfo.environment["PAGING_RENDER"] != nil {
                 ReaderPageView(model: model, context: .init(volume: selectedVolume, volumeNumber: volumes.firstIndex(where: { $0.volumeId == selectedVolumeId }).map { $0 + 1 }, index: 0,
@@ -3797,7 +3883,7 @@ struct ReaderR6ATestFixtureView: View {
             model.seedQ1TranslationForUITest(id: "sunnah_now:bukhari:57", state: .loaded(ReaderTranslation(
                 translationId: "visual-preview", translation: "Prepared translation preview.", confidence: nil,
                 riskFlags: [], glossaryNotes: [], source: "ai", sourceLabel: "AI translation", aiModel: nil,
-                groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: true)), allowance: nil)
+                groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: false)), allowance: nil)
         })
         .overlay {
             WindowSwipeRecognizer(
