@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">Перевод готов</string>
+    <string name="translating">Переводим</string>
 </resources>

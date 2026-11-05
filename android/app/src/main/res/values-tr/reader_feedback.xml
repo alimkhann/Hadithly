@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">Çeviri hazır</string>
+    <string name="translating">Çevriliyor</string>
 </resources>

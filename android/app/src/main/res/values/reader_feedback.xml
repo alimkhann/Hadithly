@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">Translation ready</string>
+    <string name="translating">Translating</string>
 </resources>

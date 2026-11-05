@@ -2180,6 +2180,7 @@ private struct HadithBlock: View {
     let onShowPaywall: () -> Void
     var isActivePage = true
 
+    @Environment(\.accessibilityReduceMotion) private var reduceFeedbackMotion
     @State private var pendingInk = false
     @State private var expiredRetryAt: Double?
     @State private var isEditingNote = false
@@ -2567,7 +2568,7 @@ private struct HadithBlock: View {
                 expiredRetryAt == retryAt ? (retryAt ?? 0) / 1000 : 0
             ))
             let ready = activeTranslation != nil
-            VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
                 if let translation = activeTranslation {
                     VStack(alignment: .leading, spacing: 8) {
                         ReaderStoredTranslationView(
@@ -2584,16 +2585,15 @@ private struct HadithBlock: View {
                         .id(translation.translation)
                         if !translation.glossaryNotes.isEmpty { glossaryNotes(translation.glossaryNotes) }
                     }
+                    .transition(.opacity)
                 } else {
-                    translationStatus(at: now).padding(.leading, 14)
+                    translationStatus(at: now)
+                        .id(translationFeedbackKey(at: now))
+                        .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .topLeading) {
-                if !ready {
-                    TranslationMarginMark(moving: isActivePage && isPreparingTranslation, tint: palette.textSecondary)
-                }
-            }
+            .animation(reduceFeedbackMotion ? nil : .easeInOut(duration: 0.22), value: translationFeedbackKey(at: now))
             .task(id: retryAt) {
                 guard let retryAt else { return }
                 let delay = retryAt / 1000 - Date().timeIntervalSince1970
@@ -2631,13 +2631,30 @@ private struct HadithBlock: View {
 
     private func translationStatusTitle(at now: Date) -> String {
         switch translationState {
-        case .loading: "Preparing translation…"
+        case .loading: "Translating"
         case .failed(.quotaExceeded): "Translation allowance used"
         case .failed(.failed(let message)):
             (translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 }
                 ?? (message.contains("AI_RATE_LIMITED") || message.contains("AI_GENERATION_BUSY")))
                 ? "Translation temporarily unavailable" : "Translation couldn’t finish"
         default: "No translation yet"
+        }
+    }
+
+    private func translationFeedbackKey(at now: Date) -> String {
+        guard activeTranslation == nil else { return "ready" }
+        let waiting = translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 } ?? false
+        return "\(translationStatusIcon(at: now))|\(waiting)|\(String(describing: translationAllowance))|\(translationRetryAt ?? 0)"
+    }
+
+    private func translationStatusIcon(at now: Date) -> String {
+        switch translationState {
+        case .failed(.quotaExceeded): "hourglass"
+        case .failed(.requiresSignIn): "person.crop.circle"
+        case .loading: "character.bubble"
+        case .failed:
+            translationStatusTitle(at: now) == "Translation temporarily unavailable" ? "clock" : "exclamationmark.circle"
+        default: "text.bubble"
         }
     }
 
@@ -2658,10 +2675,20 @@ private struct HadithBlock: View {
 
     private func translationStatus(at now: Date) -> some View {
         let waiting = translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 } ?? false
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(LocalizedStringKey(translationStatusTitle(at: now)))
-                .font(.subheadline.weight(.medium))
-                .accessibilityIdentifier(isPreparingTranslation ? "reader.translationLoading" : "reader.translationTitle")
+        return VStack(spacing: 8) {
+            Image(systemName: translationStatusIcon(at: now))
+                .font(.title3)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+            Group {
+                if isPreparingTranslation {
+                    TranslationShimmerText(active: isActivePage, color: palette.textSecondary, highlight: palette.textPrimary)
+                } else {
+                    Text(LocalizedStringKey(translationStatusTitle(at: now)))
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .accessibilityIdentifier(isPreparingTranslation ? "reader.translationLoading" : "reader.translationTitle")
             if case .failed(.requiresSignIn) = translationState {
                 Text("Sign in from Settings to translate this hadith.")
                     .font(.footnote).foregroundStyle(palette.textSecondary)
@@ -2699,9 +2726,9 @@ private struct HadithBlock: View {
             }
         }
         .foregroundStyle(palette.textPrimary)
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 4)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.translationStatus")
     }
@@ -2746,34 +2773,33 @@ private struct HadithBlock: View {
     }
 }
 
-private struct TranslationMarginMark: View {
-    let moving: Bool
-    let tint: Color
+private struct TranslationShimmerText: View {
+    let active: Bool
+    let color: Color
+    let highlight: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        Capsule()
-            .fill(tint.opacity(0.45))
-            .frame(width: 2, height: 26)
-            .overlay(alignment: .top) {
-                if moving && (reduceMotion || scenePhase != .active) {
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: 2, height: 9)
-                        .offset(y: 8.5)
-                } else if moving {
+        Text("Translating")
+            .foregroundStyle(color)
+            .overlay {
+                if active && !reduceMotion && scenePhase == .active {
                     TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                        let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3)
-                        Capsule()
-                            .fill(tint)
-                            .frame(width: 2, height: 9)
-                            .offset(y: 8.5 * (1 - cos(phase * 2 * .pi / 3)))
+                        GeometryReader { geometry in
+                            let progress = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
+                            let position = direction == .rightToLeft ? 1 - progress : progress
+                            LinearGradient(colors: [.clear, highlight.opacity(0.65), .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: geometry.size.width * 0.5)
+                                .offset(x: geometry.size.width * (position * 1.5 - 0.5))
+                        }
                     }
+                    .mask(Text("Translating"))
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
                 }
             }
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
     }
 }
 

@@ -27,6 +27,10 @@ actually expires.
 [Ink Reveal verification](INK_REVEAL_VERIFICATION.md) records both reading
 journeys and both feedback replays. Spoken screen-reader output remains open.
 
+Translation feedback is centered again, with a state icon and a shimmer on
+“Translating”. Feedback fades between states and into Ink Reveal. See the
+[centered feedback verification](TRANSLATION_FEEDBACK_REFINEMENT_VERIFICATION.md).
+
 ## Reader translation feedback checkpoint, November 5
 
 Reader polish session 4 uses a moving margin accent in the native translation

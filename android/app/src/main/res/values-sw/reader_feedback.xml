@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">Tafsiri iko tayari</string>
+    <string name="translating">Inatafsiri</string>
 </resources>

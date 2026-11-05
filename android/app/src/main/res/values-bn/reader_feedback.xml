@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">অনুবাদ প্রস্তুত</string>
+    <string name="translating">অনুবাদ হচ্ছে</string>
 </resources>

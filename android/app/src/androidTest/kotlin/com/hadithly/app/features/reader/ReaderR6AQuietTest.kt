@@ -187,7 +187,7 @@ class ReaderR6AQuietTest {
             fun holdForRecording() { if (!reducedMotion) Thread.sleep(3_000) }
 
             compose.mainClock.advanceTimeBy(300)
-            assertStatus("Preparing translation…")
+            assertStatus("Translating")
             val before = heading.captureToImage().asAndroidBitmap()
             compose.mainClock.advanceTimeBy(550)
             val after = heading.captureToImage().asAndroidBitmap()

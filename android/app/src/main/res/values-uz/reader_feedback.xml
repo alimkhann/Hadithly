@@ -1,3 +1,4 @@
 <resources>
     <string name="translation_ready">Tarjima tayyor</string>
+    <string name="translating">Tarjima qilinmoqda</string>
 </resources>

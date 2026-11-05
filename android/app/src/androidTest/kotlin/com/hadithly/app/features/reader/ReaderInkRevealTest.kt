@@ -169,7 +169,7 @@ class ReaderInkRevealTest {
 
                 Log.i("InkReveal", "Translate row ${story.number}; Arabic visible=$arabicVisible")
                 translate.assertIsDisplayed().performTouchInput { click() }
-                val loading = compose.onNodeWithText("Preparing translation…", useUnmergedTree = true)
+                val loading = compose.onNodeWithText("Translating", useUnmergedTree = true)
                 loading.assertIsDisplayed()
                 if (!reducedMotion) playFrames(30)
                 val originalBefore = if (arabicVisible) original.fetchSemanticsNode().boundsInRoot else null
@@ -244,7 +244,7 @@ class ReaderInkRevealTest {
         if (hint.isDisplayed()) hint.performClick()
         list.performScrollToIndex(1)
         translate("1")
-        awaitText("Preparing translation…")
+        awaitText("Translating")
         awaitText(stories.first().translation)
         Thread.sleep(1_200)
         list.performScrollToIndex(2)
