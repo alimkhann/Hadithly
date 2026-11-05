@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +41,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.WindowInsets
@@ -109,7 +112,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -450,12 +455,29 @@ private fun ReaderOpeningView(collectionSlug: String, collectionName: String, fa
             Text(nativeText("Could not open this collection"), color = colors.textPrimary, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Text(runtimeNoticeText(failure), fontSize = 13.sp, color = colors.textSecondary, textAlign = TextAlign.Center, maxLines = 3)
-            androidx.compose.material3.Button(onClick = onRetry, modifier = Modifier.testTag("reader.opening.retry")) {
-                Text(nativeText("Retry"))
-            }
         }
-        TextButton(onClick = onClose, modifier = Modifier.testTag("reader.opening.close")) {
-            Text(nativeText("Close"))
+        val shape = RoundedCornerShape(10.dp)
+        val padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        val buttonSize = Modifier.sizeIn(minWidth = 88.dp, minHeight = 48.dp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onClose,
+                modifier = buttonSize.testTag("reader.opening.close"),
+                shape = shape,
+                border = BorderStroke(1.dp, colors.interactive.copy(alpha = 0.35f)),
+                contentPadding = padding,
+            ) { Text(nativeText("Close")) }
+            if (failure != null) {
+                Button(
+                    onClick = onRetry,
+                    modifier = buttonSize.testTag("reader.opening.retry"),
+                    shape = shape,
+                    contentPadding = padding,
+                ) { Text(nativeText("Retry")) }
+            }
         }
     }
 }

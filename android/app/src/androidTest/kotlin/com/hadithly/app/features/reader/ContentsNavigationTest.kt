@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -156,7 +157,23 @@ class ContentsNavigationTest {
             source.performClick()
             error.assertIsDisplayed()
             compose.runOnIdle { assertEquals(expected, requests) }
-            compose.onNodeWithTag("reader.opening.close").performClick()
+            val close = compose.onNodeWithTag("reader.opening.close")
+            val retry = compose.onNodeWithTag("reader.opening.retry")
+            val closeBounds = close.fetchSemanticsNode().boundsInRoot
+            val retryBounds = retry.fetchSemanticsNode().boundsInRoot
+            assertEquals(closeBounds.center.y, retryBounds.center.y, 1f)
+            assertEquals(closeBounds.width, retryBounds.width, 1f)
+            assertTrue(retryBounds.height >= with(compose.density) { 48.dp.toPx() } - 1)
+            if (failOutline) {
+                val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
+                val file = java.io.File(app.getExternalFilesDir(null), "reader-opening-actions.png")
+                file.outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                val automation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                    automation.executeShellCommand("cp ${file.absolutePath} /data/local/tmp/${file.name}")
+                ).use { it.readBytes() }
+            }
+            close.performClick()
             source.assertIsDisplayed()
             source.performClick()
             error.assertIsDisplayed()

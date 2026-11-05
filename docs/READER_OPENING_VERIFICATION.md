@@ -65,3 +65,17 @@ cross-volume turns, other languages, and missing or corrupt downloads.
 Native recordings, frame samples, timing scripts, and logs are under
 `/Users/alim/Developer/Artifacts/Hadithly/collection-opening-20261105`.
 `ios-after-cold-and-warm.mp4` and `android-after-1.mp4` each include both opens.
+
+
+## Opening action proportions
+
+The opening error shows an outlined Close and filled Retry side by side.
+Both use a 10-point or 10-dp corner radius and 88-point or 88-dp minimum
+width. The minimum touch height is 44 points on iOS and 48 dp on Android.
+The loading screen uses the same Close control.
+
+English Debug fixtures checked equal widths, row alignment, and minimum
+touch height on iPhone 18 Pro with iOS 27 and on the Android 16 emulator.
+The outline and first-page recovery journeys and the stalled-opening Close
+and reopen checks passed on both apps. The screenshots and test logs are
+in the `action-buttons` subdirectory of the artifact folder above.

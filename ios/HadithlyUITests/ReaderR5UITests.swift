@@ -101,7 +101,13 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(error.waitForExistence(timeout: timeout))
         XCTAssertEqual(requests.label, failedRequests)
         let close = app.buttons["reader.opening.close"]
+        let retry = app.buttons["reader.opening.retry"]
+        attachScreenshot(app, named: "opening-actions-" + failure)
         XCTAssertTrue(close.exists)
+        XCTAssertTrue(retry.exists)
+        XCTAssertEqual(close.frame.midY, retry.frame.midY, accuracy: 1)
+        XCTAssertEqual(close.frame.width, retry.frame.width, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(retry.frame.height, 44)
         close.tap()
         XCTAssertTrue(source.waitForExistence(timeout: timeout))
         source.tap()

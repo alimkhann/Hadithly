@@ -345,31 +345,50 @@ struct ReaderView: View {
                     RuntimeStatusNotice(source: recovery.message)
                         .font(.footnote)
                         .foregroundStyle(palette.textSecondary)
-                    Button(action: recovery.retry) {
-                        Text("Retry").frame(minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(palette.interactive)
-                    .foregroundStyle(palette.onInteractive)
-                    .accessibilityIdentifier("reader.opening.retry")
                 } else {
                     Text("Loading…")
                         .font(.subheadline)
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.loading")
                 }
-                Button { dismiss() } label: {
-                    Text("Close").frame(minHeight: 44)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { openingActions(retry: recovery?.retry) }
+                    VStack(spacing: 8) { openingActions(retry: recovery?.retry) }
                 }
-                .buttonStyle(.bordered)
-                .tint(palette.interactive)
-                .accessibilityIdentifier("reader.opening.close")
             }
             .multilineTextAlignment(.center)
             .padding(24)
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center)
+    }
+
+    @ViewBuilder
+    private func openingActions(retry: (() -> Void)?) -> some View {
+        openingButton("Close", prominent: false, action: { dismiss() })
+            .accessibilityIdentifier("reader.opening.close")
+        if let retry {
+            openingButton("Retry", prominent: true, action: retry)
+                .accessibilityIdentifier("reader.opening.retry")
+        }
+    }
+
+    private func openingButton(_ title: LocalizedStringKey, prominent: Bool, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(prominent ? palette.onInteractive : palette.interactive)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(minWidth: 88, minHeight: 44)
+                .background {
+                    if prominent { shape.fill(palette.interactive) }
+                    else { shape.strokeBorder(palette.interactive.opacity(0.35)) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func readingView(_ model: ReaderModel) -> some View {
