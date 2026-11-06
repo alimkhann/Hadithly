@@ -4,6 +4,10 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Apple Books reference checkpoint, November 6
+
+A partial live iPhone reference pass is recorded in [Apple Books reference](APPLE_BOOKS_REFERENCE.md). The Settings hierarchy, available turn modes, Home header, and goal UI were observed. Native screenshots were black during mirroring and native recording was unsupported. The capture and motion spec remain open. Continue session 3 before its dependent implementation sessions.
+
 ## Suggest a translation UI checkpoint, November 6
 
 The iOS and Android suggestion forms now group the hadith, language, proposed

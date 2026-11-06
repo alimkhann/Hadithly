@@ -48,12 +48,15 @@ Preserve incoming work and commit the completed unit without pushing.
 
 ### 3. Capture Apple Books and write the specs
 
-> Goal. Use the owner's iPhone to open Apple Books and read a sample book.
+> Goal. Continue the [partial reference pass](APPLE_BOOKS_REFERENCE.md) on the
+> owner's iPhone. First establish a capture path that produces visible files;
+> the native screenshot was black during mirroring and native recording failed.
+> Use a nonprivate sample and inspect every artifact before retaining it.
 > Capture screenshots and native recordings of main-tab title collapse and
 > button placement, reader Settings and advanced typography, and page turns.
 > Compare slow forward and reverse drags, cancellation, and fast flicks in
-> available Slide and Curl modes. Record any observed transition comparable to
-> Fast Fade, or mark Fast Fade as a Hadithly design. Inspect the available
+> Slide, Curl, and Fast Fade. Books lists all three; their motion remains
+> unverified. Inspect the available
 > reading-goal UI and record what the device actually exposes. Use a
 > nonprivate sample and keep personal history out of the artifacts.
 > Write implementation specs for headers, Settings and typography, and page
@@ -64,8 +67,8 @@ Preserve incoming work and commit the completed unit without pushing.
 
 ### 4. Apply the iOS main-tab header spec
 
-> Goal. Implement the captured title fade, scroll-edge behavior, and button
-> placement on Today, Library, Saved, and Settings. Preserve scroll state,
+> Goal. After the remaining reference capture, implement the title fade,
+> scroll-edge behavior, and button placement on Today, Library, Saved, and Settings. Preserve scroll state,
 > actions, safe areas, and tab navigation. Verify top, scrolled, and return
 > states, large text, RTL, and Reduce Motion. Provide before and after iOS
 > captures. This is an iOS-specific design with Android parity inspection.
@@ -85,8 +88,8 @@ Preserve incoming work and commit the completed unit without pushing.
 
 ### 6. Rework reader Settings and translation typography
 
-> Goal A. Build the captured Settings layout in both native apps. Preserve
-> existing preferences, sheet height, and the current reading position.
+> Goal A. Use the [Settings handoff](APPLE_BOOKS_REFERENCE.md#settings-and-type-handoff-for-session-6)
+> to build the agreed layout in both native apps. Preserve existing preferences, sheet height, and the current reading position.
 > Verify reader Settings and its relationship to app-wide Reading & Type,
 > including VoiceOver or TalkBack, RTL, and large text. Commit the layout
 > before starting typography.
@@ -101,7 +104,7 @@ Preserve incoming work and commit the completed unit without pushing.
 
 ### 7. Add Slide, Fast Fade, and Curl
 
-> Goal. After the offline base check and the Apple Books motion spec, match
+> Goal. After the offline base check and the completed [motion capture](APPLE_BOOKS_REFERENCE.md#motion-handoff-for-session-7), match
 > Slide to the captured gesture tracking and settle behavior. Add Fast Fade
 > and Curl as separate verifiable slices. Offer the verified modes in reader
 > Settings and check that the chosen mode persists. Keep one turn and landing
