@@ -147,6 +147,12 @@ redistribution rights and script fallback before bundling anything. Verify long
 Latin, Cyrillic, and RTL text, Saved previews, large text, screen readers, and
 navigation back to the reader.
 
+## Reader navigation reference
+
+The [Contents screen](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/contents-explore/39ED749D-8D64-4FD7-BAA3-B9654957D954.png) is a tall rounded sheet. It places the book title and a circular Done control at the top, the current page and total beneath, and a three-part Chapters / Bookmarks / Highlights control below that. Chapters use a flat scrolling outline: bold part titles, indented chapter rows, right-aligned page numbers, and thin dividers. Selecting navigation behavior was not tested in this pass.
+
+The public sample had [no bookmarks](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/bookmarks-explore/F09F8A71-4392-4F0B-81B6-F8F05217779D.png) and [no highlights or notes](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/highlights-explore/C0083385-E2AA-4D56-BEEA-91A8E74CF5D4.png). Each empty state sits in the center and explains the relevant gesture. Books groups notes with highlights; this is reference material, not a decision to add either feature. For future Contents work, compare hierarchy, active location, long chapter names and empty states with Hadithly's existing semantic Contents and Saved targets; retain their behavior and platform accessibility.
+
 ## Page turns and opening
 
 A tap near the right edge advanced the sample from its title page to the next
