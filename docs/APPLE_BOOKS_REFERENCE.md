@@ -34,6 +34,7 @@ verified in Library.
 | [Slide video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-readable.mov), [Slide frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-detail.jpg) | Slow forward motion is visible at 16.20–17.80 s; reverse and fast gestures follow in the video. |
 | [Curl video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl.mov), [Curl frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl-detail.jpg) | Slow forward motion appears at 13.80–15.80 s. This dark-theme sample makes the fold and shadow subtle. |
 | [Fast Fade video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fast-fade.mov), [Fast Fade frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fade-detail.jpg) | Slow forward turn changes from the old to new page around 19.00–19.30 s. One-second overview frames cannot resolve its exact duration. |
+| [Library opening video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-opening-redacted.mp4), [timestamped frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-opening-frames.jpg) | Native recording begins with the public sample in its Library grid cell. Other Library items are blacked out for the first 0.70 s, obscuring part of the expansion; the unredacted source was deleted. At 0.70–1.00 s the expanded reader shows a spinner, and text is visible by 1.35 s. Times are clip positions, not launch latency. |
 | [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
 | [Font preview and cancel video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-cancel.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-frames.jpg) | The font is changed to Avenir Next around 18.5 s; the preview changes immediately. Cancel returns to Settings, and reopening at 23–25 s shows Charter again. |
 | [Slide cancellation video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-native.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-frames.jpg) | Short left and right drags around 23.2–23.8 s and 26.2–26.6 s expose an adjacent edge and return to page 2. Times are video positions, not gesture duration. |
@@ -154,7 +155,13 @@ edge of the preceding page visible. The live view also showed the reader's
 chapter information and page count changing around the turn. This single tap
 is not enough to describe timing, tracking, direction, or settle physics.
 The collection-to-reader opening already has its own Hadithly verification.
-The new Books excerpt only shows the later cover-to-reader phase.
+The newer Library capture begins at the actual grid cell, with privacy masks
+over other Library entries; the older Keep Reading excerpt shows only a later phase.
+
+The Library opening showed a rounded reader surface expanding over a blurred
+Library, a centered loading spinner, then the saved page. The privacy masks
+hide part of the spatial path in the retained clip. This is a single reopening,
+not a cold-start timing guarantee.
 
 The controlled recordings add these observations:
 
@@ -198,9 +205,11 @@ existing vertical reading behavior.
    Customize-off state hides its sliders and shows a disabled Reset Theme.
 3. Capture Curl and Fast Fade cancellations, edge taps, chapter boundaries,
    and Reduce Motion. Slide short-drag motion and resting states are retained above. Verify the selected mode from its checkmark in each run.
-4. Capture a Library cover-to-reader opening from the first frame with a
-   nonprivate library. The retained excerpt begins after expansion.
-5. Paper, Slide, and the original Library Grid layout are restored and verified.
+4. The Library opening is captured from the grid with privacy masks. If exact
+   expansion geometry is needed, repeat with a fully nonprivate Library so no
+   moving portion needs masking.
+5. Paper, Slide, and the original Library Grid layout and Manual ordering are
+   restored and verified.
    Brightness changed during the pass, but the phone was used in the intervening
    hours, so its current value cannot safely be assumed to be the capture's value.
 6. Finalize the implementation specs from the missing evidence. Reading-goal
