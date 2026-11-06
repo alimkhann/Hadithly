@@ -36,6 +36,21 @@ motion parity. Do not capture personal library history in shared artifacts.
   remaining-time copy, Share, and Adjust Goal. No sharing or goal adjustment
   was performed. These observations do not approve goals or streaks in Hadithly.
 
+### Hadithly Library baseline
+
+The current iOS and Android Library code presents seven collections in a fixed
+reading order. Both platforms offer grid and list layouts, show collection
+progress states, and resume a saved position when available. See
+[the iOS Library](../ios/Hadithly/Features/Reader/LibraryView.swift) and
+[the Android Library](../android/app/src/main/kotlin/com/hadithly/app/features/library/LibraryScreen.kt).
+This is a source inspection, not a new device verification.
+
+The small fixed catalog changes the design question. A layout toggle and
+clear progress or download status may help readers; a large-library sorting,
+filtering, or personal shelving system needs evidence of a real use case.
+Inspect Books' controls before deciding whether any belong in Hadithly. Do not
+add a second organization system merely because Books has one.
+
 ### Header handoff for session 4
 
 Use the disappearing large title and persistent trailing controls as the
