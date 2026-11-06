@@ -64,7 +64,7 @@ struct ReaderView: View {
     @State private var showBookmarkPlacement = false
     @State private var showQuotaPaywall = false
     @State private var hadithModalPresented = false
-    @State private var touchActive = false
+    @State private var idleTouchActivity = ReaderIdleTouchActivity()
     @State private var orientation = ReaderOrientation()
     @State private var readerSafeInsets: UIEdgeInsets?
     @State private var cornerOrientation: UIInterfaceOrientation?
@@ -134,7 +134,7 @@ struct ReaderView: View {
 
     private func chromeIdleID(_ model: ReaderModel) -> Int? {
         guard model.chromeVisible, scenePhase == .active, !readerModalPresented,
-              !touchActive, !voiceOverEnabled, !switchControlEnabled else { return nil }
+              !voiceOverEnabled, !switchControlEnabled else { return nil }
         return chromeActivity
     }
 
@@ -543,10 +543,7 @@ struct ReaderView: View {
 #endif
                     dragReleased(model, turn: turn)
                 },
-                onTouchActivity: { active in
-                    touchActive = active
-                    if !active && model.chromeVisible { chromeActivity += 1 }
-                }
+                onTouchActivity: { active in idleTouchActivity.record(active) }
             )
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
@@ -573,8 +570,15 @@ struct ReaderView: View {
         }
         .task(id: chromeIdleID(model)) {
             guard let idleID = chromeIdleID(model) else { return }
-            do { try await Task.sleep(for: .seconds(8)) } catch { return }
-            if chromeIdleID(model) == idleID { model.collapseToFocused() }
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                let remaining = idleTouchActivity.remaining(at: ProcessInfo.processInfo.systemUptime, startedAt: startedAt)
+                if let remaining, remaining <= 0 {
+                    if chromeIdleID(model) == idleID { model.collapseToFocused() }
+                    return
+                }
+                do { try await Task.sleep(for: .seconds(remaining ?? 0.1)) } catch { return }
+            }
         }
         // A layout-affecting preference change (font, size, visibility,
         // translation locale) invalidates the raw offset; the semantic

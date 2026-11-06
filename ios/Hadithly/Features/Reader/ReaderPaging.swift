@@ -123,6 +123,22 @@ enum ReaderHapticDispatcher {
 }
 
 @MainActor
+final class ReaderIdleTouchActivity {
+    private(set) var isActive = false
+    private var lastRelease: TimeInterval?
+
+    func record(_ active: Bool, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        isActive = active
+        if !active { lastRelease = time }
+    }
+
+    func remaining(at time: TimeInterval, startedAt: TimeInterval) -> TimeInterval? {
+        guard !isActive else { return nil }
+        return max(0, max(startedAt, lastRelease ?? startedAt) + 8 - time)
+    }
+}
+
+@MainActor
 final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
     var pageDirection: HorizontalDirection
     var isEnabled: () -> Bool

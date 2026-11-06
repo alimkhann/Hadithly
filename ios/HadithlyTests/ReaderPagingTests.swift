@@ -4,6 +4,21 @@ import XCTest
 
 @MainActor
 final class ReaderPagingTests: XCTestCase {
+    func testIdleTouchActivityWaitsForReleaseAndEightQuietSeconds() {
+        let activity = ReaderIdleTouchActivity()
+        XCTAssertEqual(activity.remaining(at: 107, startedAt: 100), 1)
+        activity.record(true, at: 107)
+        XCTAssertNil(activity.remaining(at: 120, startedAt: 100))
+        activity.record(false, at: 120)
+        XCTAssertEqual(activity.remaining(at: 127, startedAt: 100), 1)
+        XCTAssertEqual(activity.remaining(at: 128, startedAt: 100), 0)
+        activity.record(true, at: 129)
+        activity.record(false, at: 130)
+        XCTAssertEqual(activity.remaining(at: 137, startedAt: 100), 1)
+        XCTAssertEqual(activity.remaining(at: 138, startedAt: 100), 0)
+        XCTAssertEqual(activity.remaining(at: 145, startedAt: 140), 3)
+    }
+
     func testBehavioralDirectionMatrix() {
         let cases: [(String, ReaderPreferences, HorizontalDirection, ReaderPageTurn)] = [
             ("Arabic-only auto", preferences(locale: "en", arabic: true, translation: false), .rtl, .previous),

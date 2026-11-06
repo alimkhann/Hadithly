@@ -386,6 +386,21 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 3))
     }
 
+    func testReaderIdleTimerWaitsForTouchRelease() {
+        let app = edgeFixture(reduceMotion: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.45)).tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        let margin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+        margin.press(forDuration: 9)
+        XCTAssertTrue(menu.exists, "Reader controls must remain visible while touching the page")
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertTrue(menu.exists, "Reader controls must remain visible for eight seconds after release")
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 5))
+    }
+
     func testReaderOrientationLockPreservesHadithAndRestoresPortrait() throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait

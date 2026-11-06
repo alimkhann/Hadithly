@@ -10,6 +10,7 @@ final class EvidenceProcessingUITests: XCTestCase {
             let editor = app.textViews["submission.editor"]
             XCTAssertTrue(editor.waitForExistence(timeout: 10))
             editor.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             editor.typeText("A proposed translation.")
             let url = app.textFields["submission.evidence.url"]
             if !url.isHittable { app.swipeUp() }

@@ -1,11 +1,12 @@
-# Next coding goal
+# Next session
 
-Run only [Improve Suggest a translation](SESSION_PROMPTS.md#2-improve-suggest-a-translation).
-Read `AGENTS.md` and the active checkpoint in `PLAN.md` first. Use the retained
-iPhone 18 Pro simulator and the guarded `emulator-5554` runner. Preserve the
-existing submission, evidence, draft, review, and rights rules. Verify both
-native apps and commit the scoped change without pushing.
+Run only [Capture Apple Books and write the specs](SESSION_PROMPTS.md#3-capture-apple-books-and-write-the-specs).
+Read `AGENTS.md`, the active checkpoint in `PLAN.md`, and the linked prompt first.
+Use the owner's iPhone and a nonprivate sample. Capture the requested reference
+journeys, write the specs, and record any unavailable evidence. Keep reading
+goals separate from product approval. Stop before implementing the specs.
 
-[Linear setup](SESSION_PROMPTS.md#0-set-up-the-had-linear-pilot) is an independent
-session once access to the proposed HAD team is available. The
-[reader roadmap](READER_ROADMAP.md) has the remaining order.
+The [Suggest a translation verification](SUGGEST_TRANSLATION_UI_VERIFICATION.md)
+records the completed UI and fixture work and its remaining gates. The
+[Linear pilot](SESSION_PROMPTS.md#0-set-up-the-had-linear-pilot) remains an
+independent session when workspace access and write approval are available.

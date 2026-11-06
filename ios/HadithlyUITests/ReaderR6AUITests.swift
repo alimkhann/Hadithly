@@ -556,6 +556,28 @@ final class ReaderR6AUITests: XCTestCase {
         app.tap()
     }
 
+    func testGuestCanOpenTranslationSuggestionFromMenu() {
+        let app = launchFixture()
+        let arabic = app.staticTexts["reader.arabic"].firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: timeout))
+        arabic.press(forDuration: 1.0)
+        let suggest = app.buttons["reader.suggestTranslation"].firstMatch
+        XCTAssertTrue(suggest.waitForExistence(timeout: timeout))
+        suggest.tap()
+        XCTAssertTrue(element("submission.signInRequired", in: app).waitForExistence(timeout: timeout))
+    }
+
+    func testGuestCanOpenTranslationSuggestionFromLongHadith() {
+        let app = launchFixture(environment: ["INK_FIXTURE": "long", "PAGING_RENDER": "interactive"])
+        let arabic = app.staticTexts["reader.arabic"].firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: timeout))
+        arabic.press(forDuration: 1.0)
+        let suggest = app.buttons["reader.suggestTranslation"].firstMatch
+        XCTAssertTrue(suggest.waitForExistence(timeout: timeout))
+        suggest.tap()
+        XCTAssertTrue(element("submission.signInRequired", in: app).waitForExistence(timeout: timeout))
+    }
+
     // MARK: - Round 3: drag lock and note marker
 
     func testHorizontalDragTurnsPage() {
