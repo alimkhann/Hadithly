@@ -24,8 +24,8 @@ The local capture folder is
 outside git. The frame sheets retain only the public-domain sample. Temporary
 Library images and raw Library video were removed because they showed personal
 history. The test runner changed the selected theme and turn mode for capture;
-the later attempt to restore the original configuration did not reach the
-expected screen, so restoration is not confirmed.
+Paper and Slide were later restored and their checkmarks verified. Brightness
+and the original Grid layout have not been verified after the capture.
 
 | Evidence | Useful intervals and limits |
 | --- | --- |
@@ -34,6 +34,7 @@ expected screen, so restoration is not confirmed.
 | [Curl video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl.mov), [Curl frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl-detail.jpg) | Slow forward motion appears at 13.80–15.80 s. This dark-theme sample makes the fold and shadow subtle. |
 | [Fast Fade video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fast-fade.mov), [Fast Fade frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fade-detail.jpg) | Slow forward turn changes from the old to new page around 19.00–19.30 s. One-second overview frames cannot resolve its exact duration. |
 | [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
+| [Slide cancel start](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/BED7755D-E1E5-4CD8-A65F-1CE56D678174.png), [after left drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/834D5DAF-B5DB-4AE7-BF72-7DFBD121D7F9.png), [after right drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/3471F1C0-6EBA-48C5-BA45-BF9957B26E94.png) | In verified Slide mode, 8%-screen-width drags in both directions returned to the same page 2. These stills do not capture the motion or establish a threshold. |
 | [Library top](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-top.png), [return](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-return.png) | Cropped header frames at 14 and 20 seconds of a temporary scroll recording. The unredacted recording was removed. |
 
 ## Main tabs and header
@@ -153,6 +154,9 @@ The controlled recordings add these observations:
 - In Slide, the outgoing page travels horizontally while the adjacent page is
   already visible beside it. The outgoing page has a rounded edge and shadow
   against the next page. Both pages retain their own text during the drag.
+- In a separate Slide test, short drags in both directions returned to the
+  same page. Only the settled states were captured; the gesture path and
+  cancellation threshold remain unmeasured.
 - In Curl, a narrow shaded, folded region separates the old and new text as
   the slow gesture progresses. The captured dark theme limits color and shadow
   interpretation. Do not infer paper physics beyond the frames.
@@ -185,12 +189,13 @@ existing vertical reading behavior.
 2. Capture advanced Settings with Customize on, font expansion, lower layout
    controls, cancel, confirm, reset, and live preview changes. The captured
    Customize-off state hides its sliders and shows a disabled Reset Theme.
-3. Capture canceled drags, edge taps, chapter boundaries, and Reduce Motion
-   for the turn modes. Verify the selected mode from its checkmark in each run.
+3. Capture canceled-drag motion, edge taps, chapter boundaries, and Reduce Motion
+   for the turn modes. Slide short-drag resting states are retained above. Verify the selected mode from its checkmark in each run.
 4. Capture a Library cover-to-reader opening from the first frame with a
    nonprivate library. The retained excerpt begins after expansion.
-5. Restore and verify the owner's original Books theme, mode, brightness, and
-   Library layout before another unattended device pass. The previous attempt
-   did not reach the expected Settings screen.
+5. Paper and Slide are restored and verified. Verify the original Library
+   Grid layout. Brightness changed during the pass, but the phone was used in
+   the intervening hours, so its current value cannot safely be assumed to be
+   the capture's value.
 6. Finalize the implementation specs from the missing evidence. Reading-goal
    observations do not approve a streak or change the no-streak rule.
