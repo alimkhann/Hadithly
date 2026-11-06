@@ -87,7 +87,7 @@ struct SavedView: View {
 #endif
             library.refresh()
         }
-        .padding(.horizontal).appNavigationTitle("Saved")
+        .padding(.horizontal).appTabTitle("Saved")
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: library.actionScope) { _, _ in
             pendingRemoval = nil; pendingRemovalScope = nil; undoNotice = nil

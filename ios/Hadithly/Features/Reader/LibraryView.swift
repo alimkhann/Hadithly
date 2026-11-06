@@ -52,8 +52,7 @@ struct LibraryView: View {
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
         .background(Theme.background)
-        .appNavigationTitle("Library")
-        .navigationBarTitleDisplayMode(.large)
+        .appTabTitle("Library")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

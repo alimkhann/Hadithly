@@ -48,6 +48,8 @@ struct NativePolishFixtureView: View {
                         }
                     case "saved-loading": SavedView(previewState: .loading)
                     case "saved-failure": SavedView(previewState: .failed)
+                    case "saved-ready": SavedView(previewState: .ready)
+                    case "settings": SettingsView(showSignIn: .constant(false))
                     case "onboarding":
                         if onboardingDone { Text("Reading is ready").accessibilityIdentifier("polish.onboardingDone") }
                         else { OnboardingFlowView { onboardingDone = true } }

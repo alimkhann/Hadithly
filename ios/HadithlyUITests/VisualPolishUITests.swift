@@ -2,6 +2,51 @@ import XCTest
 import UIKit
 
 final class VisualPolishUITests: XCTestCase {
+    func testTabHeaderArabicLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativePolishFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": "library-ready", "POLISH_THEME": "light", "POLISH_LOCALE": "ar"]
+        app.launch()
+        let toggle = app.buttons["library.layoutToggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        capture("header-arabic-large-top", app)
+        app.swipeUp()
+        XCTAssertTrue(toggle.isHittable)
+        capture("header-arabic-large-scrolled", app)
+        toggle.tap()
+        XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
+    }
+
+    func testTabHeaderScrollStates() {
+        for screen in ["today-ready", "library-ready", "saved-ready", "settings"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-NativePolishFixture"]
+            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": screen, "POLISH_THEME": "light"]
+            app.launch()
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10))
+            capture("header-\(screen)-top", app)
+            app.swipeUp()
+            capture("header-\(screen)-scrolled", app)
+            if screen == "library-ready" {
+                let toggle = app.buttons["library.layoutToggle"]
+                XCTAssertTrue(toggle.isHittable)
+                toggle.tap()
+                XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
+                toggle.tap()
+            }
+            app.swipeDown()
+            capture("header-\(screen)-return", app)
+            if screen == "settings" {
+                app.buttons["settings.row.appearance"].tap()
+                XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.navigationBars.buttons.firstMatch.isHittable)
+                capture("header-settings-child", app)
+                app.navigationBars.buttons.firstMatch.tap()
+                XCTAssertTrue(app.buttons["settings.row.appearance"].waitForExistence(timeout: 5))
+            }
+            app.terminate()
+        }
+    }
     func testProductionQuotaStaysInlineUntilPlansAreRequested() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture"]

@@ -133,8 +133,7 @@ struct SettingsView: View {
             case .aboutAndLegal: AboutLegalView()
             }
         }
-        .appNavigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
+        .appTabTitle("Settings")
         .toolbar(.visible, for: .navigationBar)
         .task {
             library.refresh()

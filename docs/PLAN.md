@@ -4,6 +4,15 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Apple Books UI checkpoint, November 6
+
+The owner prioritized Apple Books-inspired UI work ahead of the remaining
+offline sessions. The first iOS header slice hides the small centered title
+after the large title scrolls away, while retaining native toolbar actions.
+[Verification](TAB_HEADER_VERIFICATION.md) records the simulator checks and
+remaining header gaps. Continue the UI work with reader Settings layout and
+typography, then page transitions. Keep offline verification for later.
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,

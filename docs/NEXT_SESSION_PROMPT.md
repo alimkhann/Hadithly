@@ -1,10 +1,11 @@
 # Next session
 
-Run only [Capture Apple Books and write the specs](SESSION_PROMPTS.md#3-capture-apple-books-and-write-the-specs).
-Read `AGENTS.md`, the active checkpoint in `PLAN.md`, and the linked prompt first.
-Use the owner's iPhone and a nonprivate sample. Capture the requested reference
-journeys, write the specs, and record any unavailable evidence. Keep reading
-goals separate from product approval. Stop before implementing the specs.
+The owner prioritized Apple Books-inspired UI before the remaining offline
+work. Continue with the [reader Settings layout](SESSION_PROMPTS.md#6-rework-reader-settings-and-translation-typography),
+using the existing [Books reference](APPLE_BOOKS_REFERENCE.md). Preserve the
+current preferences, sheet detent, and reader position on both platforms.
+Record missing reference evidence as a limit rather than claiming parity.
+The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.
 
 The [Suggest a translation verification](SUGGEST_TRANSLATION_UI_VERIFICATION.md)
 records the completed UI and fixture work and its remaining gates. The
