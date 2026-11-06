@@ -55,8 +55,8 @@ Preserve incoming work and commit the completed unit without pushing.
 > Capture screenshots and native recordings of main-tab title collapse and
 > button placement, reader Settings and advanced typography, and page turns.
 > Compare slow forward and reverse drags, cancellation, and fast flicks in
-> Slide, Curl, and Fast Fade. Books lists all three; their motion remains
-> unverified. Inspect the available
+> Slide, Curl, and Fast Fade. The existing recordings show all three; verify the selected mode and remaining
+> cancellation cases before using them as complete motion specifications. Inspect the available
 > reading-goal UI and record what the device actually exposes. Use a
 > nonprivate sample and keep personal history out of the artifacts.
 > Write implementation specs for headers, Settings and typography, and page

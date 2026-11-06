@@ -34,6 +34,8 @@ and the original Grid layout have not been verified after the capture.
 | [Curl video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl.mov), [Curl frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl-detail.jpg) | Slow forward motion appears at 13.80–15.80 s. This dark-theme sample makes the fold and shadow subtle. |
 | [Fast Fade video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fast-fade.mov), [Fast Fade frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fade-detail.jpg) | Slow forward turn changes from the old to new page around 19.00–19.30 s. One-second overview frames cannot resolve its exact duration. |
 | [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
+| [Font preview and cancel video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-cancel.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-frames.jpg) | The font is changed to Avenir Next around 18.5 s; the preview changes immediately. Cancel returns to Settings, and reopening at 23–25 s shows Charter again. |
+| [Slide cancellation video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-native.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-frames.jpg) | Short left and right drags around 23.2–23.8 s and 26.2–26.6 s expose an adjacent edge and return to page 2. Times are video positions, not gesture duration. |
 | [Customize controls](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-observe/2F6419BB-0DAC-44E7-9D74-94B3C5CE4DCC.png), [expanded font list](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/font-observe/83245096-2BF0-4BAB-AFB3-1D89B64BD309.png) | Static XCTest screenshots show Customize enabled, preview, spacing controls, inline font expansion and selected font. They do not establish slider or cancel behavior. |
 | [Slide cancel start](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/BED7755D-E1E5-4CD8-A65F-1CE56D678174.png), [after left drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/834D5DAF-B5DB-4AE7-BF72-7DFBD121D7F9.png), [after right drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/3471F1C0-6EBA-48C5-BA45-BF9957B26E94.png) | In verified Slide mode, 8%-screen-width drags in both directions returned to the same page 2. These stills do not capture the motion or establish a threshold. |
 | [Library top](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-top.png), [return](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-return.png) | Cropped header frames at 14 and 20 seconds of a temporary scroll recording. The unredacted recording was removed. |
@@ -115,6 +117,9 @@ Do not assume every Books tab uses the same header behavior.
   occupies the top portion and stays visible while the options below scroll.
   The sample displayed current book text on a later visit and a generic sample
   on the first visit. The rule choosing the sample was not established.
+- Selecting a different font changes the sample immediately. The X cancels
+  the tested font change: reopening the editor restores the prior selection.
+  This establishes that one cancel case, not every control or confirmation.
 - The Text group contains Font and Bold Text. Font expands inline into a list;
   each visible font name uses its own face and a checkmark marks the selection.
   The visible list included Original, Athelas, Avenir Next, Canela, Charter,
@@ -156,8 +161,8 @@ The controlled recordings add these observations:
   already visible beside it. The outgoing page has a rounded edge and shadow
   against the next page. Both pages retain their own text during the drag.
 - In a separate Slide test, short drags in both directions returned to the
-  same page. Only the settled states were captured; the gesture path and
-  cancellation threshold remain unmeasured.
+  same page. The native recording shows a brief adjacent-page edge before
+  settling; it does not establish a cancellation threshold.
 - In Curl, a narrow shaded, folded region separates the old and new text as
   the slow gesture progresses. The captured dark theme limits color and shadow
   interpretation. Do not infer paper physics beyond the frames.
@@ -187,11 +192,11 @@ existing vertical reading behavior.
 1. Capture Home and other relevant tabs during scroll and return without
    retaining personal history. The Library recording was inspected, but only
    its top and return header crops were retained.
-2. Capture lower layout controls, cancel, confirm, reset, and live preview
-   changes. Still images now document Customize on and font expansion. The captured
+2. Capture lower layout controls, confirm and reset. The recorded font change
+   shows a live preview and cancellation; other controls remain untested. The captured
    Customize-off state hides its sliders and shows a disabled Reset Theme.
-3. Capture canceled-drag motion, edge taps, chapter boundaries, and Reduce Motion
-   for the turn modes. Slide short-drag resting states are retained above. Verify the selected mode from its checkmark in each run.
+3. Capture Curl and Fast Fade cancellations, edge taps, chapter boundaries,
+   and Reduce Motion. Slide short-drag motion and resting states are retained above. Verify the selected mode from its checkmark in each run.
 4. Capture a Library cover-to-reader opening from the first frame with a
    nonprivate library. The retained excerpt begins after expansion.
 5. Paper and Slide are restored and verified. Verify the original Library
