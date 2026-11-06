@@ -25,7 +25,8 @@ outside git. The frame sheets retain only the public-domain sample. Temporary
 Library images and raw Library video were removed because they showed personal
 history. The test runner changed the selected theme and turn mode for capture;
 Paper and Slide were later restored and their checkmarks verified. Brightness
-and the original Grid layout have not been verified after the capture.
+has not been verified after the capture. The original Grid layout was subsequently
+verified in Library.
 
 | Evidence | Useful intervals and limits |
 | --- | --- |
@@ -199,9 +200,8 @@ existing vertical reading behavior.
    and Reduce Motion. Slide short-drag motion and resting states are retained above. Verify the selected mode from its checkmark in each run.
 4. Capture a Library cover-to-reader opening from the first frame with a
    nonprivate library. The retained excerpt begins after expansion.
-5. Paper and Slide are restored and verified. Verify the original Library
-   Grid layout. Brightness changed during the pass, but the phone was used in
-   the intervening hours, so its current value cannot safely be assumed to be
-   the capture's value.
+5. Paper, Slide, and the original Library Grid layout are restored and verified.
+   Brightness changed during the pass, but the phone was used in the intervening
+   hours, so its current value cannot safely be assumed to be the capture's value.
 6. Finalize the implementation specs from the missing evidence. Reading-goal
    observations do not approve a streak or change the no-streak rule.
