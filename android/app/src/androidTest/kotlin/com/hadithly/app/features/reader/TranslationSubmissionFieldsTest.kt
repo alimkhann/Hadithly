@@ -10,9 +10,13 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -80,6 +84,48 @@ class TranslationSubmissionFieldsTest {
             scope.cancel()
             directory.deleteRecursively()
         }
+    }
+
+    @Test fun keyboardAndSubmissionFeedbackRemainVisible() {
+        var content by mutableStateOf("")
+        var stage by mutableStateOf("editing")
+        lateinit var view: android.view.View
+        compose.setContent {
+            view = LocalView.current
+            HadithlyTheme {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    TranslationSubmissionFields(
+                        reference = "Bukhari 7", language = "en", content = content,
+                        onContentChange = { content = it }, urlInput = "", onUrlChange = {},
+                        choices = emptyList(), editable = true, canRemove = true,
+                        onAddLink = {}, onAddFile = {}, onRemove = {},
+                    )
+                    if (stage == "success") {
+                        EvidenceProcessingStatusContent(status = "awaiting_processing", retryItems = emptyList(), onRetry = {})
+                    } else {
+                        EvidenceSubmissionFeedback(uploading = stage == "uploading", progress = 0.4,
+                            error = if (stage == "failure") "Evidence could not be submitted. Please retry." else null,
+                            onCancel = { stage = "editing" })
+                        EvidenceSubmitButton(enabled = content.isNotBlank() && stage != "uploading",
+                            uploading = stage == "uploading", retrying = stage == "failure", onSubmit = { stage = "uploading" })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("submission.editor").performClick()
+        compose.waitUntil(10_000) {
+            ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        }
+        compose.onNodeWithTag("submission.editor").performTextInput("A proposed translation")
+        compose.onNodeWithTag("submission.submit").performScrollTo().performClick()
+        compose.onNodeWithTag("submission.uploadProgress").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("submission.submit").assertIsNotEnabled()
+        compose.runOnIdle { stage = "failure" }
+        compose.onNodeWithTag("submission.error").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("submission.submit").performScrollTo().assertTextContains("Retry evidence upload").performClick()
+        compose.onNodeWithTag("submission.uploadProgress").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { stage = "success" }
+        compose.onNodeWithTag("submission.processing").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun editableFieldsValidateLinksAndStayUsableWithLargeText() {

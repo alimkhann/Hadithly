@@ -197,6 +197,22 @@ internal fun EvidenceAppealContent(appeal: EvidenceAppealState?, onAppeal: (Stri
 }
 
 @Composable
+internal fun EvidenceSubmissionFeedback(uploading: Boolean, progress: Double, error: String?, onCancel: () -> Unit) {
+    val colors = LocalHadithlyColors.current
+    if (uploading) EvidenceUploadProgress(progress)
+    error?.let { Text(runtimeNoticeText(it), color = colors.textSecondary, modifier = Modifier.testTag("submission.error")) }
+    if (uploading) TextButton(onClick = onCancel, modifier = Modifier.testTag("submission.cancelUpload")) { Text(nativeText("Cancel upload")) }
+}
+
+@Composable
+internal fun EvidenceSubmitButton(enabled: Boolean, uploading: Boolean, retrying: Boolean, onSubmit: () -> Unit) {
+    Button(enabled = enabled, onClick = onSubmit, modifier = Modifier.fillMaxWidth().testTag("submission.submit")) {
+        if (uploading) CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+        Text(nativeText(if (retrying) "Retry evidence upload" else "Submit with evidence"))
+    }
+}
+
+@Composable
 internal fun TranslationSubmissionFields(
     reference: String, language: String, content: String, onContentChange: (String) -> Unit,
     urlInput: String, onUrlChange: (String) -> Unit, choices: List<LocalEvidenceChoice>,
@@ -501,9 +517,7 @@ fun TranslationSubmissionSheet(
                         }
                     }
                 }
-                if (uploading) EvidenceUploadProgress(progress)
-                error?.let { Text(runtimeNoticeText(it), color = colors.textSecondary, modifier = Modifier.testTag("submission.error")) }
-                if (uploading) TextButton(onClick = { uploadJob?.cancel() }, modifier = Modifier.testTag("submission.cancelUpload")) { Text(nativeText("Cancel upload")) }
+                EvidenceSubmissionFeedback(uploading, progress, error) { uploadJob?.cancel() }
                 if (draft != null && !uploading) TextButton(onClick = {
                     draft?.submissionId?.let { id -> scope.launch {
                         runCatching { repository.deleteEvidenceDraft(id) }
@@ -516,9 +530,11 @@ fun TranslationSubmissionSheet(
                             .onFailure { error = it.message ?: "Could not delete this draft." }
                     } }
                 }, modifier = Modifier.testTag("submission.deleteDraft")) { Text(nativeText("Delete draft")) }
-                Button(
+                EvidenceSubmitButton(
                     enabled = localLoaded && !uploading && content.isNotBlank() && (draft != null || choices.isNotEmpty()),
-                    onClick = {
+                    uploading = uploading,
+                    retrying = draft != null,
+                    onSubmit = {
                         uploadJob = scope.launch {
                             uploading = true
                             error = null
@@ -567,11 +583,7 @@ fun TranslationSubmissionSheet(
                             } finally { uploading = false; uploadJob = null }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("submission.submit"),
-                ) {
-                    if (uploading) CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
-                    Text(nativeText(if (draft == null) "Submit with evidence" else "Retry evidence upload"))
-                }
+                )
                 Text(stringResource(R.string.e3_consent), color = colors.textSecondary)
             }
         }
