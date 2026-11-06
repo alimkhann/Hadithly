@@ -34,6 +34,7 @@ and the original Grid layout have not been verified after the capture.
 | [Curl video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl.mov), [Curl frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl-detail.jpg) | Slow forward motion appears at 13.80–15.80 s. This dark-theme sample makes the fold and shadow subtle. |
 | [Fast Fade video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fast-fade.mov), [Fast Fade frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fade-detail.jpg) | Slow forward turn changes from the old to new page around 19.00–19.30 s. One-second overview frames cannot resolve its exact duration. |
 | [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
+| [Customize controls](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-observe/2F6419BB-0DAC-44E7-9D74-94B3C5CE4DCC.png), [expanded font list](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/font-observe/83245096-2BF0-4BAB-AFB3-1D89B64BD309.png) | Static XCTest screenshots show Customize enabled, preview, spacing controls, inline font expansion and selected font. They do not establish slider or cancel behavior. |
 | [Slide cancel start](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/BED7755D-E1E5-4CD8-A65F-1CE56D678174.png), [after left drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/834D5DAF-B5DB-4AE7-BF72-7DFBD121D7F9.png), [after right drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/3471F1C0-6EBA-48C5-BA45-BF9957B26E94.png) | In verified Slide mode, 8%-screen-width drags in both directions returned to the same page 2. These stills do not capture the motion or establish a threshold. |
 | [Library top](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-top.png), [return](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-return.png) | Cropped header frames at 14 and 20 seconds of a temporary scroll recording. The unredacted recording was removed. |
 
@@ -186,8 +187,8 @@ existing vertical reading behavior.
 1. Capture Home and other relevant tabs during scroll and return without
    retaining personal history. The Library recording was inspected, but only
    its top and return header crops were retained.
-2. Capture advanced Settings with Customize on, font expansion, lower layout
-   controls, cancel, confirm, reset, and live preview changes. The captured
+2. Capture lower layout controls, cancel, confirm, reset, and live preview
+   changes. Still images now document Customize on and font expansion. The captured
    Customize-off state hides its sliders and shows a disabled Reset Theme.
 3. Capture canceled-drag motion, edge taps, chapter boundaries, and Reduce Motion
    for the turn modes. Slide short-drag resting states are retained above. Verify the selected mode from its checkmark in each run.
