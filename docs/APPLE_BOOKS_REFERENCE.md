@@ -38,6 +38,7 @@ verified in Library.
 | [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
 | [Font preview and cancel video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-cancel.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-preview-frames.jpg) | The font is changed to Avenir Next around 18.5 s; the preview changes immediately. Cancel returns to Settings, and reopening at 23–25 s shows Charter again. |
 | [Slide cancellation video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-native.mov), [frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-cancel-frames.jpg) | Short left and right drags around 23.2–23.8 s and 26.2–26.6 s expose an adjacent edge and return to page 2. Times are video positions, not gesture duration. |
+| [Lower layout controls](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/lower-final/9519ED97-B82D-449B-9372-28F7ED9BB9A1.png) | The preview remains fixed above the scrolled controls; word and character spacing, margins, Columns, Justify Text and Reset Theme are visible. Reset was disabled in this observed state even with Customize enabled. |
 | [Customize controls](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/settings-observe/2F6419BB-0DAC-44E7-9D74-94B3C5CE4DCC.png), [expanded font list](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/font-observe/83245096-2BF0-4BAB-AFB3-1D89B64BD309.png) | Static XCTest screenshots show Customize enabled, preview, spacing controls, inline font expansion and selected font. They do not establish slider or cancel behavior. |
 | [Slide cancel start](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/BED7755D-E1E5-4CD8-A65F-1CE56D678174.png), [after left drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/834D5DAF-B5DB-4AE7-BF72-7DFBD121D7F9.png), [after right drag](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/cancel-slide/3471F1C0-6EBA-48C5-BA45-BF9957B26E94.png) | In verified Slide mode, 8%-screen-width drags in both directions returned to the same page 2. These stills do not capture the motion or establish a threshold. |
 | [Library top](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-top.png), [return](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-return.png) | Cropped header frames at 14 and 20 seconds of a temporary scroll recording. The unredacted recording was removed. |
@@ -132,6 +133,8 @@ Do not assume every Books tab uses the same header behavior.
   an icon, track, thumb, and numeric value. The observed values were 1.55 and
   0% for the other three. A separate group below has Columns and Justify Text.
   With Customize off, the sliders disappear and Reset Theme is disabled.
+  Reset was also disabled in the captured Customize-on state, so the switch
+  alone does not establish when reset becomes available.
   The available ranges were not tested. Do not infer defaults from the owner's existing configuration.
 
 ### Settings and type handoff for session 6
@@ -206,7 +209,8 @@ existing vertical reading behavior.
 1. Capture Home and other relevant tabs during scroll and return without
    retaining personal history. The Library recording was inspected, but only
    its top and return header crops were retained.
-2. Capture lower layout controls, confirm and reset. The recorded font change
+2. Verify confirm and reset behavior. The lower layout controls are captured.
+   The recorded font change
    shows a live preview and cancellation; other controls remain untested. The captured
    Customize-off state hides its sliders and shows a disabled Reset Theme.
 3. Capture Curl and Fast Fade cancellations, edge taps, chapter boundaries,
