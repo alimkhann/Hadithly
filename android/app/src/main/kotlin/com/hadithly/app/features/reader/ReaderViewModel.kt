@@ -814,10 +814,12 @@ class ReaderViewModel(
         )
         restoredPosition = target.position
         landingHadithNumber = target.hadithNumber
-        val targetVolume = target.hadithNumber?.let { volumeIdForHadithNumber(it, outline.volumes) }
+        val targetVolume = target.hadithNumber?.let { number ->
+            offlineStore.offlineHadith("sunnah_now:$collectionSlug:$number", collectionSlug, null)?.let { it.volumeId ?: "1" }
+        }
         val requested = outline.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
         val restoredVolume = outline.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
-        val firstVolume = requested ?: restoredVolume ?: targetVolume ?: outline.volumes.firstOrNull()?.volumeId
+        val firstVolume = targetVolume ?: restoredVolume ?: requested ?: outline.volumes.firstOrNull()?.volumeId
         _state.update { it.copy(volumes = outline.volumes) }
         if (firstVolume != null) {
             _state.update { it.copy(selectedVolumeId = firstVolume) }
@@ -1149,39 +1151,16 @@ class ReaderViewModel(
     private fun useOfflinePage(index: Int, volumeId: String, jumpToHadithNumber: String?): Boolean {
         if (jumpToHadithNumber == null && _state.value.pages.any { !it.isPlaceholder && !it.isLegacyPage() }) return false
         usedOfflineForEntry = true
-        val store = offlineStore
-        val language = _state.value.language
-        jumpToHadithNumber?.let { jump ->
-            store.offlineHadith("sunnah_now:$collectionSlug:$jump", collectionSlug, language)?.let { hadith ->
-                // Legacy wire values: an offline jump target has no server
-                // page identity; the anchor carries the position.
-                val result = ReaderPageResult(
-                    items = listOf(hadith),
-                    page = 1.0,
-                    pageSize = 1.0,
-                    totalPages = 1.0,
-                    hasMore = false,
-                    contentVersion = "legacy",
-                    paginationVersion = 1.0,
-                    pageKey = "legacy",
-                )
-                _state.update { s ->
-                    val pages = s.pages.toMutableList()
-                    while (pages.size < index) pages.add(emptyPage())
-                    if (index in pages.indices) pages[index] = result else pages.add(result)
-                    s.copy(pages = pages, phase = Phase.Reading)
-                }
-                _state.update { it.copy(pageIndex = index) }
-                return true
-            }
-        }
-        val result = store.offlinePage(collectionSlug, volumeId, index, language)?.takeIf { it.items.isNotEmpty() } ?: return false
+        val result = offlineStore.offlinePage(collectionSlug, volumeId, index, _state.value.language, jumpToHadithNumber)
+            ?.takeIf { it.items.isNotEmpty() } ?: return false
+        val landingIndex = if (jumpToHadithNumber == null) index else maxOf(0, result.pageNumber - 1)
         _state.update { s ->
             val pages = s.pages.toMutableList()
-            while (pages.size < index) pages.add(emptyPage())
-            if (index in pages.indices) pages[index] = result else pages.add(result)
-            s.copy(pages = pages, phase = Phase.Reading)
+            while (pages.size < landingIndex) pages.add(emptyPage())
+            if (landingIndex in pages.indices) pages[landingIndex] = result else pages.add(result)
+            s.copy(pages = pages, phase = Phase.Reading, pageIndex = if (jumpToHadithNumber == null) s.pageIndex else landingIndex)
         }
+        if (jumpToHadithNumber != null) requestEntryLanding(landingIndex)
         return true
     }
 

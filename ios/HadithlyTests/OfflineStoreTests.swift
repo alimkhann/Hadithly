@@ -447,6 +447,11 @@ final class OfflineStoreTests: XCTestCase {
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
         let first = try XCTUnwrap(store.offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil))
         XCTAssertEqual(first.totalPages, 2)
+        let target = try XCTUnwrap(store.offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil, targetHadith: "11"))
+        XCTAssertEqual(target.page, 2)
+        XCTAssertEqual(target.items.first?.providerHadithId, "11")
+        XCTAssertEqual(target.totalPages, 2)
+        XCTAssertNil(store.offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil, targetHadith: "99"))
         let reader = ReaderModel(convex: ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
             collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false })
         reader.offlineStore = store
@@ -463,6 +468,21 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(reader.currentPageHadiths.first?.providerHadithId, "1")
         XCTAssertTrue(reader.pages.filter { !$0.isPlaceholder }.allSatisfy { $0.pageKey == nil })
         XCTAssertEqual(calls, 0, "Offline ordinals cannot start live lookahead")
+
+        let resumed = ReaderModel(convex: ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
+            collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
+            openVolumeId: "2", openHadithNumber: "5", targetSource: .continueReading)
+        resumed.offlineStore = store
+        resumed.outlineFetchForUITest = { throw OfflineFetchTimeout.timedOut }
+        resumed.pageFetchForUITest = { _, _, _ in throw OfflineFetchTimeout.timedOut }
+        resumed.start()
+        await waitUntil(!resumed.currentPageHadiths.isEmpty)
+        XCTAssertTrue(resumed.currentPageHadiths.contains { $0.providerHadithId == "5" })
+        XCTAssertEqual(resumed.verticalLanding?.landing, .semantic(providerHadithId: "5", normalizedOffset: 0))
+        XCTAssertTrue(resumed.hasNextPage)
+        resumed.requestTurn(.page("2", 1))
+        await waitUntil(resumed.pageIndex == 1 && resumed.pendingTurn == nil)
+        XCTAssertEqual(resumed.currentPageHadiths.first?.providerHadithId, "11")
         let live = ReaderPageResult(items: first.items, page: 1, pageSize: first.pageSize, totalPages: 2, hasMore: true,
             contentVersion: "cv1:live", paginationVersion: 1, pageKey: "pg1:live")
         reader.seedPagesForUITest([live])

@@ -905,12 +905,12 @@ final class ReaderModel {
         ))
         restoredPosition = target.position
         landingHadithNumber = target.hadithNumber
-        let targetVolume = target.hadithNumber.flatMap {
-            Self.volumeId(forHadithNumber: $0, in: volumes)
+        let targetVolume = target.hadithNumber.flatMap { number in
+            store.offlineHadith(canonicalId: "sunnah_now:\(collectionSlug):\(number)", slug: collectionSlug, locale: nil).map { $0.volumeId ?? "1" }
         }
         let requested = outline.volumes.first { $0.volumeId == openVolumeId }?.volumeId
         let restoredVolume = outline.volumes.first { $0.volumeId == target.volumeId }?.volumeId
-        selectedVolumeId = requested ?? restoredVolume ?? targetVolume ?? outline.volumes.first?.volumeId
+        selectedVolumeId = targetVolume ?? restoredVolume ?? requested ?? outline.volumes.first?.volumeId
         if let selectedVolumeId {
             await loadPage(0, volumeId: selectedVolumeId, jumpToHadithNumber: target.hadithNumber)
         } else {
@@ -1415,16 +1415,17 @@ final class ReaderModel {
         guard let result = offlinePayload(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
               !result.items.isEmpty else { return false }
         usedOfflineForEntry = true
-        while pages.count < index { pages.append(emptyPage()) }
-        if pages.indices.contains(index) {
-            pages[index] = result
+        let landingIndex = jumpToHadithNumber == nil ? index : max(0, result.page - 1)
+        while pages.count < landingIndex { pages.append(emptyPage()) }
+        if pages.indices.contains(landingIndex) {
+            pages[landingIndex] = result
         } else {
             pages.append(result)
         }
         phase = .reading
         if jumpToHadithNumber != nil {
-            pageIndex = index
-            requestEntryLanding(for: index)
+            pageIndex = landingIndex
+            requestEntryLanding(for: landingIndex)
             return true
         }
         if pageIndex == index {
@@ -1438,12 +1439,8 @@ final class ReaderModel {
 
     private func offlinePayload(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> ReaderPageResult? {
         guard let store = offlineStore else { return nil }
-        if let jump = jumpToHadithNumber,
-           let hadith = store.offlineHadith(canonicalId: "sunnah_now:\(collectionSlug):\(jump)", slug: collectionSlug, locale: offlineLocale) {
-            return ReaderPageResult(items: [hadith], page: 1, pageSize: 1, totalPages: 1, hasMore: false,
-                                    contentVersion: nil, paginationVersion: nil, pageKey: nil)
-        }
-        return store.offlinePage(slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale)
+        return store.offlinePage(slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
+                                 targetHadith: jumpToHadithNumber)
     }
 
     private func emptyPage() -> ReaderPageResult {

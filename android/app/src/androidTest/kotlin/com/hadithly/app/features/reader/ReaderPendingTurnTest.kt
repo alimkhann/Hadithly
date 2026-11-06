@@ -379,6 +379,39 @@ class ReaderPendingTurnTest {
         }
     }
 
+    @Test fun offlineSavedTargetKeepsItsContainingPageAndCanContinue() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "pending-offline-target-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val store = verifiedOfflineStore(File(directory, "offline"), scope, includeNextVolume = true)
+        lateinit var model: ReaderViewModel
+        try {
+            compose.waitUntil(10_000) { store.recordFor("bukhari").activeBase != null }
+            compose.runOnUiThread {
+                model = ReaderViewModel(app, "bukhari", "2", "5", null, ReaderTargetSource.CONTINUE_READING,
+                    translationReads = noTranslationReads, library = UserLibraryModel(GuestDataStore(context), scope),
+                    offlineStore = store, outlineLoader = { throw java.io.IOException("offline") },
+                    pageLoader = { _, _, _ -> throw java.io.IOException("offline") })
+            }
+            compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.items?.isNotEmpty() == true }
+            compose.runOnIdle {
+                val page = model.state.value.pages[model.state.value.pageIndex]
+                assertTrue(page.items.any { it.providerHadithId == "5" })
+                assertEquals(2, page.totalPagesInt)
+                assertEquals(ReaderVerticalLanding.Semantic("5", 0.0), model.state.value.verticalLanding?.landing)
+                model.onPageSettled(1)
+            }
+            compose.waitUntil(10_000) { model.state.value.pageIndex == 1 }
+            compose.runOnIdle {
+                assertEquals("11", model.state.value.pages[1].items.first().providerHadithId)
+                model.switchToVolume("3", ReaderViewModel.VolumeEdge.FIRST)
+            }
+            compose.waitUntil(10_000) { model.state.value.selectedVolumeId == "3" }
+            compose.runOnIdle { assertEquals("12", model.state.value.pages[0].items.first().providerHadithId) }
+        } finally { scope.cancel(); directory.deleteRecursively() }
+    }
+
     @Test fun verifiedOfflineCurrentTurnsForwardAndBackWithoutLiveFetch() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val directory = File(app.cacheDir, "pending-offline-${System.nanoTime()}").apply { mkdirs() }
@@ -505,7 +538,7 @@ class ReaderPendingTurnTest {
         } finally { scope.cancel(); directory.deleteRecursively() }
     }
 
-    private fun verifiedOfflineStore(root: File, scope: CoroutineScope): OfflineStore {
+    private fun verifiedOfflineStore(root: File, scope: CoroutineScope, includeNextVolume: Boolean = false): OfflineStore {
         val license = OfflineLicenseRecord(
             sourceKey = "sunnah_now", sourceName = "Sunnah.now", sourceUrl = "https://sunnah.now",
             terms = OfflineLicenseTerms(kind = "verified", licenseName = "Fixture grant",
@@ -515,9 +548,9 @@ class ReaderPendingTurnTest {
         val version = "a".repeat(64)
         val dump = OfflineBaseDump(format = OfflineDumps.BASE_FORMAT, schemaVersion = 1.0,
             collectionSlug = "bukhari", collectionName = "Fixture", contentVersion = "od1:$version",
-            generatedAt = 1700000000000.0, license = license, hadiths = (1..11).map { number ->
+            generatedAt = 1700000000000.0, license = license, hadiths = (1..if (includeNextVolume) 12 else 11).map { number ->
                 OfflineDumpHadith(canonicalId = "sunnah_now:bukhari:$number", provider = "sunnah_now",
-                    collectionSlug = "bukhari", providerHadithId = "$number", volumeId = "2",
+                    collectionSlug = "bukhari", providerHadithId = "$number", volumeId = if (number == 12) "3" else "2",
                     arabicText = "نص $number", referenceDisplay = "Hadith $number", collectionName = "Fixture",
                     authenticity = OfflineAuthenticity(kind = "collection_scope", normalizedGrade = "sahih",
                         claimScope = "collection", sourceLabel = "Fixture", sourceName = "Fixture",

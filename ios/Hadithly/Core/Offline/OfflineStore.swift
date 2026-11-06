@@ -847,10 +847,10 @@ final class OfflineStore {
     /// Offline page with the same content-sized chunking as the server, over
     /// dotted-id-ordered volume hadiths. R1 positions restore by semantic
     /// anchor, so approximate page numbers never strand the reader.
-    func offlinePage(slug: String, volumeId: String?, page: Int, locale: String?) -> ReaderPageResult? {
+    func offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = nil) -> ReaderPageResult? {
         guard let dump = loadActiveDump(slug: slug) else { return nil }
         let rows = dump.hadiths
-            .filter { volumeId == nil || $0.volumeId == volumeId }
+            .filter { volumeId == nil || ($0.volumeId ?? "1") == volumeId }
             .sorted { OfflineModels.compareProviderHadithIds($0.providerHadithId, $1.providerHadithId) }
         guard !rows.isEmpty else { return nil }
         let chunks = OfflineModels.chunkHadiths(
@@ -860,7 +860,15 @@ final class OfflineStore {
             narrator: { $0.narrator },
             narratorAr: { $0.narratorAr }
         )
-        let index = max(0, min(page, chunks.count - 1))
+        let index: Int
+        if let targetHadith {
+            guard let targetIndex = chunks.firstIndex(where: { chunk in
+                chunk.contains { $0.providerHadithId == targetHadith }
+            }) else { return nil }
+            index = targetIndex
+        } else {
+            index = max(0, min(page, chunks.count - 1))
+        }
         let items = chunks[index].map { row in
             readerHadith(
                 from: row,

@@ -873,10 +873,10 @@ class OfflineStore(
      * dotted-id-ordered volume hadiths. R1 positions restore by semantic
      * anchor, so approximate page numbers never strand the reader.
      */
-    fun offlinePage(slug: String, volumeId: String?, page: Int, locale: String?): ReaderPageResult? {
+    fun offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = null): ReaderPageResult? {
         val dump = loadActiveDump(slug) ?: return null
         val rows = dump.hadiths
-            .filter { volumeId == null || it.volumeId == volumeId }
+            .filter { volumeId == null || (it.volumeId ?: "1") == volumeId }
             .sortedWith { left, right ->
                 OfflineModels.compareProviderHadithIds(left.providerHadithId, right.providerHadithId)
             }
@@ -888,7 +888,9 @@ class OfflineStore(
             narrator = { it.narrator },
             narratorAr = { it.narratorAr },
         )
-        val index = page.coerceIn(0, chunks.size - 1)
+        val index = if (targetHadith != null) {
+            chunks.indexOfFirst { chunk -> chunk.any { it.providerHadithId == targetHadith } }.takeIf { it >= 0 } ?: return null
+        } else page.coerceIn(0, chunks.size - 1)
         val items = chunks[index].map { row ->
             readerHadith(row, locale?.let { translation(row.canonicalId, slug, it) })
         }

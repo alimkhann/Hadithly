@@ -4,6 +4,16 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Offline saved-position checkpoint, November 6
+
+A saved offline hadith now opens in its downloaded page on both platforms,
+instead of a synthetic one-hadith page that prevented further turns. Focused
+native fixture checks cover the semantic landing and next page, plus an
+Android switch to the next volume. See [verification](OFFLINE_SAVED_POSITION_VERIFICATION.md).
+The full offline base session remains open, including cold airplane-mode
+journeys, stalled connectivity, corrupt downloads, and physical devices.
+The remaining Apple Books capture and implementation specs also remain open.
+
 ## Apple Books reference checkpoint, November 6
 
 The [Apple Books reference](APPLE_BOOKS_REFERENCE.md) now includes native QuickTime recordings and timestamped frames for the reader menu and three turn modes, plus a Library inspection. Canceled turns, some Settings states, private-safe header motion, and exact unmasked cover-opening geometry remain open. A privacy-redacted Library-card opening is now recorded from the grid. Continue session 3 before its dependent implementation sessions. Paper and Slide were subsequently restored and verified; Library Grid and Manual ordering are also verified; brightness remains unverified. Native video now records Slide short drags returning to the same page and a font preview canceled back to its prior selection.
