@@ -6,7 +6,7 @@ before any Hadithly session. Then open the matching standalone prompt in
 
 ## Apple Books reference checkpoint, November 6
 
-A partial live iPhone reference pass is recorded in [Apple Books reference](APPLE_BOOKS_REFERENCE.md). The Settings hierarchy, available turn modes, Home header, and goal UI were observed. Native screenshots were black during mirroring and native recording was unsupported. The capture and motion spec remain open. Continue session 3 before its dependent implementation sessions.
+The [Apple Books reference](APPLE_BOOKS_REFERENCE.md) now includes native QuickTime recordings and timestamped frames for the reader menu and three turn modes, plus a Library inspection. Canceled turns, some Settings states, private-safe header motion, and the full cover opening remain open. Continue session 3 before its dependent implementation sessions. The last attempt to restore Books settings did not reach the expected screen.
 
 ## Suggest a translation UI checkpoint, November 6
 

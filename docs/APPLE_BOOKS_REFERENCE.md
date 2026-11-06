@@ -1,22 +1,40 @@
 # Apple Books reference pass
 
-November 6, 2026. This is a partial reference, not a completed motion spec.
-It records direct observations and separates them from proposed Hadithly work.
+November 6, 2026. This reference combines a live inspection with native iPhone recordings. It separates observed behavior from Hadithly proposals. Some capture cases remain open below.
 
 ## Conditions and evidence
 
 The reference was Apple Books on the owner's iPhone 16 Pro, iOS 27.0.1
-(build 24A446), viewed through iPhone Mirroring. Books was in dark appearance
+(build 24A446), initially viewed through iPhone Mirroring and later recorded with QuickTime. Books was in dark appearance
 and English. The sample was the English text of *Crime and Punishment*.
 The reference is one configuration, not a claim about every iOS version,
 content format, theme, text size, or accessibility setting.
 
-The mirrored UI was visible during the pass. Native `devicectl` screenshots
-were black while mirroring, and `screen-record` reported that the device did
-not support that capability. No usable screenshot or recording was retained.
-The observations below are live visual notes, not frame-by-frame measurements.
-Use a direct phone recording or another verified capture path before claiming
-motion parity. Do not capture personal library history in shared artifacts.
+The initial `devicectl` capture was black while iPhone Mirroring was active.
+The follow-up used QuickTime's connected-iPhone screen source and a standalone
+XCTest driver based on the prior Sajda probe. The source videos are 1206 × 2622.
+The four main clips below were inspected on disk. The mode-selection taps were
+automated, but the selected checkmark was not recorded for every clip. Their time labels are elapsed
+seconds within each recording, not gesture latency or frame-time measurements.
+The driver used 120-point-per-second slow drags and 1400-point-per-second fast
+drags. The recording cadence is not an application frame-rate measurement.
+
+The local capture folder is
+`/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/`. Media stays
+outside git. The frame sheets retain only the public-domain sample. Temporary
+Library images and raw Library video were removed because they showed personal
+history. The test runner changed the selected theme and turn mode for capture;
+the later attempt to restore the original configuration did not reach the
+expected screen, so restoration is not confirmed.
+
+| Evidence | Useful intervals and limits |
+| --- | --- |
+| [Menu video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/menu-settings.mov), [menu frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/menu-detail.jpg) | Chrome visible at 14.90 s; menu expands by 15.10–15.40 s; Settings appears around 17 s and Customize around 19 s. |
+| [Slide video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-readable.mov), [Slide frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/slide-detail.jpg) | Slow forward motion is visible at 16.20–17.80 s; reverse and fast gestures follow in the video. |
+| [Curl video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl.mov), [Curl frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/curl-detail.jpg) | Slow forward motion appears at 13.80–15.80 s. This dark-theme sample makes the fold and shadow subtle. |
+| [Fast Fade video](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fast-fade.mov), [Fast Fade frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/fade-detail.jpg) | Slow forward turn changes from the old to new page around 19.00–19.30 s. One-second overview frames cannot resolve its exact duration. |
+| [Opening excerpt](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample.mp4), [opening frames](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/opening-sample-contact.jpg) | A Keep Reading entry, not a Library card entry. The excerpt starts after the cover has expanded, to exclude personal Home history. It does not prove the origin of the expansion. |
+| [Library top](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-top.png), [return](/Users/alim/Developer/Artifacts/Hadithly/apple-books-20261106/library-header-return.png) | Cropped header frames at 14 and 20 seconds of a temporary scroll recording. The unredacted recording was removed. |
 
 ## Main tabs and header
 
@@ -28,13 +46,24 @@ motion parity. Do not capture personal library history in shared artifacts.
   buttons remained at the top. The content moved under the top region. This
   pass did not establish the exact fade curve, threshold, or return behavior.
 - At the top of Library, the large title shares its row with two round trailing
-  controls for sorting and more options. The reference uses a cover grid.
-  Library's scrolled and return states were not reliably captured.
+  controls for Collections and More. The More popover has Select, Grid, List,
+  Recent, Title, Author, Manual, and Remove Downloads. The selected layout and
+  sort each have a checkmark. The first control opens grouped built-in and
+  user-created collections. Do not copy the owner's personal groups.
 - The reading-goal button moved Home to its Reading Goals section. The section
   displayed today's elapsed time against a daily target in a semicircular
   progress gauge and offered Keep Reading. Its detail view had a larger gauge,
   remaining-time copy, Share, and Adjust Goal. No sharing or goal adjustment
   was performed. These observations do not approve goals or streaks in Hadithly.
+
+- The Library list uses a small cover on the leading side, title and author
+  beside it, progress or a New indicator below, and cloud and more actions on
+  the trailing side. Thin dividers separate rows. A long title wraps rather
+  than forcing all entries to one line. Grid places the status below the cover.
+- In the scroll recording, the large Library title leaves the top area while
+  the trailing controls remain. Content passes behind that region. Returning
+  to the top restores the large title. The retained stills omit the scrolled
+  content for privacy, so they do not establish a precise fade curve.
 
 ### Hadithly Library baseline
 
@@ -48,7 +77,7 @@ This is a source inspection, not a new device verification.
 The small fixed catalog changes the design question. A layout toggle and
 clear progress or download status may help readers; a large-library sorting,
 filtering, or personal shelving system needs evidence of a real use case.
-Inspect Books' controls before deciding whether any belong in Hadithly. Do not
+Use Books' observed controls to decide whether any belong in Hadithly. Do not
 add a second organization system merely because Books has one.
 
 ### Header handoff for session 4
@@ -78,7 +107,7 @@ Do not assume every Books tab uses the same header behavior.
   not an instruction to copy its theme names or colors.
 - The page-turn control opens a rounded popover with icons and a checkmark on
   the selected mode. It lists Slide, Curl, Fast Fade, and Scroll. Fast Fade is
-  an actual Books option on this device. Its animation was not examined.
+  an actual Books option on this device. See the recorded turn below.
 - Customize opens a taller sheet with Cancel at the leading edge, a centered
   title, and a prominent checkmark at the trailing edge. A large type sample
   occupies the top portion and stays visible while the options below scroll.
@@ -93,8 +122,8 @@ Do not assume every Books tab uses the same header behavior.
   line spacing, character spacing, word spacing, and margins. Each slider has
   an icon, track, thumb, and numeric value. The observed values were 1.55 and
   0% for the other three. A separate group below has Columns and Justify Text.
-  The behavior when Customize is switched off and the available ranges were
-  not tested. Do not infer defaults from the owner's existing configuration.
+  With Customize off, the sliders disappear and Reset Theme is disabled.
+  The available ranges were not tested. Do not infer defaults from the owner's existing configuration.
 
 ### Settings and type handoff for session 6
 
@@ -116,31 +145,52 @@ page in Slide mode. A transient frame showed the next page entering with an
 edge of the preceding page visible. The live view also showed the reader's
 chapter information and page count changing around the turn. This single tap
 is not enough to describe timing, tracking, direction, or settle physics.
-The collection-to-reader opening already has its own Hadithly verification;
-this pass did not measure or reassess its animation.
+The collection-to-reader opening already has its own Hadithly verification.
+The new Books excerpt only shows the later cover-to-reader phase.
+
+The controlled recordings add these observations:
+
+- In Slide, the outgoing page travels horizontally while the adjacent page is
+  already visible beside it. The outgoing page has a rounded edge and shadow
+  against the next page. Both pages retain their own text during the drag.
+- In Curl, a narrow shaded, folded region separates the old and new text as
+  the slow gesture progresses. The captured dark theme limits color and shadow
+  interpretation. Do not infer paper physics beyond the frames.
+- Fast Fade keeps the old page in place through the sampled drag and replaces
+  it near completion with a short overlapping fade. It does not show the long
+  side-by-side movement visible in Slide. The sampled frames do not establish
+  exact thresholds or duration.
+- The menu grows upward from the lower trailing control. The three rows and
+  four round actions appear over the reading page; the page is not reflowed.
+  The sampled frames bound the opening between 14.90 and 15.40 seconds of
+  the recording. They do not measure haptics or a precise easing curve.
 
 ### Motion handoff for session 7
 
-Before implementation, record Slide, Curl, and Fast Fade separately on a
-nonprivate sample. Capture slow forward and reverse drags, short canceled
-drags, fast flicks, edge taps, and the final resting page. Record whether the
+Use the recorded slow and fast forward and reverse gestures as the starting
+reference. Before finalizing gesture thresholds, capture short canceled drags
+and edge taps, and inspect the final resting page. Record whether the
 incoming page tracks the finger, what moves behind it, and how each mode
 settles. Include a chapter boundary and Reduce Motion. A mirroring scroll
 command is not a substitute for a controlled finger drag. Do not infer gesture
-thresholds or claim parity from the single observed tap. Scroll is an additional
+thresholds or claim parity from these recordings alone. Scroll is an additional
 Books mode; it is not an approved new Hadithly session or a reason to replace
 existing vertical reading behavior.
 
 ## Remaining capture work
 
-1. Establish a screenshot and video path that produces visible, nonprivate
-   output on this phone. Inspect every saved artifact before linking it.
-2. Capture Home and Library at top, during scroll, fully scrolled, and on
-   return. Observe other available Books tabs independently.
-3. Capture the Settings sheet, expanded Font list, lower layout controls,
-   mode picker, and their interaction states. Check Customize off, cancel,
-   confirm, reset, and preview updates without overwriting the owner's choices.
-4. Capture all three page-turn modes and the gesture matrix above. Record
-   timing only if the video supports measurement.
-5. Finish the header, typography, and motion specs from that evidence. Keep
-   any reading-goal decision separate from the no-streak rule.
+1. Capture Home and other relevant tabs during scroll and return without
+   retaining personal history. The Library recording was inspected, but only
+   its top and return header crops were retained.
+2. Capture advanced Settings with Customize on, font expansion, lower layout
+   controls, cancel, confirm, reset, and live preview changes. The captured
+   Customize-off state hides its sliders and shows a disabled Reset Theme.
+3. Capture canceled drags, edge taps, chapter boundaries, and Reduce Motion
+   for the turn modes. Verify the selected mode from its checkmark in each run.
+4. Capture a Library cover-to-reader opening from the first frame with a
+   nonprivate library. The retained excerpt begins after expansion.
+5. Restore and verify the owner's original Books theme, mode, brightness, and
+   Library layout before another unattended device pass. The previous attempt
+   did not reach the expected Settings screen.
+6. Finalize the implementation specs from the missing evidence. Reading-goal
+   observations do not approve a streak or change the no-streak rule.

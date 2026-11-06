@@ -49,8 +49,8 @@ Preserve incoming work and commit the completed unit without pushing.
 ### 3. Capture Apple Books and write the specs
 
 > Goal. Continue the [partial reference pass](APPLE_BOOKS_REFERENCE.md) on the
-> owner's iPhone. First establish a capture path that produces visible files;
-> the native screenshot was black during mirroring and native recording failed.
+> owner's iPhone. QuickTime and the standalone XCTest driver produced the
+> linked clips. Complete the remaining cases listed in the reference notes.
 > Use a nonprivate sample and inspect every artifact before retaining it.
 > Capture screenshots and native recordings of main-tab title collapse and
 > button placement, reader Settings and advanced typography, and page turns.
@@ -85,6 +85,19 @@ Preserve incoming work and commit the completed unit without pushing.
 > semantic positions. Commit at the verified base journey.
 > Skills. `diagnosing-bugs`, `principle-fix-root-causes`,
 > `principle-prove-it-works`.
+
+### 5a. Review Library status and layout
+
+> Goal. After the offline base check, inspect the seven fixed collection
+> entries on both native apps. Compare the grid and list layout, titles,
+> progress, download status, and reopening behavior with the
+> [Library reference](APPLE_BOOKS_REFERENCE.md#hadithly-library-baseline).
+> Improve only a demonstrated clarity or accessibility issue. Preserve fixed
+> reading order and existing reader entry and saved positions. Do not add
+> personal shelves, bulk selection, or sort controls without a separate need.
+> Verify empty, loading, offline, long text, RTL, and screen-reader labels.
+> Stop at a paired native verification and commit.
+> Skills. `hadithly-native-review`, `principle-prove-it-works`.
 
 ### 6. Rework reader Settings and translation typography
 
