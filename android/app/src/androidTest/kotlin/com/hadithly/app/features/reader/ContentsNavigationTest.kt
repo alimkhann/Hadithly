@@ -415,7 +415,7 @@ class ContentsNavigationTest {
                     val settings = compose.onNodeWithTag("reader.settings.sheet")
                     fun checkSubpageHeight() {
                         val originalTop = settings.fetchSemanticsNode().boundsInRoot.top
-                        compose.onNodeWithTag("reader.settings.appearance").performClick()
+                        compose.onNodeWithTag("reader.settings.arabic").performClick()
                         assertEquals(originalTop, settings.fetchSemanticsNode().boundsInRoot.top, 1f)
                         compose.onNodeWithTag("reader.settings.back").performClick()
                         assertEquals(originalTop, settings.fetchSemanticsNode().boundsInRoot.top, 1f)

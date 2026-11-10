@@ -13,6 +13,13 @@ after the large title scrolls away, while retaining native toolbar actions.
 remaining header gaps. Continue the UI work with reader Settings layout and
 typography, then page transitions. Keep offline verification for later.
 
+November 11: the reader Settings sheet now presents the four existing themes
+as selectable previews on iOS and Android. Arabic type and translation remain
+detail screens, and app-wide settings keep their existing appearance page.
+[Verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md) records the paired
+checks and remaining Settings, typography, and accessibility work. This is a
+first layout slice, not the complete Settings redesign.
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,

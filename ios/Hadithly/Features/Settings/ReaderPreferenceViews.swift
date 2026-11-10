@@ -12,14 +12,49 @@ struct ReaderPreferenceSections: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var store: PreferencesStore { environment.preferences }
 
     var body: some View {
+        if prefix == "reader" {
+            Section("Reader appearance") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
+                    ForEach(ReaderTheme.allCases, id: \.self) { theme in
+                        let sample = ReaderPalette.resolved(theme, systemDark: colorScheme == .dark)
+                        let selected = store.preferences.theme == theme
+                        Button {
+                            store.setSeparateReaderTheme(true)
+                            store.setReaderTheme(theme)
+                        } label: {
+                            VStack(spacing: 6) {
+                                Text("Aa").font(.title2.weight(.medium))
+                                Text(LocalizedStringKey(theme.rawValue.capitalized)).font(.caption)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .foregroundStyle(sample.textPrimary)
+                            .frame(maxWidth: .infinity, minHeight: 72)
+                            .background(sample.background, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.interactive : palette.divider, lineWidth: selected ? 2 : 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(LocalizedStringKey(theme.rawValue.capitalized)))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("reader.quickTheme.\(theme.rawValue)")
+                    }
+                }
+                .padding(.vertical, 4)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+        }
         Section("Reader settings") {
             link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
             link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
-            link(.appearance, value: AppLocalization.string(store.preferences.theme.rawValue.capitalized, locale: locale))
+            if prefix != "reader" {
+                link(.appearance, value: AppLocalization.string(store.preferences.theme.rawValue.capitalized, locale: locale))
+            }
         }
         .listRowBackground(palette.surface)
         Section {

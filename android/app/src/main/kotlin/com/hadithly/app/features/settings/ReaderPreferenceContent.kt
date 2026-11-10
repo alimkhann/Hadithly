@@ -2,6 +2,7 @@ package com.hadithly.app.features.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -26,6 +27,7 @@ import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.*
 import com.hadithly.app.core.theme.ArabicTypefaces
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.paletteSwitchColors
 
 @Composable
@@ -65,11 +67,16 @@ internal fun ReaderPreferenceContent(
         Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         when (panel) {
             null -> {
+                if (prefix == "reader") {
+                    ReaderQuickThemes(preferences, onTheme)
+                }
                 PreferenceSection("Reader settings") {
                     PreferenceLink("Arabic type", "${nativeText(readerFontLabel(preferences.arabicFont))} · ${readerTypeSizeLabel(preferences.arabicFontSize)}", "$prefix.settings.arabic") { panel = "Arabic type" }
                     PreferenceLink("Translation", "${preferences.translationLocale.uppercase()} · ${readerTypeSizeLabel(preferences.translationFontSize)}", "$prefix.settings.translation") { panel = "Translation" }
                     val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                    PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
+                    if (prefix != "reader") {
+                        PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
+                    }
                 }
                 PreferenceSection("Show on page") {
                     PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") { onVisibility(it, null) }
@@ -108,6 +115,36 @@ internal fun ReaderPreferenceContent(
                 Text(nativeText("AI translations are labeled and may contain errors. Source details appear when available."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp, start = 16.dp))
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun ReaderQuickThemes(preferences: ReaderPreferences, onTheme: (ReaderTheme) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    val current = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
+    val systemDark = isSystemInDarkTheme()
+    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 2 else 4
+    Text(nativeText("Reader appearance"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ReaderTheme.entries.chunked(columns).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { theme ->
+                    val sample = ReaderPalettes.resolved(theme, systemDark)
+                    val selected = current == theme
+                    Surface(
+                        color = sample.background,
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.interactive else colors.divider),
+                        modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton, onClick = { onTheme(theme) }).testTag("reader.quickTheme.${theme.wire}"),
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center, modifier = Modifier.heightIn(min = 72.dp).padding(4.dp)) {
+                            Text("Aa", style = MaterialTheme.typography.titleLarge, color = sample.textPrimary, modifier = Modifier.clearAndSetSemantics {})
+                            Text(nativeText(theme.wire.replaceFirstChar { it.uppercase() }), style = MaterialTheme.typography.labelSmall, color = sample.textPrimary, maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
     }
 }

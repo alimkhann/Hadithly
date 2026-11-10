@@ -135,8 +135,12 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("$prefix.translationPreview").performScrollTo().assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ru"))
         compose.onNodeWithTag("$prefix.settings.back").performClick()
         compose.onNodeWithText("RU · 18 pt").assertIsDisplayed()
-        compose.onNodeWithTag("$prefix.settings.appearance").performClick()
-        compose.onNodeWithTag("$prefix.theme.paper").performClick().assertIsSelected()
+        if (prefix == "reader") {
+            compose.onNodeWithTag("reader.quickTheme.paper").performScrollTo().performClick().assertIsSelected()
+        } else {
+            compose.onNodeWithTag("$prefix.settings.appearance").performClick()
+            compose.onNodeWithTag("$prefix.theme.paper").performClick().assertIsSelected()
+        }
         capture("$prefix-paper")
         val rendered = compose.onRoot().captureToImage().asAndroidBitmap()
         val pixel = rendered.getPixel(10, rendered.height / 2)

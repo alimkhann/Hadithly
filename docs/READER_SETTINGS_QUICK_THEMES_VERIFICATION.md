@@ -1,0 +1,28 @@
+# Reader Settings quick themes
+
+November 11, 2026. The reader Settings sheet shows the existing System, Light,
+Paper, and Dark themes as selectable previews. Selecting a preview uses the
+existing separate-reader-theme preference. Arabic type, translation, text
+visibility, and automatic translation remain available. App-wide Reading &
+Type retains its existing appearance screen. No new preferences or fonts were
+added.
+
+The iPhone 18 Pro simulator on iOS 27 ran the `ReaderSettingsUITests` suite.
+Five cases passed on the first run. The Paper pixel assertion sampled outside
+the rounded sheet and failed; after moving the sample inside the sheet, that
+case passed on rerun. The real-reader
+`ReaderR5UITests/testReaderChromeIdleAndSettingsDetent` also passed for compact
+and expanded heights and detail navigation. The suite includes English,
+Arabic, and Urdu theme fixtures and an app-wide large-text check. Screenshots
+are in `/Users/alim/Developer/Artifacts/Hadithly/reader-settings-20261111/`.
+
+On Android 16, the guarded runner passed all three
+`ReaderPreferenceContentTest` cases and
+`ContentsNavigationTest#idleFocusAndSettingsKeepReaderPosition` on
+`emulator-5554`. These cover theme selection, the app-wide entry, and the
+reader sheet and position fixture.
+
+This is one layout slice. The full Books-inspired Settings hierarchy, reader
+large-text and RTL interaction, live spoken VoiceOver and TalkBack, physical
+devices, native-language review, and typography controls remain open. The
+Books reference does not establish all Settings commit and reset behaviors.

@@ -367,18 +367,18 @@ final class ReaderR5UITests: XCTestCase {
         let done = app.buttons["reader.settings.close"]
         XCTAssertTrue(done.waitForExistence(timeout: 3))
         let compactY = done.frame.midY
-        app.buttons["reader.settings.appearance"].tap()
-        XCTAssertTrue(app.buttons["reader.theme.dark"].waitForExistence(timeout: 3))
+        app.buttons["reader.settings.arabic"].tap()
+        XCTAssertTrue(app.steppers["reader.arabicSize"].waitForExistence(timeout: 3))
         XCTAssertEqual(done.frame.midY, compactY, accuracy: 2)
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["reader.settings.appearance"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["reader.settings.arabic"].waitForExistence(timeout: 3))
         XCTAssertEqual(done.frame.midY, compactY, accuracy: 2)
         let sheetTop = app.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
         sheetTop.press(forDuration: 0.05, thenDragTo: sheetTop.withOffset(CGVector(dx: 0, dy: -240)))
         XCTAssertLessThan(done.frame.midY, compactY - 100)
         let expandedY = done.frame.midY
-        app.buttons["reader.settings.appearance"].tap()
-        XCTAssertTrue(app.buttons["reader.theme.dark"].waitForExistence(timeout: 3))
+        app.buttons["reader.settings.arabic"].tap()
+        XCTAssertTrue(app.steppers["reader.arabicSize"].waitForExistence(timeout: 3))
         XCTAssertEqual(done.frame.midY, expandedY, accuracy: 2)
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertEqual(done.frame.midY, expandedY, accuracy: 2)

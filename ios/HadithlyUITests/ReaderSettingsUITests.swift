@@ -45,11 +45,16 @@ final class ReaderSettingsUITests: XCTestCase {
             app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.staticTexts["RU · 18 pt"].exists)
 
-            app.buttons["\(prefix).settings.appearance"].tap()
-            app.buttons["\(prefix).theme.paper"].tap()
-            screenshot("\(context)-appearance")
-            app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
-            XCTAssertTrue(app.staticTexts["Paper"].exists)
+            if context == "reader" {
+                app.buttons["reader.quickTheme.paper"].tap()
+                XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
+            } else {
+                app.buttons["settings.settings.appearance"].tap()
+                app.buttons["settings.theme.paper"].tap()
+                screenshot("global-appearance")
+                app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(app.staticTexts["Paper"].exists)
+            }
             if context == "reader" {
                 app.buttons["reader.settings.close"].tap()
                 XCTAssertFalse(app.switches["reader.visibility.arabic"].exists)
@@ -89,26 +94,27 @@ final class ReaderSettingsUITests: XCTestCase {
 
     func testSelectingPaperChangesRenderedSheetBackground() {
         let app = launch(context: "reader")
-        app.buttons["reader.settings.appearance"].tap()
-        app.buttons["reader.theme.paper"].tap()
+        app.buttons["reader.quickTheme.paper"].tap()
         assertPaperBackground(app)
         screenshot("reader-paper-selected")
     }
 
     func testThemeCycleDoesNotRetainPaperDividers() {
         let app = launch(context: "reader", theme: "paper")
-        app.buttons["reader.settings.appearance"].tap()
+        app.buttons["reader.settings.arabic"].tap()
         for theme in ["light", "dark"] {
-            app.buttons["reader.theme.\(theme)"].tap()
-            let row = app.buttons["reader.theme.system"]
+            app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+            app.buttons["reader.quickTheme.\(theme)"].tap()
+            app.buttons["reader.settings.arabic"].tap()
+            let row = app.buttons["reader.font.system"]
             XCTAssertTrue(row.exists)
             screenshot("theme-cycle-\(theme)-before-reentry")
             XCTAssertLessThan(warmPixelsNearDivider(app, row: row), 0.02,
                               "Paper's tan separator must not survive a theme change")
-            app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
-            app.buttons["reader.settings.appearance"].tap()
+            app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+            app.buttons["reader.settings.arabic"].tap()
             screenshot("theme-cycle-\(theme)-after-reentry")
-            XCTAssertLessThan(warmPixelsNearDivider(app, row: app.buttons["reader.theme.system"]), 0.02)
+            XCTAssertLessThan(warmPixelsNearDivider(app, row: app.buttons["reader.font.system"]), 0.02)
         }
     }
 
@@ -128,7 +134,9 @@ final class ReaderSettingsUITests: XCTestCase {
 
     private func assertPaperBackground(_ app: XCUIApplication) {
         let image = app.screenshot().image.cgImage!
-        let sample = image.cropping(to: CGRect(x: 20, y: image.height / 2, width: 1, height: 1))!
+        let scale = CGFloat(image.width) / app.frame.width
+        let sheetY = app.buttons["reader.settings.close"].frame.midY + 60
+        let sample = image.cropping(to: CGRect(x: 20 * scale, y: sheetY * scale, width: 1, height: 1))!
         var rgba = [UInt8](repeating: 0, count: 4)
         let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8,
                                 bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
