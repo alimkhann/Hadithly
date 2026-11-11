@@ -36,6 +36,10 @@ struct ReaderView: View {
         return systemReduceMotion
     }
 
+    private var fastFadeEnabled: Bool {
+environment.readerExperience.pageTransition == .fastFade
+    }
+
 #if DEBUG
     private var fixturePreferences: ReaderPreferences?
 
@@ -72,6 +76,8 @@ struct ReaderView: View {
     @State private var switchControlEnabled = UIAccessibility.isSwitchControlRunning
     @State private var pageDragOffset: CGFloat = 0
     @State private var pageSettling = false
+    @State private var fadeTurn: ReaderPageTurn?
+    @State private var fadeProgress: Double = 0
     @State private var horizontalDragging = false
     @State private var frozenPrevious: ReaderModel.RenderedPageContext?
     @State private var frozenNext: ReaderModel.RenderedPageContext?
@@ -633,6 +639,8 @@ struct ReaderView: View {
     /// before and after handoff. Each slot applies the model's landing;
     /// only the active page captures progress and acknowledges commands.
     private func clearFrozenStrip() {
+        fadeTurn = nil
+        fadeProgress = 0
         stripFrozen = false
         frozenPrevious = nil
         frozenNext = nil
@@ -650,6 +658,7 @@ struct ReaderView: View {
         let targets = stripTargets(model)
         let slots = ReaderDragStrip.slots(hasPrevious: targets.previous, hasNext: targets.next, pageDirection: pagingPolicy.pageDirection)
         let useFrozenStrip = frozenOriginIsCurrent(model)
+        let fading = fastFadeEnabled && !reduceMotion && useFrozenStrip
         let previous = useFrozenStrip ? frozenPrevious : model.renderedNeighbor(.previous)
         let next = useFrozenStrip ? frozenNext : model.renderedNeighbor(.next)
         let current = useFrozenStrip ? frozenOrigin : model.renderedCurrentPage()
@@ -686,10 +695,11 @@ struct ReaderView: View {
                 }
                 .frame(width: viewportWidth)
                 .background(palette.background)
-                .clipShape(RoundedRectangle(cornerRadius: !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
-                .shadow(color: .black.opacity(!reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
-                .offset(x: useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
-                .zIndex(!reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
+                .clipShape(RoundedRectangle(cornerRadius: !fading && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
+                .shadow(color: .black.opacity(!fading && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
+                .offset(x: fading ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth) : useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
+                .opacity(fading && page.turn != nil ? (page.turn == fadeTurn ? fadeProgress : 0) : 1)
+                .zIndex(fading ? (page.turn == fadeTurn && fadeTurn != nil ? 2 : page.turn == nil ? 1 : 0) : !reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
             }
         }
         .offset(x: (slots.left == nil ? 0 : -viewportWidth) + (useFrozenStrip ? pageDragOffset : 0))
@@ -713,6 +723,11 @@ struct ReaderView: View {
                 }
             }
         }
+    }
+
+    private func fadeAdjustment(_ page: ReaderPageTurn?, slots: (left: ReaderPageTurn?, right: ReaderPageTurn?), width: CGFloat) -> CGFloat {
+        let position: CGFloat = page == nil ? 0 : page == slots.left ? -width : width
+        return -position - pageDragOffset
     }
 
     /// Gesture-driven progress: clamped to the available drag targets so a
@@ -810,8 +825,10 @@ struct ReaderView: View {
         if !reduceMotion,
            let target = ReaderDragStrip.commitDragOffset(viewportWidth: width, turn: turn, slots: slots) {
             pageSettling = true
-            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.step)) {
-                pageDragOffset = target
+            let fastFade = fastFadeEnabled
+            if fastFade { fadeTurn = turn }
+            withAnimation(fastFade ? .easeOut(duration: 0.18) : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.step)) {
+                if fastFade { fadeProgress = 1 } else { pageDragOffset = target }
             } completion: {
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
@@ -847,6 +864,17 @@ struct ReaderView: View {
     }
 
     private func turnPage(_ model: ReaderModel, turn: ReaderPageTurn) {
+        if fastFadeEnabled, !reduceMotion, !pageSettling,
+           let origin = model.renderedCurrentPage(), model.renderedNeighbor(turn) != nil {
+            frozenOrigin = origin
+            frozenPrevious = model.renderedNeighbor(.previous)
+            frozenNext = model.renderedNeighbor(.next)
+            frozenOriginRevision = model.navigationRevision
+            stripFrozen = true
+            pageDragOffset = 0
+            dragReleased(model, turn: turn)
+            return
+        }
         if turn == .next {
             if model.hasNextPage {
                 if let volume = model.selectedVolumeId { model.requestTurn(.page(volume, model.pageIndex + 1)) }

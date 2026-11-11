@@ -204,9 +204,9 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false) -> XCUIApplication {
+    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", fastFade ? "fast-fade" : "slide"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
                                  "PAGING_EDGES_RTL": rtl ? "1" : "0",
                                  "A5_LOCALE": rtl ? "ar" : "en", "A5_LARGE_TEXT": large ? "1" : "0",
@@ -294,6 +294,37 @@ final class ReaderR5UITests: XCTestCase {
         }
         edgeDrag(app, forward: true)
         edgeLocation(app, "3:1")
+    }
+
+    func testFastFadeKeepsPageOnCancelAndTurnsAcrossVolumes() {
+        let app = edgeFixture(fastFade: true)
+        defer { app.terminate() }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.46, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+        edgeLocation(app, "2:1")
+        edgeDrag(app, forward: true, slow: true)
+        edgeLocation(app, "3:0")
+        edgeDrag(app, forward: false)
+        edgeLocation(app, "2:1")
+        let next = app.buttons["reader.nextPage"]
+        for _ in 0..<8 where !next.isHittable { app.swipeUp() }
+        XCTAssertTrue(next.isHittable)
+        next.tap()
+        edgeLocation(app, "3:0")
+        edgeDrag(app, forward: false)
+        edgeLocation(app, "2:1")
+    }
+
+    func testFastFadeRTLReturnsAfterCanceledAndCompletedTurns() {
+        let app = edgeFixture(rtl: true, fastFade: true)
+        defer { app.terminate() }
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.54, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+        edgeLocation(app, "2:1")
+        edgeDrag(app, forward: true, rtl: true, slow: true)
+        edgeLocation(app, "3:0")
+        edgeDrag(app, forward: false, rtl: true)
+        edgeLocation(app, "2:1")
     }
 
     func testPreparedEdgesCancelReverseAndRTLAtLargeText() {

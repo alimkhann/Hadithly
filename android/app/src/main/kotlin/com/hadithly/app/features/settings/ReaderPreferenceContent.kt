@@ -50,6 +50,7 @@ internal fun ReaderPreferenceContent(
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
     val automatic by experience.automaticallyTranslates.collectAsState()
+    val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = panel != null) { panel = null }
     val scrollState = key(panel) { rememberScrollState() }
@@ -76,6 +77,13 @@ internal fun ReaderPreferenceContent(
         when (panel) {
             null -> {
                 if (prefix == "reader") {
+                    PreferenceSection("Page turn") {
+                        ReaderPageTransition.entries.forEach { mode ->
+                            PreferenceChoice(mode.title, pageTransition == mode, "reader.pageTransition.${mode.wire}") {
+                                experience.setPageTransition(mode)
+                            }
+                        }
+                    }
                     ReaderQuickThemes(preferences, onTheme)
                 }
                 PreferenceSection("Reader settings") {

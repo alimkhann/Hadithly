@@ -51,6 +51,20 @@ class ReaderPreferenceContentTest {
         shared.edit().clear().commit()
     }
 
+    @Test fun pageTransitionPersistsAndFallsBackToSlide() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("reader-transition-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        try {
+            val preferences = com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE, preferences.pageTransition.value)
+            preferences.setPageTransition(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE, com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared).pageTransition.value)
+            shared.edit().putString("reader.pageTransition", "unknown").commit()
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE, com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared).pageTransition.value)
+        } finally { shared.edit().clear().commit() }
+    }
+
     @Test fun readerControlsPreserveSelectionsSizesAndLastVisibleLayer() = verifyControls("reader")
 
     @Test fun readerControlsRemainUsableAtLargeText() = verifyControls("reader", fontScale = 2f)
@@ -134,6 +148,15 @@ class ReaderPreferenceContentTest {
             }
         }
         compose.onNodeWithTag("$prefix.settings.title").assertIsDisplayed()
+        if (prefix == "reader") {
+            val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
+            val original = experience.pageTransition.value
+            try {
+                compose.onNodeWithTag("reader.pageTransition.fast-fade").performScrollTo().performClick().assertIsSelected()
+                org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE, experience.pageTransition.value)
+                compose.onNodeWithTag("reader.pageTransition.slide").performScrollTo().performClick().assertIsSelected()
+            } finally { compose.runOnUiThread { experience.setPageTransition(original) } }
+        }
         compose.onNodeWithTag("$prefix.visibility.arabic")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
             .assertIsOn().performScrollTo().performClick().assertIsOff()

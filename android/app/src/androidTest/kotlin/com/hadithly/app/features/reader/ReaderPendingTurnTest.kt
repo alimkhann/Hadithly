@@ -3,6 +3,7 @@ package com.hadithly.app.features.reader
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.runtime.CompositionLocalProvider
@@ -304,10 +305,13 @@ class ReaderPendingTurnTest {
     @Test fun renderedDelayedSwipeKeepsOutgoingUntilDestinationReady() = renderedDelayedSwipe(false)
     @Test fun renderedCanceledSwipeDoesNotLandLate() = renderedDelayedSwipe(true)
     @Test fun renderedExplicitSelectionDuringMissingDragDoesNotTurn() = renderedDelayedSwipe(false, explicitDuringDrag = true)
+    @Test fun fastFadeDelayedSwipeKeepsOutgoingUntilDestinationReady() = renderedDelayedSwipe(false, fastFade = true)
+    @Test fun fastFadeCanceledSwipeDoesNotLandLate() = renderedDelayedSwipe(true, fastFade = true)
 
-    private fun renderedDelayedSwipe(cancelBeforeRelease: Boolean, explicitDuringDrag: Boolean = false) {
+    private fun renderedDelayedSwipe(cancelBeforeRelease: Boolean, explicitDuringDrag: Boolean = false, fastFade: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
+        val originalTransition = app.readerExperience.pageTransition.value
         val directory = java.io.File(app.cacheDir, "pending-render-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -316,6 +320,7 @@ class ReaderPendingTurnTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
+                app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
                     arabicVisible = false, translationVisible = true,
                     readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))
@@ -374,7 +379,7 @@ class ReaderPendingTurnTest {
             }
         } finally {
             gate.complete(Unit)
-            compose.runOnUiThread { owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
+            compose.runOnUiThread { app.readerExperience.setPageTransition(originalTransition); owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
             scope.cancel(); directory.deleteRecursively()
         }
     }
@@ -455,6 +460,7 @@ class ReaderPendingTurnTest {
     @Test fun renderedVerifiedOfflinePageSwipeAndReturn() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
+        val originalTransition = app.readerExperience.pageTransition.value
         val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = File(app.cacheDir, "pending-offline-render-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
@@ -769,20 +775,25 @@ class ReaderPendingTurnTest {
     @Test fun renderedThreeVolumeShortSlowSwipeFromRest() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, shortOnly = true)
     @Test fun renderedThreeVolumeRtlLargeTextAccessibilityAndGrowth() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false)
     @Test fun renderedThreeVolumeReducedMotionAccessibility() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false)
+    @Test fun fastFadeThreeVolumeGestureMatrix() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, fastFade = true)
+    @Test fun fastFadeRtlAccessibilityAndGrowth() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, fastFade = true)
+    @Test fun fastFadeReducedMotionAccessibility() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, fastFade = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         if (reducedMotion) assertEquals("Run this case with animator_duration_scale=0", 0f, motionScale, 0f)
         val original = app.preferences.preferences.value
+        val originalTransition = app.readerExperience.pageTransition.value
         val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = File(app.cacheDir, "three-volume-matrix-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
         val warmed = CompletableDeferred<Unit>()
+        val translationReads = java.util.concurrent.atomic.AtomicInteger()
         var loads = 0
         var growInactiveSource = false
         lateinit var model: ReaderViewModel
@@ -823,6 +834,7 @@ class ReaderPendingTurnTest {
         }
         try {
             compose.runOnUiThread {
+                app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
                 app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, arabicFontSize = if (rtl) 34f else 26f,
@@ -842,7 +854,10 @@ class ReaderPendingTurnTest {
             compose.waitUntil(10_000) { warmed.isCompleted }
             assertFalse("Fixture cache warming failed", warmed.isCancelled)
             compose.runOnUiThread {
-                model = ReaderViewModel(app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION, translationReads = noTranslationReads,
+                model = ReaderViewModel(app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION, translationReads = ReaderTranslationReads(
+                    defaults = { _, _ -> translationReads.incrementAndGet(); emptyList() },
+                    publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } },
+                ),
                     library = UserLibraryModel(GuestDataStore(context), scope), pageStore = store,
                     outlineLoader = { CollectionOutlineResult((1..3).map { OutlineVolume("$it", "Volume $it", hadithCount = 2.0) }) })
                 owner.viewModelStore.put("reader-781", model)
@@ -855,6 +870,44 @@ class ReaderPendingTurnTest {
                 }
             }
             waitPosition("1", 0)
+            if (fastFade && gestures && !reducedMotion) {
+                fun changedFraction(first: android.graphics.Bitmap, second: android.graphics.Bitmap): Double {
+                    var changed = 0
+                    var sampled = 0
+                    for (y in first.height / 4 until first.height * 3 / 4 step 3) {
+                        for (x in first.width / 8 until first.width * 7 / 8 step 3) {
+                            if (first.getPixel(x, y) != second.getPixel(x, y)) changed++
+                            sampled++
+                        }
+                    }
+                    return changed.toDouble() / sampled
+                }
+                val top = compose.onRoot().captureToImage().asAndroidBitmap()
+                compose.onRoot().performTouchInput {
+                    swipe(start = Offset(width * .5f, height * .75f), end = Offset(width * .5f, height * .35f), durationMillis = 500)
+                }
+                compose.waitForIdle()
+                compose.waitUntil(10_000) {
+                    (model.library.progress.value.firstOrNull()?.position?.rawPageOffset ?: 0.0) > 0.0
+                }
+                val before = compose.onRoot().captureToImage().asAndroidBitmap()
+                assertTrue("The fixture must scroll before the drag", changedFraction(top, before) > .03)
+                val readsBefore = translationReads.get()
+                val savedBefore = model.library.progress.value
+                compose.onRoot().performTouchInput {
+                    down(center)
+                    moveTo(Offset(center.x - width * .2f, center.y), delayMillis = 200)
+                }
+                val during = compose.onRoot().captureToImage().asAndroidBitmap()
+                Thread.sleep(700)
+                assertEquals("The visual copy must not request translations", readsBefore, translationReads.get())
+                assertEquals("The visual copy must not write reading progress", savedBefore, model.library.progress.value)
+                val changed = changedFraction(before, during)
+                assertTrue("The scrolled page must remain stationary during the drag ($changed of sampled pixels changed)", changed < .03)
+                compose.onRoot().performTouchInput { cancel() }
+                compose.waitForIdle()
+                assertEquals(0, model.state.value.pageIndex)
+            }
             if (shortOnly) {
                 compose.onRoot().performTouchInput {
                     swipe(start = center, end = Offset(center.x - width * .04f, center.y), durationMillis = 350)
@@ -949,6 +1002,7 @@ class ReaderPendingTurnTest {
             compose.runOnIdle { assertEquals("Only the controlled fixture cache loads ran", if (rtl) 12 else 6, loads) }
         } finally {
             compose.runOnUiThread {
+                app.readerExperience.setPageTransition(originalTransition)
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)
                 app.readerExperience.setAutomaticTranslation(automatic)

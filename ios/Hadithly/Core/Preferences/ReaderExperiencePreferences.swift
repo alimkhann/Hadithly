@@ -1,6 +1,13 @@
 import Foundation
 import Observation
 
+enum ReaderPageTransition: String, CaseIterable {
+    case slide
+    case fastFade = "fast-fade"
+
+    var title: String { self == .slide ? "Slide" : "Fast Fade" }
+}
+
 @MainActor
 @Observable
 final class ReaderExperiencePreferences {
@@ -8,11 +15,15 @@ final class ReaderExperiencePreferences {
     var automaticallyTranslates: Bool {
         didSet { defaults.set(automaticallyTranslates, forKey: "reader.automaticTranslation") }
     }
+    var pageTransition: ReaderPageTransition {
+        didSet { defaults.set(pageTransition.rawValue, forKey: "reader.pageTransition") }
+    }
     private(set) var showsActionHint = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         automaticallyTranslates = defaults.object(forKey: "reader.automaticTranslation") as? Bool ?? true
+        pageTransition = defaults.string(forKey: "reader.pageTransition").flatMap(ReaderPageTransition.init(rawValue:)) ?? .slide
     }
 
     func offerActionHint() {

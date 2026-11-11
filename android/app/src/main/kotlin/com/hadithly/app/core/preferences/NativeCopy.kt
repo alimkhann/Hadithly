@@ -550,6 +550,9 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "%1\$@ hadith · %2\$@" -> R.string.native_0a7d4ed72060
     "%1\$@ collection scope · %2\$@" -> R.string.native_483c235d8e7c
     "Authenticity not verified · %@" -> R.string.native_70958858fdfc
+    "Page turn" -> R.string.native_aa05517ef9d1
+    "Slide" -> R.string.native_6bb4c1177681
+    "Fast Fade" -> R.string.native_827deb019d72
     else -> null
 }
 

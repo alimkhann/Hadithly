@@ -12,6 +12,7 @@ final class ReaderSettingsUITests: XCTestCase {
                 app.buttons["settings.row.readingAndType"].tap()
             }
             let arabic = app.switches["\(prefix).visibility.arabic"]
+            for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
             XCTAssertTrue(arabic.waitForExistence(timeout: 10))
             XCTAssertEqual(arabic.value as? String, "1")
             arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
@@ -70,6 +71,20 @@ final class ReaderSettingsUITests: XCTestCase {
             }
             app.terminate()
         }
+    }
+
+    func testPageTransitionPersistsAcrossRelaunch() {
+        var app = launch(context: "reader")
+        let fastFade = app.buttons["Fast Fade"]
+        XCTAssertTrue(fastFade.waitForExistence(timeout: 5))
+        fastFade.tap()
+        XCTAssertTrue(fastFade.isSelected)
+        app.terminate()
+        app = launch(context: "reader")
+        XCTAssertTrue(app.buttons["Fast Fade"].isSelected)
+        app.buttons["Slide"].tap()
+        XCTAssertTrue(app.buttons["Slide"].isSelected)
+        app.terminate()
     }
 
     func testDisabledDarkSwitchKeepsItsRoleAndValue() {

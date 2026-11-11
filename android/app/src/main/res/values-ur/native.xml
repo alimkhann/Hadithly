@@ -441,4 +441,7 @@
     <string name="native_0a7d4ed72060" formatted="false">%1$s حدیث · %2$s</string>
     <string name="native_483c235d8e7c" formatted="false">مجموعے کی سطح پر درجہ: %1$s · %2$s</string>
     <string name="native_70958858fdfc" formatted="false">صحت کی تصدیق نہیں ہوئی · %s</string>
+    <string name="native_aa05517ef9d1" formatted="false">صفحہ پلٹنا</string>
+    <string name="native_6bb4c1177681" formatted="false">سرکانا</string>
+    <string name="native_827deb019d72" formatted="false">تیزی سے مدھم</string>
 </resources>

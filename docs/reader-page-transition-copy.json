@@ -1,0 +1,84 @@
+{
+  "keys": [
+    "Page turn",
+    "Slide",
+    "Fast Fade"
+  ],
+  "locales": {
+    "en": [
+      "Page turn",
+      "Slide",
+      "Fast Fade"
+    ],
+    "ar": [
+      "تقليب الصفحات",
+      "انزلاق",
+      "تلاشي سريع"
+    ],
+    "ru": [
+      "Перелистывание",
+      "Сдвиг",
+      "Быстрое затухание"
+    ],
+    "kk": [
+      "Бетті ауыстыру",
+      "Сырғыту",
+      "Жылдам өшу"
+    ],
+    "uz": [
+      "Sahifa almashinuvi",
+      "Surish",
+      "Tez so‘nish"
+    ],
+    "tr": [
+      "Sayfa geçişi",
+      "Kaydırma",
+      "Hızlı solma"
+    ],
+    "id": [
+      "Pergantian halaman",
+      "Geser",
+      "Pudar cepat"
+    ],
+    "ur": [
+      "صفحہ پلٹنا",
+      "سرکانا",
+      "تیزی سے مدھم"
+    ],
+    "ky": [
+      "Барак которуу",
+      "Жылдыруу",
+      "Тез өчүү"
+    ],
+    "fr": [
+      "Transition des pages",
+      "Glissement",
+      "Fondu rapide"
+    ],
+    "es-419": [
+      "Cambio de página",
+      "Deslizar",
+      "Fundido rápido"
+    ],
+    "pt-BR": [
+      "Transição de página",
+      "Deslizar",
+      "Dissolver rápido"
+    ],
+    "sw": [
+      "Kubadilisha ukurasa",
+      "Telezesha",
+      "Kufifia haraka"
+    ],
+    "hi": [
+      "पृष्ठ बदलना",
+      "सरकाना",
+      "तेज़ धुंधलापन"
+    ],
+    "bn": [
+      "পৃষ্ঠা উল্টানো",
+      "স্লাইড",
+      "দ্রুত বিবর্ণ"
+    ]
+  }
+}

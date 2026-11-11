@@ -19,6 +19,19 @@ struct ReaderPreferenceSections: View {
 
     var body: some View {
         if prefix == "reader" {
+            Section("Page turn") {
+                Picker("Page turn", selection: Binding(
+                    get: { environment.readerExperience.pageTransition },
+                    set: { environment.readerExperience.pageTransition = $0 }
+                )) {
+                    ForEach(ReaderPageTransition.allCases, id: \.self) { mode in
+                        Text(LocalizedStringKey(mode.title)).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("reader.pageTransition")
+            }
+            .listRowBackground(palette.surface)
             Section("Reader appearance") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
                     ForEach(ReaderTheme.allCases, id: \.self) { theme in

@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -60,6 +61,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -218,6 +220,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -494,6 +497,17 @@ private fun ReaderOpeningView(
     }
 }
 
+private class FrozenReaderPage(
+    val page: ReaderViewModel.PreparedPage,
+    val state: ReaderViewModel.ReaderState,
+    val firstItem: Int,
+    val offset: Int,
+    ready: Boolean,
+) {
+    val destinationAlpha = Animatable(0f)
+    var ready by mutableStateOf(ready)
+}
+
 @Composable
 private fun ReadingView(
     viewModel: ReaderViewModel,
@@ -527,6 +541,13 @@ private fun ReadingView(
     val savedFolders by viewModel.library.folders.collectAsStateWithLifecycle()
     val coroutine = rememberCoroutineScope()
     val pagingPolicy = remember(preferences) { ReaderPagingPolicy(preferences) }
+    val reduceMotion = !com.hadithly.app.core.theme.rememberMotionAllowed()
+    val pageTransition by experience.pageTransition.collectAsStateWithLifecycle()
+    val fastFade = pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE && !reduceMotion
+    var activeListState by remember { mutableStateOf<LazyListState?>(null) }
+    val fadeListState = rememberLazyListState()
+    var fadingPage by remember { mutableStateOf<FrozenReaderPage?>(null) }
+    LaunchedEffect(fastFade) { if (!fastFade) fadingPage = null }
 
     fun toggleChrome() {
         if (!state.chromeVisible) readerMenuExpanded = false
@@ -544,6 +565,34 @@ private fun ReadingView(
     val slots = if (frozenOriginIsCurrent) frozenSlots ?: freshSlots else freshSlots
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val committedIdentity = currentPage?.let { listOf(it.volume, it.index, it.page, it.epoch) }
+    val currentReaderState = rememberUpdatedState(state)
+    fun beginFade() {
+        val page = currentPage ?: return
+        val list = activeListState ?: return
+        if (fastFade) {
+            val index = list.firstVisibleItemIndex
+            val offset = list.firstVisibleItemScrollOffset
+            fadingPage = FrozenReaderPage(page, state, index, offset,
+                fadeListState.firstVisibleItemIndex == index && fadeListState.firstVisibleItemScrollOffset == offset)
+        }
+    }
+    LaunchedEffect(activeListState, fastFade) {
+        val active = activeListState ?: return@LaunchedEffect
+        if (!fastFade) return@LaunchedEffect
+        snapshotFlow {
+            if (fadingPage == null) active.firstVisibleItemIndex to active.firstVisibleItemScrollOffset else null
+        }.filterNotNull().distinctUntilChanged().collect { (index, offset) ->
+            fadeListState.scrollToItem(index, offset)
+        }
+    }
+    LaunchedEffect(fadingPage) {
+        val frozen = fadingPage ?: return@LaunchedEffect
+        if (!frozen.ready) {
+            fadeListState.scrollToItem(frozen.firstItem, frozen.offset)
+            withFrameNanos { }
+            frozen.ready = true
+        }
+    }
     val lastIdentity = remember { arrayOf(committedIdentity) }
     SideEffect {
         if (lastIdentity[0] != committedIdentity) {
@@ -551,6 +600,15 @@ private fun ReadingView(
             frozenSlots = null
             pagerState.requestScrollToPage(1)
         }
+    }
+    LaunchedEffect(fadingPage, committedIdentity) {
+        val frozen = fadingPage ?: return@LaunchedEffect
+        if (committedIdentity == listOf(frozen.page.volume, frozen.page.index, frozen.page.page, frozen.page.epoch)) return@LaunchedEffect
+        snapshotFlow { !pagerState.isScrollInProgress && pagerState.currentPage == 1 && pagerState.settledPage == 1 }
+            .first { it }
+        withFrameNanos { }
+        frozen.destinationAlpha.animateTo(1f, tween(180))
+        if (fadingPage === frozen) fadingPage = null
     }
     val currentFirstHadithId = state.pages.getOrNull(state.pageIndex)?.items?.firstOrNull()?._id
     LaunchedEffect(currentFirstHadithId) {
@@ -567,6 +625,9 @@ private fun ReadingView(
                     }
                 } else if (!scrolling && slot == 1) {
                     frozenSlots = null
+                    if (fadingPage?.page?.let { it.volume == currentReaderState.value.selectedVolumeId && it.index == currentReaderState.value.pageIndex } == true) {
+                        fadingPage = null
+                    }
                 }
             }
     }
@@ -581,7 +642,6 @@ private fun ReadingView(
     // Reduce Motion: follow the system animator scale; snap instead of
     // animating page turns when animation is disabled.
     val context = androidx.compose.ui.platform.LocalContext.current
-    val reduceMotion = !com.hadithly.app.core.theme.rememberMotionAllowed()
 
     // The page remains full-bleed while native window insets animate the
     // status bar with focused mode. Reader controls animate independently.
@@ -664,6 +724,7 @@ private fun ReadingView(
             viewModel.followPill(pill)
         } else {
             if (frozenSlots == null) frozenSlots = slots
+            beginFade()
             if (reduceMotion) coroutine.launch { pagerState.scrollToPage(slot) }
             else coroutine.launch { pagerState.animateScrollToPage(slot) }
         }
@@ -737,6 +798,25 @@ private fun ReadingView(
             }
             .semantics { customActions = accessibilityActions },
     ) {
+        val frozen = fadingPage
+        val previewPage = frozen?.page ?: currentPage
+        val previewState = frozen?.state ?: state
+        if (fastFade && previewPage != null) {
+            val frozenPills = pagePillsForPage(previewPage.index, previewState.pages, previewState.volumes, previewPage.volume)
+            Box(Modifier.fillMaxSize().background(colors.background).clearAndSetSemantics {}) {
+                key(previewPage.volume, previewPage.index, previewPage.page) {
+                    ReaderPage(
+                        viewModel = viewModel, state = previewState, hadiths = previewPage.page.items,
+                        arabicFontSize = arabicFontSize, preferences = preferences, pagingPolicy = pagingPolicy,
+                        pageIndex = previewPage.index, isActivePage = false, pillState = frozenPills,
+                        verticalLanding = null, topContentPadding = progressHeaderHeight, isSentinel = false,
+                        chromeAlpha = chromeAlpha, chromeScale = chromeScale, onFollowPill = {}, onTap = {},
+                        onUserScroll = {}, onPageScrollFraction = { _, _ -> }, onShowPaywall = {},
+                        listStateOverride = fadeListState, isVisualCopy = true,
+                    )
+                }
+            }
+        }
         DirectionAwareHorizontalPager(
             state = pagerState,
             policy = pagingPolicy,
@@ -754,10 +834,11 @@ private fun ReadingView(
             },
             onUserDragStart = {
                 if (frozenSlots == null) frozenSlots = slots
+                beginFade()
                 viewModel.cancelPendingTurn()
                 viewModel.collapseToFocused()
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (fastFade) fadingPage?.takeIf { it.ready }?.destinationAlpha?.value ?: 1f else 1f },
         ) { slot ->
             val context = slots[slot]
             if (context == null) {
@@ -801,6 +882,7 @@ private fun ReadingView(
                     onUserScroll = { if (active) viewModel.collapseToFocused() },
                     onPageScrollFraction = { page, fraction -> if (active) pageScroll.value = page to fraction },
                     onShowPaywall = { if (active) onShowPaywall() },
+                    onActiveListState = { if (fastFade) activeListState = it },
                 )
             }
         }
@@ -1523,6 +1605,9 @@ private fun ReaderPage(
     onUserScroll: () -> Unit,
     onPageScrollFraction: (Int, Float) -> Unit,
     onShowPaywall: () -> Unit,
+    listStateOverride: LazyListState? = null,
+    onActiveListState: (LazyListState) -> Unit = {},
+    isVisualCopy: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
     val resContext = androidx.compose.ui.platform.LocalResources.current
@@ -1536,7 +1621,9 @@ private fun ReaderPage(
     val landing = (verticalLanding ?: initialLanding)?.takeIf {
         it.page == ReaderVerticalLandingPage(state.selectedVolumeId.orEmpty(), pageIndex)
     }
-    val listState = rememberLazyListState()
+    val rememberedListState = rememberLazyListState()
+    val listState = listStateOverride ?: rememberedListState
+    SideEffect { if (isActivePage) onActiveListState(listState) }
     var appliedLandingToken by remember { mutableStateOf<Int?>(null) }
     var appliedLandingLayout by remember { mutableStateOf<ReaderViewportLayout?>(null) }
     val density = LocalDensity.current
@@ -1747,8 +1834,8 @@ private fun ReaderPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .testTag("reader.pageViewport")
-            .then(if (isActivePage) Modifier else Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
+            .then(if (isVisualCopy) Modifier.clearAndSetSemantics { } else Modifier.testTag("reader.pageViewport"))
+            .then(if (isActivePage || isVisualCopy) Modifier else Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
                     do {
@@ -1757,7 +1844,7 @@ private fun ReaderPage(
                     } while (event.changes.any { it.pressed })
                 }
             })
-            .confirmedTapGesture { if (isActivePage) onTap() },
+            .then(if (isVisualCopy) Modifier else Modifier.confirmedTapGesture { if (isActivePage) onTap() }),
     ) {
         if (isSentinel || hadiths.isEmpty()) {
             Box(

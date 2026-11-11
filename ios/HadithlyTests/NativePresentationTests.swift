@@ -10,6 +10,11 @@ final class NativePresentationTests: XCTestCase {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let preferences = ReaderExperiencePreferences(defaults: defaults)
+        XCTAssertEqual(preferences.pageTransition, .slide)
+        preferences.pageTransition = .fastFade
+        XCTAssertEqual(ReaderExperiencePreferences(defaults: defaults).pageTransition, .fastFade)
+        defaults.set("unknown", forKey: "reader.pageTransition")
+        XCTAssertEqual(ReaderExperiencePreferences(defaults: defaults).pageTransition, .slide)
         XCTAssertTrue(preferences.automaticallyTranslates)
         preferences.automaticallyTranslates = false
         XCTAssertFalse(ReaderExperiencePreferences(defaults: defaults).automaticallyTranslates)
