@@ -12,6 +12,8 @@ The first Slide motion slice and its remaining checks are in
 Fast Fade is selectable on both apps; its checks and open performance gates
 are in [verification](FAST_FADE_PROTOTYPE.md). Continue with Curl and the
 remaining Settings and typography work. Preserve the physical-device gates.
+The hidden [Curl prototype](READER_CURL_PROTOTYPE.md) needs a better fold,
+final-build visual capture, and matched performance checks before selection.
 Preserve the current preferences, sheet detent, and reader position on both
 platforms. Record missing reference evidence as a limit rather than claiming
 parity. The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.

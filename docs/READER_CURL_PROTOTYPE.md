@@ -1,0 +1,33 @@
+# Reader Curl prototype
+
+Curl is a debug-only experiment on both platforms. It is not selectable in
+Settings. The prototype keeps the existing page-turn owner and renders a
+prepared page beneath a moving, shaded fold. The iOS fold also uses a
+noninteractive reflected page copy. It does not yet match the recorded Apple
+Books fold closely enough to ship.
+
+On the Android 16 emulator, targeted fixture checks passed for forward and
+reverse turns, canceled and delayed turns, scrolled pages, RTL gestures and
+accessibility actions, and reduced motion. The isolated guest fixture found no
+additional translation-default reads or progress writes during the held turn.
+The sampled recording showed both page identities during the handoff. This is
+not evidence for signed-in behavior or spoken TalkBack.
+
+On the iPhone 18 Pro simulator, the cross-volume test covered canceled,
+forward and reverse turns in LTR and RTL, including a scrolled cancellation.
+The reflected page uses a viewport snapshot and cannot apply the committed
+page's landing request. The captured fold remains visually crude, and the
+recording predates that last isolation fix. Spoken VoiceOver and signed-in
+behavior remain unchecked.
+
+One coarse, matched Android emulator sample included startup and test polling:
+Slide had 114 frames, median 32 ms and p90 77 ms; Curl had 113 frames,
+median 42 ms and p90 101 ms. This sample does not establish smoothness or
+physical-device performance. The emulator animation scales were restored to
+their original value of 0. Recordings are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-prototype-20261112/`.
+
+Before exposing Curl, improve the fold and reflected text, capture the final
+build through slow drags in both directions, and measure matched motion and
+memory on physical devices. Verify signed-in generation and spoken screen
+readers. Keep Reduce Motion and the existing landing rules intact.

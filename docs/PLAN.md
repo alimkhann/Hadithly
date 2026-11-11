@@ -43,6 +43,10 @@ replacement and its targeted checks are recorded in [Fast Fade verification](FAS
 Physical-device smoothness, memory, spoken accessibility, and signed-in
 generation checks remain open. Curl remains open.
 
+November 12: a debug-only Curl prototype exercises both readers without adding
+a Settings option. Its current fold and performance do not meet the shipping
+bar. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,

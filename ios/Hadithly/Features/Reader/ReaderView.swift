@@ -40,6 +40,14 @@ struct ReaderView: View {
 environment.readerExperience.pageTransition == .fastFade
     }
 
+    private var curlPrototypeEnabled: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.environment["PAGING_CURL"] == "1"
+#else
+        false
+#endif
+    }
+
 #if DEBUG
     private var fixturePreferences: ReaderPreferences?
 
@@ -85,6 +93,7 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var gestureInvalidated = false
     @State private var frozenOrigin: ReaderModel.RenderedPageContext?
     @State private var frozenOriginRevision = 0
+    @State private var curlViewportSnapshot: ReaderViewportSnapshot?
     @State private var readerUndoNotice: SavedUndoNotice?
     @State private var scrollProgress = ReaderScrollProgress()
     @State private var progressPillsHeights: [String: CGFloat] = [:]
@@ -658,7 +667,9 @@ environment.readerExperience.pageTransition == .fastFade
         let targets = stripTargets(model)
         let slots = ReaderDragStrip.slots(hasPrevious: targets.previous, hasNext: targets.next, pageDirection: pagingPolicy.pageDirection)
         let useFrozenStrip = frozenOriginIsCurrent(model)
-        let fading = fastFadeEnabled && !reduceMotion && useFrozenStrip
+        let fading = fastFadeEnabled && !curlPrototypeEnabled && !reduceMotion && useFrozenStrip
+        let curling = curlPrototypeEnabled && !reduceMotion && useFrozenStrip
+        let curlTurn = pageDragOffset > 0 ? slots.left : pageDragOffset < 0 ? slots.right : nil
         let previous = useFrozenStrip ? frozenPrevious : model.renderedNeighbor(.previous)
         let next = useFrozenStrip ? frozenNext : model.renderedNeighbor(.next)
         let current = useFrozenStrip ? frozenOrigin : model.renderedCurrentPage()
@@ -684,7 +695,10 @@ environment.readerExperience.pageTransition == .fastFade
                             onTurn: { turnPage(model, turn: $0) },
                             onTap: { toggleChrome(model) },
                             onShowPaywall: { showQuotaPaywall = true },
-                            onScrollFraction: active ? { scrollProgress.fraction = $0 } : nil
+                            onScrollFraction: active ? { scrollProgress.fraction = $0 } : nil,
+                            onViewportSnapshot: active && curlPrototypeEnabled ? { snapshot in
+                                if curlViewportSnapshot != snapshot { curlViewportSnapshot = snapshot }
+                            } : nil
                         )
                         .scrollDisabled(!active || horizontalDragging || pageSettling)
                         .allowsHitTesting(active && !pageSettling)
@@ -695,11 +709,32 @@ environment.readerExperience.pageTransition == .fastFade
                 }
                 .frame(width: viewportWidth)
                 .background(palette.background)
-                .clipShape(RoundedRectangle(cornerRadius: !fading && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
-                .shadow(color: .black.opacity(!fading && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
-                .offset(x: fading ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth) : useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
+                .clipShape(RoundedRectangle(cornerRadius: !fading && !curling && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
+                .shadow(color: .black.opacity(!fading && !curling && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
+                .modifier(ReaderCurlSurface(turn: curling ? curlTurn : nil, page: page.turn,
+                                            offset: pageDragOffset, width: viewportWidth) { ready in
+                    if let context = page.context {
+                        ReaderPageView(
+                            model: model, context: context,
+                            arabicFontSize: readingPreferences.arabicFontSize,
+                            preferences: readingPreferences,
+                            topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
+                            horizontalSafeInset: horizontalSafeInset,
+                            viewportIsResizing: { orientation.isResizing }, palette: palette,
+                            onTurn: { _ in }, onTap: {}, onShowPaywall: {},
+                            isVisualCopy: true,
+                            visualSnapshot: page.turn == nil ? curlViewportSnapshot : nil,
+                            onVisualReady: ready
+                        )
+                        .scrollDisabled(true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .background(palette.background)
+                    }
+                })
+                .offset(x: (fading || curling) ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth) : useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
                 .opacity(fading && page.turn != nil ? (page.turn == fadeTurn ? fadeProgress : 0) : 1)
-                .zIndex(fading ? (page.turn == fadeTurn && fadeTurn != nil ? 2 : page.turn == nil ? 1 : 0) : !reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
+                .zIndex(fading ? (page.turn == fadeTurn && fadeTurn != nil ? 2 : page.turn == nil ? 1 : 0) : curling ? ((curlTurn == .next && page.turn == nil) || (curlTurn == .previous && page.turn == .previous) ? 2 : 1) : !reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
             }
         }
         .offset(x: (slots.left == nil ? 0 : -viewportWidth) + (useFrozenStrip ? pageDragOffset : 0))
@@ -825,7 +860,7 @@ environment.readerExperience.pageTransition == .fastFade
         if !reduceMotion,
            let target = ReaderDragStrip.commitDragOffset(viewportWidth: width, turn: turn, slots: slots) {
             pageSettling = true
-            let fastFade = fastFadeEnabled
+            let fastFade = fastFadeEnabled && !curlPrototypeEnabled
             if fastFade { fadeTurn = turn }
             withAnimation(fastFade ? .easeOut(duration: 0.18) : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.step)) {
                 if fastFade { fadeProgress = 1 } else { pageDragOffset = target }
@@ -864,7 +899,7 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     private func turnPage(_ model: ReaderModel, turn: ReaderPageTurn) {
-        if fastFadeEnabled, !reduceMotion, !pageSettling,
+        if fastFadeEnabled, !curlPrototypeEnabled, !reduceMotion, !pageSettling,
            let origin = model.renderedCurrentPage(), model.renderedNeighbor(turn) != nil {
             frozenOrigin = origin
             frozenPrevious = model.renderedNeighbor(.previous)
@@ -1536,6 +1571,90 @@ private struct ReaderViewportTracking: ViewModifier {
     }
 }
 
+private struct ReaderCurlSurface<Backside: View>: ViewModifier {
+    let turn: ReaderPageTurn?
+    let page: ReaderPageTurn?
+    let offset: CGFloat
+    let width: CGFloat
+    @ViewBuilder var backside: (@escaping () -> Void) -> Backside
+    @State private var backsideReady = false
+
+    func body(content: Content) -> some View {
+        let top = (turn == .next && page == nil) || (turn == .previous && page == .previous)
+        let fraction = min(1, max(0, abs(offset) / max(1, width)))
+        let visible = top ? (turn == .next ? 1 - fraction : fraction) : 1
+        let fromLeft = turn == .next ? offset < 0 : offset > 0
+        if top {
+            content
+                .overlay {
+                    if fraction > 0 && fraction < 1 {
+                        GeometryReader { geometry in
+                            let edge = fromLeft ? geometry.size.width * visible : geometry.size.width * (1 - visible)
+                            let band = min(26, geometry.size.width * min(fraction, 1 - fraction) * 0.7)
+                            backside { backsideReady = true }
+                                .scaleEffect(x: -1, y: 1)
+                                .offset(x: 2 * edge - geometry.size.width)
+                                .mask(alignment: .topLeading) {
+                                    Rectangle().frame(width: band).offset(x: fromLeft ? edge - band : edge)
+                                }
+                                .opacity(backsideReady ? 1 : 0)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .overlay {
+                    if fraction > 0 && fraction < 1 {
+                        GeometryReader { geometry in
+                            let edge = fromLeft ? geometry.size.width * visible : geometry.size.width * (1 - visible)
+                            let band = min(26, geometry.size.width * min(fraction, 1 - fraction) * 0.7)
+                            Rectangle()
+                                .fill(LinearGradient(colors: fromLeft ? [.clear, .white.opacity(0.15), .black.opacity(0.32)] : [.black.opacity(0.32), .white.opacity(0.15), .clear], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: band)
+                                .position(x: fromLeft ? edge - band / 2 : edge + band / 2, y: geometry.size.height / 2)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
+                .clipShape(ReaderCurlShape(visible: visible, fromLeft: fromLeft))
+                .onChange(of: turn) { _, _ in backsideReady = false }
+        } else {
+            content
+        }
+    }
+}
+
+private struct ReaderCurlShape: Shape {
+    var visible: CGFloat
+    let fromLeft: Bool
+    var animatableData: CGFloat {
+        get { visible }
+        set { visible = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        guard visible > 0 else { return Path() }
+        guard visible < 1 else { return Path(rect) }
+        let edge = fromLeft ? rect.width * visible : rect.width * (1 - visible)
+        let curve = min(12, rect.width * min(visible, 1 - visible) * 0.1)
+        var path = Path()
+        if fromLeft {
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: edge, y: 0))
+            path.addCurve(to: CGPoint(x: edge, y: rect.height), control1: CGPoint(x: edge - curve, y: rect.height / 3), control2: CGPoint(x: edge - curve, y: rect.height * 2 / 3))
+            path.addLine(to: CGPoint(x: 0, y: rect.height))
+        } else {
+            path.move(to: CGPoint(x: rect.width, y: 0))
+            path.addLine(to: CGPoint(x: edge, y: 0))
+            path.addCurve(to: CGPoint(x: edge, y: rect.height), control1: CGPoint(x: edge + curve, y: rect.height / 3), control2: CGPoint(x: edge + curve, y: rect.height * 2 / 3))
+            path.addLine(to: CGPoint(x: rect.width, y: rect.height))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 private struct ReaderStripPage: Identifiable {
     let id: String
     let context: ReaderModel.RenderedPageContext?
@@ -1549,8 +1668,11 @@ struct ReaderPageView: View {
     let context: ReaderModel.RenderedPageContext
     private var hadiths: [ReaderHadith] { context.payload.items }
     private var currentPageIndex: Int { context.index }
-    private var verticalLanding: ReaderVerticalLandingRequest? { model.isCommitted(context) ? model.verticalLanding : context.landing }
-    private var isActive: Bool { model.isCommitted(context) }
+    private var verticalLanding: ReaderVerticalLandingRequest? {
+        if isVisualCopy && model.isCommitted(context) { return nil }
+        return isActive ? model.verticalLanding : context.landing
+    }
+    private var isActive: Bool { !isVisualCopy && model.isCommitted(context) }
     let arabicFontSize: Double
     let preferences: ReaderPreferences
     let topContentInset: CGFloat
@@ -1567,6 +1689,10 @@ struct ReaderPageView: View {
     /// bottom) for the focused progress bar. Only the centered strip page
     /// passes this; neighbor slots stay silent.
     var onScrollFraction: ((Double) -> Void)? = nil
+    var onViewportSnapshot: ((ReaderViewportSnapshot) -> Void)? = nil
+    var isVisualCopy = false
+    var visualSnapshot: ReaderViewportSnapshot? = nil
+    var onVisualReady: (() -> Void)? = nil
 
     @State private var initialLanding: ReaderVerticalLandingRequest?
     @State private var initializedLanding = false
@@ -1690,6 +1816,16 @@ struct ReaderPageView: View {
                        model.restorePositionAfterViewportResize() { return }
                     let interval = ReaderScrollProfile.begin("ReaderAnchorGeometry")
                     defer { ReaderScrollProfile.end("ReaderAnchorGeometry", interval) }
+                    if isVisualCopy, let snapshot = visualSnapshot, snapshot.layout == layout,
+                       !frames.isEmpty, let scroll = liveAnchorFrames.scrollView,
+                       scroll.contentSize.height > 0, liveAnchorFrames.scrollState != nil {
+                        if abs(scroll.contentOffset.y - snapshot.offsetY) > 0.5 {
+                            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: snapshot.offsetY), animated: false)
+                        }
+                        DispatchQueue.main.async { onVisualReady?() }
+                    } else if isVisualCopy, visualSnapshot == nil, !model.isCommitted(context), !frames.isEmpty {
+                        DispatchQueue.main.async { onVisualReady?() }
+                    }
                     let readingHeight = max(1, viewport.size.height - topContentInset)
                     let readingFrames = framesInReadingArea(frames)
                     let activePage = ReaderVerticalLandingPage(
@@ -1790,6 +1926,10 @@ struct ReaderPageView: View {
                         if diagnostic != debugContinueViewport { DispatchQueue.main.async { debugContinueViewport = diagnostic } }
                     }
 #endif
+                    if let scroll = liveAnchorFrames.scrollView, let onViewportSnapshot {
+                        let snapshot = ReaderViewportSnapshot(layout: layout, offsetY: scroll.contentOffset.y)
+                        DispatchQueue.main.async { onViewportSnapshot(snapshot) }
+                    }
                     model.captureStableScroll(
                         hadiths: hadiths,
                         leadingIndex: leading.0,
@@ -1907,7 +2047,8 @@ struct ReaderPageView: View {
                 }
                 .onAppear {
                     if !initializedLanding {
-                        initialLanding = isActive ? (model.recentLandingForPage(currentPageIndex) ?? context.landing) : context.landing
+                        initialLanding = isVisualCopy && model.isCommitted(context) ? nil :
+                            isActive ? (model.recentLandingForPage(currentPageIndex) ?? context.landing) : context.landing
                         initializedLanding = true
                     }
                     handleFrames(liveAnchorFrames.value)
@@ -1917,6 +2058,7 @@ struct ReaderPageView: View {
                     handleFrames(liveAnchorFrames.value)
                 }
                 .onChange(of: verticalLanding?.id) { _, _ in handleFrames(liveAnchorFrames.value) }
+                .onChange(of: visualSnapshot) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: isActive) { _, _ in handleFrames(liveAnchorFrames.value) }
                 .onChange(of: layout) { _, _ in
                     DispatchQueue.main.async { handleFrames(liveAnchorFrames.value) }

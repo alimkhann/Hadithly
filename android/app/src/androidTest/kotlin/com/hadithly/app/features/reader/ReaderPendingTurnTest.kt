@@ -308,7 +308,10 @@ class ReaderPendingTurnTest {
     @Test fun fastFadeDelayedSwipeKeepsOutgoingUntilDestinationReady() = renderedDelayedSwipe(false, fastFade = true)
     @Test fun fastFadeCanceledSwipeDoesNotLandLate() = renderedDelayedSwipe(true, fastFade = true)
 
-    private fun renderedDelayedSwipe(cancelBeforeRelease: Boolean, explicitDuringDrag: Boolean = false, fastFade: Boolean = false) {
+    @Test fun curlDelayedSwipeKeepsOutgoingUntilDestinationReady() = renderedDelayedSwipe(false, curl = true)
+    @Test fun curlCanceledSwipeDoesNotLandLate() = renderedDelayedSwipe(true, curl = true)
+
+    private fun renderedDelayedSwipe(cancelBeforeRelease: Boolean, explicitDuringDrag: Boolean = false, fastFade: Boolean = false, curl: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val originalTransition = app.readerExperience.pageTransition.value
@@ -320,6 +323,7 @@ class ReaderPendingTurnTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
+                ReaderCurlPrototype.enabled = curl
                 app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
                     arabicVisible = false, translationVisible = true,
@@ -379,7 +383,7 @@ class ReaderPendingTurnTest {
             }
         } finally {
             gate.complete(Unit)
-            compose.runOnUiThread { app.readerExperience.setPageTransition(originalTransition); owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
+            compose.runOnUiThread { ReaderCurlPrototype.enabled = false; app.readerExperience.setPageTransition(originalTransition); owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
             scope.cancel(); directory.deleteRecursively()
         }
     }
@@ -778,9 +782,14 @@ class ReaderPendingTurnTest {
     @Test fun fastFadeThreeVolumeGestureMatrix() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, fastFade = true)
     @Test fun fastFadeRtlAccessibilityAndGrowth() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, fastFade = true)
     @Test fun fastFadeReducedMotionAccessibility() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, fastFade = true)
+    @Test fun curlPrototypeGestureMatrix() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, curl = true)
+    @Test fun curlPrototypeScrolledPage() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, curl = true, scrollCheck = true)
+    @Test fun curlPrototypeRtlGestures() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = true, curl = true)
+    @Test fun curlPrototypeRtlAccessibility() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true)
+    @Test fun curlPrototypeReducedMotion() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, curl = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -834,6 +843,7 @@ class ReaderPendingTurnTest {
         }
         try {
             compose.runOnUiThread {
+                ReaderCurlPrototype.enabled = curl
                 app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
                 app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
@@ -870,12 +880,12 @@ class ReaderPendingTurnTest {
                 }
             }
             waitPosition("1", 0)
-            if (fastFade && gestures && !reducedMotion) {
-                fun changedFraction(first: android.graphics.Bitmap, second: android.graphics.Bitmap): Double {
+            if ((fastFade || scrollCheck) && gestures && !rtl && !reducedMotion) {
+                fun changedFraction(first: android.graphics.Bitmap, second: android.graphics.Bitmap, reverse: Boolean = false): Double {
                     var changed = 0
                     var sampled = 0
                     for (y in first.height / 4 until first.height * 3 / 4 step 3) {
-                        for (x in first.width / 8 until first.width * 7 / 8 step 3) {
+                        for (x in (if (reverse) first.width / 2 else first.width / 8) until (if (curl && !reverse) first.width / 2 else first.width * 7 / 8) step 3) {
                             if (first.getPixel(x, y) != second.getPixel(x, y)) changed++
                             sampled++
                         }
@@ -907,6 +917,27 @@ class ReaderPendingTurnTest {
                 compose.onRoot().performTouchInput { cancel() }
                 compose.waitForIdle()
                 assertEquals(0, model.state.value.pageIndex)
+                if (scrollCheck) {
+                    swipeTurn(next = true, duration = 400); waitPosition("1", 1)
+                    val reverseTop = compose.onRoot().captureToImage().asAndroidBitmap()
+                    compose.onRoot().performTouchInput {
+                        swipe(start = Offset(width * .5f, height * .75f), end = Offset(width * .5f, height * .35f), durationMillis = 500)
+                    }
+                    compose.waitForIdle()
+                    val reverseBefore = compose.onRoot().captureToImage().asAndroidBitmap()
+                    assertTrue("The reverse fixture must scroll", changedFraction(reverseTop, reverseBefore, reverse = true) > .03)
+                    compose.onRoot().performTouchInput {
+                        down(center)
+                        moveTo(Offset(center.x + width * .2f, center.y), delayMillis = 200)
+                    }
+                    val reverseDuring = compose.onRoot().captureToImage().asAndroidBitmap()
+                    val reverseChanged = changedFraction(reverseBefore, reverseDuring, reverse = true)
+                    assertTrue("The reverse underlay must retain its scroll position ($reverseChanged changed)", reverseChanged < .03)
+                    compose.onRoot().performTouchInput { cancel() }
+                    compose.waitForIdle()
+                    assertEquals(1, model.state.value.pageIndex)
+                    swipeTurn(next = false, duration = 400); waitPosition("1", 0)
+                }
             }
             if (shortOnly) {
                 compose.onRoot().performTouchInput {
@@ -999,9 +1030,10 @@ class ReaderPendingTurnTest {
                 accessibilityTurn(next = false, volume = "1", index = 1)
                 compose.onNodeWithText("Readable fixture 2.", substring = true).assertExists()
             }
-            compose.runOnIdle { assertEquals("Only the controlled fixture cache loads ran", if (rtl) 12 else 6, loads) }
+            compose.runOnIdle { assertEquals("Only the controlled fixture cache loads ran", if (rtl && !gestures) 12 else 6, loads) }
         } finally {
             compose.runOnUiThread {
+                ReaderCurlPrototype.enabled = false
                 app.readerExperience.setPageTransition(originalTransition)
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)

@@ -144,6 +144,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
@@ -508,6 +512,10 @@ private class FrozenReaderPage(
     var ready by mutableStateOf(ready)
 }
 
+internal object ReaderCurlPrototype {
+    var enabled by mutableStateOf(false)
+}
+
 @Composable
 private fun ReadingView(
     viewModel: ReaderViewModel,
@@ -543,9 +551,14 @@ private fun ReadingView(
     val pagingPolicy = remember(preferences) { ReaderPagingPolicy(preferences) }
     val reduceMotion = !com.hadithly.app.core.theme.rememberMotionAllowed()
     val pageTransition by experience.pageTransition.collectAsStateWithLifecycle()
-    val fastFade = pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE && !reduceMotion
+    val curl = com.hadithly.app.BuildConfig.DEBUG && ReaderCurlPrototype.enabled && !reduceMotion
+    val fastFade = pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE && !reduceMotion && !curl
     var activeListState by remember { mutableStateOf<LazyListState?>(null) }
     val fadeListState = rememberLazyListState()
+    val curlPreviousState = rememberLazyListState()
+    val curlCurrentState = rememberLazyListState()
+    val curlNextState = rememberLazyListState()
+    val curlListStates = listOf(curlPreviousState, curlCurrentState, curlNextState)
     var fadingPage by remember { mutableStateOf<FrozenReaderPage?>(null) }
     LaunchedEffect(fastFade) { if (!fastFade) fadingPage = null }
 
@@ -575,6 +588,12 @@ private fun ReadingView(
             fadingPage = FrozenReaderPage(page, state, index, offset,
                 fadeListState.firstVisibleItemIndex == index && fadeListState.firstVisibleItemScrollOffset == offset)
         }
+    }
+    LaunchedEffect(activeListState, curl) {
+        val active = activeListState ?: return@LaunchedEffect
+        if (!curl) return@LaunchedEffect
+        snapshotFlow { active.firstVisibleItemIndex to active.firstVisibleItemScrollOffset }
+            .distinctUntilChanged().collect { (index, offset) -> curlCurrentState.scrollToItem(index, offset) }
     }
     LaunchedEffect(activeListState, fastFade) {
         val active = activeListState ?: return@LaunchedEffect
@@ -817,36 +836,14 @@ private fun ReadingView(
                 }
             }
         }
-        DirectionAwareHorizontalPager(
-            state = pagerState,
-            policy = pagingPolicy,
-            layeredSlide = !reduceMotion,
-            pageKey = { slot -> slots[slot]?.let { context ->
-                "${context.volume}:${context.index}:${context.page.pageKey}:${context.page.contentVersion}:${context.page.paginationVersion}:${context.page.items.joinToString("|") { it.internalId }}"
-            } ?: "empty-slot-$slot" },
-            isMissingPage = { slot -> slots.getOrNull(slot) == null },
-            onMissingPage = { slot -> turnPage(if (slot == 0) ReaderPageTurn.PREVIOUS else ReaderPageTurn.NEXT) },
-            captureGestureValidity = {
-                val origin = viewModel.preparedCurrent()
-                val pills = viewModel.pagePills()
-                val valid: () -> Boolean = { viewModel.isPreparedOriginCurrent(origin) && viewModel.pagePills() == pills }
-                valid
-            },
-            onUserDragStart = {
-                if (frozenSlots == null) frozenSlots = slots
-                beginFade()
-                viewModel.cancelPendingTurn()
-                viewModel.collapseToFocused()
-            },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (fastFade) fadingPage?.takeIf { it.ready }?.destinationAlpha?.value ?: 1f else 1f },
-        ) { slot ->
+        @Composable fun CurlPage(slot: Int, visualCopy: Boolean) {
             val context = slots[slot]
             if (context == null) {
                 Box(Modifier.fillMaxSize()) {
                     if (slot == 1) com.hadithly.app.core.theme.ArticleLoadingView(nativeText("Loading page"))
                 }
             } else {
-                val active = state.selectedVolumeId == context.volume && state.pageIndex == context.index &&
+                val active = !visualCopy && state.selectedVolumeId == context.volume && state.pageIndex == context.index &&
                     state.pages.getOrNull(state.pageIndex) == context.page
                 val pages = (if (state.selectedVolumeId == context.volume) state.pages else emptyList()).toMutableList().apply {
                     while (size <= context.index) add(ReaderPageResult())
@@ -882,10 +879,49 @@ private fun ReadingView(
                     onUserScroll = { if (active) viewModel.collapseToFocused() },
                     onPageScrollFraction = { page, fraction -> if (active) pageScroll.value = page to fraction },
                     onShowPaywall = { if (active) onShowPaywall() },
-                    onActiveListState = { if (fastFade) activeListState = it },
+                    onActiveListState = { if (fastFade || curl) activeListState = it },
+                    listStateOverride = if (visualCopy) curlListStates[slot] else null,
+                    isVisualCopy = visualCopy,
                 )
             }
         }
+        if (curl) {
+            val origin = pagerState.settledPage
+            val progress = pagerState.currentPage - origin + pagerState.currentPageOffsetFraction
+            val underlay = if (progress > 0f) origin + 1 else origin
+            for (slot in slots.indices) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (slot == underlay) 1f else 0f }
+                    .clearAndSetSemantics {}) {
+                    key(slots[slot]?.volume, slots[slot]?.index, slots[slot]?.page) {
+                        CurlPage(slot, visualCopy = true)
+                    }
+                }
+            }
+        }
+        DirectionAwareHorizontalPager(
+            state = pagerState,
+            policy = pagingPolicy,
+            layeredSlide = !reduceMotion && !curl,
+            curl = curl,
+            pageKey = { slot -> slots[slot]?.let { context ->
+                "${context.volume}:${context.index}:${context.page.pageKey}:${context.page.contentVersion}:${context.page.paginationVersion}:${context.page.items.joinToString("|") { it.internalId }}"
+            } ?: "empty-slot-$slot" },
+            isMissingPage = { slot -> slots.getOrNull(slot) == null },
+            onMissingPage = { slot -> turnPage(if (slot == 0) ReaderPageTurn.PREVIOUS else ReaderPageTurn.NEXT) },
+            captureGestureValidity = {
+                val origin = viewModel.preparedCurrent()
+                val pills = viewModel.pagePills()
+                val valid: () -> Boolean = { viewModel.isPreparedOriginCurrent(origin) && viewModel.pagePills() == pills }
+                valid
+            },
+            onUserDragStart = {
+                if (frozenSlots == null) frozenSlots = slots
+                beginFade()
+                viewModel.cancelPendingTurn()
+                viewModel.collapseToFocused()
+            },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (fastFade) fadingPage?.takeIf { it.ready }?.destinationAlpha?.value ?: 1f else 1f },
+        ) { slot -> CurlPage(slot, visualCopy = false) }
 
         state.pendingTurn?.let { pending ->
             Surface(
@@ -1385,6 +1421,7 @@ internal fun DirectionAwareHorizontalPager(
     state: PagerState,
     policy: ReaderPagingPolicy,
     layeredSlide: Boolean = false,
+    curl: Boolean = false,
     onOutwardEdgeTurn: ((ReaderPageTurn) -> Boolean)? = null,
     pageKey: ((Int) -> Any)? = null,
     isMissingPage: (Int) -> Boolean = { false },
@@ -1453,20 +1490,61 @@ internal fun DirectionAwareHorizontalPager(
                 val movingBackward = progress < 0f
                 val isUnderlying = (movingForward && page == origin + 1) || (movingBackward && page == origin)
                 val isMovingSheet = (movingForward && page == origin) || (movingBackward && page == origin - 1)
+                val target = if (movingForward) origin + 1 else if (movingBackward) origin - 1 else origin
+                val curlTop = (movingForward && page == origin) || (movingBackward && page == origin - 1)
+                val fraction = kotlin.math.abs(progress).coerceIn(0f, 1f)
+                val visible = if (movingForward) 1f - fraction else fraction
+                val fromLeft = !policy.reverseLayout
                 val background = LocalHadithlyColors.current.background
                 Box(
                     Modifier.fillMaxSize()
-                        .zIndex(if (layeredSlide && page < origin) 2f else if (page == origin) 1f else 0f)
+                        .zIndex(if (curl && curlTop) 2f else if (layeredSlide && page < origin) 2f else if (page == origin) 1f else 0f)
                         .graphicsLayer {
-                            if (layeredSlide && isUnderlying) {
+                            if (curl || (layeredSlide && isUnderlying)) {
                                 val physicalDirection = if (policy.reverseLayout) -1f else 1f
                                 translationX = -(page - state.currentPage - state.currentPageOffsetFraction) * size.width * physicalDirection
                             }
+                            if (curl && (page != origin && page != target || progress != 0f && !curlTop)) alpha = 0f
                             if (layeredSlide && isMovingSheet) {
                                 shape = RoundedCornerShape(16.dp)
                                 clip = true
                                 shadowElevation = 8.dp.toPx()
                             }
+                        }
+                        .drawWithContent {
+                            if (curl && curlTop) {
+                                val edge = if (fromLeft) size.width * visible else size.width * (1f - visible)
+                                val bend = minOf(12.dp.toPx(), size.width * minOf(visible, 1f - visible) * .1f)
+                                val path = Path().apply {
+                                    if (fromLeft) {
+                                        moveTo(0f, 0f); lineTo(edge, 0f)
+                                        cubicTo(edge - bend, size.height / 3f, edge - bend, size.height * 2f / 3f, edge, size.height)
+                                        lineTo(0f, size.height)
+                                    } else {
+                                        moveTo(size.width, 0f); lineTo(edge, 0f)
+                                        cubicTo(edge + bend, size.height / 3f, edge + bend, size.height * 2f / 3f, edge, size.height)
+                                        lineTo(size.width, size.height)
+                                    }
+                                    close()
+                                }
+                                clipPath(path) {
+                                    this@drawWithContent.drawContent()
+                                    if (fraction > 0f && fraction < 1f) {
+                                        val band = minOf(26.dp.toPx(), size.width * minOf(fraction, 1f - fraction) * .7f)
+                                        val start = if (fromLeft) edge - band else edge
+                                        clipRect(left = start, right = start + band) {
+                                            withTransform({
+                                                translate(left = 2f * edge)
+                                                scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+                                            }) {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                        }
+                                        val colors = if (fromLeft) listOf(Color.Transparent, Color.White.copy(alpha = .15f), Color.Black.copy(alpha = .32f)) else listOf(Color.Black.copy(alpha = .32f), Color.White.copy(alpha = .15f), Color.Transparent)
+                                        drawRect(Brush.horizontalGradient(colors, start, start + band), topLeft = Offset(start, 0f), size = Size(band, size.height))
+                                    }
+                                }
+                            } else drawContent()
                         }
                         .background(background),
                 ) { content(page) }

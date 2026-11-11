@@ -204,7 +204,7 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false) -> XCUIApplication {
+    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", fastFade ? "fast-fade" : "slide"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
@@ -213,7 +213,7 @@ final class ReaderR5UITests: XCTestCase {
                                  "PAGING_EDGES_REDUCE_MOTION": reduceMotion ? "1" : "0",
                                  "PAGING_EDGES_INTERRUPT": interrupt ? "1" : "0",
                                  "PAGING_JUMP": jump ? "1" : "0",
-                                 "PAGING_JUMP_DARK": jump ? "1" : "0"]
+                                 "PAGING_JUMP_DARK": jump ? "1" : "0", "PAGING_CURL": curl ? "1" : "0"]
         app.launch()
         XCTAssertTrue(app.staticTexts["paging.location"].waitForExistence(timeout: 10))
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 10) == .completed)
@@ -294,6 +294,26 @@ final class ReaderR5UITests: XCTestCase {
         }
         edgeDrag(app, forward: true)
         edgeLocation(app, "3:1")
+    }
+
+    func testCurlPrototypeCrossVolumeCancellationAndReverse() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, curl: true)
+            edgeLocation(app, "2:1")
+            if !rtl { app.swipeUp() }
+            let textFrame = app.staticTexts["reader.arabic"].firstMatch.frame
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.54 : 0.46, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+            edgeLocation(app, "2:1")
+            if !rtl {
+                XCTAssertEqual(app.staticTexts["reader.arabic"].firstMatch.frame.minY, textFrame.minY, accuracy: 3)
+            }
+            edgeDrag(app, forward: true, rtl: rtl, slow: true)
+            edgeLocation(app, "3:0")
+            edgeDrag(app, forward: false, rtl: rtl)
+            edgeLocation(app, "2:1")
+            app.terminate()
+        }
     }
 
     func testFastFadeKeepsPageOnCancelAndTurnsAcrossVolumes() {
