@@ -123,6 +123,7 @@ final class PreferencesStore {
     func setSeparateReaderTheme(_ enabled: Bool) { update { $0.usesSeparateReaderTheme = enabled } }
     func setReaderTheme(_ theme: ReaderTheme) { update { $0.readerTheme = theme } }
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }
+    func setTranslationFont(_ font: TranslationFont) { update { $0.translationFont = font } }
 
     func setArabicFont(_ font: ArabicFont) {
         update { $0.arabicFont = font }
@@ -154,7 +155,9 @@ final class PreferencesStore {
     /// Adopts server-side preferences only when they are newer than the
     /// local state (last-write-wins by updatedAt). Does not re-emit
     /// onPreferencesChanged (no sync loop).
-    func adoptServer(_ incoming: ReaderPreferences) {
+    func adoptServer(_ incoming: ReaderPreferences, preserveTranslationFont: Bool = false) {
+        var incoming = incoming
+        if preserveTranslationFont { incoming.translationFont = preferences.translationFont }
         guard let validated = try? ReaderPreferencesValidator.validated(incoming) else { return }
         guard validated.updatedAt > preferences.updatedAt else { return }
         preferences = validated

@@ -65,6 +65,20 @@ object ArabicFontSerializer : KSerializer<ArabicFont> {
         ArabicFont.fromWire(decoder.decodeString())
 }
 
+enum class TranslationFont(val wire: String, val displayName: String) {
+    SYSTEM("system", "System"), LITERATA("literata", "Literata"), NOTO_SANS("noto-sans", "Noto Sans");
+
+    companion object {
+        fun fromWire(raw: String?): TranslationFont = entries.firstOrNull { it.wire == raw } ?: SYSTEM
+    }
+}
+
+object TranslationFontSerializer : KSerializer<TranslationFont> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("TranslationFont", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: TranslationFont) = encoder.encodeString(value.wire)
+    override fun deserialize(decoder: Decoder): TranslationFont = TranslationFont.fromWire(decoder.decodeString())
+}
+
 enum class PageDirection { RTL, LTR }
 
 enum class ReaderPageTurn { PREVIOUS, NEXT }
@@ -142,6 +156,8 @@ data class ReaderPreferences(
     val arabicFont: ArabicFont = ArabicFont.SYSTEM,
     val arabicFontSize: Float = 26f,
     val translationFontSize: Float = 16f,
+    @Serializable(with = TranslationFontSerializer::class)
+    val translationFont: TranslationFont = TranslationFont.SYSTEM,
     val arabicVisible: Boolean = true,
     val translationVisible: Boolean = true,
     val updatedAt: Double = 0.0,
@@ -169,6 +185,7 @@ data class ReaderPreferences(
             arabicFont.wire,
             (arabicFontSize * 1000).toInt().toString(),
             (translationFontSize * 1000).toInt().toString(),
+            translationFont.wire,
         ).joinToString("|")
 }
 
@@ -233,7 +250,7 @@ object ArabicTypeSize {
 }
 
 /** Convex wire encoding. All numbers travel as Double. */
-fun ReaderPreferences.toWireMap(): Map<String, Any?> = mapOf(
+fun ReaderPreferences.toWireMap(includeTranslationFont: Boolean = false): Map<String, Any?> = mapOf(
     "schemaVersion" to schemaVersion.toDouble(),
     "uiLocale" to uiLocale,
     "translationLocale" to translationLocale,
@@ -247,4 +264,4 @@ fun ReaderPreferences.toWireMap(): Map<String, Any?> = mapOf(
     "arabicVisible" to arabicVisible,
     "translationVisible" to translationVisible,
     "updatedAt" to updatedAt,
-)
+) + if (includeTranslationFont) mapOf("translationFont" to translationFont.wire) else emptyMap()

@@ -58,11 +58,15 @@ final class ReadingPositionTests: XCTestCase {
     func testOldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {
         let small = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationFontSize: 14)
         let large = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationFontSize: 22)
+        let otherFont = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationFontSize: 22, translationFontId: "literata")
         XCTAssertNotEqual(small.signature, large.signature)
+        XCTAssertNotEqual(large.signature, otherFont.signature)
+        XCTAssertEqual(otherFont.signature, "ls1:389ae8670db5f8169ecaf67324ffaa6df9c8c2a4fadfdad80a22f511d4519dd8")
+        XCTAssertEqual(otherFont.withPaginationVersion(2).translationFontId, "literata")
         XCTAssertEqual(large.withPaginationVersion(2).translationFontSize, 22)
         let legacy = position(layoutSignature: "ls1:7bfbec6f3b66f12f662f28de140565cff6e4b521c0cd3f1c6deac9fb49b31b0d")
         let page = ReadingPositionPage(pageKey: legacy.pageKey, displayPageIndex: legacy.displayPageIndex, anchors: [.init(anchor: legacy.anchor, volumeId: "1", chapterId: "10")])
-        for signature in [small.signature, large.signature] {
+        for signature in [small.signature, large.signature, otherFont.signature] {
             let result = ReadingPositionResolver.resolve(legacy, topology: .init(contentVersion: legacy.contentVersion, layoutSignature: signature, pages: [page]))
             XCTAssertEqual(result.kind, .semantic)
             XCTAssertEqual(result.anchor, legacy.anchor)

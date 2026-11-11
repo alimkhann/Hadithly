@@ -116,6 +116,21 @@ struct DirectionMetadata: Equatable {
     let arabicBlocksRTL: Bool
 }
 
+enum TranslationFont: String, CaseIterable, Codable {
+    case system, literata
+    case notoSans = "noto-sans"
+
+    init(decoding raw: String?) { self = raw.flatMap(Self.init(rawValue:)) ?? .system }
+
+    var displayName: String {
+        switch self {
+        case .system: "System"
+        case .literata: "Literata"
+        case .notoSans: "Noto Sans"
+        }
+    }
+}
+
 struct ReaderPreferences: Codable, Equatable {
     static let schemaVersion = 2
     static let minArabicFontSize: Double = 18
@@ -131,13 +146,14 @@ struct ReaderPreferences: Codable, Equatable {
     var arabicFont: ArabicFont = .system
     var arabicFontSize: Double = 26
     var translationFontSize: Double = 16
+    var translationFont: TranslationFont = .system
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
     var updatedAt: Double = 0
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion, uiLocale, translationLocale, readingDirection
-        case theme, appTheme, readerTheme, usesSeparateReaderTheme, arabicFont, arabicFontSize, translationFontSize
+        case theme, appTheme, readerTheme, usesSeparateReaderTheme, arabicFont, arabicFontSize, translationFontSize, translationFont
         case arabicVisible, translationVisible, updatedAt
     }
 
@@ -156,6 +172,7 @@ struct ReaderPreferences: Codable, Equatable {
         arabicFont = ArabicFont(decoding: try container.decodeIfPresent(String.self, forKey: .arabicFont))
         arabicFontSize = try container.decodeIfPresent(Double.self, forKey: .arabicFontSize) ?? 26
         translationFontSize = min(22, max(14, try container.decodeIfPresent(Double.self, forKey: .translationFontSize) ?? 16))
+        translationFont = TranslationFont(decoding: try container.decodeIfPresent(String.self, forKey: .translationFont))
         arabicVisible = try container.decodeIfPresent(Bool.self, forKey: .arabicVisible) ?? true
         translationVisible = try container.decodeIfPresent(Bool.self, forKey: .translationVisible) ?? true
         updatedAt = try container.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
@@ -175,6 +192,7 @@ struct ReaderPreferences: Codable, Equatable {
         try container.encode(arabicFont, forKey: .arabicFont)
         try container.encode(arabicFontSize, forKey: .arabicFontSize)
         try container.encode(translationFontSize, forKey: .translationFontSize)
+        try container.encode(translationFont.rawValue, forKey: .translationFont)
         try container.encode(arabicVisible, forKey: .arabicVisible)
         try container.encode(translationVisible, forKey: .translationVisible)
         try container.encode(updatedAt, forKey: .updatedAt)

@@ -89,6 +89,12 @@ describe("reader preference validation", () => {
     expect(parseReaderPreferences(raw({ arabicFontSize: 90 })).arabicFontSize).toBe(40);
   });
 
+  test("accepts future translation font IDs and rejects malformed IDs", () => {
+    expect(parseReaderPreferences(raw({ translationFont: "future-font_2" })).translationFont).toBe("future-font_2");
+    expect(() => parseReaderPreferences(raw({ translationFont: "invalid/font" }))).toThrowError(PreferencesError);
+    expect(() => parseReaderPreferences(raw({ translationFont: "x".repeat(65) }))).toThrowError(PreferencesError);
+  });
+
   test("canonicalizes locales and rejects malformed ones", () => {
     expect(parseReaderPreferences(raw({ uiLocale: "UR_PK" })).uiLocale).toBe("ur-PK");
     expect(() => parseReaderPreferences(raw({ translationLocale: "???" })))
@@ -155,6 +161,27 @@ describe("reading direction metadata", () => {
 });
 
 describe("preferences sync and one-time migration", () => {
+  test("old clients retain the newer translation font when saving or signing in", async () => {
+    const t = convexTest(schema, modules);
+    const asUser = t.withIdentity(identity("user_pref_font"));
+    await asUser.mutation(api.users.ensureCurrentUser, {});
+    const seeded = await asUser.query(api.users.getCurrentUserPreferences, {});
+    expect(seeded.translationFontSupported).toBe(true);
+    if (!seeded.readerPreferences) throw new Error("Missing preferences");
+    await asUser.mutation(api.users.updateReaderPreferences, {
+      readerPreferences: { ...seeded.readerPreferences, translationFont: "literata", updatedAt: Date.now() + 10 },
+    });
+    const { translationFont: _font, ...oldClient } = seeded.readerPreferences;
+    await asUser.mutation(api.users.updateReaderPreferences, {
+      readerPreferences: { ...oldClient, uiLocale: "ru", updatedAt: Date.now() + 20 },
+    });
+    await asUser.mutation(api.users.ensureCurrentUser, {
+      readerPreferences: { ...oldClient, uiLocale: "en", updatedAt: Date.now() + 30 },
+    });
+    const result = await asUser.query(api.users.getCurrentUserPreferences, {});
+    expect(result.readerPreferences?.translationFont).toBe("literata");
+    expect(result.readerPreferences?.uiLocale).toBe("en");
+  });
   test("accepts a v1 client preference and persists the v2 theme contract", async () => {
     const t = convexTest(schema, modules);
     const asUser = t.withIdentity(identity("user_pref_v1"));

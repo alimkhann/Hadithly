@@ -363,6 +363,7 @@ fun ReaderScreen(
                 onLanguage = { viewModel.setLanguage(it) },
                 onArabicFontSize = app.preferences::setArabicFontSize,
                 onTranslationFontSize = app.preferences::setTranslationFontSize,
+                onTranslationFont = app.preferences::setTranslationFont,
                 onTheme = { app.preferences.setSeparateReaderTheme(true); app.preferences.setReaderTheme(it) },
                 onArabicFont = app.preferences::setArabicFont,
                 onVisibility = { arabic: Boolean?, translation: Boolean? ->
@@ -2753,6 +2754,7 @@ internal fun HadithBlock(
                     translationState = translationState,
                     language = language,
                     fontSize = preferences.translationFontSize,
+                    font = preferences.translationFont,
                     onRetry = onRetry,
                     onShowPaywall = onShowPaywall,
                     allowance = allowance,
@@ -3098,11 +3100,12 @@ internal fun TranslationSection(
     onShowPaywall: () -> Unit,
     allowance: com.hadithly.app.core.data.TranslationAllowance? = null,
     fontSize: Float = 16f,
+    font: com.hadithly.app.core.preferences.TranslationFont = com.hadithly.app.core.preferences.TranslationFont.SYSTEM,
 ) {
     val colors = LocalHadithlyColors.current
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
     if (stored == null && language == "en" && !hadith.englishText.isNullOrEmpty()) {
-        TranslationText(text = hadith.englishText, fontSize = fontSize)
+        TranslationText(text = hadith.englishText, fontSize = fontSize, font = font)
         return
     }
 
@@ -3149,7 +3152,7 @@ internal fun TranslationSection(
                     liveRegion = LiveRegionMode.Polite
                     contentDescription = readyLabel
                 })
-                TranslationText(text = displayed.translation, fontSize = fontSize, inkReveal = revealInk)
+                TranslationText(text = displayed.translation, fontSize = fontSize, inkReveal = revealInk, font = font)
                 if (displayed.glossaryNotes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     GlossaryNotes(displayed.glossaryNotes)
@@ -3297,6 +3300,7 @@ internal fun TranslationText(
     text: String,
     fontSize: Float,
     inkReveal: Boolean = false,
+    font: com.hadithly.app.core.preferences.TranslationFont = com.hadithly.app.core.preferences.TranslationFont.SYSTEM,
 ) {
     val colors = LocalHadithlyColors.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3305,6 +3309,7 @@ internal fun TranslationText(
             text = text,
             modifier = ink?.modifier ?: Modifier,
             fontSize = fontSize.sp,
+            fontFamily = com.hadithly.app.core.theme.TranslationTypefaces.forFont(font),
             lineHeight = (fontSize + 7).sp,
             color = colors.textPrimary.copy(alpha = 0.92f),
             onTextLayout = ink?.onTextLayout,
@@ -3598,6 +3603,7 @@ internal fun SettingsSheet(
     onVisibility: (arabic: Boolean?, translation: Boolean?) -> Boolean,
     onDismiss: () -> Unit = {},
     onTranslationFontSize: (Float) -> Unit,
+    onTranslationFont: (com.hadithly.app.core.preferences.TranslationFont) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -3608,6 +3614,7 @@ internal fun SettingsSheet(
         onLanguage = onLanguage,
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
+        onTranslationFont = onTranslationFont,
         onTheme = onTheme,
         onArabicFont = onArabicFont,
         onVisibility = { arabic, translation ->

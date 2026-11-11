@@ -4,6 +4,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.ArabicFont
+import com.hadithly.app.core.preferences.TranslationFont
 
 /**
  * Licensed Arabic faces (R4). Binaries live in res/font with the OFL license
@@ -21,5 +22,16 @@ object ArabicTypefaces {
         ArabicFont.AMIRI -> amiri
         ArabicFont.SCHEHERAZADE_NEW -> scheherazadeNew
         ArabicFont.NOTO_NASKH_ARABIC -> notoNaskhArabic
+    }
+}
+
+object TranslationTypefaces {
+    private val literata = FontFamily(Font(R.font.literata_regular))
+    private val notoSans = FontFamily(Font(R.font.noto_sans_regular))
+
+    fun forFont(font: TranslationFont): FontFamily = when (font) {
+        TranslationFont.SYSTEM -> FontFamily.Default
+        TranslationFont.LITERATA -> literata
+        TranslationFont.NOTO_SANS -> notoSans
     }
 }

@@ -2,12 +2,24 @@ package com.hadithly.app
 
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.ReaderPreferences
+import com.hadithly.app.core.preferences.TranslationFont
+import com.hadithly.app.core.preferences.toWireMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreferencesMigrationTest {
+
+    @Test
+    fun `font is omitted from old server payload and included after negotiation`() {
+        val preferences = ReaderPreferences(translationFont = TranslationFont.LITERATA)
+        assertFalse(preferences.toWireMap().containsKey("translationFont"))
+        assertEquals("literata", preferences.toWireMap(includeTranslationFont = true)["translationFont"])
+        val json = kotlinx.serialization.json.Json { encodeDefaults = true }
+        val migrated = PreferencesStore.migrate(json.encodeToString(preferences), null)
+        assertEquals(TranslationFont.LITERATA, migrated.preferences.translationFont)
+    }
 
     @Test
     fun `without legacy state seeds English defaults`() {

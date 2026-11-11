@@ -52,6 +52,8 @@
 		<string>Amiri-Regular.ttf</string>
 		<string>ScheherazadeNew-Regular.ttf</string>
 		<string>NotoNaskhArabic.ttf</string>
+		<string>Literata.ttf</string>
+		<string>NotoSans.ttf</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

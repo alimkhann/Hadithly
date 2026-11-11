@@ -34,6 +34,23 @@ import org.junit.Test
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun oldServerAdoptionPreservesLocalTranslationFont() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("font-adoption-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        store.setTranslationFont(com.hadithly.app.core.preferences.TranslationFont.LITERATA)
+        val remote = ReaderPreferences(translationLocale = "ru", updatedAt = System.currentTimeMillis().toDouble() + 60_000)
+        store.adoptServer(remote, preserveTranslationFont = true)
+        org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, store.preferences.value.translationFont)
+        org.junit.Assert.assertEquals("ru", store.preferences.value.translationLocale)
+        val reloaded = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, reloaded.preferences.value.translationFont)
+        store.adoptServer(remote.copy(translationFont = com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, updatedAt = remote.updatedAt + 1))
+        org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, store.preferences.value.translationFont)
+        shared.edit().clear().commit()
+    }
+
     @Test fun readerControlsPreserveSelectionsSizesAndLastVisibleLayer() = verifyControls("reader")
 
     @Test fun readerControlsRemainUsableAtLargeText() = verifyControls("reader", fontScale = 2f)
@@ -102,6 +119,7 @@ class ReaderPreferenceContentTest {
                     onLanguage = { preferences = preferences.copy(translationLocale = it) },
                     onArabicFontSize = { preferences = preferences.copy(arabicFontSize = it) },
                     onTranslationFontSize = { preferences = preferences.copy(translationFontSize = it) },
+                    onTranslationFont = { preferences = preferences.copy(translationFont = it) },
                     onTheme = { preferences = preferences.copy(readerTheme = it, usesSeparateReaderTheme = true) },
                     onArabicFont = { preferences = preferences.copy(arabicFont = it) },
                     onVisibility = { arabic, translation ->
@@ -133,6 +151,12 @@ class ReaderPreferenceContentTest {
         capture("$prefix-languages")
         compose.onNodeWithTag("$prefix.translationSize.larger").performClick()
         compose.onNodeWithText("18", substring = true).assertIsDisplayed()
+        val beforeFont = if (prefix == "reader" && fontScale < 1.3f) compose.onNodeWithTag("$prefix.translationPreview").captureToImage().asAndroidBitmap() else null
+        compose.onNodeWithTag("$prefix.translationFont.literata").performScrollTo().performClick().assertIsSelected()
+        if (beforeFont != null) {
+            val afterFont = compose.onNodeWithTag("$prefix.translationPreview").captureToImage().asAndroidBitmap()
+            assertTrue("The translation preview changes with its font", !beforeFont.sameAs(afterFont))
+        }
         compose.onNodeWithTag("$prefix.language.ar").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("$prefix.translationPreview").assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ar"))
         if (prefix == "reader" && fontScale < 1.3f) capture("reader-arabic-translation")

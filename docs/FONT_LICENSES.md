@@ -1,4 +1,22 @@
-# Arabic font license records
+# Font license records
+
+## Translation fonts
+
+The following unmodified variable fonts are bundled on both platforms under
+the SIL Open Font License 1.1. Their full license and copyright notices ship
+beside the font assets. Unsupported characters use the platform font fallback.
+The default remains the platform system font.
+
+| Font id | Pinned source | SHA-256 | License verified |
+| --- | --- | --- | --- |
+| `literata` | [Google Fonts, commit 4e5f06d](https://github.com/google/fonts/tree/4e5f06dbb274a27ebe71ed54ea706b3ee40eabd9/ofl/literata) | `b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440` | 2026-11-11 |
+| `noto-sans` | [Google Fonts, commit 8b0a1d0](https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosans) | `bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d` | 2026-11-11 |
+
+The license texts are `Literata-OFL.txt` and `NotoSans-OFL.txt` in the iOS
+Fonts directory, and `literata-OFL.txt` and `noto-sans-OFL.txt` in Android's
+`assets/font-licenses` directory.
+
+## Arabic fonts
 
 F2 introduced the `arabicFont` preference contract. R4 bundled the three
 licensed faces below on both platforms. This file records the license status

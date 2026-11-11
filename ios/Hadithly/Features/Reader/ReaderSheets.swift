@@ -1121,6 +1121,7 @@ struct ReaderStoredTranslationView: View {
     let translation: ReaderTranslation?
     let palette: ReaderPalette
     var fontSize: Double = 16
+    var font: TranslationFont = .system
     var ink: ReaderInkText.Request? = nil
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
@@ -1130,7 +1131,7 @@ struct ReaderStoredTranslationView: View {
                 if let ink { ReaderInkText(text: text, request: ink) }
                 else { Text(text) }
             }
-            .font(.system(size: fontSize * textScale, weight: .regular)).lineSpacing(7)
+            .font(Theme.translation(fontSize * textScale, font)).lineSpacing(7)
             .multilineTextAlignment(.leading).foregroundStyle(palette.textPrimary.opacity(0.92))
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(translation?.source == "gemini_ai" ? "reader.aiTranslation" : "reader.translation")

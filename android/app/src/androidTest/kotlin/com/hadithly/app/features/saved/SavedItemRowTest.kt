@@ -60,6 +60,25 @@ import org.junit.Test
 class SavedItemRowTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun readerAndSavedPreviewUseTheSameTranslationFont() {
+        val ref = HadithRef("font-fixture", "bukhari", "Bukhari", "1", "7", "Arabic", "Saved English text", "Bukhari 7")
+        val item = SavedItemEntry("font-fixture", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)
+        val font = com.hadithly.app.core.preferences.TranslationFont.LITERATA
+        compose.setContent {
+            HadithlyTheme {
+                Column {
+                    com.hadithly.app.features.reader.TranslationText("Reader English text", 18f, font = font)
+                    SharedSavedItemRow(item, emptyList(), true, {}, { _, _, _ -> }, {}, {}, {}, {},
+                        preferences = ReaderPreferences(arabicVisible = false, translationFont = font))
+                }
+            }
+        }
+        compose.onNodeWithTag("saved.preview.font-fixture").performClick()
+        val expected = com.hadithly.app.core.theme.TranslationTypefaces.forFont(font)
+        assertEquals(expected, compose.onNodeWithText("Reader English text").textLayout().layoutInput.style.fontFamily)
+        assertEquals(expected, compose.onNodeWithText("Saved English text").textLayout().layoutInput.style.fontFamily)
+    }
+
     @Test fun guestPreviewLoadsBothTextsWithoutNavigating() {
         val ref = HadithRef("guest", "bukhari", "Bukhari", "1", "57", "", null, "Guest reference")
         val item = SavedItemEntry("guest", 1.0, 2.0, bookmarkCreatedAt = 1.0, noteContent = "Private note", hadith = ref)

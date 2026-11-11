@@ -39,7 +39,15 @@ final class ReaderSettingsUITests: XCTestCase {
             app.buttons["\(prefix).settings.translation"].tap()
             app.steppers["\(prefix).translationSize"].buttons["\(prefix).translationSize-Increment"].tap()
             XCTAssertTrue(app.staticTexts["18 pt"].exists)
-            app.buttons["\(prefix).language.ru"].tap()
+            let previewBeforeFont = context == "reader" ? app.staticTexts["\(prefix).translationPreview"].screenshot().pngRepresentation : nil
+            app.buttons["\(prefix).translationFont.literata"].tap()
+            XCTAssertTrue(app.buttons["\(prefix).translationFont.literata"].isSelected)
+            if let previewBeforeFont {
+                XCTAssertNotEqual(previewBeforeFont, app.staticTexts["\(prefix).translationPreview"].screenshot().pngRepresentation)
+            }
+            let russian = app.buttons["\(prefix).language.ru"]
+            for _ in 0..<5 where !russian.isHittable { app.swipeUp() }
+            russian.tap()
             XCTAssertEqual(app.staticTexts["\(prefix).translationPreview"].label, "Читайте оригинал и понимайте его смысл на своём языке.")
             if context == "reader" { XCTAssertTrue(app.staticTexts["reader.translationPreview"].isHittable) }
             screenshot("\(context)-translation")

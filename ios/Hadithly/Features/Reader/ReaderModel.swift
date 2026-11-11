@@ -1973,7 +1973,8 @@ final class ReaderModel {
             arabicFontSize: preferences.arabicFontSize,
             widthClass: widthClass,
             paginationVersion: paginationVersion,
-            translationFontSize: preferences.translationFontSize
+            translationFontSize: preferences.translationFontSize,
+            translationFontId: preferences.translationFont.rawValue
         )
     }
 

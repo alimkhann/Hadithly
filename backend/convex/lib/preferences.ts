@@ -45,6 +45,7 @@ export const readerPreferencesValidator = v.object({
   arabicFont: arabicFontValidator,
   arabicFontSize: v.number(),
   translationFontSize: v.number(),
+  translationFont: v.optional(v.string()),
   arabicVisible: v.boolean(),
   translationVisible: v.boolean(),
   updatedAt: v.number(),
@@ -69,6 +70,7 @@ export type ReaderPreferences = {
   arabicFont: string;
   arabicFontSize: number;
   translationFontSize: number;
+  translationFont: string;
   arabicVisible: boolean;
   translationVisible: boolean;
   updatedAt: number;
@@ -77,6 +79,7 @@ export type ReaderPreferences = {
 export type PreferencesErrorCode =
   | "INVALID_LOCALE"
   | "INVALID_ARABIC_FONT"
+  | "INVALID_TRANSLATION_FONT"
   | "VISIBILITY_ALL_HIDDEN";
 
 export class PreferencesError extends Error {
@@ -201,6 +204,7 @@ export function parseReaderPreferences(raw: {
   arabicFont: string;
   arabicFontSize: number;
   translationFontSize?: number;
+  translationFont?: string;
   theme?: "system" | "light" | "paper" | "dark";
   arabicVisible: boolean;
   translationVisible: boolean;
@@ -223,6 +227,9 @@ export function parseReaderPreferences(raw: {
       `arabicFont "${raw.arabicFont}"`,
     );
   }
+  if (raw.translationFont !== undefined && !ARABIC_FONT_ID_PATTERN.test(raw.translationFont)) {
+    throw new PreferencesError("INVALID_TRANSLATION_FONT", `translationFont "${raw.translationFont}"`);
+  }
   if (!raw.arabicVisible && !raw.translationVisible) {
     throw new PreferencesError(
       "VISIBILITY_ALL_HIDDEN",
@@ -244,6 +251,7 @@ export function parseReaderPreferences(raw: {
     arabicFont: raw.arabicFont,
     arabicFontSize: fontSize,
     translationFontSize: Math.min(22, Math.max(14, raw.translationFontSize ?? 16)),
+    translationFont: raw.translationFont ?? "system",
     arabicVisible: raw.arabicVisible,
     translationVisible: raw.translationVisible,
     updatedAt: raw.updatedAt,
@@ -267,6 +275,7 @@ export function defaultReaderPreferences(
     arabicFont: "system",
     arabicFontSize: 26,
     translationFontSize: 16,
+    translationFont: "system",
     arabicVisible: true,
     translationVisible: true,
     updatedAt,

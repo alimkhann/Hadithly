@@ -78,10 +78,13 @@ class ReadingPositionTest {
     @Test fun oldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {
         val small = ReadingLayout("ur-PK", true, true, "noto-naskh-arabic", 26.0, ReadingWidthClass.COMPACT, 1.0, 14.0)
         val large = small.copy(translationFontSize = 22.0)
+        val otherFont = large.copy(translationFontId = "literata")
         assertNotEquals(small.signature, large.signature)
+        assertNotEquals(large.signature, otherFont.signature)
+        assertEquals("ls1:389ae8670db5f8169ecaf67324ffaa6df9c8c2a4fadfdad80a22f511d4519dd8", otherFont.signature)
         val legacy = position(layoutSignature = "ls1:7bfbec6f3b66f12f662f28de140565cff6e4b521c0cd3f1c6deac9fb49b31b0d")
         val page = ReadingPositionPage(legacy.pageKey, legacy.displayPageIndex, listOf(ReadingPositionAnchorLocation(legacy.anchor, "1", "10")))
-        for (signature in listOf(small.signature, large.signature)) {
+        for (signature in listOf(small.signature, large.signature, otherFont.signature)) {
             val result = ReadingPositionResolver.resolve(legacy, ReadingPositionTopology(legacy.contentVersion, signature, listOf(page)))
             assertEquals(ReadingPositionResolver.Kind.SEMANTIC, result.kind)
             assertEquals(legacy.anchor, result.anchor)

@@ -51,7 +51,9 @@ export const ensureCurrentUser = mutation({
     if (existing) {
       const shouldMigrateLocales = existing.localesMigrated !== true;
       const incomingPreferences = args.readerPreferences
-        ? parseReaderPreferences(args.readerPreferences)
+        ? parseReaderPreferences({ ...args.readerPreferences,
+            translationFont: ("translationFont" in args.readerPreferences ? args.readerPreferences.translationFont : undefined)
+              ?? (existing.readerPreferences as ReaderPreferences | undefined)?.translationFont })
         : undefined;
 
       let readerPreferences = existing.readerPreferences as
@@ -133,8 +135,10 @@ export const updateReaderPreferences = mutation({
       );
     }
 
-    const incoming = parseReaderPreferences(args.readerPreferences);
     const stored = existing.readerPreferences as ReaderPreferences | undefined;
+    const incoming = parseReaderPreferences({ ...args.readerPreferences,
+      translationFont: ("translationFont" in args.readerPreferences ? args.readerPreferences.translationFont : undefined)
+        ?? stored?.translationFont });
     if (stored !== undefined && stored.updatedAt > incoming.updatedAt) {
       return { applied: false as const };
     }
@@ -159,8 +163,9 @@ export const getCurrentUserPreferences = query({
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.clerkId))
       .unique();
-    if (!user) return { readerPreferences: null };
+    if (!user) return { readerPreferences: null, translationFontSupported: true };
     return {
+      translationFontSupported: true,
       readerPreferences: user.readerPreferences
         ? parseReaderPreferences(user.readerPreferences)
         : null,

@@ -67,6 +67,14 @@ enum Theme {
             .custom("NotoNaskhArabic-Regular", size: size)
         }
     }
+
+    static func translation(_ size: CGFloat, _ font: TranslationFont = .system) -> Font {
+        switch font {
+        case .system: .system(size: size)
+        case .literata: .custom("Literata-Regular", fixedSize: size)
+        case .notoSans: .custom("NotoSans-Regular", fixedSize: size)
+        }
+    }
 }
 
 extension Color {

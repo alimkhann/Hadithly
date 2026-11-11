@@ -180,6 +180,13 @@ struct ReaderPreferenceDetail: View {
                     if !pinsPreview { Text("Preview") }
                 }
                 .listRowBackground(palette.surface)
+                Section("Translation") {
+                    ForEach(TranslationFont.allCases, id: \.self) { font in
+                        choice(font.displayName, selected: preferences.translationFont == font,
+                               identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
+                    }
+                }
+                .listRowBackground(palette.surface)
                 Section {
                     ForEach(SupportedLanguages.all) { language in
                         choice(language.name, flag: language.flag, selected: preferences.translationLocale == language.code,
@@ -224,7 +231,7 @@ struct ReaderPreferenceDetail: View {
         case .translation:
             Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
                 .accessibilityIdentifier("\(prefix).translationPreview")
-                .font(.system(size: preferences.translationFontSize))
+                .font(Theme.translation(preferences.translationFontSize, preferences.translationFont))
                 .lineLimit(pinsPreview ? 3 : nil)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,6 +314,7 @@ struct ReaderSettingsFixtureView: View {
             environment.preferences.setArabicFont(.system)
             environment.preferences.setArabicFontSize(26)
             environment.preferences.setTranslationFontSize(16)
+            environment.preferences.setTranslationFont(.system)
             _ = environment.preferences.setVisibility(arabic: true, translation: true)
             showingSettings = context != "global" && context != "disabled"
         }

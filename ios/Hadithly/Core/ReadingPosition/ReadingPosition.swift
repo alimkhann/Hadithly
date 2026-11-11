@@ -154,8 +154,9 @@ struct ReadingLayout: Equatable, Sendable {
     let widthClass: ReadingWidthClass
     let paginationVersion: Double
     let translationFontSize: Double
+    let translationFontId: String
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system") {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -164,12 +165,13 @@ struct ReadingLayout: Equatable, Sendable {
         self.widthClass = widthClass
         self.paginationVersion = paginationVersion
         self.translationFontSize = translationFontSize
+        self.translationFontId = translationFontId
     }
 
     var signature: String {
         let sizeMilliPoints = Int((arabicFontSize * 1_000).rounded())
         let pagination = Int(paginationVersion)
-        let canonical = [
+        var parts = [
             "v2",
             "locale=\(locale)",
             "arabic=\(arabicVisible ? 1 : 0)",
@@ -179,7 +181,9 @@ struct ReadingLayout: Equatable, Sendable {
             "translationSize=\(Int((translationFontSize * 1_000).rounded()))",
             "width=\(widthClass.rawValue)",
             "pagination=\(pagination)",
-        ].joined(separator: "|")
+        ]
+        if translationFontId != "system" { parts.append("translationFont=\(translationFontId)") }
+        let canonical = parts.joined(separator: "|")
         let digest = SHA256.hash(data: Data(canonical.utf8))
         return "ls1:" + digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -193,7 +197,8 @@ struct ReadingLayout: Equatable, Sendable {
             arabicFontSize: arabicFontSize,
             widthClass: widthClass,
             paginationVersion: version,
-            translationFontSize: translationFontSize
+            translationFontSize: translationFontSize,
+            translationFontId: translationFontId
         )
     }
 }

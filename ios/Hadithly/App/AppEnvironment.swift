@@ -36,6 +36,7 @@ struct AppConfig {
 
 struct CurrentPreferencesRow: Decodable {
     let readerPreferences: ReaderPreferences?
+    let translationFontSupported: Bool?
 }
 
 private struct InitialNotificationPreferences: Decodable {
@@ -84,6 +85,7 @@ final class AppEnvironment {
 
     /// Summary of the last completed sign-in sync, surfaced in Settings.
     private(set) var lastSyncSummary: String?
+    private var translationFontSyncSession: LibrarySyncSession?
     private(set) var notificationSyncFailed = false
 
     private let authProvider: ClerkConvexAuthProvider
@@ -367,7 +369,7 @@ final class AppEnvironment {
             guard let self, currentLibrarySession() == session, let capability = try? librarySync.capability(for: context) else { return }
             try? await self.convex.mutation(
                 "users:updateReaderPreferences",
-                with: ["capability": capability, "readerPreferences": Self.wireDict(for: updated)]
+                with: ["capability": capability, "readerPreferences": Self.wireDict(for: updated, includeTranslationFont: translationFontSyncSession == session)]
             )
             guard currentLibrarySession() == session else { return }
             // N1: a locale change must also reach this device's push row so
@@ -399,17 +401,20 @@ final class AppEnvironment {
                 .values
                 .first(where: { _ in true }),
             currentLibrarySession() == session,
-            let server = row.readerPreferences,
-            server.updatedAt > preferences.preferences.updatedAt
+            let server = row.readerPreferences
         else { return }
-        preferences.adoptServer(server)
-        WidgetSnapshotStore.saveUILocale(server.uiLocale)
+        let supported = row.translationFontSupported == true
+        translationFontSyncSession = supported ? session : nil
+        let localIsNewer = preferences.preferences.updatedAt >= server.updatedAt
+        preferences.adoptServer(server, preserveTranslationFont: !supported)
+        if supported && localIsNewer { syncPreferences(preferences.preferences) }
+        WidgetSnapshotStore.saveUILocale(preferences.preferences.uiLocale)
     }
 
     /// Wire encoding for the platform-neutral preference payload. All numbers
     /// travel as Double because Convex `v.number()` rejects integer wrappers.
-    private static func wireDict(for prefs: ReaderPreferences) -> [String: ConvexEncodable?] {
-        [
+    private static func wireDict(for prefs: ReaderPreferences, includeTranslationFont: Bool = false) -> [String: ConvexEncodable?] {
+        var result: [String: ConvexEncodable?] = [
             "schemaVersion": Double(prefs.schemaVersion) as ConvexEncodable?,
             "uiLocale": prefs.uiLocale as ConvexEncodable?,
             "translationLocale": prefs.translationLocale as ConvexEncodable?,
@@ -424,6 +429,8 @@ final class AppEnvironment {
             "translationVisible": prefs.translationVisible as ConvexEncodable?,
             "updatedAt": prefs.updatedAt as ConvexEncodable?,
         ]
+        if includeTranslationFont { result["translationFont"] = prefs.translationFont.rawValue }
+        return result
     }
 
     /// Canonical ids the O2 activation gate must find in a replacement

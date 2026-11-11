@@ -1591,6 +1591,7 @@ class ReaderViewModel(
             widthClass = readingWidthClass,
             paginationVersion = page.paginationVersion,
             translationFontSize = preferences.translationFontSize.toDouble(),
+            translationFontId = preferences.translationFont.wire,
         )
     }
 

@@ -136,7 +136,7 @@ fun SharedSavedItemRow(
             if (preferences.translationVisible && translationText != null) {
                 val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    TranslationText(translationText, preferences.translationFontSize)
+                    TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont)
                 }
             }
             if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {

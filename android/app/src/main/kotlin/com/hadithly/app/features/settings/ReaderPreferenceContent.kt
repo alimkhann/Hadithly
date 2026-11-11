@@ -29,6 +29,7 @@ import com.hadithly.app.core.preferences.*
 import com.hadithly.app.core.theme.ArabicTypefaces
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.TranslationTypefaces
 import com.hadithly.app.core.theme.paletteSwitchColors
 
 @Composable
@@ -43,6 +44,7 @@ internal fun ReaderPreferenceContent(
     onVisibility: (Boolean?, Boolean?) -> Unit,
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onTranslationFont: (TranslationFont) -> Unit = {},
     extraContent: @Composable () -> Unit = {},
 ) {
     val colors = LocalHadithlyColors.current
@@ -114,6 +116,11 @@ internal fun ReaderPreferenceContent(
                     if (!pinsPreview) ReaderTypePreview(panel, preferences, prefix, pinned = false)
                     PreferenceSize(preferences.translationFontSize, preferences.translationFontSize > 14f, preferences.translationFontSize < 22f, "$prefix.translationSize", { onTranslationFontSize(preferences.translationFontSize - 2f) }, { onTranslationFontSize(preferences.translationFontSize + 2f) })
                 }
+                PreferenceSection("Translation") {
+                    TranslationFont.entries.forEach { font ->
+                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}") { onTranslationFont(font) }
+                    }
+                }
                 PreferenceSection("Language") {
                     SupportedLanguages.all.forEach { (code, name) -> PreferenceChoice(name, preferences.translationLocale == code, "$prefix.language.$code", flag = SupportedLanguages.flag(code)) { onLanguage(code) } }
                 }
@@ -143,6 +150,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }
                 ?: com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("en"),
             fontSize = preferences.translationFontSize.sp,
+            fontFamily = TranslationTypefaces.forFont(preferences.translationFont),
             color = colors.textPrimary,
             textAlign = if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
             style = LocalTextStyle.current.copy(textDirection = if (LocaleFallback.isRTL(preferences.translationLocale)) TextDirection.Rtl else TextDirection.Ltr),

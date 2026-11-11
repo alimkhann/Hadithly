@@ -4,6 +4,9 @@ The owner prioritized Apple Books-inspired UI before the remaining offline
 work. Continue the [reader Settings layout and typography](SESSION_PROMPTS.md#6-rework-reader-settings-and-translation-typography),
 using the existing [Books reference](APPLE_BOOKS_REFERENCE.md). The first
 quick-theme slice is recorded in [verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
+The translation typeface slice and its backend deployment gate are recorded in
+[verification](TRANSLATION_FONTS_VERIFICATION.md). Continue with the remaining
+advanced controls and page-motion sessions.
 Preserve the current preferences, sheet detent, and reader position on both
 platforms. Record missing reference evidence as a limit rather than claiming
 parity. The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.

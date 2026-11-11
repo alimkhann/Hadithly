@@ -102,8 +102,16 @@ class SessionManager(
             val capability = sync.capability(captured)
             repository.ensureCurrentUser(preferences.preferences.value.translationLocale, preferences.preferences.value.toWireMap(), capability)
             if (currentLibrarySession() != session) return
-            repository.getCurrentUserPreferences(capability)?.readerPreferences?.let {
-                if (currentLibrarySession() == session) preferences.adoptServer(it)
+            repository.getCurrentUserPreferences(capability)?.let { row ->
+                val incoming = row.readerPreferences
+                if (currentLibrarySession() == session && incoming != null) {
+                    val localIsNewer = preferences.preferences.value.updatedAt >= incoming.updatedAt
+                    preferences.translationFontSyncSession = if (row.translationFontSupported) session else null
+                    preferences.adoptServer(incoming, preserveTranslationFont = !row.translationFontSupported)
+                    if (row.translationFontSupported && localIsNewer && currentLibrarySession() == session) {
+                        repository.updateReaderPreferences(preferences.preferences.value.toWireMap(includeTranslationFont = true), capability)
+                    }
+                }
             }
             if (currentLibrarySession() != session) return
             purchases.logIn(session.subject)

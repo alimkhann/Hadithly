@@ -20,6 +20,8 @@ private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
  */
 class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLanguages: List<String> = systemLanguages()) {
 
+    var translationFontSyncSession: com.hadithly.app.core.data.LibrarySyncSession? = null
+
     data class MigrationResult(
         val preferences: ReaderPreferences,
         /** True when the seed came from the legacy language key. */
@@ -133,6 +135,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     fun setTranslationFontSize(size: Float) = update {
         it.copy(translationFontSize = size.coerceIn(14f, 22f))
     }
+    fun setTranslationFont(font: TranslationFont) = update { it.copy(translationFont = font) }
 
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
 
@@ -163,8 +166,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
      * state (last-write-wins by updatedAt). Does not re-emit
      * onPreferencesChanged (no sync loop).
      */
-    fun adoptServer(incoming: ReaderPreferences) {
-        val validated = runCatching { ReaderPreferencesValidator.validated(incoming) }.getOrNull() ?: return
+    fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
+        val merged = if (preserveTranslationFont) incoming.copy(translationFont = _preferences.value.translationFont) else incoming
+        val validated = runCatching { ReaderPreferencesValidator.validated(merged) }.getOrNull() ?: return
         if (validated.updatedAt <= _preferences.value.updatedAt) return
         _preferences.value = validated
         persist()

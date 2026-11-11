@@ -304,6 +304,7 @@ object SupportedLanguages {
 @Serializable
 data class UserPreferencesResult(
     val readerPreferences: ReaderPreferences? = null,
+    val translationFontSupported: Boolean = false,
 )
 
 /** Subscription + quota fields from the `users:getCurrentUser` row (S1). */

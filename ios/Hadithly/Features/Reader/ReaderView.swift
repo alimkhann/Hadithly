@@ -2607,6 +2607,7 @@ private struct HadithBlock: View {
                             translation: translation,
                             palette: palette,
                             fontSize: preferences.translationFontSize,
+                            font: preferences.translationFont,
                             ink: .init(
                                 requested: pendingInk && !translation.cached && isActivePage,
                                 active: isActivePage,
@@ -2777,7 +2778,7 @@ private struct HadithBlock: View {
     }
 
     private func translationText(_ text: String, storedTranslation: ReaderTranslation? = nil) -> some View {
-        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize)
+        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont)
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {
@@ -4396,6 +4397,12 @@ struct ContentsNavigationFixture: View {
                         Button("Recreate reader") { readerRevision += 1 }.accessibilityIdentifier("paging.recreate")
                         Button("Larger text") { environment.preferences.setArabicFontSize(40); environment.preferences.setTranslationFontSize(22) }
                             .accessibilityIdentifier("paging.grow")
+                        if ProcessInfo.processInfo.environment["PAGING_FONT_TEST"] == "1" {
+                            Button("Literata") { environment.preferences.setTranslationFont(.literata) }
+                                .accessibilityIdentifier("paging.translationFont")
+                            Button("System font") { environment.preferences.setTranslationFont(.system) }
+                                .accessibilityIdentifier("paging.systemFont")
+                        }
                         if ProcessInfo.processInfo.environment["PAGING_TRANSLATION_GROWTH"] == "1" {
                             Button("Expand translation") {
                                 model.seedQ1TranslationForUITest(id: Self.page("1").items[0].internalId, state: .loaded(Self.growthTranslation(long: true)), allowance: nil)

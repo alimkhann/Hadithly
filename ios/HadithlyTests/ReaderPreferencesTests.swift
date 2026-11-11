@@ -1,7 +1,13 @@
 import XCTest
+import UIKit
 @testable import Hadithly
 
 final class ReaderPreferencesTests: XCTestCase {
+    func testTranslationFontsAreRegisteredAndUnknownIdentifiersFallBack() {
+        XCTAssertNotNil(UIFont(name: "Literata-Regular", size: 16))
+        XCTAssertNotNil(UIFont(name: "NotoSans-Regular", size: 16))
+        XCTAssertEqual(TranslationFont(decoding: "future-font"), .system)
+    }
     func testDefaultsMatchTheContract() {
         let preferences = ReaderPreferences()
         XCTAssertEqual(preferences.uiLocale, "en")

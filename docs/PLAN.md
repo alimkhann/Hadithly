@@ -25,6 +25,13 @@ visible while the choices scroll at standard text sizes. At accessibility text
 sizes, the sample scrolls with the controls to leave room for them. The paired
 checks and remaining gates are in [verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#live-type-preview).
 
+Translation text now offers System, Literata, and Noto Sans on both apps.
+Reader and Saved previews use the selection, and layout restoration accounts
+for typeface changes. [Verification](TRANSLATION_FONTS_VERIFICATION.md) records
+the native and compatibility checks. Font selection remains device-local
+until the tested backend contract is deployed with separate approval.
+Advanced text controls and the remaining page-motion work stay open.
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,

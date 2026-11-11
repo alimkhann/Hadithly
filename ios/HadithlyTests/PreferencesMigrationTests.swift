@@ -144,4 +144,23 @@ final class PreferencesMigrationTests: XCTestCase {
         store.adoptServer(older)
         XCTAssertEqual(store.preferences.translationLocale, "ur")
     }
+
+    @MainActor
+    func testOldServerAdoptionPreservesLocalTranslationFont() {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        store.setTranslationFont(.literata)
+        var server = ReaderPreferences()
+        server.translationLocale = "ru"
+        server.updatedAt = Date().timeIntervalSince1970 * 1000 + 60_000
+        store.adoptServer(server, preserveTranslationFont: true)
+        XCTAssertEqual(store.preferences.translationFont, .literata)
+        XCTAssertEqual(store.preferences.translationLocale, "ru")
+        let reloaded = PreferencesStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.preferences.translationFont, .literata)
+        server.translationFont = .notoSans
+        server.updatedAt += 1
+        store.adoptServer(server)
+        XCTAssertEqual(store.preferences.translationFont, .notoSans)
+    }
 }

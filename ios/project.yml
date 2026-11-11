@@ -67,6 +67,8 @@ targets:
           - Amiri-Regular.ttf
           - ScheherazadeNew-Regular.ttf
           - NotoNaskhArabic.ttf
+          - Literata.ttf
+          - NotoSans.ttf
         CFBundleURLTypes:
           - CFBundleURLName: com.hadithly.app
             CFBundleURLSchemes:

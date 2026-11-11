@@ -214,7 +214,7 @@ class HadithlyApplication : Application() {
             if (capturedSession != null && context != null) {
                 appScope.launch {
                     if (currentLibrarySession() != capturedSession) return@launch
-                    runCatching { repository.updateReaderPreferences(updated.toWireMap(), librarySync.capability(context)) }
+                    runCatching { repository.updateReaderPreferences(updated.toWireMap(includeTranslationFont = preferences.translationFontSyncSession == capturedSession), librarySync.capability(context)) }
                     if (currentLibrarySession() != capturedSession) return@launch
                     // N1: a locale change must also reach this device's push
                     // row so the next notification uses the new translation.
