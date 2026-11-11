@@ -9,6 +9,9 @@ The translation typeface slice and its backend deployment gate are recorded in
 advanced controls and page-motion sessions.
 The first Slide motion slice and its remaining checks are in
 [verification](READER_SLIDE_VERIFICATION.md).
+Continue Fast Fade from the [prototype evidence](FAST_FADE_PROTOTYPE.md).
+The iOS debug fixture is an uncommitted draft; the Android production pager
+has no Fast Fade changes. Keep the mode hidden until both implementations pass.
 Preserve the current preferences, sheet detent, and reader position on both
 platforms. Record missing reference evidence as a limit rather than claiming
 parity. The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.

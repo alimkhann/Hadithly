@@ -37,6 +37,11 @@ on both native readers. [Verification](READER_SLIDE_VERIFICATION.md) records
 the gesture checks, captured frames, and remaining motion and performance
 gates. Fast Fade and Curl remain open.
 
+Fast Fade has an iOS debug-only prototype. Android candidates produced a
+blank handoff frame or visible side-by-side movement, so the mode is not
+exposed on either platform. [Prototype evidence](FAST_FADE_PROTOTYPE.md)
+records the captures and the remaining paired implementation work.
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,
