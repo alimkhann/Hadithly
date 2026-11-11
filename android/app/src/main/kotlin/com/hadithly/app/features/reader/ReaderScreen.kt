@@ -144,6 +144,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -739,6 +740,7 @@ private fun ReadingView(
         DirectionAwareHorizontalPager(
             state = pagerState,
             policy = pagingPolicy,
+            layeredSlide = !reduceMotion,
             pageKey = { slot -> slots[slot]?.let { context ->
                 "${context.volume}:${context.index}:${context.page.pageKey}:${context.page.contentVersion}:${context.page.paginationVersion}:${context.page.items.joinToString("|") { it.internalId }}"
             } ?: "empty-slot-$slot" },
@@ -1300,6 +1302,7 @@ internal fun SynchronizeReaderPager(state: PagerState, pageIndex: Int, pageCount
 internal fun DirectionAwareHorizontalPager(
     state: PagerState,
     policy: ReaderPagingPolicy,
+    layeredSlide: Boolean = false,
     onOutwardEdgeTurn: ((ReaderPageTurn) -> Boolean)? = null,
     pageKey: ((Int) -> Any)? = null,
     isMissingPage: (Int) -> Boolean = { false },
@@ -1361,7 +1364,31 @@ internal fun DirectionAwareHorizontalPager(
             modifier = modifier.missingPageSwipe(state, policy, missingGesture, requestMissingPage, captureValidity)
                 .nestedScroll(missingConnection)
                 .edgeVolumeSwipe(state, policy, onOutwardEdgeTurn),
-            pageContent = content,
+            pageContent = { page ->
+                val origin = state.settledPage
+                val progress = state.currentPage - origin + state.currentPageOffsetFraction
+                val movingForward = progress > 0f
+                val movingBackward = progress < 0f
+                val isUnderlying = (movingForward && page == origin + 1) || (movingBackward && page == origin)
+                val isMovingSheet = (movingForward && page == origin) || (movingBackward && page == origin - 1)
+                val background = LocalHadithlyColors.current.background
+                Box(
+                    Modifier.fillMaxSize()
+                        .zIndex(if (layeredSlide && page < origin) 2f else if (page == origin) 1f else 0f)
+                        .graphicsLayer {
+                            if (layeredSlide && isUnderlying) {
+                                val physicalDirection = if (policy.reverseLayout) -1f else 1f
+                                translationX = -(page - state.currentPage - state.currentPageOffsetFraction) * size.width * physicalDirection
+                            }
+                            if (layeredSlide && isMovingSheet) {
+                                shape = RoundedCornerShape(16.dp)
+                                clip = true
+                                shadowElevation = 8.dp.toPx()
+                            }
+                        }
+                        .background(background),
+                ) { content(page) }
+            },
         )
     }
 }

@@ -108,6 +108,25 @@ enum ReaderDragStrip {
     }
 }
 
+enum ReaderSlideGeometry {
+    static func adjustment(for page: ReaderPageTurn?, offset: CGFloat, width: CGFloat,
+                           slots: (left: ReaderPageTurn?, right: ReaderPageTurn?)) -> CGFloat {
+        let turn = offset > 0 ? slots.left : offset < 0 ? slots.right : nil
+        if turn == .next && page == .next {
+            let side: CGFloat = slots.left == .next ? -1 : 1
+            return -(side * width + offset)
+        }
+        if turn == .previous && page == nil { return -offset }
+        return 0
+    }
+
+    static func isMovingSheet(_ page: ReaderPageTurn?, offset: CGFloat,
+                              slots: (left: ReaderPageTurn?, right: ReaderPageTurn?)) -> Bool {
+        let turn = offset > 0 ? slots.left : offset < 0 ? slots.right : nil
+        return (turn == .next && page == nil) || (turn == .previous && page == .previous)
+    }
+}
+
 // MARK: - Confirmed tap vs drag (round 7)
 
 /// Tap-vs-drag disambiguation behind the chrome toggle. The chrome (and its

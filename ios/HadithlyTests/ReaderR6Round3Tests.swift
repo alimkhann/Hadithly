@@ -8,6 +8,18 @@ import XCTest
 /// mapping, prefetch bounds, progress fractions, and relative-time rows.
 /// All pure logic; no network, no layout.
 final class ReaderR6Round3Tests: XCTestCase {
+    func testSlideKeepsTheUnderlyingPageStationaryInBothDirections() {
+        for direction in [HorizontalDirection.ltr, .rtl] {
+            let slots = ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: direction)
+            let forward: CGFloat = direction == .ltr ? -80 : 80
+            let backward = -forward
+            let nextSide: CGFloat = slots.left == .next ? -1 : 1
+            XCTAssertEqual(nextSide * 400 + forward + ReaderSlideGeometry.adjustment(for: .next, offset: forward, width: 400, slots: slots), 0)
+            XCTAssertEqual(backward + ReaderSlideGeometry.adjustment(for: nil, offset: backward, width: 400, slots: slots), 0)
+            XCTAssertTrue(ReaderSlideGeometry.isMovingSheet(nil, offset: forward, slots: slots))
+            XCTAssertTrue(ReaderSlideGeometry.isMovingSheet(.previous, offset: backward, slots: slots))
+        }
+    }
     func testEnglishHighlightsUseLiteralCaseInsensitiveRangesAndReaderPalette() {
         let snippet = "Show mercy. SHOW MERCY, show mercy. A+B and a+b."
         for palette in [ReaderPalette.light, .paper, .dark] {

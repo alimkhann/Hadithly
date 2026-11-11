@@ -7,6 +7,8 @@ quick-theme slice is recorded in [verification](READER_SETTINGS_QUICK_THEMES_VER
 The translation typeface slice and its backend deployment gate are recorded in
 [verification](TRANSLATION_FONTS_VERIFICATION.md). Continue with the remaining
 advanced controls and page-motion sessions.
+The first Slide motion slice and its remaining checks are in
+[verification](READER_SLIDE_VERIFICATION.md).
 Preserve the current preferences, sheet detent, and reader position on both
 platforms. Record missing reference evidence as a limit rather than claiming
 parity. The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.

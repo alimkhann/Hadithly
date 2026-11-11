@@ -655,9 +655,9 @@ struct ReaderView: View {
         let current = useFrozenStrip ? frozenOrigin : model.renderedCurrentPage()
         func slot(_ turn: ReaderPageTurn) -> ReaderStripPage {
             let context = turn == .previous ? previous : next
-            return ReaderStripPage(id: context?.id ?? "missing:\(turn)", context: context)
+            return ReaderStripPage(id: context?.id ?? "missing:\(turn)", context: context, turn: turn)
         }
-        let center = ReaderStripPage(id: current?.id ?? "missing:current", context: current)
+        let center = ReaderStripPage(id: current?.id ?? "missing:current", context: current, turn: nil)
         let strip = [slots.left.map(slot), center, slots.right.map(slot)].compactMap { $0 }
         return HStack(spacing: 0) {
             ForEach(strip) { page in
@@ -685,6 +685,11 @@ struct ReaderView: View {
                     }
                 }
                 .frame(width: viewportWidth)
+                .background(palette.background)
+                .clipShape(RoundedRectangle(cornerRadius: !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
+                .shadow(color: .black.opacity(!reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
+                .offset(x: useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
+                .zIndex(!reduceMotion && page.turn == .previous ? 2 : page.turn == nil ? 1 : 0)
             }
         }
         .offset(x: (slots.left == nil ? 0 : -viewportWidth) + (useFrozenStrip ? pageDragOffset : 0))
@@ -1506,6 +1511,7 @@ private struct ReaderViewportTracking: ViewModifier {
 private struct ReaderStripPage: Identifiable {
     let id: String
     let context: ReaderModel.RenderedPageContext?
+    let turn: ReaderPageTurn?
 }
 
 struct ReaderPageView: View {
