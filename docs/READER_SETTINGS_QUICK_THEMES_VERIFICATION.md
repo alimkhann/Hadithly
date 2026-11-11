@@ -26,3 +26,21 @@ This is one layout slice. The full Books-inspired Settings hierarchy, reader
 large-text and RTL interaction, live spoken VoiceOver and TalkBack, physical
 devices, native-language review, and typography controls remain open. The
 Books reference does not establish all Settings commit and reset behaviors.
+
+## Live type preview
+
+The reader's Arabic type and translation detail screens keep the sample above
+the scrolling choices at standard text sizes. The sample updates with the
+existing font, size, and language preferences. The translation sample follows
+the selected language's reading direction. At accessibility text sizes the
+sample joins the scrollable content so the controls have room. App-wide
+Reading & Type keeps its existing layout.
+
+On the iPhone 18 Pro simulator, the reader detent journey and the settings
+entry and language-selection test passed. A separate accessibility-size test
+passed after scrolling to the relevant control. On Android 16, the reader
+settings suite, an Arabic RTL preview check, and the detent and position
+journey passed on `emulator-5554`. Screenshots are in
+`/Users/alim/Developer/Artifacts/Hadithly/reader-preview-20261111/`. These
+fixture and simulator checks do not replace physical-device or spoken
+VoiceOver and TalkBack verification.

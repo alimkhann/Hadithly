@@ -20,6 +20,11 @@ detail screens, and app-wide settings keep their existing appearance page.
 checks and remaining Settings, typography, and accessibility work. This is a
 first layout slice, not the complete Settings redesign.
 
+The reader's Arabic and translation detail screens now keep their sample text
+visible while the choices scroll at standard text sizes. At accessibility text
+sizes, the sample scrolls with the controls to leave room for them. The paired
+checks and remaining gates are in [verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#live-type-preview).
+
 ## Offline saved-position checkpoint, November 6
 
 A saved offline hadith now opens in its downloaded page on both platforms,

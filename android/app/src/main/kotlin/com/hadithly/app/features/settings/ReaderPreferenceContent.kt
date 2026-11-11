@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.data.SupportedLanguages
@@ -50,6 +51,8 @@ internal fun ReaderPreferenceContent(
     var panel by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = panel != null) { panel = null }
     val scrollState = key(panel) { rememberScrollState() }
+    val pinsPreview = prefix == "reader" && panel in listOf("Arabic type", "Translation") &&
+        androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f
     Column(modifier.testTag("$prefix.settings.sheet").fillMaxWidth()) {
         if (onDismiss != null || panel != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
@@ -63,6 +66,9 @@ internal fun ReaderPreferenceContent(
                     TextButton(onClick = onDismiss, modifier = Modifier.testTag("$prefix.settings.close")) { Text(nativeText("Done"), color = colors.textPrimary) }
                 }
             }
+        }
+        if (pinsPreview) {
+            ReaderTypePreview(panel, preferences, prefix, pinned = true)
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         when (panel) {
@@ -95,8 +101,8 @@ internal fun ReaderPreferenceContent(
                 }
             }
             "Arabic type" -> {
-                PreferenceSection("Preview") {
-                    Text(com.hadithly.app.features.onboarding.PreparedTranslationExample.arabic, fontSize = preferences.arabicFontSize.sp, fontFamily = ArabicTypefaces.forFont(preferences.arabicFont), lineHeight = (preferences.arabicFontSize * 1.75).sp, textAlign = TextAlign.Center, color = colors.textPrimary, modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("$prefix.typePreview"))
+                PreferenceSection(if (pinsPreview) null else "Preview") {
+                    if (!pinsPreview) ReaderTypePreview(panel, preferences, prefix, pinned = false)
                     PreferenceSize(preferences.arabicFontSize, preferences.arabicFontSize > 18f, preferences.arabicFontSize < 40f, "$prefix.arabicSize", { onArabicFontSize(ArabicTypeSize.stepDown(preferences.arabicFontSize)) }, { onArabicFontSize(ArabicTypeSize.stepUp(preferences.arabicFontSize)) })
                 }
                 PreferenceSection("Arabic font") {
@@ -104,9 +110,8 @@ internal fun ReaderPreferenceContent(
                 }
             }
             "Translation" -> {
-                PreferenceSection("Preview") {
-                    Text(LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }
-                        ?: com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("en"), fontSize = preferences.translationFontSize.sp, color = colors.textPrimary, modifier = Modifier.padding(16.dp).testTag("$prefix.translationPreview"))
+                PreferenceSection(if (pinsPreview) null else "Preview") {
+                    if (!pinsPreview) ReaderTypePreview(panel, preferences, prefix, pinned = false)
                     PreferenceSize(preferences.translationFontSize, preferences.translationFontSize > 14f, preferences.translationFontSize < 22f, "$prefix.translationSize", { onTranslationFontSize(preferences.translationFontSize - 2f) }, { onTranslationFontSize(preferences.translationFontSize + 2f) })
                 }
                 PreferenceSection("Language") {
@@ -116,6 +121,34 @@ internal fun ReaderPreferenceContent(
             }
         }
         }
+    }
+}
+
+@Composable
+private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, prefix: String, pinned: Boolean) {
+    val colors = LocalHadithlyColors.current
+    val padding = if (pinned) 12.dp else 16.dp
+    when (panel) {
+        "Arabic type" -> Text(
+            com.hadithly.app.features.onboarding.PreparedTranslationExample.arabic,
+            fontSize = preferences.arabicFontSize.sp,
+            fontFamily = ArabicTypefaces.forFont(preferences.arabicFont),
+            lineHeight = (preferences.arabicFontSize * 1.75).sp,
+            textAlign = TextAlign.Center,
+            color = colors.textPrimary,
+            maxLines = if (pinned) 3 else Int.MAX_VALUE,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = padding).testTag("$prefix.typePreview"),
+        )
+        "Translation" -> Text(
+            LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }
+                ?: com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("en"),
+            fontSize = preferences.translationFontSize.sp,
+            color = colors.textPrimary,
+            textAlign = if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
+            style = LocalTextStyle.current.copy(textDirection = if (LocaleFallback.isRTL(preferences.translationLocale)) TextDirection.Rtl else TextDirection.Ltr),
+            maxLines = if (pinned) 3 else Int.MAX_VALUE,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = padding, vertical = padding).testTag("$prefix.translationPreview"),
+        )
     }
 }
 
@@ -150,9 +183,11 @@ private fun ReaderQuickThemes(preferences: ReaderPreferences, onTheme: (ReaderTh
 }
 
 @Composable
-internal fun PreferenceSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun PreferenceSection(title: String?, content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalHadithlyColors.current
-    Text(nativeText(title), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+    if (title != null) {
+        Text(nativeText(title), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
+    }
     Surface(color = colors.surface, shape = RoundedCornerShape(12.dp)) { Column(content = content) }
 }
 

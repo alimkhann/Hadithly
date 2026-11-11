@@ -36,6 +36,8 @@ class ReaderPreferenceContentTest {
 
     @Test fun readerControlsPreserveSelectionsSizesAndLastVisibleLayer() = verifyControls("reader")
 
+    @Test fun readerControlsRemainUsableAtLargeText() = verifyControls("reader", fontScale = 2f)
+
     @Test fun globalControlsPreserveSelectionsSizesAndLastVisibleLayer() = verifyControls("settings", fontScale = 2f)
 
     @Test fun darkSwitchUsesPaletteAndKeepsItsNativeRoleWhenDisabled() {
@@ -131,8 +133,13 @@ class ReaderPreferenceContentTest {
         capture("$prefix-languages")
         compose.onNodeWithTag("$prefix.translationSize.larger").performClick()
         compose.onNodeWithText("18", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("$prefix.language.ar").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("$prefix.translationPreview").assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ar"))
+        if (prefix == "reader" && fontScale < 1.3f) capture("reader-arabic-translation")
         compose.onNodeWithTag("$prefix.language.ru").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithTag("$prefix.translationPreview").performScrollTo().assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ru"))
+        val translationPreview = compose.onNodeWithTag("$prefix.translationPreview")
+        if (prefix == "reader" && fontScale < 1.3f) translationPreview.assertIsDisplayed() else translationPreview.performScrollTo()
+        translationPreview.assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ru"))
         compose.onNodeWithTag("$prefix.settings.back").performClick()
         compose.onNodeWithText("RU · 18 pt").assertIsDisplayed()
         if (prefix == "reader") {

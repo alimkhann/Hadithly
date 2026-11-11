@@ -41,6 +41,7 @@ final class ReaderSettingsUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["18 pt"].exists)
             app.buttons["\(prefix).language.ru"].tap()
             XCTAssertEqual(app.staticTexts["\(prefix).translationPreview"].label, "Читайте оригинал и понимайте его смысл на своём языке.")
+            if context == "reader" { XCTAssertTrue(app.staticTexts["reader.translationPreview"].isHittable) }
             screenshot("\(context)-translation")
             app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
             XCTAssertTrue(app.staticTexts["RU · 18 pt"].exists)
@@ -97,6 +98,22 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.quickTheme.paper"].tap()
         assertPaperBackground(app)
         screenshot("reader-paper-selected")
+    }
+
+    func testReaderTypePreviewAtAccessibilitySize() {
+        let app = launch(context: "reader", largeText: true)
+        let translation = app.buttons["reader.settings.translation"]
+        for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
+        translation.tap()
+        XCTAssertTrue(app.staticTexts["reader.translationPreview"].waitForExistence(timeout: 5))
+        let language = app.buttons["reader.language.ru"]
+        for _ in 0..<5 where !language.isHittable { app.swipeUp() }
+        language.tap()
+        app.swipeDown()
+        XCTAssertEqual(app.staticTexts["reader.translationPreview"].label, "Читайте оригинал и понимайте его смысл на своём языке.")
+        screenshot("reader-translation-accessibility")
+        app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["reader.settings.close"].isHittable)
     }
 
     func testThemeCycleDoesNotRetainPaperDividers() {

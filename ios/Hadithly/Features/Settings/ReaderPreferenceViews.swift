@@ -122,9 +122,11 @@ struct ReaderPreferenceDetail: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
+    private var pinsPreview: Bool { prefix == "reader" && panel != .appearance && !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         SettingsList(panel.rawValue) {
@@ -141,14 +143,8 @@ struct ReaderPreferenceDetail: View {
                 }
                 .listRowBackground(palette.surface)
             case .arabic:
-                Section("Preview") {
-                    Text(verbatim: PreparedTranslationExample.arabic)
-                        .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .accessibilityLabel("Arabic type preview")
-                        .accessibilityIdentifier("\(prefix).typePreview")
+                Section {
+                    if !pinsPreview { typePreview }
                     Stepper(onIncrement: preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize ? {
                         store.setArabicFontSize(ArabicTypeSize.stepUp(from: preferences.arabicFontSize))
                     } : nil, onDecrement: preferences.arabicFontSize > ReaderPreferences.minArabicFontSize ? {
@@ -158,6 +154,8 @@ struct ReaderPreferenceDetail: View {
                     }
                     .accessibilityLabel("Arabic type size")
                     .accessibilityIdentifier("\(prefix).arabicSize")
+                } header: {
+                    if !pinsPreview { Text("Preview") }
                 }
                 .listRowBackground(palette.surface)
                 Section("Arabic font") {
@@ -168,12 +166,8 @@ struct ReaderPreferenceDetail: View {
                 }
                 .listRowBackground(palette.surface)
             case .translation:
-                Section("Preview") {
-                    Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
-                        .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
-                        .accessibilityIdentifier("\(prefix).translationPreview")
-                        .font(.system(size: preferences.translationFontSize))
-                        .padding(.vertical, 8)
+                Section {
+                    if !pinsPreview { typePreview }
                     Stepper(value: Binding(
                         get: { preferences.translationFontSize },
                         set: { store.setTranslationFontSize($0) }
@@ -182,6 +176,8 @@ struct ReaderPreferenceDetail: View {
                     }
                     .accessibilityLabel("Translation type size")
                     .accessibilityIdentifier("\(prefix).translationSize")
+                } header: {
+                    if !pinsPreview { Text("Preview") }
                 }
                 .listRowBackground(palette.surface)
                 Section {
@@ -200,8 +196,43 @@ struct ReaderPreferenceDetail: View {
                 .listRowBackground(palette.surface)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if pinsPreview {
+                typePreview
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(palette.background)
+            }
+        }
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
+    }
+
+    @ViewBuilder
+    private var typePreview: some View {
+        switch panel {
+        case .arabic:
+            Text(verbatim: PreparedTranslationExample.arabic)
+                .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .lineLimit(pinsPreview ? 3 : nil)
+                .padding(.vertical, pinsPreview ? 0 : 12)
+                .accessibilityLabel("Arabic type preview")
+                .accessibilityIdentifier("\(prefix).typePreview")
+        case .translation:
+            Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
+                .accessibilityIdentifier("\(prefix).translationPreview")
+                .font(.system(size: preferences.translationFontSize))
+                .lineLimit(pinsPreview ? 3 : nil)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, pinsPreview ? 0 : 8)
+                .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
+        case .appearance:
+            EmptyView()
+        }
     }
 
     private func sizeLabel(_ size: Double) -> some View {
