@@ -5,7 +5,8 @@ work. Continue the [reader Settings layout and typography](SESSION_PROMPTS.md#6-
 using the existing [Books reference](APPLE_BOOKS_REFERENCE.md). The first
 quick-theme slice is recorded in [verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
 Quick size controls, font-list previews, and scrolled-reader reflow checks are
-also recorded there. Continue the remaining layout work.
+also recorded there, along with the compact page-turn menu. Continue the
+remaining layout work.
 The translation typeface slice and its backend deployment gate are recorded in
 [verification](TRANSLATION_FONTS_VERIFICATION.md). Continue with the remaining
 advanced controls and page-motion sessions.

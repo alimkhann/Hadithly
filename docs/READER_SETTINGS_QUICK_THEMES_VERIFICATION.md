@@ -72,3 +72,17 @@ to 4,939 points. These are fixture checks, not physical-device evidence.
 
 Physical-device, spoken accessibility, and native-language checks remain open.
 The advanced layout controls and complete Settings redesign are still outstanding.
+
+## Compact page-turn control
+
+The reader sheet groups page-turn selection with the quick text-size buttons.
+The native menu offers the existing Slide and Fast Fade modes and shows the
+selected choice. It keeps the existing device-local preference.
+
+On the iPhone 18 Pro simulator, selection survived relaunch. An Arabic
+accessibility-size test opened the menu and selected Fast Fade. On Android 16,
+English and large-text Settings journeys and an Arabic RTL menu selection
+passed. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/page-turn-menu-20261112/`.
+Spoken VoiceOver and TalkBack, physical devices, and native-language review
+remain open.

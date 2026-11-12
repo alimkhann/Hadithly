@@ -23,20 +23,25 @@ struct ReaderPreferenceSections: View {
                 HStack(spacing: 12) {
                     quickSizeButton(larger: false)
                     quickSizeButton(larger: true)
-                }
-            }
-            .listRowBackground(palette.surface)
-            Section("Page turn") {
-                Picker("Page turn", selection: Binding(
-                    get: { environment.readerExperience.pageTransition },
-                    set: { environment.readerExperience.pageTransition = $0 }
-                )) {
-                    ForEach(ReaderPageTransition.allCases, id: \.self) { mode in
-                        Text(LocalizedStringKey(mode.title)).tag(mode)
+                    Divider().frame(height: 24)
+                    Menu {
+                        Picker("Page turn", selection: Binding(
+                            get: { environment.readerExperience.pageTransition },
+                            set: { environment.readerExperience.pageTransition = $0 }
+                        )) {
+                            ForEach(ReaderPageTransition.allCases, id: \.self) { mode in
+                                Text(LocalizedStringKey(mode.title)).tag(mode)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "book.pages")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text("Page turn"))
+                    .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
+                    .accessibilityIdentifier("reader.pageTransition")
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("reader.pageTransition")
             }
             .listRowBackground(palette.surface)
             Section("Reader appearance") {

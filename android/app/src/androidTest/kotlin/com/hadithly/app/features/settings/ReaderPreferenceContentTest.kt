@@ -106,6 +106,40 @@ class ReaderPreferenceContentTest {
 
     @Test fun readerControlsRemainUsableAtLargeText() = verifyControls("reader", fontScale = 2f)
 
+    @Test fun pageTurnMenuWorksInRtl() {
+        val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
+        val original = experience.pageTransition.value
+        try {
+            compose.setContent {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val config = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply { setLocale(java.util.Locale("ar")) }
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides config,
+                    androidx.compose.ui.platform.LocalResources provides context.createConfigurationContext(config).resources,
+                    androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
+                ) {
+                    HadithlyTheme {
+                        ReaderPreferenceContent(
+                            preferences = ReaderPreferences(), prefix = "reader",
+                            onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                            onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithTag("reader.pageTransition").performClick()
+            compose.onNodeWithTag("reader.pageTransition.fast-fade").performClick()
+            compose.onNodeWithTag("reader.pageTransition").performClick()
+            compose.onNodeWithTag("reader.pageTransition.fast-fade").assertIsSelected()
+            val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "reader-page-turn-rtl.png")
+            file.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/Hadithly-reader-page-turn-rtl.png")
+            ).use { it.readBytes() }
+        } finally { compose.runOnUiThread { experience.setPageTransition(original) } }
+    }
+
     @Test fun globalControlsPreserveSelectionsSizesAndLastVisibleLayer() = verifyControls("settings", fontScale = 2f)
 
     @Test fun darkSwitchUsesPaletteAndKeepsItsNativeRoleWhenDisabled() {
@@ -189,9 +223,12 @@ class ReaderPreferenceContentTest {
             val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
             val original = experience.pageTransition.value
             try {
-                compose.onNodeWithTag("reader.pageTransition.fast-fade").performScrollTo().performClick().assertIsSelected()
+                compose.onNodeWithTag("reader.pageTransition").performScrollTo().performClick()
+                compose.onNodeWithTag("reader.pageTransition.fast-fade").performClick()
                 org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE, experience.pageTransition.value)
-                compose.onNodeWithTag("reader.pageTransition.slide").performScrollTo().performClick().assertIsSelected()
+                compose.onNodeWithTag("reader.pageTransition").performClick()
+                compose.onNodeWithTag("reader.pageTransition.fast-fade").assertIsSelected()
+                compose.onNodeWithTag("reader.pageTransition.slide").performClick()
             } finally { compose.runOnUiThread { experience.setPageTransition(original) } }
         }
         compose.onNodeWithTag("$prefix.visibility.arabic")

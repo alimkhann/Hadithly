@@ -24,6 +24,8 @@ November 12: reader Settings gained quick size controls for visible text and
 font names rendered in their own faces. A follow-up fixed iOS reflow restoration
 when the sheet closes; paired scrolled-reader fixture checks and the remaining
 accessibility gates are in the same verification record.
+Page-turn selection now sits beside the quick size controls in a compact menu
+on both platforms; its native fixture checks are in that record as well.
 
 The reader's Arabic and translation detail screens now keep their sample text
 visible while the choices scroll at standard text sizes. At accessibility text

@@ -95,16 +95,35 @@ final class ReaderSettingsUITests: XCTestCase {
 
     func testPageTransitionPersistsAcrossRelaunch() {
         var app = launch(context: "reader")
+        app.buttons["reader.pageTransition"].tap()
         let fastFade = app.buttons["Fast Fade"]
         XCTAssertTrue(fastFade.waitForExistence(timeout: 5))
         fastFade.tap()
-        XCTAssertTrue(fastFade.isSelected)
+        XCTAssertEqual(app.buttons["reader.pageTransition"].value as? String, "Fast Fade")
         app.terminate()
         app = launch(context: "reader")
-        XCTAssertTrue(app.buttons["Fast Fade"].isSelected)
+        XCTAssertEqual(app.buttons["reader.pageTransition"].value as? String, "Fast Fade")
+        app.buttons["reader.pageTransition"].tap()
         app.buttons["Slide"].tap()
-        XCTAssertTrue(app.buttons["Slide"].isSelected)
+        XCTAssertEqual(app.buttons["reader.pageTransition"].value as? String, "Slide")
         app.terminate()
+    }
+
+    func testPageTurnMenuAtArabicAccessibilitySize() {
+        let app = launch(context: "reader", locale: "ar", largeText: true)
+        let control = app.buttons["reader.pageTransition"]
+        for _ in 0..<5 where !control.isHittable { app.swipeDown() }
+        XCTAssertTrue(control.isHittable)
+        XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+        screenshot("page-turn-arabic-large")
+        control.tap()
+        let fastFade = app.buttons["تلاشي سريع"]
+        XCTAssertTrue(fastFade.waitForExistence(timeout: 5))
+        screenshot("page-turn-menu-arabic-large")
+        fastFade.tap()
+        XCTAssertEqual(control.value as? String, "تلاشي سريع")
+        control.tap()
+        app.buttons["انزلاق"].tap()
     }
 
     func testDisabledDarkSwitchKeepsItsRoleAndValue() {

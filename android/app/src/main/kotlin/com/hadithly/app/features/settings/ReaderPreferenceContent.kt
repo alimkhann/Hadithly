@@ -13,6 +13,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,6 +23,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontFamily
@@ -55,6 +61,7 @@ internal fun ReaderPreferenceContent(
     val automatic by experience.automaticallyTranslates.collectAsState()
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
+    var pageTurnMenuOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = panel != null) { panel = null }
     val scrollState = key(panel) { rememberScrollState() }
     val pinsPreview = prefix == "reader" && panel in listOf("Arabic type", "Translation") &&
@@ -90,12 +97,29 @@ internal fun ReaderPreferenceContent(
                                     Text("A", fontSize = if (larger) 24.sp else 18.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
                                 }
                             }
-                        }
-                    }
-                    PreferenceSection("Page turn") {
-                        ReaderPageTransition.entries.forEach { mode ->
-                            PreferenceChoice(mode.title, pageTransition == mode, "reader.pageTransition.${mode.wire}") {
-                                experience.setPageTransition(mode)
+                            val pageTurnValue = nativeText(pageTransition.title)
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                IconButton(
+                                    onClick = { pageTurnMenuOpen = true },
+                                    modifier = Modifier.testTag("reader.pageTransition").semantics {
+                                        stateDescription = pageTurnValue
+                                    },
+                                ) {
+                                    Icon(Icons.Filled.MenuBook, contentDescription = nativeText("Page turn"), tint = colors.textPrimary)
+                                }
+                                DropdownMenu(expanded = pageTurnMenuOpen, onDismissRequest = { pageTurnMenuOpen = false }) {
+                                    ReaderPageTransition.entries.forEach { mode ->
+                                        DropdownMenuItem(
+                                            text = { Text(nativeText(mode.title)) },
+                                            leadingIcon = { if (pageTransition == mode) Icon(Icons.Filled.Check, contentDescription = null) },
+                                            onClick = { experience.setPageTransition(mode); pageTurnMenuOpen = false },
+                                            modifier = Modifier.testTag("reader.pageTransition.${mode.wire}").semantics {
+                                                role = Role.RadioButton
+                                                selected = pageTransition == mode
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
