@@ -2,6 +2,21 @@ import XCTest
 import UIKit
 
 final class VisualPolishUITests: XCTestCase {
+    func testLibraryCollectionTitlesAtAccessibilitySize() {
+        for locale in ["en", "ar"] {
+            let app = launchPolish("library-ready", theme: "light", locale: locale, large: true)
+            let collection = app.buttons["library.collection.bukhari"]
+            XCTAssertTrue(collection.waitForExistence(timeout: 10))
+            XCTAssertTrue(collection.label.contains("Sahih al-Bukhari"))
+            capture("library-grid-type-\(locale)", app)
+            app.buttons["library.layoutToggle"].tap()
+            XCTAssertTrue(collection.waitForExistence(timeout: 5))
+            XCTAssertTrue(collection.label.contains("Sahih al-Bukhari"))
+            capture("library-list-type-\(locale)", app)
+            app.terminate()
+        }
+    }
+
     func testLibraryHeaderKeepsReaderOpening() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture"]

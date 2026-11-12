@@ -44,4 +44,19 @@ action beside its title; this was a source parity check only. Spoken VoiceOver,
 physical-device behavior, populated Saved scrolling, and Reduce Motion remain
 open. Screenshots are in
 `/Users/alim/Developer/Artifacts/Hadithly/library-header-20261112/`.
-The accessibility-size grid title truncation above remains open.
+The accessibility-size grid title truncation above was addressed in the
+follow-up below.
+
+## Library titles at large text sizes
+
+At accessibility text sizes, the Library grid uses one wider column and
+bounded covers. Collection names wrap without the normal two-line limit.
+The user's grid or list selection and collection-opening target are unchanged.
+Standard text sizes retain the two-column grid and two-line titles.
+
+On the iPhone 18 Pro simulator, the English and Arabic accessibility-size
+grid and list fixture and collection-opening checks passed. On Android 16,
+the Library content fixture passed LTR and RTL title-layout, grid/list, and
+collection-selection checks. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/library-type-20261112/`. Spoken
+screen-reader, physical-device, and native-language checks remain open.

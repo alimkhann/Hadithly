@@ -27,7 +27,9 @@ struct LibraryView: View {
 
     private enum Presentation: Hashable { case grid, list }
 
-    private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 16), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
         ScrollView {
@@ -111,8 +113,9 @@ struct LibraryView: View {
         Button { openTarget = collectionTarget(slug: slug, name: name) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 CollectionCover(position: position)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.collection(slug), in: readerEntry)
+                    .frame(maxWidth: .infinity)
                 CollectionTitle(number: position, name: name)
                 progressSlot(summary(for: slug))
             }
@@ -196,6 +199,7 @@ struct LibraryView: View {
 }
 
 struct CollectionTitle: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let number: Int
     let name: String
     var font: Font = .subheadline
@@ -209,7 +213,8 @@ struct CollectionTitle: View {
                 .font(font.weight(.semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.leading)
-                .lineLimit(2)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)

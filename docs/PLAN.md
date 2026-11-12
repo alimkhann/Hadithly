@@ -17,6 +17,8 @@ November 12: Library's standard-size iOS header now places its layout action
 beside the title and keeps it available on scroll. Accessibility text sizes
 retain the native header after a custom layout failed hit testing. See the
 updated [verification](TAB_HEADER_VERIFICATION.md#library-header-alignment).
+Library grids also give accessibility-size collection names a wider cell and
+allow them to wrap. The paired fixture checks are in the same record.
 
 November 11: the reader Settings sheet now presents the four existing themes
 as selectable previews on iOS and Android. Arabic type and translation remain

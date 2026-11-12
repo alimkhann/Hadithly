@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,11 +66,9 @@ import kotlinx.coroutines.withContext
 fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit) {
     val app = rememberApp()
     val viewModel: LibraryViewModel = viewModel()
-    val colors = LocalHadithlyColors.current
     val progress by app.library.progress.collectAsStateWithLifecycle()
     val summaries by viewModel.summaries.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
-    var grid by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -76,7 +76,21 @@ fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
         }
     }
 
+    LibraryContent(progress, summaries, loading, onOpenCollection)
+}
+
+@Composable
+internal fun LibraryContent(
+    progress: List<com.hadithly.app.core.data.ProgressEntry>,
+    summaries: Map<String, CollectionProgressSummary>,
+    loading: Boolean,
+    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit,
+) {
+    val colors = LocalHadithlyColors.current
+    var grid by rememberSaveable { mutableStateOf(true) }
+
     val layoutToggleLabel = nativeText(if (grid) "Show Library list" else "Show Library grid")
+    val largeText = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -93,14 +107,14 @@ fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
         }
         if (grid) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(if (largeText) 1 else 2),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 gridItemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                    GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
+                    GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), largeText = largeText, onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
                 }
             }
         } else {
@@ -124,13 +138,13 @@ private fun summaryFor(slug: String, summary: CollectionProgressSummary?, progre
 }
 
 @Composable
-private fun GridCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
+private fun GridCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, largeText: Boolean, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
     val origin = rememberReaderCardOrigin(5.dp)
     Column(
         verticalArrangement = Arrangement.spacedBy(9.dp),
         modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = "$position. $name" },
     ) {
-        CollectionCover(position, Modifier.fillMaxWidth().aspectRatio(0.66f).then(origin.modifier))
+        CollectionCover(position, Modifier.align(Alignment.CenterHorizontally).widthIn(max = if (largeText) 200.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(0.66f).then(origin.modifier))
         CollectionTitle(position, name)
         ProgressSlot(summary, loading)
     }
@@ -183,9 +197,10 @@ internal fun ProgressSlot(summary: CollectionProgressSummary?, loading: Boolean)
 @Composable
 fun CollectionTitle(position: Int, name: String, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit = 15.sp) {
     val colors = LocalHadithlyColors.current
+    val maxLines = if (LocalDensity.current.fontScale >= 1.3f) Int.MAX_VALUE else 2
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(position.toString(), fontSize = 12.sp, color = colors.textSecondary, modifier = Modifier.alignByBaseline().testTag("collection.number.$position"))
         Text(name, fontSize = fontSize, fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline().testTag("collection.name.$position"))
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline().testTag("collection.name.$position"))
     }
 }

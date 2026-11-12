@@ -23,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.features.library.CollectionTitle
+import com.hadithly.app.features.library.LibraryContent
 import com.hadithly.app.features.settings.ReaderPreferenceContent
 import org.junit.Assert.*
 import org.junit.Rule
@@ -200,7 +201,42 @@ class NativePolishTest {
         val title = compose.onNodeWithTag("collection.name.1").fetchSemanticsNode().boundsInRoot
         assertTrue(number.left >= title.right)
         assertTrue("The number belongs beside the first title line", abs(number.top - title.top) < 24)
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithTag("collection.name.1").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertFalse("The collection title must not be truncated", layout.didOverflowHeight || layout.multiParagraph.didExceedMaxLines)
+        assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1))
         capture("collection-title-large-rtl", compose.onRoot().captureToImage().asAndroidBitmap())
+    }
+
+    @Test fun libraryGridKeepsLargeTitlesReadableInBothDirections() {
+        var direction by mutableStateOf(LayoutDirection.Ltr)
+        var opened = ""
+        compose.setContent {
+            HadithlyTheme(ReaderTheme.LIGHT) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f), LocalLayoutDirection provides direction) {
+                    LibraryContent(emptyList(), emptyMap(), false) { slug, _, _ -> opened = slug }
+                }
+            }
+        }
+        for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            compose.runOnIdle { direction = layout }
+            val title = compose.onNodeWithTag("collection.name.1", useUnmergedTree = true)
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            title.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val text = layouts.single()
+            assertFalse("The grid title must fit", text.didOverflowHeight || text.multiParagraph.didExceedMaxLines)
+            assertEquals(text.layoutInput.text.length, text.getLineEnd(text.lineCount - 1))
+            assertTrue("A wider grid cell should avoid breaking the title into many lines", text.lineCount <= 2)
+            compose.waitForIdle()
+            Thread.sleep(300)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            capture("library-grid-large-${layout.name}", instrumentation.uiAutomation.takeScreenshot())
+        }
+        compose.onNodeWithTag("library.collection.bukhari").performClick()
+        compose.runOnIdle { assertEquals("bukhari", opened) }
+        compose.onNodeWithTag("library.layoutToggle").performClick()
+        compose.onNodeWithTag("library.collection.bukhari").assertIsDisplayed()
     }
 
     private fun shell(command: String) {
