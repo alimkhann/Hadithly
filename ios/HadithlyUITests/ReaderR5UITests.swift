@@ -620,6 +620,45 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertEqual(after.fraction, before.fraction, accuracy: 0.005)
     }
 
+    func testQuickSizePreservesScrolledReaderPosition() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1", "PAGING_CONTINUE_TALL": "1", "PAGING_QUICK_SIZE": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let geometry = app.staticTexts["paging.continueViewport"]
+        XCTAssertTrue(geometry.waitForExistence(timeout: 10))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 0.8)
+        func anchor() -> (String, Double) {
+            let parts = geometry.label.split(separator: "|")
+            guard parts.count == 5, let y = Double(parts[1]), let height = Double(parts[2]), height > 0 else {
+                XCTFail("Missing viewport geometry: \(geometry.label)")
+                return ("", -1)
+            }
+            return (String(parts[0]), max(0, -y / height))
+        }
+        let before = anchor()
+        print("QUICK_SIZE_BEFORE \(geometry.label)")
+        XCTAssertGreaterThan(before.1, 0.01)
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["reader.menu.settings"].tap()
+        let larger = app.buttons["reader.quickSize.larger"]
+        XCTAssertTrue(larger.waitForExistence(timeout: 5))
+        larger.tap()
+        app.buttons["reader.settings.close"].tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = anchor()
+        print("QUICK_SIZE_AFTER \(geometry.label)")
+        XCTAssertEqual(after.0, before.0)
+        XCTAssertEqual(after.1, before.1, accuracy: 0.005)
+    }
+
     func testContinueRestoresPersistedSemanticPositionForShortAndTallRows() {
         for tall in [false, true] {
             let app = XCUIApplication()

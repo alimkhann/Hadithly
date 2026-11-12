@@ -4,8 +4,8 @@ The owner prioritized Apple Books-inspired UI before the remaining offline
 work. Continue the [reader Settings layout and typography](SESSION_PROMPTS.md#6-rework-reader-settings-and-translation-typography),
 using the existing [Books reference](APPLE_BOOKS_REFERENCE.md). The first
 quick-theme slice is recorded in [verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
-Quick size controls and font-list previews are also recorded there; verify
-reader position after changing size and continue the remaining layout work.
+Quick size controls, font-list previews, and scrolled-reader reflow checks are
+also recorded there. Continue the remaining layout work.
 The translation typeface slice and its backend deployment gate are recorded in
 [verification](TRANSLATION_FONTS_VERIFICATION.md). Continue with the remaining
 advanced controls and page-motion sessions.

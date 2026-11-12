@@ -62,6 +62,13 @@ On the iPhone 18 Pro simulator, the existing
 reader and app-wide Settings navigation journey passed. The quick-size interaction
 was tested separately.
 
-The physical-device, spoken accessibility, native-language, and reader-position
-checks after changing size remain open. The advanced layout controls and complete
-Settings redesign are still outstanding.
+The real-reader fixtures also checked a scrolled, long bilingual passage after
+using the quick larger control. Android retained the same semantic position.
+On iOS, an initial run exposed a stale raw offset after the row grew. The reader
+now holds its last stable anchor while Settings is open and restores it after a
+layout change when the sheet closes. The targeted simulator check retained the
+same hadith and normalized position within 0.005 after the row grew from 3,579
+to 4,939 points. These are fixture checks, not physical-device evidence.
+
+Physical-device, spoken accessibility, and native-language checks remain open.
+The advanced layout controls and complete Settings redesign are still outstanding.

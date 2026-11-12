@@ -70,6 +70,7 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var showIndex = false
     @State private var showPageJump = false
     @State private var showSettings = false
+    @State private var settingsLayoutChanged = false
     @State private var showReaderMenu = false
     @State private var showSearch = false
     @State private var showSavedShortcut = false
@@ -602,7 +603,14 @@ environment.readerExperience.pageTransition == .fastFade
             model.refreshAutomaticTranslationPreference()
         }
         .onChange(of: environment.preferences.preferences.layoutProjection) { _, _ in
-            model.reanchorAfterLayoutChange()
+            if showSettings { settingsLayoutChanged = true }
+            else { model.reanchorAfterLayoutChange() }
+        }
+        .onChange(of: showSettings) { wasShowing, isShowing in
+            if wasShowing && !isShowing && settingsLayoutChanged {
+                settingsLayoutChanged = false
+                model.reanchorAfterLayoutChange()
+            }
         }
         // The reader deliberately owns the whole display in both modes.
         // Safe-area insets must never reserve an empty band above or below
@@ -690,7 +698,7 @@ environment.readerExperience.pageTransition == .fastFade
                             preferences: readingPreferences,
                             topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
                             horizontalSafeInset: horizontalSafeInset,
-                            viewportIsResizing: { orientation.isResizing },
+                            viewportIsResizing: { orientation.isResizing || showSettings },
                             palette: palette,
                             onTurn: { turnPage(model, turn: $0) },
                             onTap: { toggleChrome(model) },
@@ -720,7 +728,7 @@ environment.readerExperience.pageTransition == .fastFade
                             preferences: readingPreferences,
                             topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
                             horizontalSafeInset: horizontalSafeInset,
-                            viewportIsResizing: { orientation.isResizing }, palette: palette,
+                            viewportIsResizing: { orientation.isResizing || showSettings }, palette: palette,
                             onTurn: { _ in }, onTap: {}, onShowPaywall: {},
                             isVisualCopy: true,
                             visualSnapshot: page.turn == nil ? curlViewportSnapshot : nil,
@@ -4613,6 +4621,11 @@ struct ContentsNavigationFixture: View {
                 if ProcessInfo.processInfo.environment["PAGING_CONTINUE"] == "1" {
                     environment.preferences.setReadingDirection(.ltr)
                     environment.preferences.setTranslationLocale("en")
+                    if ProcessInfo.processInfo.environment["PAGING_QUICK_SIZE"] == "1" {
+                        environment.preferences.setArabicFontSize(26)
+                        environment.preferences.setTranslationFontSize(16)
+                        _ = environment.preferences.setVisibility(arabic: true, translation: true)
+                    }
                     return
                 }
                 if let fixtureOfflineStore {

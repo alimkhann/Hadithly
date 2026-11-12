@@ -311,8 +311,9 @@ class ReaderRecentPositionTest {
     @Test fun partialHeaderReturnRetainsPosition() = renderedJourney(true)
     @Test fun recreatedActivePageRetainsPosition() = renderedJourney(false, recreate = true)
     @Test fun inactiveLargeBilingualLayoutChangeReanchors() = renderedJourney(false, changeLayout = true)
+    @Test fun quickSizeReanchorsScrolledPage() = renderedJourney(false, quickSize = true)
 
-    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false) {
+    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false, quickSize: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val directory = java.io.File(app.cacheDir, "recent-render-${System.nanoTime()}").apply { mkdirs() }
@@ -323,7 +324,9 @@ class ReaderRecentPositionTest {
         lateinit var model: ReaderViewModel
         compose.runOnUiThread {
             app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
-                arabicVisible = true, translationVisible = true, readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))
+                arabicVisible = true, translationVisible = true, arabicFontSize = if (quickSize) 26f else original.arabicFontSize,
+                translationFontSize = if (quickSize) 16f else original.translationFontSize,
+                readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))
             model = ReaderViewModel(app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION, translationReads = noTranslationReads,
                 library = library,
                 outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "Fixture", hadithCount = 2.0))) },
@@ -356,7 +359,14 @@ class ReaderRecentPositionTest {
             compose.waitUntil(5_000) { library.progressFor("bukhari")?.position != null }
             val beforePosition = library.progressFor("bukhari")!!.position!!
             val beforeOffset = beforePosition.normalizedOffset
-            if (recreate) {
+            if (quickSize) {
+                compose.runOnIdle { if (!model.state.value.chromeVisible) model.toggleChrome() }
+                compose.onNodeWithContentDescription("Open reader menu").performClick()
+                compose.onNodeWithTag("reader.menu.settings").performClick()
+                compose.onNodeWithTag("reader.quickSize.larger").performClick()
+                compose.onNodeWithTag("reader.settings.close").performClick()
+                compose.waitUntil(5_000) { model.state.value.verticalLanding == null }
+            } else if (recreate) {
                 compose.runOnIdle { showReader.value = false }
                 compose.waitForIdle()
                 compose.runOnIdle { showReader.value = true }
@@ -383,9 +393,9 @@ class ReaderRecentPositionTest {
                     if (before.getPixel(x, y) != after.getPixel(x, y)) different++
                 }
             }
-            if (!changeLayout) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
+            if (!changeLayout && !quickSize) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
             compose.runOnIdle { model.saveCurrentProgress() }
-            if (changeLayout) {
+            if (changeLayout || quickSize) {
                 compose.waitUntil(5_000) {
                     val actual = library.progressFor("bukhari")?.position
                     actual != null && actual.anchor.providerHadithId == "1" && actual.updatedAt > beforePosition.updatedAt && actual.rawPageOffset > 20.0 &&
@@ -395,7 +405,10 @@ class ReaderRecentPositionTest {
                 compose.waitUntil(5_000) { kotlin.math.abs(beforeOffset - (library.progressFor("bukhari")?.position?.normalizedOffset ?: 0.0)) < .005 }
             }
         } finally {
-            compose.runOnUiThread { owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
+            compose.runOnUiThread {
+                owner.viewModelStore.clear()
+                app.preferences.adoptServer(original.copy(updatedAt = app.preferences.preferences.value.updatedAt + 1))
+            }
             scope.cancel(); directory.deleteRecursively()
         }
     }
