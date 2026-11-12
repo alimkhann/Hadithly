@@ -2,6 +2,19 @@ import XCTest
 import UIKit
 
 final class VisualPolishUITests: XCTestCase {
+    func testLibraryHeaderKeepsReaderOpening() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativePolishFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": "library-ready", "POLISH_THEME": "light"]
+        app.launch()
+        let collection = app.buttons["library.collection.bukhari"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 10))
+        collection.tap()
+        let close = app.buttons["reader.opening.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
+        XCTAssertTrue(app.buttons["library.layoutToggle"].waitForExistence(timeout: 5))
+    }
     func testTabHeaderArabicLargeText() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -9,6 +22,8 @@ final class VisualPolishUITests: XCTestCase {
         app.launch()
         let toggle = app.buttons["library.layoutToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        let title = app.staticTexts["المكتبة"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
         capture("header-arabic-large-top", app)
         app.swipeUp()
         XCTAssertTrue(toggle.isHittable)
@@ -23,19 +38,34 @@ final class VisualPolishUITests: XCTestCase {
             app.launchArguments = ["-NativePolishFixture"]
             app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "POLISH_SCREEN": screen, "POLISH_THEME": "light"]
             app.launch()
-            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10))
+            if screen == "library-ready" {
+                let title = app.staticTexts["Library"]
+                let toggle = app.buttons["library.layoutToggle"]
+                XCTAssertTrue(title.waitForExistence(timeout: 10))
+                XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+                XCTAssertLessThan(abs(title.frame.midY - toggle.frame.midY), 12)
+            } else {
+                XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10))
+            }
             capture("header-\(screen)-top", app)
+            let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
                 XCTAssertTrue(toggle.isHittable)
+                XCTAssertEqual(toggle.frame.midY, initialToggleY, accuracy: 2)
+                XCTAssertFalse(app.staticTexts["Library"].isHittable)
                 toggle.tap()
                 XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
                 toggle.tap()
             }
             app.swipeDown()
             capture("header-\(screen)-return", app)
+            if screen == "library-ready" {
+                XCTAssertTrue(app.staticTexts["Library"].isHittable)
+                XCTAssertEqual(app.buttons["library.layoutToggle"].frame.midY, initialToggleY, accuracy: 2)
+            }
             if screen == "settings" {
                 app.buttons["settings.row.appearance"].tap()
                 XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))

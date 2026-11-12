@@ -13,6 +13,11 @@ after the large title scrolls away, while retaining native toolbar actions.
 remaining header gaps. Continue the UI work with reader Settings layout and
 typography, then page transitions. Keep offline verification for later.
 
+November 12: Library's standard-size iOS header now places its layout action
+beside the title and keeps it available on scroll. Accessibility text sizes
+retain the native header after a custom layout failed hit testing. See the
+updated [verification](TAB_HEADER_VERIFICATION.md#library-header-alignment).
+
 November 11: the reader Settings sheet now presents the four existing themes
 as selectable previews on iOS and Android. Arabic type and translation remain
 detail screens, and app-wide settings keep their existing appearance page.

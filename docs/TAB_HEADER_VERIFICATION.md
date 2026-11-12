@@ -23,8 +23,25 @@ Before and after screenshots and their manifests are under
 `/Users/alim/Developer/Artifacts/Hadithly/tab-headers-20261106/`. The test
 fixture does not establish physical-device or spoken screen-reader behavior.
 Populated Saved scrolling and Reduce Motion remain unverified. The Library
-action stays in the native toolbar above the large title, rather than on the
+action stayed in the native toolbar above the large title, rather than on the
 same row as the Books reference. Existing Library grid titles truncate heavily
 at accessibility XXXL and need separate layout work. Android source inspection
 found its existing Library and Saved titles and actions; no Android UI was
 changed or newly device-tested.
+
+## Library header alignment
+
+At standard text sizes, the Library layout action now sits beside the large
+title and stays in place as the title scrolls away. At accessibility text
+sizes, Library retains the native large-title and toolbar layout. An initial
+custom header failed the Arabic scroll-and-hit test at that size. The action's
+symbol stays fixed in size within a 44-point touch target.
+
+On the iPhone 18 Pro simulator, the top, scrolled, and return states passed
+with the action in place. The Arabic accessibility-size fallback passed the
+scroll-and-toggle check. Android's existing Library header places the same
+action beside its title; this was a source parity check only. Spoken VoiceOver,
+physical-device behavior, populated Saved scrolling, and Reduce Motion remain
+open. Screenshots are in
+`/Users/alim/Developer/Artifacts/Hadithly/library-header-20261112/`.
+The accessibility-size grid title truncation above remains open.

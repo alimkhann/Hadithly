@@ -8,6 +8,7 @@ struct LibraryView: View {
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Namespace private var readerEntry
     @State private var openTarget: ReaderOpenTarget?
@@ -30,38 +31,50 @@ struct LibraryView: View {
 
     var body: some View {
         ScrollView {
-            Group {
-                switch presentation {
-                case .grid:
-                    LazyVGrid(columns: columns, spacing: 24) {
-                        ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
-                            collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
+            VStack(alignment: .leading, spacing: 0) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text("Library")
+                        .font(.largeTitle.bold())
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.trailing, 60)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
+                Group {
+                    switch presentation {
+                    case .grid:
+                        LazyVGrid(columns: columns, spacing: 24) {
+                            ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+                                collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
+                            }
                         }
-                    }
-                case .list:
-                    LazyVStack(spacing: 12) {
-                        ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
-                            collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
+                    case .list:
+                        LazyVStack(spacing: 12) {
+                            ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+                                collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
+                            }
                         }
                     }
                 }
+                .padding(16)
+                .id(presentation)
+                .transition(.opacity)
             }
-            .padding(16)
-            .id(presentation)
-            .transition(.opacity)
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
         .background(Theme.background)
         .appTabTitle("Library")
+        .toolbar(dynamicTypeSize.isAccessibilitySize ? .visible : .hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    presentation = presentation == .grid ? .list : .grid
-                } label: {
-                    Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
-                }
-                .accessibilityLabel(Text(LocalizedStringKey(presentation == .grid ? "Show Library list" : "Show Library grid")))
-                .accessibilityIdentifier("library.layoutToggle")
+            if dynamicTypeSize.isAccessibilitySize {
+                ToolbarItem(placement: .topBarTrailing) { layoutToggle }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                layoutToggle
+                    .padding(.trailing, 16)
             }
         }
         .task {
@@ -76,6 +89,22 @@ struct LibraryView: View {
             )
         }
         .readerEntryCover(item: $openTarget, in: readerEntry)
+    }
+
+    private var layoutToggle: some View {
+        Button {
+            presentation = presentation == .grid ? .list : .grid
+        } label: {
+            Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
+                .font(.system(size: 18, weight: .medium))
+                .dynamicTypeSize(.large)
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(LocalizedStringKey(presentation == .grid ? "Show Library list" : "Show Library grid")))
+        .accessibilityIdentifier("library.layoutToggle")
     }
 
     private func collectionGridItem(slug: String, name: String, position: Int) -> some View {
