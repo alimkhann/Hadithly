@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,42 @@ import org.junit.Test
 
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun quickSizeUpdatesVisibleLayersTogether() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("quick-size-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        var updates = 0
+        store.onPreferencesChanged = { updates++ }
+        try {
+            compose.setContent {
+                val preferences by store.preferences.collectAsState()
+                HadithlyTheme {
+                    ReaderPreferenceContent(
+                        preferences = preferences, prefix = "reader",
+                        onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                        onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                        onStepVisibleTextSize = store::stepVisibleTextSize,
+                    )
+                }
+            }
+            compose.onNodeWithTag("reader.quickSize.larger").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals(30f, store.preferences.value.arabicFontSize)
+                org.junit.Assert.assertEquals(18f, store.preferences.value.translationFontSize)
+                org.junit.Assert.assertEquals(1, updates)
+                store.setVisibility(arabic = false)
+            }
+            compose.onNodeWithTag("reader.quickSize.smaller").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals(30f, store.preferences.value.arabicFontSize)
+                org.junit.Assert.assertEquals(16f, store.preferences.value.translationFontSize)
+                store.setTranslationFontSize(22f)
+            }
+            compose.onNodeWithTag("reader.quickSize.larger").assertIsNotEnabled()
+        } finally { shared.edit().clear().commit() }
+    }
 
     @Test fun oldServerAdoptionPreservesLocalTranslationFont() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()

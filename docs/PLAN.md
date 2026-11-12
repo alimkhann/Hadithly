@@ -20,6 +20,10 @@ detail screens, and app-wide settings keep their existing appearance page.
 checks and remaining Settings, typography, and accessibility work. This is a
 first layout slice, not the complete Settings redesign.
 
+November 12: reader Settings gained quick size controls for visible text and
+font names rendered in their own faces. The paired fixture checks and remaining
+reader-position and accessibility gates are in the same verification record.
+
 The reader's Arabic and translation detail screens now keep their sample text
 visible while the choices scroll at standard text sizes. At accessibility text
 sizes, the sample scrolls with the controls to leave room for them. The paired

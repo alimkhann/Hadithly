@@ -44,3 +44,24 @@ journey passed on `emulator-5554`. Screenshots are in
 `/Users/alim/Developer/Artifacts/Hadithly/reader-preview-20261111/`. These
 fixture and simulator checks do not replace physical-device or spoken
 VoiceOver and TalkBack verification.
+
+## Quick text size and font choices
+
+The reader Settings root now has smaller and larger text controls. Each press
+updates the visible Arabic and translation layers together, using their existing
+steps and limits. Hidden layers retain their size. The controls use the existing
+preference store and do not add a new setting. Translation font names render in
+their respective faces in the font list.
+
+On Android 16, the Settings fixture verified one preference update for both
+visible layers, retained the hidden layer's size, and disabled the larger button
+at the remaining visible layer's limit. The existing reader Settings selection
+journey passed. The rendered root screenshot is
+`/Users/alim/Developer/Artifacts/Hadithly/reader-quick-size-20261112/android-root.png`.
+On the iPhone 18 Pro simulator, the existing
+reader and app-wide Settings navigation journey passed. The quick-size interaction
+was tested separately.
+
+The physical-device, spoken accessibility, native-language, and reader-position
+checks after changing size remain open. The advanced layout controls and complete
+Settings redesign are still outstanding.

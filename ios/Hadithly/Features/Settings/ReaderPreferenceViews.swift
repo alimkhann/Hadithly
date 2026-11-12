@@ -19,6 +19,13 @@ struct ReaderPreferenceSections: View {
 
     var body: some View {
         if prefix == "reader" {
+            Section("Text size") {
+                HStack(spacing: 12) {
+                    quickSizeButton(larger: false)
+                    quickSizeButton(larger: true)
+                }
+            }
+            .listRowBackground(palette.surface)
             Section("Page turn") {
                 Picker("Page turn", selection: Binding(
                     get: { environment.readerExperience.pageTransition },
@@ -91,6 +98,23 @@ struct ReaderPreferenceSections: View {
         .listRowBackground(palette.surface)
     }
 
+    private func quickSizeButton(larger: Bool) -> some View {
+        let preferences = store.preferences
+        let canChangeArabic = preferences.arabicVisible && (larger ? preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize : preferences.arabicFontSize > ReaderPreferences.minArabicFontSize)
+        let canChangeTranslation = preferences.translationVisible && (larger ? preferences.translationFontSize < 22 : preferences.translationFontSize > 14)
+        return Button {
+            store.stepVisibleTextSize(larger: larger)
+        } label: {
+            Image(systemName: larger ? "textformat.size.larger" : "textformat.size.smaller")
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(!canChangeArabic && !canChangeTranslation)
+        .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
+        .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
+    }
+
     private func link(_ panel: ReaderPreferencePanel, value: String) -> some View {
         Group {
             if prefix == "reader" {
@@ -136,6 +160,7 @@ struct ReaderPreferenceDetail: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
@@ -196,6 +221,7 @@ struct ReaderPreferenceDetail: View {
                 Section("Translation") {
                     ForEach(TranslationFont.allCases, id: \.self) { font in
                         choice(font.displayName, selected: preferences.translationFont == font,
+                               font: Theme.translation(fontChoiceSize, font),
                                identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
                     }
                 }
@@ -262,13 +288,13 @@ struct ReaderPreferenceDetail: View {
         }
     }
 
-    private func choice(_ title: String, flag: String? = nil, selected: Bool, identifier: String, action: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, flag: String? = nil, selected: Bool, font: Font? = nil, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if let flag {
                     Text(flag).accessibilityHidden(true)
                 }
-                Text(LocalizedStringKey(title)).foregroundStyle(palette.textPrimary)
+                Text(LocalizedStringKey(title)).font(font).foregroundStyle(palette.textPrimary)
                 Spacer()
                 if selected {
                     Image(systemName: "checkmark").font(.body.weight(.semibold))

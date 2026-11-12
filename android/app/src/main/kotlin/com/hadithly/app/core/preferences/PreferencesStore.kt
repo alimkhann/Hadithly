@@ -137,6 +137,13 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
     fun setTranslationFont(font: TranslationFont) = update { it.copy(translationFont = font) }
 
+    fun stepVisibleTextSize(larger: Boolean) = update {
+        it.copy(
+            arabicFontSize = if (!it.arabicVisible) it.arabicFontSize else if (larger) ArabicTypeSize.stepUp(it.arabicFontSize) else ArabicTypeSize.stepDown(it.arabicFontSize),
+            translationFontSize = if (it.translationVisible) (it.translationFontSize + if (larger) 2f else -2f).coerceIn(14f, 22f) else it.translationFontSize,
+        )
+    }
+
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
 
     fun setArabicFontSize(size: Float) = update {

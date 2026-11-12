@@ -4,6 +4,26 @@ import UIKit
 final class ReaderSettingsUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    func testQuickSizeChangesVisibleText() {
+        let app = launch(context: "reader")
+        let larger = app.buttons["reader.quickSize.larger"]
+        XCTAssertTrue(larger.waitForExistence(timeout: 5))
+        larger.tap()
+        XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
+        let translationRow = app.buttons["reader.settings.translation"]
+        for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["EN · 18 pt"].exists)
+        let arabic = app.switches["reader.visibility.arabic"]
+        for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
+        arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let smaller = app.buttons["reader.quickSize.smaller"]
+        for _ in 0..<5 where !smaller.isHittable { app.swipeDown() }
+        smaller.tap()
+        XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
+        for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["EN · 16 pt"].exists)
+    }
+
     func testBothEntryPointsKeepSettingsAndNativeNavigation() {
         for context in ["reader", "global"] {
             let app = launch(context: context)

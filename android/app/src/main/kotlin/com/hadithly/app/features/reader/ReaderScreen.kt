@@ -370,6 +370,7 @@ fun ReaderScreen(
                 language = state.language,
                 onLanguage = { viewModel.setLanguage(it) },
                 onArabicFontSize = app.preferences::setArabicFontSize,
+                onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
                 onTranslationFontSize = app.preferences::setTranslationFontSize,
                 onTranslationFont = app.preferences::setTranslationFont,
                 onTheme = { app.preferences.setSeparateReaderTheme(true); app.preferences.setReaderTheme(it) },
@@ -3796,6 +3797,7 @@ internal fun SettingsSheet(
     onDismiss: () -> Unit = {},
     onTranslationFontSize: (Float) -> Unit,
     onTranslationFont: (com.hadithly.app.core.preferences.TranslationFont) -> Unit = {},
+    onStepVisibleTextSize: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -3807,6 +3809,7 @@ internal fun SettingsSheet(
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
         onTranslationFont = onTranslationFont,
+        onStepVisibleTextSize = onStepVisibleTextSize,
         onTheme = onTheme,
         onArabicFont = onArabicFont,
         onVisibility = { arabic, translation ->

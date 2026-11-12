@@ -20,8 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.data.SupportedLanguages
@@ -45,6 +47,7 @@ internal fun ReaderPreferenceContent(
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     onTranslationFont: (TranslationFont) -> Unit = {},
+    onStepVisibleTextSize: (Boolean) -> Unit = {},
     extraContent: @Composable () -> Unit = {},
 ) {
     val colors = LocalHadithlyColors.current
@@ -77,6 +80,18 @@ internal fun ReaderPreferenceContent(
         when (panel) {
             null -> {
                 if (prefix == "reader") {
+                    PreferenceSection("Text size") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            listOf(false, true).forEach { larger ->
+                                val canChange = (preferences.arabicVisible && if (larger) preferences.arabicFontSize < ReaderPreferences.MAX_ARABIC_FONT_SIZE else preferences.arabicFontSize > ReaderPreferences.MIN_ARABIC_FONT_SIZE) ||
+                                    (preferences.translationVisible && if (larger) preferences.translationFontSize < 22f else preferences.translationFontSize > 14f)
+                                val label = nativeText(if (larger) "Larger type" else "Smaller type")
+                                TextButton(onClick = { onStepVisibleTextSize(larger) }, enabled = canChange, modifier = Modifier.weight(1f).testTag("reader.quickSize.${if (larger) "larger" else "smaller"}")) {
+                                    Text("A", fontSize = if (larger) 24.sp else 18.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
+                                }
+                            }
+                        }
+                    }
                     PreferenceSection("Page turn") {
                         ReaderPageTransition.entries.forEach { mode ->
                             PreferenceChoice(mode.title, pageTransition == mode, "reader.pageTransition.${mode.wire}") {
@@ -126,7 +141,7 @@ internal fun ReaderPreferenceContent(
                 }
                 PreferenceSection("Translation") {
                     TranslationFont.entries.forEach { font ->
-                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}") { onTranslationFont(font) }
+                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font)) { onTranslationFont(font) }
                     }
                 }
                 PreferenceSection("Language") {
@@ -227,9 +242,9 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 }
 
 @Composable
-private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, onClick: () -> Unit) {
+private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
+    ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
 }
 
 @Composable
