@@ -34,6 +34,10 @@ accessibility gates are in the same verification record.
 Page-turn selection now sits beside the quick size controls in a compact menu
 on both platforms; its native fixture checks are in that record as well.
 
+November 20: the reader sheet gained a compact Books-inspired root and a
+customization panel that retains Hadithly's existing controls. Brightness and
+advanced typography remain open. See the same verification record.
+
 The reader's Arabic and translation detail screens now keep their sample text
 visible while the choices scroll at standard text sizes. At accessibility text
 sizes, the sample scrolls with the controls to leave room for them. The paired

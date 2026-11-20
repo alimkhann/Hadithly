@@ -220,6 +220,7 @@ class ReaderPreferenceContentTest {
         }
         compose.onNodeWithTag("$prefix.settings.title").assertIsDisplayed()
         if (prefix == "reader") {
+            if (fontScale == 1f) capture("reader-quick-settings")
             val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
             val original = experience.pageTransition.value
             try {
@@ -230,6 +231,7 @@ class ReaderPreferenceContentTest {
                 compose.onNodeWithTag("reader.pageTransition.fast-fade").assertIsSelected()
                 compose.onNodeWithTag("reader.pageTransition.slide").performClick()
             } finally { compose.runOnUiThread { experience.setPageTransition(original) } }
+            compose.onNodeWithTag("reader.settings.customization").performScrollTo().performClick()
         }
         compose.onNodeWithTag("$prefix.visibility.arabic")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
@@ -264,6 +266,7 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("$prefix.settings.back").performClick()
         compose.onNodeWithText("RU · 18 pt").assertIsDisplayed()
         if (prefix == "reader") {
+            compose.onNodeWithTag("reader.settings.back").performClick()
             compose.onNodeWithTag("reader.quickTheme.paper").performScrollTo().performClick().assertIsSelected()
         } else {
             compose.onNodeWithTag("$prefix.settings.appearance").performClick()

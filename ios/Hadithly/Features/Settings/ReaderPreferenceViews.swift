@@ -4,26 +4,27 @@ enum ReaderPreferencePanel: String, Hashable {
     case arabic = "Arabic type"
     case translation = "Translation"
     case appearance = "Appearance"
+    case customization = "Reader settings"
 }
 
-struct ReaderPreferenceSections: View {
-    let prefix: String
-    var onLanguage: (String) -> Void = { _ in }
+struct ReaderQuickSettings: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
-    @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var store: PreferencesStore { environment.preferences }
 
     var body: some View {
-        if prefix == "reader" {
-            Section("Text size") {
-                HStack(spacing: 12) {
-                    quickSizeButton(larger: false)
-                    quickSizeButton(larger: true)
-                    Divider().frame(height: 24)
+        ScrollView {
+            VStack(spacing: 16) {
+                HStack(spacing: 10) {
+                    HStack(spacing: 0) {
+                        sizeButton(larger: false)
+                        Divider().frame(height: 28)
+                        sizeButton(larger: true)
+                    }
+                    .background(palette.surface, in: Capsule())
                     Menu {
                         Picker("Page turn", selection: Binding(
                             get: { environment.readerExperience.pageTransition },
@@ -35,17 +36,14 @@ struct ReaderPreferenceSections: View {
                         }
                     } label: {
                         Image(systemName: "book.pages")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .contentShape(Rectangle())
+                            .frame(width: 64, height: 48)
+                            .background(palette.surface, in: Capsule())
                     }
                     .accessibilityLabel(Text("Page turn"))
                     .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
                     .accessibilityIdentifier("reader.pageTransition")
                 }
-            }
-            .listRowBackground(palette.surface)
-            Section("Reader appearance") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
                     ForEach(ReaderTheme.allCases, id: \.self) { theme in
                         let sample = ReaderPalette.resolved(theme, systemDark: colorScheme == .dark)
                         let selected = store.preferences.theme == theme
@@ -53,15 +51,16 @@ struct ReaderPreferenceSections: View {
                             store.setSeparateReaderTheme(true)
                             store.setReaderTheme(theme)
                         } label: {
-                            VStack(spacing: 6) {
+                            VStack(spacing: 3) {
                                 Text("Aa").font(.title2.weight(.medium))
                                 Text(LocalizedStringKey(theme.rawValue.capitalized)).font(.caption)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             }
                             .foregroundStyle(sample.textPrimary)
-                            .frame(maxWidth: .infinity, minHeight: 72)
-                            .background(sample.background, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? palette.interactive : palette.divider, lineWidth: selected ? 2 : 1))
+                            .frame(maxWidth: .infinity, minHeight: 70)
+                            .padding(.vertical, 4)
+                            .background(sample.background, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(LocalizedStringKey(theme.rawValue.capitalized)))
@@ -69,11 +68,78 @@ struct ReaderPreferenceSections: View {
                         .accessibilityIdentifier("reader.quickTheme.\(theme.rawValue)")
                     }
                 }
-                .padding(.vertical, 4)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                NavigationLink(value: ReaderPreferencePanel.customization) {
+                    Label("Reader settings", systemImage: "slider.horizontal.3")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(palette.surface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("reader.settings.customization")
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(palette.background)
+        .foregroundStyle(palette.textPrimary)
+    }
+
+    private func sizeButton(larger: Bool) -> some View {
+        let preferences = store.preferences
+        let canChangeArabic = preferences.arabicVisible && (larger ? preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize : preferences.arabicFontSize > ReaderPreferences.minArabicFontSize)
+        let canChangeTranslation = preferences.translationVisible && (larger ? preferences.translationFontSize < 22 : preferences.translationFontSize > 14)
+        return Button { store.stepVisibleTextSize(larger: larger) } label: {
+            Image(systemName: larger ? "textformat.size.larger" : "textformat.size.smaller")
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canChangeArabic && !canChangeTranslation)
+        .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
+        .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
+    }
+}
+
+struct ReaderCustomizationPreview: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        let preferences = environment.preferences.preferences
+        VStack(alignment: .leading, spacing: 8) {
+            if preferences.arabicVisible {
+                Text(verbatim: PreparedTranslationExample.arabic)
+                    .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .lineLimit(2)
+            }
+            if preferences.translationVisible {
+                Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
+                    .font(Theme.translation(preferences.translationFontSize, preferences.translationFont))
+                    .lineLimit(3)
+                    .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
             }
         }
+        .foregroundStyle(palette.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(palette.background)
+        .accessibilityIdentifier("reader.customization.preview")
+    }
+}
+
+struct ReaderPreferenceSections: View {
+    let prefix: String
+    var onLanguage: (String) -> Void = { _ in }
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+
+    private var store: PreferencesStore { environment.preferences }
+
+    var body: some View {
         Section("Reader settings") {
             link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
             link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
@@ -101,23 +167,6 @@ struct ReaderPreferenceSections: View {
             Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
         }
         .listRowBackground(palette.surface)
-    }
-
-    private func quickSizeButton(larger: Bool) -> some View {
-        let preferences = store.preferences
-        let canChangeArabic = preferences.arabicVisible && (larger ? preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize : preferences.arabicFontSize > ReaderPreferences.minArabicFontSize)
-        let canChangeTranslation = preferences.translationVisible && (larger ? preferences.translationFontSize < 22 : preferences.translationFontSize > 14)
-        return Button {
-            store.stepVisibleTextSize(larger: larger)
-        } label: {
-            Image(systemName: larger ? "textformat.size.larger" : "textformat.size.smaller")
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .disabled(!canChangeArabic && !canChangeTranslation)
-        .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
-        .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
     }
 
     private func link(_ panel: ReaderPreferencePanel, value: String) -> some View {
@@ -245,6 +294,8 @@ struct ReaderPreferenceDetail: View {
                     Text("AI translations are labeled and may contain errors. Source details appear when available.")
                 }
                 .listRowBackground(palette.surface)
+            case .customization:
+                EmptyView()
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -282,6 +333,8 @@ struct ReaderPreferenceDetail: View {
                 .padding(.vertical, pinsPreview ? 0 : 8)
                 .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
         case .appearance:
+            EmptyView()
+        case .customization:
             EmptyView()
         }
     }

@@ -86,3 +86,21 @@ passed. Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/page-turn-menu-20261112/`.
 Spoken VoiceOver and TalkBack, physical devices, and native-language review
 remain open.
+
+## Reader Settings hierarchy
+
+The reader sheet now groups quick type-size buttons and the page-turn menu in
+pills, shows the four existing themes as a 2×2 preview grid, and opens a
+full-width Reader settings entry into a customization panel. The panel keeps a
+live bilingual sample and the existing Arabic type, translation, visibility,
+and automatic-translation controls. App-wide Reading & Type is unchanged.
+This adapts the recorded Books hierarchy to Hadithly's existing settings.
+Brightness and the remaining advanced typography controls are not yet present.
+
+The Android 16 reader Settings, large-text, and sheet-position fixtures passed.
+On the iPhone 18 Pro simulator, the reader sheet detent, settings navigation,
+and Arabic accessibility-size page-turn menu journeys passed. The first new
+preview assertion used the wrong accessibility element type; the corrected
+visible-text assertion passed on rerun. Root captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/settings-redesign-20261120/`.
+Physical-device, spoken accessibility, and native-language checks remain open.

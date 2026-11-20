@@ -541,14 +541,38 @@ struct ReaderSettingsSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            SettingsList("Settings") {
-                ReaderPreferenceSections(prefix: "reader", onLanguage: onLanguage)
-            }
+            ReaderQuickSettings()
+            .appNavigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ReaderPreferencePanel.self) { panel in
-                ReaderPreferenceDetail(panel: panel, prefix: "reader", onLanguage: onLanguage)
+                if panel == .customization {
+                    SettingsList("Reader settings") {
+                        if dynamicTypeSize.isAccessibilitySize {
+                            ReaderCustomizationPreview().listRowInsets(EdgeInsets())
+                        }
+                        ReaderPreferenceSections(prefix: "reader", onLanguage: onLanguage)
+                    }
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if !dynamicTypeSize.isAccessibilitySize { ReaderCustomizationPreview() }
+                    }
                     .toolbar { closeControl }
+                } else {
+                    ReaderPreferenceDetail(panel: panel, prefix: "reader", onLanguage: onLanguage)
+                        .toolbar { closeControl }
+                }
             }
-            .toolbar { closeControl }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 40, height: 40)
+                            .background(palette.surface, in: Circle())
+                    }
+                    .accessibilityLabel("Done")
+                    .accessibilityIdentifier("reader.settings.close")
+                }
+            }
         }
         .tint(palette.interactive)
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large])

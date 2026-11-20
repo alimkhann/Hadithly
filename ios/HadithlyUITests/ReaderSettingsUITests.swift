@@ -9,6 +9,7 @@ final class ReaderSettingsUITests: XCTestCase {
         let larger = app.buttons["reader.quickSize.larger"]
         XCTAssertTrue(larger.waitForExistence(timeout: 5))
         larger.tap()
+        openCustomization(app)
         XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
         let translationRow = app.buttons["reader.settings.translation"]
         for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
@@ -16,9 +17,11 @@ final class ReaderSettingsUITests: XCTestCase {
         let arabic = app.switches["reader.visibility.arabic"]
         for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
         arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        app.navigationBars["Reader settings"].buttons.element(boundBy: 0).tap()
         let smaller = app.buttons["reader.quickSize.smaller"]
         for _ in 0..<5 where !smaller.isHittable { app.swipeDown() }
         smaller.tap()
+        openCustomization(app)
         XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
         for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["EN · 16 pt"].exists)
@@ -30,6 +33,11 @@ final class ReaderSettingsUITests: XCTestCase {
             let prefix = context == "reader" ? "reader" : "settings"
             if context == "global" {
                 app.buttons["settings.row.readingAndType"].tap()
+            } else {
+                screenshot("reader-quick-settings")
+                openCustomization(app)
+                XCTAssertTrue(app.staticTexts["Read the original text and understand its meaning in your language."].waitForExistence(timeout: 5))
+                screenshot("reader-customization")
             }
             let arabic = app.switches["\(prefix).visibility.arabic"]
             for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
@@ -76,6 +84,7 @@ final class ReaderSettingsUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["RU · 18 pt"].exists)
 
             if context == "reader" {
+                app.navigationBars["Reader settings"].buttons.element(boundBy: 0).tap()
                 app.buttons["reader.quickTheme.paper"].tap()
                 XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
             } else {
@@ -164,6 +173,7 @@ final class ReaderSettingsUITests: XCTestCase {
 
     func testReaderTypePreviewAtAccessibilitySize() {
         let app = launch(context: "reader", largeText: true)
+        openCustomization(app)
         let translation = app.buttons["reader.settings.translation"]
         for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
         translation.tap()
@@ -180,10 +190,13 @@ final class ReaderSettingsUITests: XCTestCase {
 
     func testThemeCycleDoesNotRetainPaperDividers() {
         let app = launch(context: "reader", theme: "paper")
+        openCustomization(app)
         app.buttons["reader.settings.arabic"].tap()
         for theme in ["light", "dark"] {
             app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+            app.navigationBars["Reader settings"].buttons.element(boundBy: 0).tap()
             app.buttons["reader.quickTheme.\(theme)"].tap()
+            openCustomization(app)
             app.buttons["reader.settings.arabic"].tap()
             let row = app.buttons["reader.font.system"]
             XCTAssertTrue(row.exists)
@@ -249,7 +262,7 @@ final class ReaderSettingsUITests: XCTestCase {
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_SETTINGS_CONTEXT": context, "READER_SETTINGS_THEME": theme, "READER_SETTINGS_LOCALE": locale]
         app.launch()
-        let probe = context == "global" ? "settings.row.readingAndType" : "reader.settings.arabic"
+        let probe = context == "global" ? "settings.row.readingAndType" : "reader.settings.customization"
         if context == "global" {
             for _ in 0..<5 where !app.buttons[probe].exists { app.swipeUp() }
         }
@@ -257,6 +270,13 @@ final class ReaderSettingsUITests: XCTestCase {
             XCTAssertTrue(app.buttons[probe].waitForExistence(timeout: 10))
         }
         return app
+    }
+
+    private func openCustomization(_ app: XCUIApplication) {
+        let button = app.buttons["reader.settings.customization"]
+        for _ in 0..<5 where !button.isHittable { app.swipeUp() }
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
     }
 
     private func screenshot(_ name: String) {
