@@ -32,7 +32,11 @@ struct RootView: View {
 
     @ViewBuilder
     var body: some View {
-        if AutomationContext.allows("-A5ReaderTypeFixture") {
+        if AutomationContext.allows("-NativeCurlProbe") {
+#if DEBUG
+            NativeCurlProbe()
+#endif
+        } else if AutomationContext.allows("-A5ReaderTypeFixture") {
 #if DEBUG
             ReaderTypeSizingFixture()
 #endif

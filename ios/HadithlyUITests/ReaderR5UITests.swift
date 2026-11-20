@@ -5,6 +5,67 @@ import XCTest
 /// proves it against development Convex with the pre-R5 outline shape
 /// (volumes exactly as before, jump navigating through the canonical path).
 final class ReaderR5UITests: XCTestCase {
+    func testNativeCurlProbeEdgeTurn() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeCurlProbe"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let current = app.staticTexts["nativeCurl.page"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+    }
+
+    func testNativeCurlProbeDiagonalScrollDoesNotTurnPage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeCurlProbe"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let current = app.staticTexts["nativeCurl.page"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 2)
+        let passage = app.staticTexts["nativeCurl.0.4"]
+        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        let before = passage.frame.minY
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84)).press(
+            forDuration: 0.1,
+            thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.80)),
+            withVelocity: .slow, thenHoldForDuration: 0
+        )
+        XCTAssertEqual(current.label, "0")
+        XCTAssertLessThan(passage.frame.minY, before - 5)
+    }
+
+    func testNativeCurlProbePreservesScrolledPage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeCurlProbe"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let current = app.staticTexts["nativeCurl.page"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        app.swipeUp()
+        Thread.sleep(forTimeInterval: 2)
+        let passage = app.staticTexts["nativeCurl.0.4"]
+        XCTAssertTrue(passage.waitForExistence(timeout: 5))
+        XCTAssertTrue(passage.isHittable)
+        let before = passage.frame.minY
+        let lowerRight = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
+        lowerRight.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.84)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertEqual(current.label, "0")
+        XCTAssertEqual(passage.frame.minY, before, accuracy: 3)
+        lowerRight.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.6)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        let lowerLeft = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
+        lowerLeft.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.6)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(passage.frame.minY, before, accuracy: 3)
+    }
     private let timeout: TimeInterval = 10
 
     override func setUpWithError() throws {
@@ -204,7 +265,7 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false) -> XCUIApplication {
+    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", fastFade ? "fast-fade" : "slide"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
@@ -212,12 +273,58 @@ final class ReaderR5UITests: XCTestCase {
                                  "A5_LOCALE": rtl ? "ar" : "en", "A5_LARGE_TEXT": large ? "1" : "0",
                                  "PAGING_EDGES_REDUCE_MOTION": reduceMotion ? "1" : "0",
                                  "PAGING_EDGES_INTERRUPT": interrupt ? "1" : "0",
-                                 "PAGING_JUMP": jump ? "1" : "0",
+                                 "PAGING_NATIVE_CURL": nativeCurl ? "1" : "0", "PAGING_NATIVE_CURL_MISSING": missingNativeNeighbor ? "1" : "0", "PAGING_JUMP": jump ? "1" : "0",
                                  "PAGING_JUMP_DARK": jump ? "1" : "0", "PAGING_CURL": curl ? "1" : "0"]
         app.launch()
         XCTAssertTrue(app.staticTexts["paging.location"].waitForExistence(timeout: 10))
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 10) == .completed)
         return app
+    }
+
+    func testNativeCurlRealReaderAcrossVolumes() {
+        let app = edgeFixture(nativeCurl: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        let corner = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
+        corner.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        edgeLocation(app, "3:0")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        edgeLocation(app, "2:1")
+    }
+
+    func testNativeCurlRealReaderCancellationAndReturn() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, nativeCurl: true)
+            edgeLocation(app, "2:1")
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 1)
+            let text = app.staticTexts["reader.arabic"].firstMatch
+            let before = text.frame.minY
+            let fromX: CGFloat = rtl ? 0.08 : 0.92
+            let sign: CGFloat = rtl ? 1 : -1
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: fromX, dy: 0.75))
+            start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: fromX + sign * 0.08, dy: 0.75)), withVelocity: .slow, thenHoldForDuration: 0)
+            edgeLocation(app, "2:1")
+            edgeDrag(app, forward: true, rtl: rtl, slow: true)
+            edgeLocation(app, "3:0")
+            edgeDrag(app, forward: false, rtl: rtl, slow: true)
+            edgeLocation(app, "2:1")
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertEqual(text.frame.minY, before, accuracy: 3)
+            app.terminate()
+        }
+    }
+
+    func testNativeCurlRequestsUnpreparedNeighborAfterRelease() {
+        let app = edgeFixture(nativeCurl: true, missingNativeNeighbor: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        XCTAssertEqual(app.staticTexts["paging.nativeNext"].label, "missing")
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.7))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.7)), withVelocity: .slow, thenHoldForDuration: 0)
+        edgeLocation(app, "2:1")
+        edgeDrag(app, forward: true, slow: true)
+        edgeLocation(app, "3:0")
     }
 
     private func edgeLocation(_ app: XCUIApplication, _ expected: String, file: StaticString = #filePath, line: UInt = #line) {

@@ -31,3 +31,23 @@ Before exposing Curl, improve the fold and reflected text, capture the final
 build through slow drags in both directions, and measure matched motion and
 memory on physical devices. Verify signed-in generation and spoken screen
 readers. Keep Reduce Motion and the existing landing rules intact.
+
+## Native iOS experiment
+
+November 20: a debug-only `UIPageViewController` experiment now hosts the
+reader's prepared pages and follows an edge or corner drag. Completed turns
+commit through the reader model; canceled turns leave the current page in
+place. The fixture notifies the reader after directly warming its page store.
+An initial native recording showed both pages' text overlapping because the
+hosted pages were transparent. Giving each page its reader background removed
+that overlap in the sampled recording at
+`/Users/alim/Developer/Artifacts/Hadithly/native-curl-20261120/ios-cross-volume.mp4`.
+
+The retained iPhone 18 Pro simulator passed cross-volume turns, horizontal
+cancellation and return to a scrolled page in LTR and RTL. A separate test
+passed cancellation and a committed swipe to an unprepared neighbor, which
+uses the existing reader loading path. The recording predates that fallback.
+The native fold's pale backside is still visually different from the dark
+Books capture. Signed-in generation, edge taps, interruption during loading,
+spoken VoiceOver, and physical-device smoothness and memory are not verified.
+The mode remains unavailable in Settings.

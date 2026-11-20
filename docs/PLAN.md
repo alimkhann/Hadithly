@@ -64,6 +64,9 @@ generation checks remain open. Curl remains open.
 November 12: a debug-only Curl prototype exercises both readers without adding
 a Settings option. Its current fold and performance do not meet the shipping
 bar. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
+The later native iOS curl experiment follows a corner and passes focused
+reader fixtures, but remains hidden while its visuals and device gates remain
+open. Android's mesh experiment is still under investigation.
 
 ## Offline saved-position checkpoint, November 6
 

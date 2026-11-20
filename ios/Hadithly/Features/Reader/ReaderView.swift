@@ -20,6 +20,7 @@ struct ReaderView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.locale) private var uiLocale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
 
     let collectionSlug: String
     let collectionName: String
@@ -48,6 +49,14 @@ environment.readerExperience.pageTransition == .fastFade
 #endif
     }
 
+    private var nativeCurlProbeEnabled: Bool {
+#if DEBUG
+        ProcessInfo.processInfo.environment["PAGING_NATIVE_CURL"] == "1" && !reduceMotion
+#else
+        false
+#endif
+    }
+
 #if DEBUG
     private var fixturePreferences: ReaderPreferences?
 
@@ -71,6 +80,7 @@ environment.readerExperience.pageTransition == .fastFade
     @State private var showPageJump = false
     @State private var showSettings = false
     @State private var settingsLayoutChanged = false
+    @State private var nativeCurlGestureRevision: Int?
     @State private var showReaderMenu = false
     @State private var showSearch = false
     @State private var showSavedShortcut = false
@@ -420,7 +430,15 @@ environment.readerExperience.pageTransition == .fastFade
             ZStack {
                 palette.background.ignoresSafeArea()
 
+#if DEBUG
+                if nativeCurlProbeEnabled, let current = model.renderedCurrentPage() {
+                    nativeCurlPage(model, current: current)
+                } else {
+                    pageStrip(model, viewportWidth: viewport.size.width)
+                }
+#else
                 pageStrip(model, viewportWidth: viewport.size.width)
+#endif
 
                 ZStack {
                     if model.chromeVisible {
@@ -548,21 +566,42 @@ environment.readerExperience.pageTransition == .fastFade
             if cornerOrientation == shown { cornerOrientation = nil }
         }
         .overlay {
-            WindowSwipeRecognizer(
-                pageDirection: pagingPolicy.pageDirection,
-                isEnabled: { !readerModalPresented },
-                onTurn: { _ in },
-                onProgress: { dragProgress(model, offset: $0) },
-                onRelease: { turn in
+            if nativeCurlProbeEnabled {
+                WindowSwipeRecognizer(
+                    pageDirection: pagingPolicy.pageDirection,
+                    isEnabled: { !readerModalPresented },
+                    onTurn: { turn in
+                        guard nativeCurlGestureRevision == model.navigationRevision,
+                              model.renderedNeighbor(turn) == nil else { return }
+                        turnPage(model, turn: turn)
+                    },
+                    onProgress: { offset in
+                        if offset != 0 && nativeCurlGestureRevision == nil {
+                            nativeCurlGestureRevision = model.navigationRevision
+                        }
+                    },
+                    onRelease: { _ in nativeCurlGestureRevision = nil },
+                    onTouchActivity: { active in idleTouchActivity.record(active) }
+                )
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            } else {
+                WindowSwipeRecognizer(
+                    pageDirection: pagingPolicy.pageDirection,
+                    isEnabled: { !readerModalPresented },
+                    onTurn: { _ in },
+                    onProgress: { dragProgress(model, offset: $0) },
+                    onRelease: { turn in
 #if DEBUG
-                    model.navigationTraceForUITest?(turn == nil ? "drag-cancel" : "drag-turn")
+                        model.navigationTraceForUITest?(turn == nil ? "drag-cancel" : "drag-turn")
 #endif
-                    dragReleased(model, turn: turn)
-                },
-                onTouchActivity: { active in idleTouchActivity.record(active) }
-            )
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
+                        dragReleased(model, turn: turn)
+                    },
+                    onTouchActivity: { active in idleTouchActivity.record(active) }
+                )
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            }
         }
         .accessibilityAction(named: "Previous page") {
             turnPage(model, turn: .previous)
@@ -670,6 +709,49 @@ environment.readerExperience.pageTransition == .fastFade
             && model.navigationRevision == frozenOriginRevision
             && model.isCommitted(frozenOrigin)
     }
+
+#if DEBUG
+    private func nativeCurlPage(_ model: ReaderModel, current: ReaderModel.RenderedPageContext) -> some View {
+        NativeReaderCurl(
+            current: current, previous: model.renderedNeighbor(.previous), next: model.renderedNeighbor(.next),
+            direction: pagingPolicy.pageDirection, navigationRevision: model.navigationRevision,
+            enabled: !readerModalPresented,
+            content: { context in
+                AnyView(
+                    ReaderPageView(
+                        model: model, context: context,
+                        arabicFontSize: readingPreferences.arabicFontSize,
+                        preferences: readingPreferences,
+                        topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
+                        horizontalSafeInset: horizontalSafeInset,
+                        viewportIsResizing: { orientation.isResizing || showSettings },
+                        palette: palette,
+                        onTurn: { turnPage(model, turn: $0) },
+                        onTap: { toggleChrome(model) },
+                        onShowPaywall: { showQuotaPaywall = true },
+                        onScrollFraction: model.isCommitted(context) ? { scrollProgress.fraction = $0 } : nil
+                    )
+                    .background(palette.background.ignoresSafeArea())
+                    .environment(environment)
+                    .environment(clerk)
+                    .environment(\.locale, uiLocale)
+                    .environment(\.layoutDirection, layoutDirection)
+                    .environment(\.dynamicTypeSize, dynamicTypeSize)
+                    .environment(\.readerTheme, readerTheme)
+                    .environment(\.readerPalette, palette)
+                    .environment(\.presentSavedUndo) { notice in
+                        withAnimation(chromeAnimation) { readerUndoNotice = notice }
+                    }
+                )
+            },
+            commit: { destination, revision, originID in
+                guard model.navigationRevision == revision, model.renderedCurrentPage()?.id == originID else { return false }
+                return model.commitRenderedPage(destination)
+            }
+        )
+        .ignoresSafeArea(edges: [.top, .bottom])
+    }
+#endif
 
     private func pageStrip(_ model: ReaderModel, viewportWidth: CGFloat) -> some View {
         let targets = stripTargets(model)
@@ -4598,6 +4680,10 @@ struct ContentsNavigationFixture: View {
                             .accessibilityIdentifier("paging.persisted")
                     }
                     Text(String(model.pageIndex)).accessibilityIdentifier("paging.page")
+                    if ProcessInfo.processInfo.environment["PAGING_NATIVE_CURL_MISSING"] == "1" {
+                        Text(model.renderedNeighbor(.next) == nil ? "missing" : "ready")
+                            .accessibilityIdentifier("paging.nativeNext")
+                    }
                     Text((edgeStore == nil || edgeReady) && (fixtureOfflineStore == nil || offlineReady) && model.verticalLanding == nil ? "ready" : "landing").accessibilityIdentifier("paging.ready")
                     if edgeStore != nil || fixtureOfflineStore != nil {
                         Text("\(model.selectedVolumeId ?? "-"):\(model.pageIndex)").accessibilityIdentifier("paging.location")
@@ -4660,9 +4746,11 @@ struct ContentsNavigationFixture: View {
                     environment.preferences.setTranslationLocale("en")
                     for volume in ["1", "2", "3"] {
                         for index in 0...1 {
+                            if volume == "3" && ProcessInfo.processInfo.environment["PAGING_NATIVE_CURL_MISSING"] == "1" { continue }
                             _ = try? await edgeStore.load(.init(collection: "bukhari", volume: volume, index: index))
                         }
                     }
+                    model.notifyPreparedPagesForUITest()
                     if ProcessInfo.processInfo.environment["PAGING_JUMP"] == "1" { model.chromeVisible = true }
                     edgeReady = true
                     return

@@ -1131,6 +1131,8 @@ final class ReaderModel {
 
     func seedPagesForUITest(_ pages: [ReaderPageResult]) { self.pages = pages }
 
+    func notifyPreparedPagesForUITest() { preparedPageRevision += 1 }
+
     func startContinueForUITest() async {
         let target = ReaderTargetResolver.resolve(.init(source: targetSource, collectionSlug: collectionSlug,
             hadithNumber: openHadithNumber, position: openPosition))
