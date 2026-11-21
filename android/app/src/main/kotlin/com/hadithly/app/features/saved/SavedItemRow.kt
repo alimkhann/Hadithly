@@ -129,14 +129,14 @@ fun SharedSavedItemRow(
         item.noteContent?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = colors.textSecondary, maxLines = if (expanded) Int.MAX_VALUE else 2) }
         if (expanded) {
             if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {
-                ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont)
+                ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing)
             }
             val translationText = translationResult?.getOrNull()?.translation
                 ?: preview.englishText?.takeIf { language == "en" && it.isNotBlank() }
             if (preferences.translationVisible && translationText != null) {
                 val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont)
+                    TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing)
                 }
             }
             if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {

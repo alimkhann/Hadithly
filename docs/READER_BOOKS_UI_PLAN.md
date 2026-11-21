@@ -11,7 +11,7 @@ introduce nonfunctional controls or Apple font assets.
 - The reader sheet has size controls, a page-turn menu, four theme tiles, and
   Arabic type, Translation, visibility and automatic translation directly
   below the tiles on both platforms. Each type page has a draft Customize
-  editor for font and size; bold, spacing and additional layout controls remain.
+  editor for font, size, bold and line spacing; additional layout controls remain.
 - System, Light, Paper and Dark are currently values of `ReaderTheme`, which
   combines color style and light/dark behavior. Arabic and translation fonts
   are separate preferences. The existing System, Literata and Noto Sans
@@ -71,8 +71,11 @@ introduce nonfunctional controls or Apple font assets.
    Implement Match Surroundings only after confirming a supported, private
    platform signal and its behavior on both operating systems. Do not label
    Match Device as Match Surroundings or silently request camera access.
-   Define behavior for unavailable sensors, permission denial and lifecycle
-   changes. Test every appearance/preset combination, theme cards, contrast,
+   Android exposes illuminance through [`TYPE_LIGHT`](https://developer.android.com/develop/sensors-and-location/sensors/sensors_environment);
+   availability varies. Apple documents [`UIScreen.brightness`](https://developer.apple.com/documentation/uikit/uiscreen/brightness) as screen
+   brightness, not ambient illuminance. A supported private iOS surroundings
+   signal is still unconfirmed. Define behavior for unavailable sensors,
+   permission denial and lifecycle changes. Test every appearance/preset combination, theme cards, contrast,
    live switching, RTL, Saved previews and restoration after relaunch. Use
    local compatibility first; separately approve and verify any backend schema,
    account sync or deployment change.
@@ -114,6 +117,6 @@ VoiceOver/TalkBack, native-language or live-service acceptance. Keep the
 unrelated localization worktree changes intact. Commit completed units without
 pushing, and preserve unfinished work and the next exact task.
 
-Next unit: add real bold, spacing and layout options to the type editors, with
-compatible persistence and reader-position restoration. Continue adaptive themes,
-size feedback and Curl; the unfinished Curl experiments remain unexposed.
+Next unit: complete the remaining text layout options and localize the new
+controls. Continue adaptive themes, size feedback and Curl; the unfinished Curl
+experiments remain unexposed.

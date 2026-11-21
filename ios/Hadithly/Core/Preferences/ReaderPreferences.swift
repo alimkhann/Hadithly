@@ -131,6 +131,25 @@ enum TranslationFont: String, CaseIterable, Codable {
     }
 }
 
+struct ReaderLocalTypography: Codable, Equatable {
+    var arabicBold = false
+    var arabicSpacing = 0
+    var translationBold = false
+    var translationSpacing = 0
+
+    static func normalizedSpacing(_ value: Int) -> Int {
+        let bounded = min(40, max(-20, value))
+        return Int((Double(bounded) / 10).rounded()) * 10
+    }
+
+    var normalized: Self {
+        var result = self
+        result.arabicSpacing = Self.normalizedSpacing(arabicSpacing)
+        result.translationSpacing = Self.normalizedSpacing(translationSpacing)
+        return result
+    }
+}
+
 struct ReaderPreferences: Codable, Equatable {
     static let schemaVersion = 2
     static let minArabicFontSize: Double = 18
@@ -147,6 +166,7 @@ struct ReaderPreferences: Codable, Equatable {
     var arabicFontSize: Double = 26
     var translationFontSize: Double = 16
     var translationFont: TranslationFont = .system
+    var localTypography = ReaderLocalTypography()
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
     var updatedAt: Double = 0

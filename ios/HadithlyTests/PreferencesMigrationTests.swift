@@ -32,6 +32,38 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertEqual(reloaded.arabicFontSize, 30)
     }
 
+    @MainActor
+    func testLocalTypographySurvivesServerAdoptionAndOlderPayload() throws {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        var emissions = 0
+        store.onPreferencesChanged = { _ in emissions += 1 }
+        let originalTimestamp = store.preferences.updatedAt
+        store.setArabicType(font: .system, size: 26, bold: true, spacing: 35)
+        store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30)
+        XCTAssertEqual(emissions, 0)
+        XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
+        XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
+        XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
+
+        var server = ReaderPreferences()
+        server.translationLocale = "ru"
+        server.updatedAt = Date().timeIntervalSince1970 * 1000 + 60_000
+        store.adoptServer(server)
+        XCTAssertEqual(store.preferences.translationLocale, "ru")
+        XCTAssertTrue(store.preferences.localTypography.arabicBold)
+        XCTAssertTrue(store.preferences.localTypography.translationBold)
+        XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
+        XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
+        XCTAssertEqual(emissions, 0)
+
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(store.preferences)) as? [String: Any])
+        XCTAssertNil(wire["localTypography"])
+        defaults.set(String(data: try JSONEncoder().encode(server), encoding: .utf8), forKey: PreferencesStore.storeKey)
+        let reopened = PreferencesStore(userDefaults: defaults)
+        XCTAssertEqual(reopened.preferences.localTypography, store.preferences.localTypography)
+    }
+
     func testWithoutLegacyStateSeedsEnglishDefaults() {
         let result = PreferencesStore.migrate(storedJSON: nil, legacyLanguage: nil)
         XCTAssertFalse(result.seededFromLegacy)

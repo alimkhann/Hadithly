@@ -79,6 +79,31 @@ class SavedItemRowTest {
         assertEquals(expected, compose.onNodeWithText("Saved English text").textLayout().layoutInput.style.fontFamily)
     }
 
+    @Test fun readerAndSavedPreviewUseMatchingBoldAndSpacing() {
+        val ref = HadithRef("style-fixture", "bukhari", "Bukhari", "1", "7", "نص محفوظ", "Saved English text", "Bukhari 7")
+        val item = SavedItemEntry("style-fixture", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)
+        val typography = com.hadithly.app.core.preferences.ReaderTypography(arabicBold = true, arabicSpacing = 20, translationBold = true, translationSpacing = -20)
+        compose.setContent {
+            HadithlyTheme {
+                Column {
+                    com.hadithly.app.features.reader.ReaderArabicText("نص القارئ", 26f, ArabicFont.SYSTEM, true, 20)
+                    com.hadithly.app.features.reader.TranslationText("Reader English text", 16f, bold = true, spacing = -20)
+                    SharedSavedItemRow(item, emptyList(), true, {}, { _, _, _ -> }, {}, {}, {}, {},
+                        preferences = ReaderPreferences(typography = typography))
+                }
+            }
+        }
+        compose.onNodeWithTag("saved.preview.style-fixture").performClick()
+        val readerArabic = compose.onNodeWithText("نص القارئ").textLayout().layoutInput.style
+        val savedArabic = compose.onNodeWithText("نص محفوظ").textLayout().layoutInput.style
+        val readerTranslation = compose.onNodeWithText("Reader English text").textLayout().layoutInput.style
+        val savedTranslation = compose.onNodeWithText("Saved English text").textLayout().layoutInput.style
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, savedArabic.fontWeight)
+        assertEquals(readerArabic.lineHeight, savedArabic.lineHeight)
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, savedTranslation.fontWeight)
+        assertEquals(readerTranslation.lineHeight, savedTranslation.lineHeight)
+    }
+
     @Test fun guestPreviewLoadsBothTextsWithoutNavigating() {
         val ref = HadithRef("guest", "bukhari", "Bukhari", "1", "57", "", null, "Guest reference")
         val item = SavedItemEntry("guest", 1.0, 2.0, bookmarkCreatedAt = 1.0, noteContent = "Private note", hadith = ref)

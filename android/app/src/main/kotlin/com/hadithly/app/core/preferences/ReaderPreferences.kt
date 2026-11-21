@@ -3,6 +3,7 @@ package com.hadithly.app.core.preferences
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -143,6 +144,27 @@ object ReaderPreferencesVersionSerializer : KSerializer<Int> {
 }
 
 @Serializable
+data class ReaderTypography(
+    val arabicBold: Boolean = false,
+    val arabicSpacing: Int = 0,
+    val translationBold: Boolean = false,
+    val translationSpacing: Int = 0,
+) {
+    fun normalized() = copy(
+        arabicSpacing = normalizeSpacing(arabicSpacing),
+        translationSpacing = normalizeSpacing(translationSpacing),
+    )
+
+    companion object {
+        const val MIN_SPACING = -20
+        const val MAX_SPACING = 40
+        const val SPACING_STEP = 10
+        private fun normalizeSpacing(value: Int): Int =
+            (kotlin.math.round(value.coerceIn(MIN_SPACING, MAX_SPACING) / 10f).toInt() * SPACING_STEP)
+    }
+}
+
+@Serializable
 data class ReaderPreferences(
     @Serializable(with = ReaderPreferencesVersionSerializer::class)
     val schemaVersion: Int = SCHEMA_VERSION,
@@ -161,6 +183,7 @@ data class ReaderPreferences(
     val arabicVisible: Boolean = true,
     val translationVisible: Boolean = true,
     val updatedAt: Double = 0.0,
+    @Transient val typography: ReaderTypography = ReaderTypography(),
 ) {
     companion object {
         const val SCHEMA_VERSION = 2
@@ -186,6 +209,8 @@ data class ReaderPreferences(
             (arabicFontSize * 1000).toInt().toString(),
             (translationFontSize * 1000).toInt().toString(),
             translationFont.wire,
+            typography.arabicBold.toString(), typography.arabicSpacing.toString(),
+            typography.translationBold.toString(), typography.translationSpacing.toString(),
         ).joinToString("|")
 }
 
@@ -210,6 +235,7 @@ object ReaderPreferencesValidator {
             schemaVersion = ReaderPreferences.SCHEMA_VERSION,
             uiLocale = ui,
             translationLocale = translation,
+            typography = preferences.typography.normalized(),
             arabicFontSize = preferences.arabicFontSize
                 .coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE),
         )

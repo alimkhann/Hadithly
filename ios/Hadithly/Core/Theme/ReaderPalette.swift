@@ -129,7 +129,7 @@ extension ReaderPreferences {
     /// The layout-affecting projection used to recompute the layout signature
     /// and re-anchor the semantic position when reading preferences change.
     var layoutProjection: String {
-        [
+        var parts = [
             translationLocale,
             arabicVisible ? "1" : "0",
             translationVisible ? "1" : "0",
@@ -137,6 +137,12 @@ extension ReaderPreferences {
             String(Int(arabicFontSize * 1000)),
             String(Int(translationFontSize * 1000)),
             translationFont.rawValue,
-        ].joined(separator: "|")
+        ]
+        let typography = localTypography
+        if typography.arabicBold { parts.append("arabicBold=1") }
+        if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }
+        if typography.translationBold { parts.append("translationBold=1") }
+        if typography.translationSpacing != 0 { parts.append("translationSpacing=\(typography.translationSpacing)") }
+        return parts.joined(separator: "|")
     }
 }

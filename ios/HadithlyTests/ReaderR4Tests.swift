@@ -5,6 +5,17 @@ import XCTest
 /// R4: reader themes, Arabic type ladder, source-provided chapter
 /// boundaries, layout projections, and the layout-change re-anchor.
 final class ReaderR4Tests: XCTestCase {
+    func testLocalTypographyChangesLayoutProjection() {
+        var preferences = ReaderPreferences()
+        let baseline = preferences.layoutProjection
+        preferences.localTypography.arabicBold = true
+        XCTAssertNotEqual(preferences.layoutProjection, baseline)
+        preferences.localTypography.arabicBold = false
+        preferences.localTypography.translationSpacing = 20
+        XCTAssertNotEqual(preferences.layoutProjection, baseline)
+        preferences.localTypography.translationSpacing = 0
+        XCTAssertEqual(preferences.layoutProjection, baseline)
+    }
     func testTranslationSizeInvalidatesLayoutProjection() {
         var small = ReaderPreferences(); small.translationFontSize = 14
         var large = small; large.translationFontSize = 22
@@ -244,6 +255,18 @@ final class ReaderR4Tests: XCTestCase {
         )
         XCTAssertEqual(reanchored.layoutSignature, layout.signature)
         XCTAssertNotEqual(reanchored.layoutSignature, position.layoutSignature)
+        let localTypeLayout = ReadingLayout(
+            locale: "en", arabicVisible: true, translationVisible: true,
+            arabicFontId: "system", arabicFontSize: 26, widthClass: .compact,
+            paginationVersion: 1, arabicBold: true, arabicSpacing: 20
+        )
+        let localTypePosition = ReaderModel.reanchoredPosition(
+            anchor: hadiths[1], page: page, volumeId: "1", rawPageOffset: 120,
+            normalizedOffset: 0.4, layout: localTypeLayout
+        )
+        XCTAssertEqual(localTypePosition.anchor, position.anchor)
+        XCTAssertEqual(localTypePosition.normalizedOffset, position.normalizedOffset)
+        XCTAssertNotEqual(localTypePosition.layoutSignature, position.layoutSignature)
     }
 }
 

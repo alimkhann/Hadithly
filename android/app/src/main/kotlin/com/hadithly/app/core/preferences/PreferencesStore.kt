@@ -52,6 +52,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             return "en"
         }
         const val STORE_KEY = "reader.preferences.v1"
+        const val TYPOGRAPHY_KEY = "reader.typography.v1"
         const val LEGACY_LANGUAGE_KEY = "user.preferredLanguage"
         const val LEGACY_ARABIC_FONT_SIZE_KEY = "reader.arabicFontSize"
 
@@ -136,8 +137,12 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         it.copy(translationFontSize = size.coerceIn(14f, 22f))
     }
     fun setTranslationFont(font: TranslationFont) = update { it.copy(translationFont = font) }
-    fun setTranslationType(font: TranslationFont, size: Float) = update {
-        it.copy(translationFont = font, translationFontSize = size.coerceIn(14f, 22f))
+    fun setTranslationType(font: TranslationFont, size: Float, bold: Boolean = _preferences.value.typography.translationBold, spacing: Int = _preferences.value.typography.translationSpacing) = updateType {
+        it.copy(
+            translationFont = font,
+            translationFontSize = size.coerceIn(14f, 22f),
+            typography = it.typography.copy(translationBold = bold, translationSpacing = spacing),
+        )
     }
 
     fun stepVisibleTextSize(larger: Boolean) = update {
@@ -148,8 +153,12 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
-    fun setArabicType(font: ArabicFont, size: Float) = update {
-        it.copy(arabicFont = font, arabicFontSize = size.coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE))
+    fun setArabicType(font: ArabicFont, size: Float, bold: Boolean = _preferences.value.typography.arabicBold, spacing: Int = _preferences.value.typography.arabicSpacing) = updateType {
+        it.copy(
+            arabicFont = font,
+            arabicFontSize = size.coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE),
+            typography = it.typography.copy(arabicBold = bold, arabicSpacing = spacing),
+        )
     }
 
     fun setArabicFontSize(size: Float) = update {
@@ -180,7 +189,10 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
      * onPreferencesChanged (no sync loop).
      */
     fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
-        val merged = if (preserveTranslationFont) incoming.copy(translationFont = _preferences.value.translationFont) else incoming
+        val merged = incoming.copy(
+            translationFont = if (preserveTranslationFont) _preferences.value.translationFont else incoming.translationFont,
+            typography = _preferences.value.typography,
+        )
         val validated = runCatching { ReaderPreferencesValidator.validated(merged) }.getOrNull() ?: return
         if (validated.updatedAt <= _preferences.value.updatedAt) return
         _preferences.value = validated
@@ -199,12 +211,30 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             null
         }
         val result = migrate(storedJson, legacyLanguage, legacySize)
-        val initial = if (storedJson == null && legacyLanguage == null) {
+        val localTypography = target.getString(TYPOGRAPHY_KEY, null)?.let {
+            runCatching { storeJson.decodeFromString(ReaderTypography.serializer(), it).normalized() }.getOrNull()
+        } ?: ReaderTypography()
+        val initial = (if (storedJson == null && legacyLanguage == null) {
             val suggested = suggestedLanguage(preferredLanguages)
             result.preferences.copy(uiLocale = suggested, translationLocale = suggested)
-        } else result.preferences
+        } else result.preferences).copy(typography = localTypography)
         target.edit().putString(STORE_KEY, storeJson.encodeToString(initial)).apply()
         return initial
+    }
+
+    private fun updateType(mutate: (ReaderPreferences) -> ReaderPreferences) {
+        val current = _preferences.value
+        val edited = mutate(current)
+        val syncedChanged = edited.copy(typography = current.typography) != current
+        val next = if (syncedChanged) edited.copy(updatedAt = System.currentTimeMillis().toDouble()) else edited
+        val validated = runCatching { ReaderPreferencesValidator.validated(next) }.getOrNull() ?: return
+        if (validated == current) return
+        prefs.edit()
+            .putString(STORE_KEY, storeJson.encodeToString(validated))
+            .putString(TYPOGRAPHY_KEY, storeJson.encodeToString(validated.typography))
+            .apply()
+        _preferences.value = validated
+        if (syncedChanged) onPreferencesChanged?.invoke(validated)
     }
 
     private fun update(mutate: (ReaderPreferences) -> ReaderPreferences) {

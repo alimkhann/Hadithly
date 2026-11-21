@@ -92,6 +92,10 @@ data class ReadingLayout(
     val paginationVersion: Double,
     val translationFontSize: Double = 16.0,
     val translationFontId: String = "system",
+    val arabicBold: Boolean = false,
+    val arabicSpacing: Int = 0,
+    val translationBold: Boolean = false,
+    val translationSpacing: Int = 0,
 ) {
     val signature: String
         get() {
@@ -105,7 +109,13 @@ data class ReadingLayout(
                 "translationSize=${(translationFontSize * 1_000).roundToInt()}",
                 "width=${widthClass.wire}",
                 "pagination=${paginationVersion.toInt()}",
-            ) + if (translationFontId != "system") listOf("translationFont=$translationFontId") else emptyList()
+            ) + buildList {
+                if (translationFontId != "system") add("translationFont=$translationFontId")
+                if (arabicBold) add("arabicBold=1")
+                if (arabicSpacing != 0) add("arabicSpacing=$arabicSpacing")
+                if (translationBold) add("translationBold=1")
+                if (translationSpacing != 0) add("translationSpacing=$translationSpacing")
+            }
             val canonical = parts.joinToString("|")
             val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
             return "ls1:" + digest.joinToString("") { "%02x".format(it.toInt() and 0xff) }

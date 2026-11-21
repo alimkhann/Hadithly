@@ -137,3 +137,23 @@ corrected control passed on rerun. Android emulator checks passed for the same
 flow, persistence, RTL and 2x text. An iOS sample capture is in
 `/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/`. Physical
 devices, spoken accessibility and the remaining layout controls are unverified.
+
+## Bold and line spacing, November 21
+
+The Customize editor now offers bold text and line-spacing adjustments for each
+layer. The preview, reader text and expanded Saved previews use the same values.
+Settings are device-local, survive newer account preference adoption and an older
+client rewriting the synced preference, and do not trigger a Convex preference
+write when only typography changes. Defaults preserve the previous rendering and
+reading-position signature; nondefault settings update the layout signature and
+semantic reanchor. Reset affects only the edited layer. Bold faces can be
+synthesized by the platform where the bundled font has no bold face.
+
+The retained iPhone 18 Pro simulator passed 37 preference, position and layout
+unit tests, the existing customization UI test, and the new editor flow after
+correcting the UI test to tap the switch control instead of its row center. The
+Android 16 emulator passed five focused editor, persistence and Saved-rendering
+checks plus nine reading-position unit tests. The emulator animator scale was
+restored to 0. New labels still need localization. Physical-device typography,
+spoken accessibility, native-language acceptance and the remaining requested
+layout controls are not covered by these checks.

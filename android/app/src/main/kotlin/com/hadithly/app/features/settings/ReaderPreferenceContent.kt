@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.data.SupportedLanguages
@@ -59,11 +60,11 @@ internal fun ReaderPreferenceContent(
     modifier: Modifier = Modifier,
     onTranslationFont: (TranslationFont) -> Unit = {},
     onStepVisibleTextSize: (Boolean) -> Unit = {},
-    onArabicType: (ArabicFont, Float) -> Unit = { font, size ->
+    onArabicType: (ArabicFont, Float, Boolean, Int) -> Unit = { font, size, _, _ ->
         onArabicFont(font)
         onArabicFontSize(size)
     },
-    onTranslationType: (TranslationFont, Float) -> Unit = { font, size ->
+    onTranslationType: (TranslationFont, Float, Boolean, Int) -> Unit = { font, size, _, _ ->
         onTranslationFont(font)
         onTranslationFontSize(size)
     },
@@ -83,12 +84,14 @@ internal fun ReaderPreferenceContent(
     fun applyDraft() {
         val edited = draft ?: return
         if (panel == "Arabic type") {
-            if (edited.arabicFont != preferences.arabicFont || edited.arabicFontSize != preferences.arabicFontSize) {
-                onArabicType(edited.arabicFont, edited.arabicFontSize)
+            if (edited.arabicFont != preferences.arabicFont || edited.arabicFontSize != preferences.arabicFontSize ||
+                edited.typography.arabicBold != preferences.typography.arabicBold || edited.typography.arabicSpacing != preferences.typography.arabicSpacing) {
+                onArabicType(edited.arabicFont, edited.arabicFontSize, edited.typography.arabicBold, edited.typography.arabicSpacing)
             }
         } else {
-            if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize) {
-                onTranslationType(edited.translationFont, edited.translationFontSize)
+            if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize ||
+                edited.typography.translationBold != preferences.typography.translationBold || edited.typography.translationSpacing != preferences.typography.translationSpacing) {
+                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing)
             }
         }
         draft = null
@@ -165,18 +168,31 @@ internal fun ReaderPreferenceContent(
                         }
                     }
                 }
+                val arabic = panel == "Arabic type"
+                val bold = if (arabic) edited.typography.arabicBold else edited.typography.translationBold
+                val spacing = if (arabic) edited.typography.arabicSpacing else edited.typography.translationSpacing
+                PreferenceSection("Accessibility & layout") {
+                    PreferenceSwitch("Bold text", bold, "$prefix.customize.bold") { enabled ->
+                        draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicBold = enabled) else edited.typography.copy(translationBold = enabled))
+                    }
+                    PreferenceLineSpacing(spacing, "$prefix.customize.spacing") { value ->
+                        draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicSpacing = value) else edited.typography.copy(translationSpacing = value))
+                    }
+                }
                 val defaults = ReaderPreferences()
                 val modified = if (panel == "Arabic type") {
-                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize
+                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0
                 } else {
-                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize
+                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0
                 }
                 TextButton(
                     onClick = {
                         draft = if (panel == "Arabic type") {
-                            edited.copy(arabicFont = defaults.arabicFont, arabicFontSize = defaults.arabicFontSize)
+                            edited.copy(arabicFont = defaults.arabicFont, arabicFontSize = defaults.arabicFontSize,
+                                typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0))
                         } else {
-                            edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize)
+                            edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize,
+                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0))
                         }
                     },
                     enabled = modified,
@@ -315,7 +331,8 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             com.hadithly.app.features.onboarding.PreparedTranslationExample.arabic,
             fontSize = preferences.arabicFontSize.sp,
             fontFamily = ArabicTypefaces.forFont(preferences.arabicFont),
-            lineHeight = (preferences.arabicFontSize * 1.75).sp,
+            fontWeight = if (preferences.typography.arabicBold) FontWeight.Bold else FontWeight.Medium,
+            lineHeight = (preferences.arabicFontSize * (1f + 0.75f * (1f + preferences.typography.arabicSpacing / 100f))).sp,
             textAlign = TextAlign.Center,
             color = colors.textPrimary,
             maxLines = if (pinned) 3 else Int.MAX_VALUE,
@@ -326,6 +343,8 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
                 ?: com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("en"),
             fontSize = preferences.translationFontSize.sp,
             fontFamily = TranslationTypefaces.forFont(preferences.translationFont),
+            fontWeight = if (preferences.typography.translationBold) FontWeight.Bold else FontWeight.Normal,
+            lineHeight = (preferences.translationFontSize + 7f * (1f + preferences.typography.translationSpacing / 100f)).sp,
             color = colors.textPrimary,
             textAlign = if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
             style = LocalTextStyle.current.copy(textDirection = if (LocaleFallback.isRTL(preferences.translationLocale)) TextDirection.Rtl else TextDirection.Ltr),
@@ -396,6 +415,25 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
     ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
+}
+
+@Composable
+private fun PreferenceLineSpacing(value: Int, tag: String, onChange: (Int) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(nativeText("Line spacing"), color = colors.textPrimary)
+            Text("${if (value > 0) "+" else ""}$value%", color = colors.textSecondary)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange((kotlin.math.round(it / 10f).toInt() * 10).coerceIn(ReaderTypography.MIN_SPACING, ReaderTypography.MAX_SPACING)) },
+            valueRange = ReaderTypography.MIN_SPACING.toFloat()..ReaderTypography.MAX_SPACING.toFloat(),
+            steps = 5,
+            modifier = Modifier.testTag(tag),
+            colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive),
+        )
+    }
 }
 
 @Composable

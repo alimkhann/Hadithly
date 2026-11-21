@@ -73,6 +73,9 @@ class ReadingPositionTest {
         )
         assertEquals("ls1:324f02d0222d25b14b33ac33e3f409d48d042d041e38bdf9b987b93a29ba7442", base.signature)
         assertNotEquals(base.signature, base.copy(paginationVersion = 2.0).signature)
+        val custom = base.copy(arabicBold = true, arabicSpacing = -20, translationBold = true, translationSpacing = 40)
+        assertEquals("ls1:3dc3bf86fd4d116ffe9d59e5532ae9acd4b10c6da4de10db9424aa2cb94f7867", custom.signature)
+        assertNotEquals(base.signature, custom.signature)
     }
 
     @Test fun oldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {

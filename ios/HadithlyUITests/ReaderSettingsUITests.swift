@@ -57,6 +57,67 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["26 pt"].exists)
     }
 
+    func testTypeLayoutDraftCancelApplyAndReset() {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.settings.arabic"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        customize.tap()
+        let bold = app.switches["reader.customize.bold"]
+        let spacing = app.sliders["reader.customize.spacing"]
+        for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertEqual(bold.value as? String, "0")
+        let preview = app.staticTexts["reader.customize.preview"]
+        let originalPreview = preview.screenshot().pngRepresentation
+        bold.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(bold.value as? String, "1")
+        spacing.adjust(toNormalizedSliderPosition: 0.67)
+        XCTAssertNotEqual(spacing.value as? String, "0%")
+        XCTAssertNotEqual(originalPreview, preview.screenshot().pngRepresentation)
+        screenshot("customize-bold-spacing")
+        app.buttons["reader.customize.cancel"].tap()
+
+        customize.tap()
+        for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertEqual(bold.value as? String, "0")
+        XCTAssertEqual(spacing.value as? String, "0%")
+        bold.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(bold.value as? String, "1")
+        spacing.adjust(toNormalizedSliderPosition: 0.67)
+        let changedSpacing = spacing.value as? String
+        app.buttons["reader.customize.done"].tap()
+
+        app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+        app.buttons["reader.settings.translation"].tap()
+        customize.tap()
+        for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertEqual(bold.value as? String, "0")
+        XCTAssertEqual(spacing.value as? String, "0%")
+        bold.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(bold.value as? String, "1")
+        spacing.adjust(toNormalizedSliderPosition: 0.67)
+        app.buttons["reader.customize.done"].tap()
+        customize.tap()
+        for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertEqual(bold.value as? String, "1")
+        let reset = app.buttons["reader.customize.reset"]
+        for _ in 0..<4 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertEqual(bold.value as? String, "0")
+        XCTAssertEqual(spacing.value as? String, "0%")
+        app.buttons["reader.customize.done"].tap()
+
+        app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
+        app.buttons["reader.settings.arabic"].tap()
+        customize.tap()
+        for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
+        XCTAssertEqual(bold.value as? String, "1")
+        XCTAssertEqual(spacing.value as? String, changedSpacing)
+        for _ in 0..<4 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        app.buttons["reader.customize.done"].tap()
+    }
+
     func testQuickSizeChangesVisibleText() {
         let app = launch(context: "reader")
         let larger = app.buttons["reader.quickSize.larger"]

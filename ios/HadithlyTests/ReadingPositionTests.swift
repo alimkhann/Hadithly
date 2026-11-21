@@ -55,6 +55,18 @@ final class ReadingPositionTests: XCTestCase {
         XCTAssertNotEqual(base.signature, base.withPaginationVersion(2).signature)
     }
 
+    func testLocalTypographySignatureMatchesSharedContract() {
+        let baseline = ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1)
+        let customized = ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, arabicBold: true, arabicSpacing: 20, translationBold: true, translationSpacing: -10)
+        XCTAssertEqual(baseline.signature, "ls1:15ac9c73f6fbb522e619d4e258a879ce3cd6d088aa7209e6d6c176fa7518c9d6")
+        XCTAssertEqual(customized.signature, "ls1:79f2863553112e3604dbe9f8e83212cc53c605694d7f28d2d19f75413806760b")
+        let changedPage = customized.withPaginationVersion(2)
+        XCTAssertTrue(changedPage.arabicBold)
+        XCTAssertEqual(changedPage.arabicSpacing, 20)
+        XCTAssertTrue(changedPage.translationBold)
+        XCTAssertEqual(changedPage.translationSpacing, -10)
+    }
+
     func testOldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {
         let small = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationFontSize: 14)
         let large = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationFontSize: 22)

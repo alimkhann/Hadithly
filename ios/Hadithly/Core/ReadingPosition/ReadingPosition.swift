@@ -155,8 +155,12 @@ struct ReadingLayout: Equatable, Sendable {
     let paginationVersion: Double
     let translationFontSize: Double
     let translationFontId: String
+    let arabicBold: Bool
+    let arabicSpacing: Int
+    let translationBold: Bool
+    let translationSpacing: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system") {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -166,6 +170,10 @@ struct ReadingLayout: Equatable, Sendable {
         self.paginationVersion = paginationVersion
         self.translationFontSize = translationFontSize
         self.translationFontId = translationFontId
+        self.arabicBold = arabicBold
+        self.arabicSpacing = arabicSpacing
+        self.translationBold = translationBold
+        self.translationSpacing = translationSpacing
     }
 
     var signature: String {
@@ -183,6 +191,10 @@ struct ReadingLayout: Equatable, Sendable {
             "pagination=\(pagination)",
         ]
         if translationFontId != "system" { parts.append("translationFont=\(translationFontId)") }
+        if arabicBold { parts.append("arabicBold=1") }
+        if arabicSpacing != 0 { parts.append("arabicSpacing=\(arabicSpacing)") }
+        if translationBold { parts.append("translationBold=1") }
+        if translationSpacing != 0 { parts.append("translationSpacing=\(translationSpacing)") }
         let canonical = parts.joined(separator: "|")
         let digest = SHA256.hash(data: Data(canonical.utf8))
         return "ls1:" + digest.map { String(format: "%02x", $0) }.joined()
@@ -198,7 +210,11 @@ struct ReadingLayout: Equatable, Sendable {
             widthClass: widthClass,
             paginationVersion: version,
             translationFontSize: translationFontSize,
-            translationFontId: translationFontId
+            translationFontId: translationFontId,
+            arabicBold: arabicBold,
+            arabicSpacing: arabicSpacing,
+            translationBold: translationBold,
+            translationSpacing: translationSpacing
         )
     }
 }

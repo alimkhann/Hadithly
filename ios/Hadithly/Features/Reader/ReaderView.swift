@@ -2474,11 +2474,13 @@ struct ReaderArabicText: View {
     let size: Double
     let font: ArabicFont
     let color: Color
+    var bold = false
+    var spacing = 0
 
     var body: some View {
         Text(text)
-            .font(Theme.arabic(size, font))
-            .lineSpacing(size * 0.75)
+            .font(bold ? Theme.arabic(size, font).bold() : Theme.arabic(size, font))
+            .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
             .multilineTextAlignment(.leading)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
@@ -2571,7 +2573,7 @@ private struct HadithBlock: View {
             }
 
             if preferences.arabicVisible {
-                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary)
+                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing)
             }
 
             if narratorPlacement == .belowArabic {
@@ -2897,6 +2899,8 @@ private struct HadithBlock: View {
                             palette: palette,
                             fontSize: preferences.translationFontSize,
                             font: preferences.translationFont,
+                            bold: preferences.localTypography.translationBold,
+                            spacing: preferences.localTypography.translationSpacing,
                             ink: .init(
                                 requested: pendingInk && !translation.cached && isActivePage,
                                 active: isActivePage,
@@ -3067,7 +3071,7 @@ private struct HadithBlock: View {
     }
 
     private func translationText(_ text: String, storedTranslation: ReaderTranslation? = nil) -> some View {
-        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont)
+        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing)
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {

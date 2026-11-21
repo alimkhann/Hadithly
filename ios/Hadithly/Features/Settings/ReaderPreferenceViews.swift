@@ -340,7 +340,8 @@ struct ReaderPreferenceDetail: View {
         switch panel {
         case .arabic:
             Text(verbatim: PreparedTranslationExample.arabic)
-                .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+                .font(preferences.localTypography.arabicBold ? Theme.arabic(preferences.arabicFontSize, preferences.arabicFont).bold() : Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+                .lineSpacing(preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .lineLimit(pinsPreview ? 3 : nil)
@@ -350,7 +351,8 @@ struct ReaderPreferenceDetail: View {
         case .translation:
             Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
                 .accessibilityIdentifier("\(prefix).translationPreview")
-                .font(Theme.translation(preferences.translationFontSize, preferences.translationFont))
+                .font(preferences.localTypography.translationBold ? Theme.translation(preferences.translationFontSize, preferences.translationFont).bold() : Theme.translation(preferences.translationFontSize, preferences.translationFont))
+                .lineSpacing(7 * (1 + Double(preferences.localTypography.translationSpacing) / 100))
                 .lineLimit(pinsPreview ? 3 : nil)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,6 +403,8 @@ private struct ReaderTypeCustomizationSheet: View {
     @State private var size: Double
     @State private var arabicFont: ArabicFont
     @State private var translationFont: TranslationFont
+    @State private var bold: Bool
+    @State private var spacing: Int
     @State private var fontsExpanded = false
 
     init(panel: ReaderPreferencePanel, preferences: ReaderPreferences) {
@@ -409,14 +413,16 @@ private struct ReaderTypeCustomizationSheet: View {
         _size = State(initialValue: panel == .arabic ? preferences.arabicFontSize : preferences.translationFontSize)
         _arabicFont = State(initialValue: preferences.arabicFont)
         _translationFont = State(initialValue: preferences.translationFont)
+        _bold = State(initialValue: panel == .arabic ? preferences.localTypography.arabicBold : preferences.localTypography.translationBold)
+        _spacing = State(initialValue: panel == .arabic ? preferences.localTypography.arabicSpacing : preferences.localTypography.translationSpacing)
     }
 
     private var isArabic: Bool { panel == .arabic }
     private var defaults: ReaderPreferences { ReaderPreferences() }
     private var isDefault: Bool {
         isArabic
-            ? size == defaults.arabicFontSize && arabicFont == defaults.arabicFont
-            : size == defaults.translationFontSize && translationFont == defaults.translationFont
+            ? size == defaults.arabicFontSize && arabicFont == defaults.arabicFont && !bold && spacing == 0
+            : size == defaults.translationFontSize && translationFont == defaults.translationFont && !bold && spacing == 0
     }
 
     var body: some View {
@@ -468,6 +474,22 @@ private struct ReaderTypeCustomizationSheet: View {
                             }
                         }
                     }
+                    Toggle("Bold Text", isOn: $bold)
+                        .accessibilityIdentifier("reader.customize.bold")
+                }
+                Section("Layout") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Line spacing")
+                            Spacer()
+                            Text(verbatim: (Double(spacing) / 100).formatted(.percent.locale(locale)))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        Slider(value: Binding(get: { Double(spacing) }, set: { spacing = Int($0) }), in: -20...40, step: 10)
+                            .accessibilityLabel("Line spacing")
+                            .accessibilityValue(Text(verbatim: (Double(spacing) / 100).formatted(.percent.locale(locale))))
+                            .accessibilityIdentifier("reader.customize.spacing")
+                    }
                 }
                 Section {
                     Button("Reset") { reset() }
@@ -510,12 +532,15 @@ private struct ReaderTypeCustomizationSheet: View {
         Group {
             if isArabic {
                 Text(verbatim: PreparedTranslationExample.arabic)
-                    .font(Theme.arabic(size, arabicFont))
+                    .font(bold ? Theme.arabic(size, arabicFont).bold() : Theme.arabic(size, arabicFont))
+                    .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
                     .multilineTextAlignment(.center)
+                    .environment(\.layoutDirection, .rightToLeft)
                     .accessibilityLabel("Arabic type preview")
             } else {
                 Text(verbatim: LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
-                    .font(Theme.translation(size, translationFont))
+                    .font(bold ? Theme.translation(size, translationFont).bold() : Theme.translation(size, translationFont))
+                    .lineSpacing(7 * (1 + Double(spacing) / 100))
                     .multilineTextAlignment(.leading)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(translationLocale) ? .rightToLeft : .leftToRight)
             }
@@ -548,19 +573,17 @@ private struct ReaderTypeCustomizationSheet: View {
 
     private func reset() {
         size = isArabic ? defaults.arabicFontSize : defaults.translationFontSize
+        bold = false
+        spacing = 0
         if isArabic { arabicFont = defaults.arabicFont } else { translationFont = defaults.translationFont }
     }
 
     private func apply() {
         let store = environment.preferences
         if isArabic {
-            if size != store.preferences.arabicFontSize || arabicFont != store.preferences.arabicFont {
-                store.setArabicType(font: arabicFont, size: size)
-            }
+            store.setArabicType(font: arabicFont, size: size, bold: bold, spacing: spacing)
         } else {
-            if size != store.preferences.translationFontSize || translationFont != store.preferences.translationFont {
-                store.setTranslationType(font: translationFont, size: size)
-            }
+            store.setTranslationType(font: translationFont, size: size, bold: bold, spacing: spacing)
         }
     }
 }
@@ -606,10 +629,8 @@ struct ReaderSettingsFixtureView: View {
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(values["READER_SETTINGS_LOCALE"] ?? "en")
             environment.preferences.setTranslationLocale("en")
-            environment.preferences.setArabicFont(.system)
-            environment.preferences.setArabicFontSize(26)
-            environment.preferences.setTranslationFontSize(16)
-            environment.preferences.setTranslationFont(.system)
+            environment.preferences.setArabicType(font: .system, size: 26, bold: false, spacing: 0)
+            environment.preferences.setTranslationType(font: .system, size: 16, bold: false, spacing: 0)
             _ = environment.preferences.setVisibility(arabic: true, translation: true)
             showingSettings = context != "global" && context != "disabled"
         }

@@ -10,6 +10,7 @@ import Observation
 @Observable
 final class PreferencesStore {
     static let storeKey = "reader.preferences.v1"
+    static let localTypographyKey = "reader.typography.local.v1"
     static let legacyLanguageKey = "user.preferredLanguage"
     static let legacyArabicFontSizeKey = "reader.arabicFontSize"
 
@@ -36,6 +37,10 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
+        if let data = userDefaults.data(forKey: Self.localTypographyKey),
+           let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
+            self.preferences.localTypography = typography.normalized
+        }
         if userDefaults.string(forKey: Self.storeKey) == nil, legacyLanguage == nil {
             let suggested = Self.suggestedLanguage(preferredLanguages)
             self.preferences.uiLocale = suggested
@@ -125,17 +130,21 @@ final class PreferencesStore {
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }
     func setTranslationFont(_ font: TranslationFont) { update { $0.translationFont = font } }
 
-    func setArabicType(font: ArabicFont, size: Double) {
-        update {
+    func setArabicType(font: ArabicFont, size: Double, bold: Bool? = nil, spacing: Int? = nil) {
+        updateType {
             $0.arabicFont = font
             $0.arabicFontSize = min(ReaderPreferences.maxArabicFontSize, max(ReaderPreferences.minArabicFontSize, size))
+            if let bold { $0.localTypography.arabicBold = bold }
+            if let spacing { $0.localTypography.arabicSpacing = ReaderLocalTypography.normalizedSpacing(spacing) }
         }
     }
 
-    func setTranslationType(font: TranslationFont, size: Double) {
-        update {
+    func setTranslationType(font: TranslationFont, size: Double, bold: Bool? = nil, spacing: Int? = nil) {
+        updateType {
             $0.translationFont = font
             $0.translationFontSize = min(22, max(14, size))
+            if let bold { $0.localTypography.translationBold = bold }
+            if let spacing { $0.localTypography.translationSpacing = ReaderLocalTypography.normalizedSpacing(spacing) }
         }
     }
 
@@ -183,6 +192,7 @@ final class PreferencesStore {
     func adoptServer(_ incoming: ReaderPreferences, preserveTranslationFont: Bool = false) {
         var incoming = incoming
         if preserveTranslationFont { incoming.translationFont = preferences.translationFont }
+        incoming.localTypography = preferences.localTypography
         guard let validated = try? ReaderPreferencesValidator.validated(incoming) else { return }
         guard validated.updatedAt > preferences.updatedAt else { return }
         preferences = validated
@@ -191,6 +201,19 @@ final class PreferencesStore {
     }
 
     // MARK: - Internals
+
+    private func updateType(_ mutate: (inout ReaderPreferences) -> Void) {
+        var next = preferences
+        mutate(&next)
+        let syncedChanged = next.arabicFont != preferences.arabicFont || next.arabicFontSize != preferences.arabicFontSize
+            || next.translationFont != preferences.translationFont || next.translationFontSize != preferences.translationFontSize
+        guard next != preferences else { return }
+        if syncedChanged { next.updatedAt = Date().timeIntervalSince1970 * 1000 }
+        guard let validated = try? ReaderPreferencesValidator.validated(next) else { return }
+        preferences = validated
+        persist()
+        if syncedChanged { onPreferencesChanged?(validated) }
+    }
 
     private func update(_ mutate: (inout ReaderPreferences) -> Void) {
         var next = preferences
@@ -205,5 +228,8 @@ final class PreferencesStore {
     private func persist() {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         userDefaults.set(String(data: data, encoding: .utf8) ?? "", forKey: Self.storeKey)
+        if let typography = try? JSONEncoder().encode(preferences.localTypography) {
+            userDefaults.set(typography, forKey: Self.localTypographyKey)
+        }
     }
 }

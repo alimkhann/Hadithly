@@ -1592,6 +1592,10 @@ class ReaderViewModel(
             paginationVersion = page.paginationVersion,
             translationFontSize = preferences.translationFontSize.toDouble(),
             translationFontId = preferences.translationFont.wire,
+            arabicBold = preferences.typography.arabicBold,
+            arabicSpacing = preferences.typography.arabicSpacing,
+            translationBold = preferences.typography.translationBold,
+            translationSpacing = preferences.typography.translationSpacing,
         )
     }
 
