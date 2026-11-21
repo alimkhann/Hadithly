@@ -175,8 +175,11 @@ not a cold-start timing guarantee.
 The controlled recordings add these observations:
 
 - In Slide, the outgoing page travels horizontally while the adjacent page is
-  already visible beside it. The outgoing page has a rounded edge and shadow
-  against the next page. Both pages retain their own text during the drag.
+  already visible beside it. In the dark recording, the moving surface lifts
+  gradually from black toward dark gray, with large rounded corners, a fine
+  outline, and a restrained edge shadow. Its text stays bright while the
+  exposed adjacent text appears dimmer. Both pages retain their own text during
+  the drag. These color observations are from the dark theme only.
 - In a separate Slide test, short drags in both directions returned to the
   same page. The native recording shows a brief adjacent-page edge before
   settling; it does not establish a cancellation threshold.

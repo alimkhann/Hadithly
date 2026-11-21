@@ -144,6 +144,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1498,7 +1499,14 @@ internal fun DirectionAwareHorizontalPager(
                 val fraction = kotlin.math.abs(progress).coerceIn(0f, 1f)
                 val visible = if (movingForward) 1f - fraction else fraction
                 val fromLeft = !policy.reverseLayout
-                val background = LocalHadithlyColors.current.background
+                val colors = LocalHadithlyColors.current
+                val background = colors.background
+                val slideOffset = if (movingForward) progress else 1f + progress
+                val sheetLift = if (layeredSlide && isMovingSheet) slideOffset.coerceIn(0f, 1f) else 0f
+                val cornerAmount = (sheetLift * 8f).coerceIn(0f, 1f)
+                val sheetShape = RoundedCornerShape((60f * cornerAmount).dp)
+                val sheetBackground = lerp(background, colors.surfaceElevated, sheetLift * 0.65f)
+                val underlayDim = if (layeredSlide && isUnderlying) (kotlin.math.abs(progress) * 4f).coerceIn(0f, 1f) * 0.12f else 0f
                 Box(
                     Modifier.fillMaxSize()
                         .zIndex(if (curl && curlTop) 2f else if (layeredSlide && page < origin) 2f else if (page == origin) 1f else 0f)
@@ -1509,11 +1517,12 @@ internal fun DirectionAwareHorizontalPager(
                             }
                             if (curl && (page != origin && page != target || progress != 0f && !curlTop)) alpha = 0f
                             if (layeredSlide && isMovingSheet) {
-                                shape = RoundedCornerShape(16.dp)
+                                shape = sheetShape
                                 clip = true
-                                shadowElevation = 8.dp.toPx()
+                                shadowElevation = (8f * cornerAmount).dp.toPx()
                             }
                         }
+                        .then(if (layeredSlide && isMovingSheet) Modifier.border(0.5.dp, colors.divider.copy(alpha = 0.7f * cornerAmount), sheetShape) else Modifier)
                         .drawWithContent {
                             if (curl && curlTop) {
                                 val edge = if (fromLeft) size.width * visible else size.width * (1f - visible)
@@ -1549,8 +1558,13 @@ internal fun DirectionAwareHorizontalPager(
                                 }
                             } else drawContent()
                         }
-                        .background(background),
-                ) { content(page) }
+                        .background(sheetBackground),
+                ) {
+                    content(page)
+                    if (underlayDim > 0f) {
+                        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = underlayDim)))
+                    }
+                }
             },
         )
     }

@@ -27,3 +27,23 @@ and easing remain unknown. Physical-device motion and performance comparisons,
 spoken accessibility, RTL normal-motion gestures on both platforms, and
 delayed-loading visual checks remain open. Fast Fade and Curl are separate
 unfinished modes.
+
+## Surface follow-up, November 21
+
+A closer inspection of the dark Books recording showed the moving page lifting
+from black toward dark gray, larger rounded corners, a fine outline and dimmer
+adjacent text. Both apps now vary the moving sheet's corner, edge and surface
+with the turn and dim the underlying page. Reverse turns settle the entering
+sheet to the resting style. Reduced Motion retains its original path.
+
+The iPhone 18 Pro simulator passed the forward/reverse, cross-volume and boundary
+journey and the RTL large-text cancellation journey. Android's normal-motion
+three-volume journey and its separately run reduced-motion accessibility case
+passed. One combined Android command initially ran the reduced-motion case with
+animator scale 1 and failed its setup assertion; the scale was restored to 0
+and the case passed separately. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/`.
+The iOS dark frame shows the rounded lifted sheet and adjacent page. The
+Android recording shows a light-theme fixture, so its dark treatment and both
+apps' physical-device smoothness still need direct checks. The light treatment
+is palette-derived; the Books capture only establishes the dark appearance.

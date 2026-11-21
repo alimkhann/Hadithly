@@ -51,3 +51,14 @@ The native fold's pale backside is still visually different from the dark
 Books capture. Signed-in generation, edge taps, interruption during loading,
 spoken VoiceOver, and physical-device smoothness and memory are not verified.
 The mode remains unavailable in Settings.
+
+## Follow-up corner checks, November 21
+
+A double-sided dark iOS experiment passed straight forward and reverse turns
+across volumes in both reading directions. A diagonal corner drag then failed
+to commit the turn, so that experiment remains debug-only. On Android the held
+corner capture shows an oversized triangular backside and outgoing text where
+the adjacent page should be. Front and back clipping need correction before
+another visual comparison. The capture test now detects animator scale 0,
+which otherwise silently exercises the reduced-motion fallback. Android's
+animator scale was restored to 0. Neither experiment is selectable.

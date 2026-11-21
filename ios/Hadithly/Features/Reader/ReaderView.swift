@@ -771,6 +771,15 @@ environment.readerExperience.pageTransition == .fastFade
         let strip = [slots.left.map(slot), center, slots.right.map(slot)].compactMap { $0 }
         return HStack(spacing: 0) {
             ForEach(strip) { page in
+                let sliding = !fading && !curling && !reduceMotion && useFrozenStrip && pageDragOffset != 0
+                let moving = sliding && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots)
+                let progress = min(abs(pageDragOffset) / max(viewportWidth, 1), 1)
+                let turn = pageDragOffset > 0 ? slots.left : slots.right
+                let sheetDistance = turn == .previous ? max(viewportWidth - abs(pageDragOffset), 0) : abs(pageDragOffset)
+                let treatment = min(sheetDistance / max(viewportWidth, 1) * 2, 1)
+                let underlayTreatment = min(progress * 2, 1)
+                let cornerRadius = moving ? min(sheetDistance, 56) : 0
+                let dark = ReaderPalette.isDark(readerTheme, systemScheme: systemColorScheme)
                 Group {
                     if let context = page.context {
                         let active = model.isCommitted(context)
@@ -798,9 +807,23 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 }
                 .frame(width: viewportWidth)
-                .background(palette.background)
-                .clipShape(RoundedRectangle(cornerRadius: !fading && !curling && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? min(abs(pageDragOffset), 16) : 0))
-                .shadow(color: .black.opacity(!fading && !curling && !reduceMotion && useFrozenStrip && ReaderSlideGeometry.isMovingSheet(page.turn, offset: pageDragOffset, slots: slots) ? 0.24 : 0), radius: 8)
+                .background {
+                    palette.background.overlay(Color.white.opacity(moving && dark ? 0.13 * treatment : 0))
+                }
+                .overlay {
+                    if sliding && !moving {
+                        palette.background.opacity(0.18 * underlayTreatment).allowsHitTesting(false)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .overlay {
+                    if moving {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(palette.textPrimary.opacity(0.12 * treatment), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .shadow(color: .black.opacity(moving ? 0.24 * treatment : 0), radius: 8)
                 .modifier(ReaderCurlSurface(turn: curling ? curlTurn : nil, page: page.turn,
                                             offset: pageDragOffset, width: viewportWidth) { ready in
                     if let context = page.context {

@@ -2,8 +2,8 @@
 
 The owner's November 21 phone findings and requested reader Settings, theme,
 type, and Curl changes are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
-Continue with Customize controls and type editors, then the remaining units and
-Curl investigation; offline stays deferred. The flattened sheet is verified in
+Continue with real bold, spacing and layout options in the type editors, then
+the remaining units and Curl investigation; offline stays deferred. The flattened sheet is verified in
 [reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
 
 The owner prioritized Apple Books-inspired UI before the remaining offline

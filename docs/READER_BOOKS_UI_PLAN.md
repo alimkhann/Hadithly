@@ -10,8 +10,8 @@ introduce nonfunctional controls or Apple font assets.
 
 - The reader sheet has size controls, a page-turn menu, four theme tiles, and
   Arabic type, Translation, visibility and automatic translation directly
-  below the tiles on both platforms. Customize controls and the expanded type
-  editors remain to be implemented.
+  below the tiles on both platforms. Each type page has a draft Customize
+  editor for font and size; bold, spacing and additional layout controls remain.
 - System, Light, Paper and Dark are currently values of `ReaderTheme`, which
   combines color style and light/dark behavior. Arabic and translation fonts
   are separate preferences. The existing System, Literata and Noto Sans
@@ -114,5 +114,6 @@ VoiceOver/TalkBack, native-language or live-service acceptance. Keep the
 unrelated localization worktree changes intact. Commit completed units without
 pushing, and preserve unfinished work and the next exact task.
 
-Next unit: add Customize controls and complete the type editors in units 2 and
-3. Continue the Curl investigation without exposing the unfinished prototypes.
+Next unit: add real bold, spacing and layout options to the type editors, with
+compatible persistence and reader-position restoration. Continue adaptive themes,
+size feedback and Curl; the unfinished Curl experiments remain unexposed.
