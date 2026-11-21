@@ -4,7 +4,6 @@ enum ReaderPreferencePanel: String, Hashable {
     case arabic = "Arabic type"
     case translation = "Translation"
     case appearance = "Appearance"
-    case customization = "Reader settings"
 }
 
 struct ReaderQuickSettings: View {
@@ -68,14 +67,7 @@ struct ReaderQuickSettings: View {
                         .accessibilityIdentifier("reader.quickTheme.\(theme.rawValue)")
                     }
                 }
-                NavigationLink(value: ReaderPreferencePanel.customization) {
-                    Label("Reader settings", systemImage: "slider.horizontal.3")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(palette.surface, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("reader.settings.customization")
+                ReaderPreferenceSections(prefix: "reader", inQuickSettings: true)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -101,37 +93,9 @@ struct ReaderQuickSettings: View {
     }
 }
 
-struct ReaderCustomizationPreview: View {
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(\.readerPalette) private var palette
-
-    var body: some View {
-        let preferences = environment.preferences.preferences
-        VStack(alignment: .leading, spacing: 8) {
-            if preferences.arabicVisible {
-                Text(verbatim: PreparedTranslationExample.arabic)
-                    .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .lineLimit(2)
-            }
-            if preferences.translationVisible {
-                Text(verbatim: LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
-                    .font(Theme.translation(preferences.translationFontSize, preferences.translationFont))
-                    .lineLimit(3)
-                    .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
-            }
-        }
-        .foregroundStyle(palette.textPrimary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
-        .background(palette.background)
-        .accessibilityIdentifier("reader.customization.preview")
-    }
-}
-
 struct ReaderPreferenceSections: View {
     let prefix: String
+    var inQuickSettings = false
     var onLanguage: (String) -> Void = { _ in }
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
@@ -140,33 +104,64 @@ struct ReaderPreferenceSections: View {
     private var store: PreferencesStore { environment.preferences }
 
     var body: some View {
-        Section("Reader settings") {
-            link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
-            link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
-            if prefix != "reader" {
-                link(.appearance, value: AppLocalization.string(store.preferences.theme.rawValue.capitalized, locale: locale))
+        if inQuickSettings {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 0) {
+                    link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
+                        .padding(16)
+                    Divider().padding(.leading, 16)
+                    link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
+                        .padding(16)
+                }
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(.top, 8)
+                VStack(spacing: 0) {
+                    visibilityToggle("Arabic", arabic: true).padding(16)
+                    Divider().padding(.leading, 16)
+                    visibilityToggle("Translation", arabic: false).padding(16)
+                }
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
+                automaticTranslationToggle
+                    .padding(16)
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.top, 8)
+                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+                    .font(.caption).foregroundStyle(palette.textSecondary)
             }
+        } else {
+            Section("Reader settings") {
+                link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
+                link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
+                if prefix != "reader" {
+                    link(.appearance, value: AppLocalization.string(store.preferences.theme.rawValue.capitalized, locale: locale))
+                }
+            }
+            .listRowBackground(palette.surface)
+            Section {
+                visibilityToggle("Arabic", arabic: true)
+                visibilityToggle("Translation", arabic: false)
+            } header: {
+                Text("Show on page")
+            } footer: {
+                Text("At least one text layer stays visible.")
+            }
+            .listRowBackground(palette.surface)
+            Section {
+                automaticTranslationToggle
+            } footer: {
+                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+            }
+            .listRowBackground(palette.surface)
         }
-        .listRowBackground(palette.surface)
-        Section {
-            visibilityToggle("Arabic", arabic: true)
-            visibilityToggle("Translation", arabic: false)
-        } header: {
-            Text("Show on page")
-        } footer: {
-            Text("At least one text layer stays visible.")
-        }
-        .listRowBackground(palette.surface)
-        Section {
-            Toggle("Automatic translation", isOn: Binding(
-                get: { environment.readerExperience.automaticallyTranslates },
-                set: { environment.readerExperience.automaticallyTranslates = $0 }
-            ))
-            .accessibilityIdentifier("\(prefix).automaticTranslation")
-        } footer: {
-            Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-        }
-        .listRowBackground(palette.surface)
+    }
+
+    private var automaticTranslationToggle: some View {
+        Toggle("Automatic translation", isOn: Binding(
+            get: { environment.readerExperience.automaticallyTranslates },
+            set: { environment.readerExperience.automaticallyTranslates = $0 }
+        ))
+        .accessibilityIdentifier("\(prefix).automaticTranslation")
     }
 
     private func link(_ panel: ReaderPreferencePanel, value: String) -> some View {
@@ -188,6 +183,10 @@ struct ReaderPreferenceSections: View {
             Spacer()
             Text(value).font(.subheadline).foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(.trailing)
+            if inQuickSettings {
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(palette.textSecondary)
+            }
         }
         .foregroundStyle(palette.textPrimary)
     }
@@ -294,8 +293,6 @@ struct ReaderPreferenceDetail: View {
                     Text("AI translations are labeled and may contain errors. Source details appear when available.")
                 }
                 .listRowBackground(palette.surface)
-            case .customization:
-                EmptyView()
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -333,8 +330,6 @@ struct ReaderPreferenceDetail: View {
                 .padding(.vertical, pinsPreview ? 0 : 8)
                 .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
         case .appearance:
-            EmptyView()
-        case .customization:
             EmptyView()
         }
     }

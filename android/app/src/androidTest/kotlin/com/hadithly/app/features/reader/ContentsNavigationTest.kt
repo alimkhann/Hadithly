@@ -413,10 +413,9 @@ class ContentsNavigationTest {
                     compose.runOnIdle { assertTrue("Settings must suspend idle focus", model.state.value.chromeVisible) }
 
                     val settings = compose.onNodeWithTag("reader.settings.sheet")
-                    compose.onNodeWithTag("reader.settings.customization").performScrollTo().performClick()
                     fun checkSubpageHeight() {
                         val originalTop = settings.fetchSemanticsNode().boundsInRoot.top
-                        compose.onNodeWithTag("reader.settings.arabic").performClick()
+                        compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
                         assertEquals(originalTop, settings.fetchSemanticsNode().boundsInRoot.top, 1f)
                         compose.onNodeWithTag("reader.settings.back").performClick()
                         assertEquals(originalTop, settings.fetchSemanticsNode().boundsInRoot.top, 1f)

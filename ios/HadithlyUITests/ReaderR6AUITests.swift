@@ -43,10 +43,8 @@ final class ReaderR6AUITests: XCTestCase {
         let settings = app.buttons["reader.menu.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
-        let customization = app.buttons["reader.settings.customization"]
-        for _ in 0..<4 where !customization.isHittable { app.swipeUp() }
-        customization.tap()
         let arabic = app.switches["reader.visibility.arabic"]
+        for _ in 0..<4 where !arabic.isHittable { app.swipeUp() }
         XCTAssertTrue(arabic.waitForExistence(timeout: 5))
         if (arabic.value as? String == "1") != (preset != "ordinary") {
             arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()

@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,12 +63,10 @@ internal fun ReaderPreferenceContent(
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
-    fun back() { panel = if (prefix == "reader" && panel in listOf("Arabic type", "Translation")) "Reader settings" else null }
+    fun back() { panel = null }
     BackHandler(enabled = panel != null) { back() }
     val scrollState = key(panel) { rememberScrollState() }
     val pinsPreview = prefix == "reader" && panel in listOf("Arabic type", "Translation") &&
-        androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f
-    val pinsCustomization = prefix == "reader" && panel == "Reader settings" &&
         androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f
     Column(modifier.testTag("$prefix.settings.sheet").fillMaxWidth()) {
         if (onDismiss != null || panel != null) {
@@ -93,13 +90,9 @@ internal fun ReaderPreferenceContent(
         if (pinsPreview) {
             ReaderTypePreview(panel, preferences, prefix, pinned = true)
         }
-        if (pinsCustomization) {
-            if (preferences.arabicVisible) ReaderTypePreview("Arabic type", preferences, prefix, pinned = true)
-            if (preferences.translationVisible) ReaderTypePreview("Translation", preferences, prefix, pinned = true)
-        }
         Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         when (panel) {
-            null, "Reader settings" -> {
+            null -> {
                 if (prefix == "reader" && panel == null) {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(color = colors.surface, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) {
@@ -142,38 +135,25 @@ internal fun ReaderPreferenceContent(
                         }
                     }
                     ReaderQuickThemes(preferences, onTheme)
-                    Surface(onClick = { panel = "Reader settings" }, color = colors.surface,
-                        shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("reader.settings.customization")) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Tune, contentDescription = null, tint = colors.textPrimary)
-                            Spacer(Modifier.width(8.dp))
-                            Text(nativeText("Reader settings"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                        }
-                    }
-                } else {
-                    if (prefix == "reader" && !pinsCustomization) {
-                        if (preferences.arabicVisible) ReaderTypePreview("Arabic type", preferences, prefix, pinned = true)
-                        if (preferences.translationVisible) ReaderTypePreview("Translation", preferences, prefix, pinned = true)
-                    }
-                    PreferenceSection("Reader settings") {
-                        PreferenceLink("Arabic type", "${nativeText(readerFontLabel(preferences.arabicFont))} · ${readerTypeSizeLabel(preferences.arabicFontSize)}", "$prefix.settings.arabic") { panel = "Arabic type" }
-                        PreferenceLink("Translation", "${preferences.translationLocale.uppercase()} · ${readerTypeSizeLabel(preferences.translationFontSize)}", "$prefix.settings.translation") { panel = "Translation" }
-                        val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                        if (prefix != "reader") {
-                            PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
-                        }
-                    }
-                    PreferenceSection("Show on page") {
-                        PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") { onVisibility(it, null) }
-                        PreferenceSwitch("Translation", preferences.translationVisible, "$prefix.visibility.translation") { onVisibility(null, it) }
-                    }
-                    Text(nativeText("At least one text layer stays visible."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp, start = 16.dp))
-                    PreferenceSection("Translation") {
-                        PreferenceSwitch("Automatic translation", automatic, "$prefix.automaticTranslation", experience::setAutomaticTranslation)
-                    }
-                    Text(nativeText("Translate missing text automatically, within your allowance. Turn off to translate on request."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                    extraContent()
                 }
+                PreferenceSection("Reader settings") {
+                    PreferenceLink("Arabic type", "${nativeText(readerFontLabel(preferences.arabicFont))} · ${readerTypeSizeLabel(preferences.arabicFontSize)}", "$prefix.settings.arabic") { panel = "Arabic type" }
+                    PreferenceLink("Translation", "${preferences.translationLocale.uppercase()} · ${readerTypeSizeLabel(preferences.translationFontSize)}", "$prefix.settings.translation") { panel = "Translation" }
+                    val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
+                    if (prefix != "reader") {
+                        PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
+                    }
+                }
+                PreferenceSection("Show on page") {
+                    PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") { onVisibility(it, null) }
+                    PreferenceSwitch("Translation", preferences.translationVisible, "$prefix.visibility.translation") { onVisibility(null, it) }
+                }
+                Text(nativeText("At least one text layer stays visible."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp, start = 16.dp))
+                PreferenceSection("Translation") {
+                    PreferenceSwitch("Automatic translation", automatic, "$prefix.automaticTranslation", experience::setAutomaticTranslation)
+                }
+                Text(nativeText("Translate missing text automatically, within your allowance. Turn off to translate on request."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                extraContent()
             }
             "Appearance" -> PreferenceSection("Reader appearance") {
                 ReaderTheme.entries.forEach { theme ->

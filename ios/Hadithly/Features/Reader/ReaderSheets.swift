@@ -545,21 +545,8 @@ struct ReaderSettingsSheet: View {
             .appNavigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ReaderPreferencePanel.self) { panel in
-                if panel == .customization {
-                    SettingsList("Reader settings") {
-                        if dynamicTypeSize.isAccessibilitySize {
-                            ReaderCustomizationPreview().listRowInsets(EdgeInsets())
-                        }
-                        ReaderPreferenceSections(prefix: "reader", onLanguage: onLanguage)
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if !dynamicTypeSize.isAccessibilitySize { ReaderCustomizationPreview() }
-                    }
+                ReaderPreferenceDetail(panel: panel, prefix: "reader", onLanguage: onLanguage)
                     .toolbar { closeControl }
-                } else {
-                    ReaderPreferenceDetail(panel: panel, prefix: "reader", onLanguage: onLanguage)
-                        .toolbar { closeControl }
-                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

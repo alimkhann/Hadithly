@@ -12,6 +12,10 @@ The first iOS chrome fixes remove the nested close surface, use glass for the
 Library action, align the Saved title and action, and remove the collapsed
 Settings navigation space. Simulator results and remaining device checks are
 recorded in [header verification](TAB_HEADER_VERIFICATION.md).
+The reader sheet now places type, visibility and automatic translation below
+the theme cards on both apps. Focused native checks are recorded in
+[reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
+Customize, adaptive themes and selectable Curl remain unfinished.
 
 The owner prioritized Apple Books-inspired UI work ahead of the remaining
 offline sessions. The first iOS header slice hides the small centered title

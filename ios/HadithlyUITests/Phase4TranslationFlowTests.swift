@@ -89,10 +89,8 @@ final class Phase4TranslationFlowTests: XCTestCase {
         let settingsCard = app.buttons["reader.menu.settings"]
         XCTAssertTrue(settingsCard.waitForExistence(timeout: timeout), "reader menu never opened")
         settingsCard.tap()
-        let customization = app.buttons["reader.settings.customization"]
-        for _ in 0..<4 where !customization.isHittable { app.swipeUp() }
-        customization.tap()
         let translationSettings = app.buttons["reader.settings.translation"]
+        for _ in 0..<4 where !translationSettings.isHittable { app.swipeUp() }
         XCTAssertTrue(translationSettings.waitForExistence(timeout: timeout))
         translationSettings.tap()
         let russian = app.buttons["reader.language.ru"]

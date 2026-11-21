@@ -525,10 +525,9 @@ final class ReaderR5UITests: XCTestCase {
         let done = app.buttons["reader.settings.close"]
         XCTAssertTrue(done.waitForExistence(timeout: 3))
         let compactY = done.frame.midY
-        let customization = app.buttons["reader.settings.customization"]
-        for _ in 0..<4 where !customization.isHittable { app.swipeUp() }
-        customization.tap()
-        app.buttons["reader.settings.arabic"].tap()
+        let arabicSettings = app.buttons["reader.settings.arabic"]
+        for _ in 0..<4 where !arabicSettings.isHittable { app.swipeUp() }
+        arabicSettings.tap()
         XCTAssertTrue(app.steppers["reader.arabicSize"].waitForExistence(timeout: 3))
         XCTAssertEqual(done.frame.midY, compactY, accuracy: 2)
         app.navigationBars.buttons.firstMatch.tap()

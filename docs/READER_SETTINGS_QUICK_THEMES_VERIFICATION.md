@@ -104,3 +104,18 @@ preview assertion used the wrong accessibility element type; the corrected
 visible-text assertion passed on rerun. Root captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/settings-redesign-20261120/`.
 Physical-device, spoken accessibility, and native-language checks remain open.
+
+## Reader sheet hierarchy follow-up, November 21
+
+Arabic type, Translation, visibility and automatic translation now appear below
+the theme cards on both native apps. Their former intermediate Reader settings
+page was removed. The existing type editors and app-wide Reading & Type remain.
+Customize controls and expanded editors are still outstanding.
+
+On the iPhone 18 Pro simulator, the focused reader detent/position and both-entry
+settings navigation tests passed, including visibility, font, language and
+theme selection. Nine focused Android emulator checks passed, including reader
+detent and navigation. An earlier iOS run failed when persisted fixture
+visibility hid Arabic and when a newly lower switch was not scrolled into view;
+the corrected settings test and focused rerun passed. These checks do not prove
+physical-device appearance, spoken accessibility or the remaining editor work.
