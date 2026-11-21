@@ -1,5 +1,9 @@
 # Next session
 
+The owner's November 21 phone findings and requested reader Settings, theme,
+type, and Curl changes are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
+Continue its remaining units alongside the Curl investigation; offline stays deferred.
+
 The owner prioritized Apple Books-inspired UI before the remaining offline
 work. Continue the [reader Settings layout and typography](SESSION_PROMPTS.md#6-rework-reader-settings-and-translation-typography),
 using the existing [Books reference](APPLE_BOOKS_REFERENCE.md). The first

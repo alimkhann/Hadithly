@@ -47,6 +47,19 @@ open. Screenshots are in
 The accessibility-size grid title truncation above was addressed in the
 follow-up below.
 
+## Phone-reported chrome fixes
+
+November 21: the reader Settings close button uses its toolbar's glass without
+an extra circular fill. The Library layout action uses the reader's glass
+surface. Saved's standard-size title and folder action share a row, while
+accessibility text sizes keep the native toolbar. App Settings uses a scrolling
+title without the empty collapsed navigation area. The iPhone 18 Pro simulator
+passed the targeted reader Settings, tab scroll and return, Arabic large-text,
+and Settings destination checks. Screenshots are in
+`/Users/alim/Developer/Artifacts/Hadithly/phone-chrome-20261121/`.
+The Saved fixture was empty. Populated Saved scrolling, spoken VoiceOver, and
+the glass appearance on the owner's physical iPhone remain unverified.
+
 ## Library titles at large text sizes
 
 At accessibility text sizes, the Library grid uses one wider column and

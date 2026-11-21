@@ -566,8 +566,6 @@ struct ReaderSettingsSheet: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(.body.weight(.semibold))
-                            .frame(width: 40, height: 40)
-                            .background(palette.surface, in: Circle())
                     }
                     .accessibilityLabel("Done")
                     .accessibilityIdentifier("reader.settings.close")

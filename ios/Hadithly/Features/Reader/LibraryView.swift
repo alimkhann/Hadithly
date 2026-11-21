@@ -70,12 +70,12 @@ struct LibraryView: View {
         .toolbar(dynamicTypeSize.isAccessibilitySize ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if dynamicTypeSize.isAccessibilitySize {
-                ToolbarItem(placement: .topBarTrailing) { layoutToggle }
+                ToolbarItem(placement: .topBarTrailing) { layoutToggle(inToolbar: true) }
             }
         }
         .overlay(alignment: .topTrailing) {
             if !dynamicTypeSize.isAccessibilitySize {
-                layoutToggle
+                layoutToggle(inToolbar: false)
                     .padding(.trailing, 16)
             }
         }
@@ -93,16 +93,17 @@ struct LibraryView: View {
         .readerEntryCover(item: $openTarget, in: readerEntry)
     }
 
-    private var layoutToggle: some View {
+    private func layoutToggle(inToolbar: Bool) -> some View {
         Button {
             presentation = presentation == .grid ? .list : .grid
         } label: {
-            Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
-                .font(.system(size: 18, weight: .medium))
-                .dynamicTypeSize(.large)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
-                .contentShape(Rectangle())
+            let icon = Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
+                .font(.system(size: 18, weight: .medium)).dynamicTypeSize(.large)
+            if inToolbar {
+                icon
+            } else {
+                icon.frame(width: 44, height: 44).readerControlSurface(in: Circle()).contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(LocalizedStringKey(presentation == .grid ? "Show Library list" : "Show Library grid")))

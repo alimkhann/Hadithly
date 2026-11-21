@@ -21,6 +21,13 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            Text("Settings")
+                .font(.largeTitle.bold())
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             Group {
             if clerk.session != nil {
                 Section {
@@ -134,7 +141,7 @@ struct SettingsView: View {
             }
         }
         .appTabTitle("Settings")
-        .toolbar(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             library.refresh()
             await loadSubscriptionTier()

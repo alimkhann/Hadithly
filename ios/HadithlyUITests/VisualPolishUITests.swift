@@ -59,6 +59,14 @@ final class VisualPolishUITests: XCTestCase {
                 XCTAssertTrue(title.waitForExistence(timeout: 10))
                 XCTAssertTrue(toggle.waitForExistence(timeout: 5))
                 XCTAssertLessThan(abs(title.frame.midY - toggle.frame.midY), 12)
+            } else if screen == "saved-ready" {
+                let title = app.staticTexts["Saved"]
+                let button = app.buttons["saved.newFolder"]
+                XCTAssertTrue(title.waitForExistence(timeout: 10))
+                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                XCTAssertLessThan(abs(title.frame.midY - button.frame.midY), 12)
+            } else if screen == "settings" {
+                XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
             } else {
                 XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10))
             }
@@ -66,6 +74,9 @@ final class VisualPolishUITests: XCTestCase {
             let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
+            if screen == "settings" {
+                XCTAssertFalse(app.staticTexts["Settings"].isHittable)
+            }
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
                 XCTAssertTrue(toggle.isHittable)

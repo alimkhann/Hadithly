@@ -6,6 +6,13 @@ before any Hadithly session. Then open the matching standalone prompt in
 
 ## Apple Books UI checkpoint, November 6
 
+November 21: the owner's new phone findings and requested reader Settings,
+theme, type, and Curl work are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
+The first iOS chrome fixes remove the nested close surface, use glass for the
+Library action, align the Saved title and action, and remove the collapsed
+Settings navigation space. Simulator results and remaining device checks are
+recorded in [header verification](TAB_HEADER_VERIFICATION.md).
+
 The owner prioritized Apple Books-inspired UI work ahead of the remaining
 offline sessions. The first iOS header slice hides the small centered title
 after the large title scrolls away, while retaining native toolbar actions.
