@@ -136,6 +136,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         it.copy(translationFontSize = size.coerceIn(14f, 22f))
     }
     fun setTranslationFont(font: TranslationFont) = update { it.copy(translationFont = font) }
+    fun setTranslationType(font: TranslationFont, size: Float) = update {
+        it.copy(translationFont = font, translationFontSize = size.coerceIn(14f, 22f))
+    }
 
     fun stepVisibleTextSize(larger: Boolean) = update {
         it.copy(
@@ -145,6 +148,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
+    fun setArabicType(font: ArabicFont, size: Float) = update {
+        it.copy(arabicFont = font, arabicFontSize = size.coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE))
+    }
 
     fun setArabicFontSize(size: Float) = update {
         it.copy(

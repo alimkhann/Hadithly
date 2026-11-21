@@ -4,6 +4,59 @@ import UIKit
 final class ReaderSettingsUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    func testTypeCustomizationCanCancelApplyAndResetEachLayer() {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.settings.arabic"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        XCTAssertTrue(customize.waitForExistence(timeout: 5))
+        customize.tap()
+        let preview = app.staticTexts["reader.customize.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let originalPreview = preview.screenshot().pngRepresentation
+        app.buttons["reader.customize.fonts"].tap()
+        app.buttons["reader.customize.font.amiri"].tap()
+        app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
+        XCTAssertNotEqual(originalPreview, preview.screenshot().pngRepresentation)
+        screenshot("customize-arabic-preview")
+        app.buttons["reader.customize.cancel"].tap()
+        XCTAssertTrue(app.buttons["reader.font.system"].isSelected)
+        XCTAssertTrue(app.staticTexts["26 pt"].exists)
+
+        customize.tap()
+        app.buttons["reader.customize.fonts"].tap()
+        app.buttons["reader.customize.font.amiri"].tap()
+        app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
+        app.buttons["reader.customize.done"].tap()
+        XCTAssertTrue(app.buttons["reader.font.amiri"].isSelected)
+        XCTAssertTrue(app.staticTexts["30 pt"].exists)
+
+        app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+        app.buttons["reader.settings.translation"].tap()
+        customize.tap()
+        app.buttons["reader.customize.fonts"].tap()
+        app.buttons["reader.customize.font.literata"].tap()
+        app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
+        app.buttons["reader.customize.done"].tap()
+        XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
+        XCTAssertTrue(app.staticTexts["18 pt"].exists)
+
+        customize.tap()
+        app.buttons["reader.customize.reset"].tap()
+        app.buttons["reader.customize.done"].tap()
+        XCTAssertTrue(app.buttons["reader.translationFont.system"].isSelected)
+        XCTAssertTrue(app.staticTexts["16 pt"].exists)
+        app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["Amiri · 30 pt"].exists, "Resetting translation must preserve Arabic settings")
+
+        app.buttons["reader.settings.arabic"].tap()
+        customize.tap()
+        app.buttons["reader.customize.reset"].tap()
+        app.buttons["reader.customize.done"].tap()
+        XCTAssertTrue(app.buttons["reader.font.system"].isSelected)
+        XCTAssertTrue(app.staticTexts["26 pt"].exists)
+    }
+
     func testQuickSizeChangesVisibleText() {
         let app = launch(context: "reader")
         let larger = app.buttons["reader.quickSize.larger"]

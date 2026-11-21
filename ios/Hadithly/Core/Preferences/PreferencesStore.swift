@@ -125,6 +125,20 @@ final class PreferencesStore {
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }
     func setTranslationFont(_ font: TranslationFont) { update { $0.translationFont = font } }
 
+    func setArabicType(font: ArabicFont, size: Double) {
+        update {
+            $0.arabicFont = font
+            $0.arabicFontSize = min(ReaderPreferences.maxArabicFontSize, max(ReaderPreferences.minArabicFontSize, size))
+        }
+    }
+
+    func setTranslationType(font: TranslationFont, size: Double) {
+        update {
+            $0.translationFont = font
+            $0.translationFontSize = min(22, max(14, size))
+        }
+    }
+
     func stepVisibleTextSize(larger: Bool) {
         update {
             if $0.arabicVisible {

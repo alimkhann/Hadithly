@@ -1,6 +1,7 @@
 package com.hadithly.app.features.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
@@ -16,10 +17,13 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,6 +59,14 @@ internal fun ReaderPreferenceContent(
     modifier: Modifier = Modifier,
     onTranslationFont: (TranslationFont) -> Unit = {},
     onStepVisibleTextSize: (Boolean) -> Unit = {},
+    onArabicType: (ArabicFont, Float) -> Unit = { font, size ->
+        onArabicFont(font)
+        onArabicFontSize(size)
+    },
+    onTranslationType: (TranslationFont, Float) -> Unit = { font, size ->
+        onTranslationFont(font)
+        onTranslationFontSize(size)
+    },
     extraContent: @Composable () -> Unit = {},
 ) {
     val colors = LocalHadithlyColors.current
@@ -63,9 +75,26 @@ internal fun ReaderPreferenceContent(
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
-    fun back() { panel = null }
+    var draft by remember { mutableStateOf<ReaderPreferences?>(null) }
+    val customizing = draft != null
+    fun back() {
+        if (customizing) draft = null else panel = null
+    }
+    fun applyDraft() {
+        val edited = draft ?: return
+        if (panel == "Arabic type") {
+            if (edited.arabicFont != preferences.arabicFont || edited.arabicFontSize != preferences.arabicFontSize) {
+                onArabicType(edited.arabicFont, edited.arabicFontSize)
+            }
+        } else {
+            if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize) {
+                onTranslationType(edited.translationFont, edited.translationFontSize)
+            }
+        }
+        draft = null
+    }
     BackHandler(enabled = panel != null) { back() }
-    val scrollState = key(panel) { rememberScrollState() }
+    val scrollState = key(panel, customizing) { rememberScrollState() }
     val pinsPreview = prefix == "reader" && panel in listOf("Arabic type", "Translation") &&
         androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f
     Column(modifier.testTag("$prefix.settings.sheet").fillMaxWidth()) {
@@ -76,23 +105,85 @@ internal fun ReaderPreferenceContent(
                         Icon(Icons.Filled.Close, contentDescription = nativeText("Done"), tint = colors.textPrimary)
                     }
                 }
-                if (panel != null) {
+                if (customizing) {
+                    TextButton(onClick = { back() }, modifier = Modifier.testTag("$prefix.customize.cancel")) {
+                        Text(nativeText("Cancel"), color = colors.textPrimary)
+                    }
+                } else if (panel != null) {
                     IconButton(onClick = { back() }, modifier = Modifier.testTag("$prefix.settings.back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
                     }
                 }
-                Text(nativeText(panel ?: "Settings"), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f).testTag("$prefix.settings.title"))
-                if (onDismiss != null && (prefix != "reader" || panel != null)) {
+                Text(nativeText(if (customizing) "Customize" else panel ?: "Settings"), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f).testTag("$prefix.settings.title"))
+                if (customizing) {
+                    TextButton(onClick = { applyDraft() }, modifier = Modifier.testTag("$prefix.customize.done")) {
+                        Text(nativeText("Done"), color = colors.interactive)
+                    }
+                } else if (onDismiss != null && (prefix != "reader" || panel != null)) {
                     TextButton(onClick = onDismiss, modifier = Modifier.testTag("$prefix.settings.close")) { Text(nativeText("Done"), color = colors.textPrimary) }
                 }
             }
         }
         if (pinsPreview) {
-            ReaderTypePreview(panel, preferences, prefix, pinned = true)
+            ReaderTypePreviewArea(panel, draft ?: preferences, prefix, pinned = true)
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(scrollState).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        when (panel) {
-            null -> {
+        when {
+            customizing -> {
+                val edited = checkNotNull(draft)
+                if (!pinsPreview) ReaderTypePreviewArea(panel, edited, prefix, pinned = false)
+                PreferenceSection("Text") {
+                    if (panel == "Arabic type") {
+                        PreferenceSize(
+                            edited.arabicFontSize,
+                            edited.arabicFontSize > ReaderPreferences.MIN_ARABIC_FONT_SIZE,
+                            edited.arabicFontSize < ReaderPreferences.MAX_ARABIC_FONT_SIZE,
+                            "$prefix.customize.arabicSize",
+                            { draft = edited.copy(arabicFontSize = ArabicTypeSize.stepDown(edited.arabicFontSize)) },
+                            { draft = edited.copy(arabicFontSize = ArabicTypeSize.stepUp(edited.arabicFontSize)) },
+                        )
+                        ArabicFont.entries.forEach { font ->
+                            PreferenceChoice(
+                                readerFontLabel(font), edited.arabicFont == font,
+                                "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font),
+                            ) { draft = edited.copy(arabicFont = font) }
+                        }
+                    } else {
+                        PreferenceSize(
+                            edited.translationFontSize,
+                            edited.translationFontSize > 14f,
+                            edited.translationFontSize < 22f,
+                            "$prefix.customize.translationSize",
+                            { draft = edited.copy(translationFontSize = edited.translationFontSize - 2f) },
+                            { draft = edited.copy(translationFontSize = edited.translationFontSize + 2f) },
+                        )
+                        TranslationFont.entries.forEach { font ->
+                            PreferenceChoice(
+                                font.displayName, edited.translationFont == font,
+                                "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font),
+                            ) { draft = edited.copy(translationFont = font) }
+                        }
+                    }
+                }
+                val defaults = ReaderPreferences()
+                val modified = if (panel == "Arabic type") {
+                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize
+                } else {
+                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize
+                }
+                TextButton(
+                    onClick = {
+                        draft = if (panel == "Arabic type") {
+                            edited.copy(arabicFont = defaults.arabicFont, arabicFontSize = defaults.arabicFontSize)
+                        } else {
+                            edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize)
+                        }
+                    },
+                    enabled = modified,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("$prefix.customize.reset"),
+                ) { Text(nativeText("Reset")) }
+            }
+            panel == null -> {
                 if (prefix == "reader" && panel == null) {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(color = colors.surface, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) {
@@ -155,25 +246,27 @@ internal fun ReaderPreferenceContent(
                 Text(nativeText("Translate missing text automatically, within your allowance. Turn off to translate on request."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 extraContent()
             }
-            "Appearance" -> PreferenceSection("Reader appearance") {
+            panel == "Appearance" -> PreferenceSection("Reader appearance") {
                 ReaderTheme.entries.forEach { theme ->
                     PreferenceChoice(theme.wire.replaceFirstChar { it.uppercase() }, (if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme) == theme, "$prefix.theme.${theme.wire}") { onTheme(theme) }
                 }
             }
-            "Arabic type" -> {
+            panel == "Arabic type" -> {
                 PreferenceSection(if (pinsPreview) null else "Preview") {
-                    if (!pinsPreview) ReaderTypePreview(panel, preferences, prefix, pinned = false)
+                    if (!pinsPreview) ReaderTypePreviewArea(panel, preferences, prefix, pinned = false)
                     PreferenceSize(preferences.arabicFontSize, preferences.arabicFontSize > 18f, preferences.arabicFontSize < 40f, "$prefix.arabicSize", { onArabicFontSize(ArabicTypeSize.stepDown(preferences.arabicFontSize)) }, { onArabicFontSize(ArabicTypeSize.stepUp(preferences.arabicFontSize)) })
                 }
+                if (prefix == "reader") CustomizeButton { draft = preferences }
                 PreferenceSection("Arabic font") {
                     ArabicFont.entries.forEach { font -> PreferenceChoice(readerFontLabel(font), preferences.arabicFont == font, "$prefix.font.${font.wire}") { onArabicFont(font) } }
                 }
             }
-            "Translation" -> {
+            panel == "Translation" -> {
                 PreferenceSection(if (pinsPreview) null else "Preview") {
-                    if (!pinsPreview) ReaderTypePreview(panel, preferences, prefix, pinned = false)
+                    if (!pinsPreview) ReaderTypePreviewArea(panel, preferences, prefix, pinned = false)
                     PreferenceSize(preferences.translationFontSize, preferences.translationFontSize > 14f, preferences.translationFontSize < 22f, "$prefix.translationSize", { onTranslationFontSize(preferences.translationFontSize - 2f) }, { onTranslationFontSize(preferences.translationFontSize + 2f) })
                 }
+                if (prefix == "reader") CustomizeButton { draft = preferences }
                 PreferenceSection("Translation") {
                     TranslationFont.entries.forEach { font ->
                         PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font)) { onTranslationFont(font) }
@@ -186,6 +279,30 @@ internal fun ReaderPreferenceContent(
             }
         }
         }
+    }
+}
+
+@Composable
+private fun CustomizeButton(onClick: () -> Unit) {
+    val colors = LocalHadithlyColors.current
+    Surface(onClick = onClick, color = colors.surface, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().padding(top = 16.dp).testTag("reader.customize")) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Tune, contentDescription = null, tint = colors.textPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(nativeText("Customize"), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+        }
+    }
+}
+
+@Composable
+private fun ReaderTypePreviewArea(panel: String?, preferences: ReaderPreferences, prefix: String, pinned: Boolean) {
+    val colors = LocalHadithlyColors.current
+    Column {
+        Box {
+            ReaderTypePreview(panel, preferences, prefix, pinned)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp).background(Brush.verticalGradient(listOf(Color.Transparent, colors.background))))
+        }
+        HorizontalDivider(color = colors.divider)
     }
 }
 

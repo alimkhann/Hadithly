@@ -9,6 +9,29 @@ final class PreferencesMigrationTests: XCTestCase {
         return UserDefaults(suiteName: suiteName)!
     }
 
+    @MainActor
+    func testTypeCustomizationWritesOneLayerAtATime() {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        var changes = [ReaderPreferences]()
+        store.onPreferencesChanged = { changes.append($0) }
+
+        store.setArabicType(font: .amiri, size: 30)
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertEqual(changes[0].arabicFont, .amiri)
+        XCTAssertEqual(changes[0].arabicFontSize, 30)
+        XCTAssertEqual(changes[0].translationFont, .system)
+        XCTAssertEqual(changes[0].translationFontSize, 16)
+
+        store.setTranslationType(font: .literata, size: 18)
+        XCTAssertEqual(changes.count, 2)
+        let reloaded = PreferencesStore(userDefaults: defaults).preferences
+        XCTAssertEqual(reloaded.translationFont, .literata)
+        XCTAssertEqual(reloaded.translationFontSize, 18)
+        XCTAssertEqual(reloaded.arabicFont, .amiri)
+        XCTAssertEqual(reloaded.arabicFontSize, 30)
+    }
+
     func testWithoutLegacyStateSeedsEnglishDefaults() {
         let result = PreferencesStore.migrate(storedJSON: nil, legacyLanguage: nil)
         XCTAssertFalse(result.seededFromLegacy)

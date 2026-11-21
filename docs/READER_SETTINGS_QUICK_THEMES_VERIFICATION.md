@@ -119,3 +119,21 @@ detent and navigation. An earlier iOS run failed when persisted fixture
 visibility hid Arabic and when a newly lower switch was not scrolled into view;
 the corrected settings test and focused rerun passed. These checks do not prove
 physical-device appearance, spoken accessibility or the remaining editor work.
+
+## Type customization draft, November 21
+
+Both reader type pages now open a Customize editor with a live sample, a
+pinned divider and fade at ordinary text sizes, font and size controls, a
+layer-specific reset, and Cancel and Done. Edits stay in a draft until Done;
+font and size then persist together in one preference update. At accessibility
+sizes the sample scrolls with the controls. The existing app-wide type screens
+keep their behavior. Additional spacing, bold and layout controls are still
+outstanding, as are translations for newly introduced labels.
+
+On the iPhone 18 Pro simulator, the atomic preference test and the reader
+editor test passed for preview, cancel, apply and reset of both layers. The
+first UI run exposed an identifier collision in the font disclosure; the
+corrected control passed on rerun. Android emulator checks passed for the same
+flow, persistence, RTL and 2x text. An iOS sample capture is in
+`/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/`. Physical
+devices, spoken accessibility and the remaining layout controls are unverified.

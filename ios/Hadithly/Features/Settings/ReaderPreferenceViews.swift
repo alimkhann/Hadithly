@@ -214,6 +214,7 @@ struct ReaderPreferenceDetail: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
+    @State private var showingCustomization = false
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
@@ -234,6 +235,7 @@ struct ReaderPreferenceDetail: View {
                 }
                 .listRowBackground(palette.surface)
             case .arabic:
+                customizeButton
                 Section {
                     if !pinsPreview { typePreview }
                     Stepper(onIncrement: preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize ? {
@@ -252,11 +254,13 @@ struct ReaderPreferenceDetail: View {
                 Section("Arabic font") {
                     ForEach(ArabicFont.allCases, id: \.self) { font in
                         choice(font.displayName, selected: preferences.arabicFont == font,
+                               font: Theme.arabic(fontChoiceSize, font),
                                identifier: "\(prefix).font.\(font.rawValue)") { store.setArabicFont(font) }
                     }
                 }
                 .listRowBackground(palette.surface)
             case .translation:
+                customizeButton
                 Section {
                     if !pinsPreview { typePreview }
                     Stepper(value: Binding(
@@ -306,6 +310,29 @@ struct ReaderPreferenceDetail: View {
         }
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
+        .sheet(isPresented: $showingCustomization) {
+            ReaderTypeCustomizationSheet(panel: panel, preferences: preferences)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    @ViewBuilder
+    private var customizeButton: some View {
+        if prefix == "reader" {
+            Section {
+                Button { showingCustomization = true } label: {
+                    Label("Customize", systemImage: "slider.horizontal.3")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(palette.surface, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets())
+                .accessibilityIdentifier("reader.type.customize")
+            }
+            .listRowBackground(Color.clear)
+        }
     }
 
     @ViewBuilder
@@ -359,6 +386,182 @@ struct ReaderPreferenceDetail: View {
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
+    }
+}
+
+private struct ReaderTypeCustomizationSheet: View {
+    let panel: ReaderPreferencePanel
+    let translationLocale: String
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
+    @State private var size: Double
+    @State private var arabicFont: ArabicFont
+    @State private var translationFont: TranslationFont
+    @State private var fontsExpanded = false
+
+    init(panel: ReaderPreferencePanel, preferences: ReaderPreferences) {
+        self.panel = panel
+        self.translationLocale = preferences.translationLocale
+        _size = State(initialValue: panel == .arabic ? preferences.arabicFontSize : preferences.translationFontSize)
+        _arabicFont = State(initialValue: preferences.arabicFont)
+        _translationFont = State(initialValue: preferences.translationFont)
+    }
+
+    private var isArabic: Bool { panel == .arabic }
+    private var defaults: ReaderPreferences { ReaderPreferences() }
+    private var isDefault: Bool {
+        isArabic
+            ? size == defaults.arabicFontSize && arabicFont == defaults.arabicFont
+            : size == defaults.translationFontSize && translationFont == defaults.translationFont
+    }
+
+    var body: some View {
+        NavigationStack {
+            SettingsList("Customize") {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Section { preview.padding(.vertical, 12) }
+                }
+                Section("Text") {
+                    Stepper(onIncrement: size < (isArabic ? ReaderPreferences.maxArabicFontSize : 22) ? increaseSize : nil,
+                            onDecrement: size > (isArabic ? ReaderPreferences.minArabicFontSize : 14) ? decreaseSize : nil) {
+                        HStack {
+                            Text("Text size")
+                            Spacer()
+                            Text(verbatim: localizedReaderTypeSize(size, locale: locale))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    .accessibilityIdentifier("reader.customize.size")
+                    Button { fontsExpanded.toggle() } label: {
+                        HStack {
+                            Text("Font")
+                            Spacer()
+                            Text(LocalizedStringKey(isArabic ? arabicFont.displayName : translationFont.displayName))
+                                .foregroundStyle(palette.textSecondary)
+                            Image(systemName: fontsExpanded ? "chevron.up" : "chevron.down")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        .foregroundStyle(palette.textPrimary)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityValue(Text(LocalizedStringKey(fontsExpanded ? "Expanded" : "Collapsed")))
+                    .accessibilityIdentifier("reader.customize.fonts")
+                    if fontsExpanded {
+                        if isArabic {
+                            ForEach(ArabicFont.allCases, id: \.self) { font in
+                                fontChoice(font.displayName, selected: arabicFont == font,
+                                           font: Theme.arabic(fontChoiceSize, font), identifier: font.rawValue) {
+                                    arabicFont = font
+                                }
+                            }
+                        } else {
+                            ForEach(TranslationFont.allCases, id: \.self) { font in
+                                fontChoice(font.displayName, selected: translationFont == font,
+                                           font: Theme.translation(fontChoiceSize, font), identifier: font.rawValue) {
+                                    translationFont = font
+                                }
+                            }
+                        }
+                    }
+                }
+                Section {
+                    Button("Reset") { reset() }
+                        .disabled(isDefault)
+                        .accessibilityIdentifier("reader.customize.reset")
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 0) {
+                        preview
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 18)
+                            .frame(maxWidth: .infinity, minHeight: 150)
+                            .background(palette.background)
+                            .overlay(alignment: .bottom) {
+                                LinearGradient(colors: [palette.background.opacity(0), palette.background.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 24)
+                                    .allowsHitTesting(false)
+                            }
+                        Divider().overlay(palette.divider)
+                    }
+                    .background(palette.background)
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.accessibilityIdentifier("reader.customize.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { apply(); dismiss() }.accessibilityIdentifier("reader.customize.done")
+                }
+            }
+            .foregroundStyle(palette.textPrimary)
+            .tint(palette.interactive)
+        }
+    }
+
+    private var preview: some View {
+        Group {
+            if isArabic {
+                Text(verbatim: PreparedTranslationExample.arabic)
+                    .font(Theme.arabic(size, arabicFont))
+                    .multilineTextAlignment(.center)
+                    .accessibilityLabel("Arabic type preview")
+            } else {
+                Text(verbatim: LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
+                    .font(Theme.translation(size, translationFont))
+                    .multilineTextAlignment(.leading)
+                    .environment(\.layoutDirection, LocaleFallback.isRTL(translationLocale) ? .rightToLeft : .leftToRight)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: isArabic ? .center : .leading)
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 4)
+        .accessibilityIdentifier("reader.customize.preview")
+    }
+
+    private func fontChoice(_ name: String, selected: Bool, font: Font, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(LocalizedStringKey(name)).font(font)
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(palette.interactive) }
+            }
+            .foregroundStyle(palette.textPrimary)
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("reader.customize.font.\(identifier)")
+    }
+
+    private func increaseSize() {
+        size = isArabic ? ArabicTypeSize.stepUp(from: size) : min(22, size + 2)
+    }
+
+    private func decreaseSize() {
+        size = isArabic ? ArabicTypeSize.stepDown(from: size) : max(14, size - 2)
+    }
+
+    private func reset() {
+        size = isArabic ? defaults.arabicFontSize : defaults.translationFontSize
+        if isArabic { arabicFont = defaults.arabicFont } else { translationFont = defaults.translationFont }
+    }
+
+    private func apply() {
+        let store = environment.preferences
+        if isArabic {
+            if size != store.preferences.arabicFontSize || arabicFont != store.preferences.arabicFont {
+                store.setArabicType(font: arabicFont, size: size)
+            }
+        } else {
+            if size != store.preferences.translationFontSize || translationFont != store.preferences.translationFont {
+                store.setTranslationType(font: translationFont, size: size)
+            }
+        }
     }
 }
 

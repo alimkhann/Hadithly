@@ -525,6 +525,8 @@ private fun ReadingTypeDestination() {
         onArabicFontSize = store::setArabicFontSize,
         onTranslationFontSize = store::setTranslationFontSize,
         onTranslationFont = store::setTranslationFont,
+        onArabicType = store::setArabicType,
+        onTranslationType = store::setTranslationType,
         onTheme = { store.setSeparateReaderTheme(true); store.setReaderTheme(it) },
         onArabicFont = store::setArabicFont,
         onVisibility = { arabic, translation -> store.setVisibility(arabic = arabic, translation = translation) },

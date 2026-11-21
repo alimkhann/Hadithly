@@ -35,6 +35,117 @@ import org.junit.Test
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun customizeDraftCancelsAndResetsOnlyItsTextLayer() {
+        var preferences by mutableStateOf(ReaderPreferences(
+            arabicFont = com.hadithly.app.core.preferences.ArabicFont.AMIRI,
+            arabicFontSize = 30f,
+            translationFont = com.hadithly.app.core.preferences.TranslationFont.LITERATA,
+            translationFontSize = 18f,
+        ))
+        compose.setContent {
+            HadithlyTheme {
+                ReaderPreferenceContent(
+                    preferences = preferences, prefix = "reader",
+                    onLanguage = { preferences = preferences.copy(translationLocale = it) },
+                    onArabicFontSize = { preferences = preferences.copy(arabicFontSize = it) },
+                    onTranslationFontSize = { preferences = preferences.copy(translationFontSize = it) },
+                    onTheme = {}, onArabicFont = { preferences = preferences.copy(arabicFont = it) },
+                    onTranslationFont = { preferences = preferences.copy(translationFont = it) },
+                    onArabicType = { font, size -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size) },
+                    onTranslationType = { font, size -> preferences = preferences.copy(translationFont = font, translationFontSize = size) },
+                    onVisibility = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        val originalPreview = pixels(compose.onNodeWithTag("reader.typePreview"))
+        compose.onNodeWithTag("reader.customize.arabicSize.larger").performScrollTo().performClick()
+        assertTrue("The draft updates the visible preview", !originalPreview.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
+        compose.onNodeWithTag("reader.customize.font.system").performScrollTo().performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(30f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, preferences.arabicFont)
+        }
+        compose.onNodeWithTag("reader.customize.cancel").performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.font.amiri").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.SYSTEM, preferences.arabicFont)
+            org.junit.Assert.assertEquals(18f, preferences.translationFontSize)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, preferences.translationFont)
+        }
+        compose.onNodeWithTag("reader.settings.back").performClick()
+        compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.translationSize.larger").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(20f, preferences.translationFontSize)
+            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+        }
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(16f, preferences.translationFontSize)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.SYSTEM, preferences.translationFont)
+            org.junit.Assert.assertEquals(26f, preferences.arabicFontSize)
+        }
+    }
+
+    @Test fun customizeWorksWithLargeTextAndRtl() {
+        var preferences by mutableStateOf(ReaderPreferences(translationLocale = "ar"))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, 2f),
+                androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
+            ) {
+                HadithlyTheme {
+                    ReaderPreferenceContent(
+                        preferences = preferences, prefix = "reader",
+                        onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                        onTranslationFont = { preferences = preferences.copy(translationFont = it) },
+                        onTranslationType = { font, size -> preferences = preferences.copy(translationFont = font, translationFontSize = size) },
+                        onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.translationPreview").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.customize.translationFont.literata").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, preferences.translationFont)
+        }
+    }
+
+    @Test fun applyingTextTypePersistsOnceAndPreservesOtherLayer() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("reader-type-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        var updates = 0
+        store.onPreferencesChanged = { updates++ }
+        try {
+            store.setArabicType(com.hadithly.app.core.preferences.ArabicFont.AMIRI, 30f)
+            org.junit.Assert.assertEquals(1, updates)
+            store.setTranslationType(com.hadithly.app.core.preferences.TranslationFont.LITERATA, 18f)
+            org.junit.Assert.assertEquals(2, updates)
+            val saved = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en")).preferences.value
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, saved.arabicFont)
+            org.junit.Assert.assertEquals(30f, saved.arabicFontSize)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, saved.translationFont)
+            org.junit.Assert.assertEquals(18f, saved.translationFontSize)
+        } finally { shared.edit().clear().commit() }
+    }
+
     @Test fun quickSizeUpdatesVisibleLayersTogether() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val shared = context.getSharedPreferences("quick-size-test", android.content.Context.MODE_PRIVATE)
