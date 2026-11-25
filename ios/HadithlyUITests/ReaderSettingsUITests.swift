@@ -123,6 +123,8 @@ final class ReaderSettingsUITests: XCTestCase {
         let larger = app.buttons["reader.quickSize.larger"]
         XCTAssertTrue(larger.waitForExistence(timeout: 5))
         larger.tap()
+        XCTAssertEqual(larger.value as? String, "30 pt")
+        screenshot("quick-size-feedback")
         revealReaderSettings(app)
         XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
         let translationRow = app.buttons["reader.settings.translation"]

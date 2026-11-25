@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -81,6 +82,14 @@ internal fun ReaderPreferenceContent(
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
     var appearanceMenuOpen by remember { mutableStateOf(false) }
+    var sizeFeedback by remember { mutableStateOf<Boolean?>(null) }
+    var sizeFeedbackRevision by remember { mutableIntStateOf(0) }
+    LaunchedEffect(sizeFeedbackRevision) {
+        if (sizeFeedbackRevision > 0) {
+            kotlinx.coroutines.delay(2_000)
+            sizeFeedback = null
+        }
+    }
     val surroundings = LocalReaderSurroundings.current
     var draft by remember { mutableStateOf<ReaderPreferences?>(null) }
     val customizing = draft != null
@@ -208,14 +217,35 @@ internal fun ReaderPreferenceContent(
             panel == null -> {
                 if (prefix == "reader" && panel == null) {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(color = colors.surface, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                listOf(false, true).forEach { larger ->
-                                    val canChange = (preferences.arabicVisible && if (larger) preferences.arabicFontSize < ReaderPreferences.MAX_ARABIC_FONT_SIZE else preferences.arabicFontSize > ReaderPreferences.MIN_ARABIC_FONT_SIZE) ||
-                                        (preferences.translationVisible && if (larger) preferences.translationFontSize < 22f else preferences.translationFontSize > 14f)
-                                    val label = nativeText(if (larger) "Larger type" else "Smaller type")
-                                    TextButton(onClick = { onStepVisibleTextSize(larger) }, enabled = canChange, modifier = Modifier.weight(1f).testTag("reader.quickSize.${if (larger) "larger" else "smaller"}")) {
-                                        Text("A", fontSize = if (larger) 24.sp else 18.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
+                        Box(Modifier.weight(1f)) {
+                            Surface(color = colors.surface, shape = RoundedCornerShape(50)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    listOf(false, true).forEach { larger ->
+                                        val canChange = (preferences.arabicVisible && if (larger) preferences.arabicFontSize < ReaderPreferences.MAX_ARABIC_FONT_SIZE else preferences.arabicFontSize > ReaderPreferences.MIN_ARABIC_FONT_SIZE) ||
+                                            (preferences.translationVisible && if (larger) preferences.translationFontSize < 22f else preferences.translationFontSize > 14f)
+                                        val label = nativeText(if (larger) "Larger type" else "Smaller type")
+                                        val currentSize = if (preferences.arabicVisible) preferences.arabicFontSize else preferences.translationFontSize
+                                        TextButton(onClick = {
+                                            onStepVisibleTextSize(larger)
+                                            sizeFeedback = larger
+                                            sizeFeedbackRevision++
+                                        }, enabled = canChange, modifier = Modifier.weight(1f).testTag("reader.quickSize.${if (larger) "larger" else "smaller"}").semantics { stateDescription = "${currentSize.toInt()} pt" }) {
+                                            Text("A", fontSize = if (larger) 24.sp else 18.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
+                                        }
+                                    }
+                                }
+                            }
+                            if (sizeFeedback != null) {
+                                val steps = if (preferences.arabicVisible) ReaderPreferences.ARABIC_FONT_SIZE_STEPS else ReaderPreferences.TRANSLATION_FONT_SIZE_STEPS
+                                val size = if (preferences.arabicVisible) preferences.arabicFontSize else preferences.translationFontSize
+                                val selected = steps.indices.minByOrNull { kotlin.math.abs(steps[it] - size) } ?: 0
+                                Row(Modifier.align(Alignment.BottomCenter).offset(y = 10.dp).fillMaxWidth().testTag("reader.quickSize.feedback")) {
+                                    listOf(false, true).forEach { larger ->
+                                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+                                            if (sizeFeedback == larger) steps.indices.forEach { index ->
+                                                Box(Modifier.padding(horizontal = 1.5.dp).size(4.dp).background(colors.textPrimary.copy(alpha = if (index <= selected) 0.8f else 0.2f), CircleShape))
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -183,3 +183,15 @@ check changed the system appearance while the app was forced light; Match
 Device tracked the change. The simulator appearance and Android animation
 scale were restored. Sensor behavior on physical devices, spoken accessibility,
 translations of new labels and backend sync of richer presets remain open.
+
+## Size-step feedback, November 26
+
+The quick size controls show temporary dots beneath the tapped control, without
+moving the theme cards. They reflect the Arabic size ladder when Arabic is
+visible, otherwise the translation ladder. The controls expose the selected
+size as an accessibility value. The existing single update for visible layers
+is unchanged. The iPhone simulator test passed and its captured sheet shows the
+dots beneath the larger control. Android's focused test passed for appearance,
+expiry and both size updates. Spoken accessibility and physical-device timing
+remain unverified. The iOS capture is at
+`/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/ios-size-dots.png`.

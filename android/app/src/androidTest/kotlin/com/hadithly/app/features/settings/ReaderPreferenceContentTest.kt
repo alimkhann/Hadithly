@@ -35,6 +35,31 @@ import org.junit.Test
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun quickSizeFeedbackAppearsAndExpires() {
+        var preferences by mutableStateOf(ReaderPreferences())
+        compose.setContent {
+            HadithlyTheme {
+                ReaderPreferenceContent(
+                    preferences = preferences, prefix = "reader", onLanguage = {},
+                    onArabicFontSize = {}, onTranslationFontSize = {}, onTheme = {},
+                    onArabicFont = {}, onVisibility = { _, _ -> },
+                    onStepVisibleTextSize = { preferences = preferences.copy(arabicFontSize = 30f, translationFontSize = 18f) },
+                )
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("reader.quickSize.larger").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("reader.quickSize.feedback").assertExists()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(30f, preferences.arabicFontSize)
+            org.junit.Assert.assertEquals(18f, preferences.translationFontSize)
+        }
+        compose.mainClock.advanceTimeBy(2_100)
+        compose.onNodeWithTag("reader.quickSize.feedback").assertDoesNotExist()
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test fun readerStyleSelectionPreservesLegacyAndFollowsServerChanges() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val shared = context.getSharedPreferences("reader-style-test", android.content.Context.MODE_PRIVATE)

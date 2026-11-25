@@ -12,6 +12,8 @@ struct ReaderQuickSettings: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var sizeFeedback: Bool?
+    @State private var sizeFeedbackRevision = 0
 
     private var store: PreferencesStore { environment.preferences }
 
@@ -100,6 +102,11 @@ struct ReaderQuickSettings: View {
         }
         .background(palette.background)
         .foregroundStyle(palette.textPrimary)
+        .task(id: sizeFeedbackRevision) {
+            guard sizeFeedbackRevision > 0 else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { sizeFeedback = nil }
+        }
     }
 
     private var currentAppearance: ReaderAppearance {
@@ -114,14 +121,34 @@ struct ReaderQuickSettings: View {
         let preferences = store.preferences
         let canChangeArabic = preferences.arabicVisible && (larger ? preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize : preferences.arabicFontSize > ReaderPreferences.minArabicFontSize)
         let canChangeTranslation = preferences.translationVisible && (larger ? preferences.translationFontSize < 22 : preferences.translationFontSize > 14)
-        return Button { store.stepVisibleTextSize(larger: larger) } label: {
+        return Button {
+            store.stepVisibleTextSize(larger: larger)
+            sizeFeedback = larger
+            sizeFeedbackRevision += 1
+        } label: {
             Image(systemName: larger ? "textformat.size.larger" : "textformat.size.smaller")
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canChangeArabic && !canChangeTranslation)
+        .overlay(alignment: .bottom) {
+            if sizeFeedback == larger {
+                let steps = preferences.arabicVisible ? ArabicTypeSize.steps : [14.0, 16, 18, 20, 22]
+                let size = preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize
+                let selected = steps.indices.min(by: { abs(steps[$0] - size) < abs(steps[$1] - size) }) ?? 0
+                HStack(spacing: 3) {
+                    ForEach(steps.indices, id: \.self) { index in
+                        Circle().fill(palette.textPrimary.opacity(index <= selected ? 0.8 : 0.2)).frame(width: 4, height: 4)
+                    }
+                }
+                .offset(y: 10)
+                .accessibilityHidden(true)
+                .accessibilityIdentifier("reader.quickSize.feedback")
+            }
+        }
         .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
+        .accessibilityValue(Text("\(Int(preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize)) pt"))
         .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
     }
 }
