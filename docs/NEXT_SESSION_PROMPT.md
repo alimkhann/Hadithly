@@ -2,7 +2,7 @@
 
 The owner's November 21 phone findings and requested reader Settings, theme,
 type, and Curl changes are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
-Continue with the remaining type layout options and localization, brightness and Curl; offline stays deferred. Adaptive presets and appearance are
+Continue with the remaining type layout options and localization, Curl and brightness physical-device verification; offline stays deferred. Adaptive presets and appearance are
 recorded in [reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md). The flattened sheet is verified in
 [reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
 

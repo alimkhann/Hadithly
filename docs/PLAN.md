@@ -17,8 +17,8 @@ the theme cards on both apps. Focused native checks are recorded in
 [reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
 Customize editors for font, size, bold and line spacing and the reference-based
 Slide surface treatment are implemented. Adaptive reader presets and appearance
-are implemented locally; further type controls, localization and selectable Curl
-remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md).
+are implemented locally, with a reader-scoped brightness slider; further type
+controls, localization and selectable Curl remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md).
 
 The owner prioritized Apple Books-inspired UI work ahead of the remaining
 offline sessions. The first iOS header slice hides the small centered title

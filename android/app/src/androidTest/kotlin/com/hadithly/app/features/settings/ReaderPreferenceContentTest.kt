@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -34,6 +35,31 @@ import org.junit.Test
 
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun readerBrightnessSliderChangesWindowOverride() {
+        var windowValue = -1f
+        val window = object : com.hadithly.app.core.theme.BrightnessWindow {
+            override fun read() = windowValue
+            override fun write(value: Float) { windowValue = value }
+        }
+        val brightness = com.hadithly.app.core.theme.ReaderBrightnessSession(window) { 0.6f }
+        brightness.resume()
+        compose.setContent {
+            HadithlyTheme {
+                CompositionLocalProvider(com.hadithly.app.core.theme.LocalReaderBrightness provides brightness) {
+                    ReaderPreferenceContent(
+                        preferences = ReaderPreferences(), prefix = "reader", onLanguage = {},
+                        onArabicFontSize = {}, onTranslationFontSize = {}, onTheme = {},
+                        onArabicFont = {}, onVisibility = { _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("reader.brightness").performSemanticsAction(SemanticsActions.SetProgress) { it(0.3f) }
+        compose.runOnIdle { org.junit.Assert.assertEquals(0.3f, windowValue, 0.001f) }
+        brightness.finish()
+        org.junit.Assert.assertEquals(-1f, windowValue, 0.001f)
+    }
 
     @Test fun quickSizeFeedbackAppearsAndExpires() {
         var preferences by mutableStateOf(ReaderPreferences())

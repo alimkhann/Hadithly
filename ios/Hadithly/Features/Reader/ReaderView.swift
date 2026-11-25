@@ -378,6 +378,7 @@ environment.readerExperience.pageTransition == .fastFade
                 .presentationDetents([.large])
             }
         }
+        .readerBrightnessScope()
     }
 
     @ViewBuilder

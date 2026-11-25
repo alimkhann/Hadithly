@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,6 +46,8 @@ import com.hadithly.app.core.preferences.*
 import com.hadithly.app.core.theme.ArabicTypefaces
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderSurroundings
+import com.hadithly.app.core.theme.LocalReaderBrightness
+import com.hadithly.app.core.theme.AttachReaderBrightnessToDialog
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.TranslationTypefaces
 import com.hadithly.app.core.theme.paletteSwitchColors
@@ -91,6 +94,8 @@ internal fun ReaderPreferenceContent(
         }
     }
     val surroundings = LocalReaderSurroundings.current
+    val brightness = LocalReaderBrightness.current
+    if (prefix == "reader") AttachReaderBrightnessToDialog(brightness)
     var draft by remember { mutableStateOf<ReaderPreferences?>(null) }
     val customizing = draft != null
     fun back() {
@@ -311,6 +316,24 @@ internal fun ReaderPreferenceContent(
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (brightness != null) {
+                        val label = nativeText("Brightness")
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Filled.WbSunny, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                            Slider(
+                                value = brightness.value,
+                                onValueChange = brightness::set,
+                                valueRange = 0.05f..1f,
+                                modifier = Modifier.weight(1f).testTag("reader.brightness").semantics { contentDescription = label },
+                                colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive),
+                            )
+                            Icon(Icons.Filled.WbSunny, contentDescription = null, tint = colors.textPrimary, modifier = Modifier.size(24.dp))
                         }
                     }
                     ReaderQuickThemes(preferences, onReaderPreset)

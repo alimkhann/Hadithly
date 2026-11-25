@@ -195,3 +195,18 @@ dots beneath the larger control. Android's focused test passed for appearance,
 expiry and both size updates. Spoken accessibility and physical-device timing
 remain unverified. The iOS capture is at
 `/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/ios-size-dots.png`.
+
+## Reader brightness, November 26
+
+A brightness slider now follows the quick controls on both apps. Android uses a
+reader-window override, including its settings dialog, and restores an override
+only while the reader owns it. iOS tracks the prior screen brightness, restores
+it on reader exit or background, and preserves an intervening system adjustment.
+The value is scoped to the reading session and is not persisted or synced.
+
+Three injected iOS lifecycle tests and the simulator slider check passed. Four
+Android window-session tests and two emulator checks, including accessibility-size
+settings, passed. The iOS rendered slider is in
+`/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/ios-brightness.png`.
+Physical-device brightness behavior, Control Center/quick-settings interaction,
+spoken accessibility and localization of the new label remain open.

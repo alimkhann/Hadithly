@@ -118,4 +118,4 @@ unrelated localization worktree changes intact. Commit completed units without
 pushing, and preserve unfinished work and the next exact task.
 
 Next unit: complete the remaining text layout options and localize the new
-controls. Continue brightness and Curl; the unfinished Curl experiments remain unexposed.
+controls. Continue Curl and physical-device brightness verification; the unfinished Curl experiments remain unexposed.

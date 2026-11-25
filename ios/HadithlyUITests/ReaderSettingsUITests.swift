@@ -4,6 +4,17 @@ import UIKit
 final class ReaderSettingsUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    func testReaderBrightnessSliderResponds() {
+        let app = launch(context: "reader")
+        let slider = app.sliders["reader.brightness"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.adjust(toNormalizedSliderPosition: 0.4)
+        XCTAssertNotNil(slider.value)
+        screenshot("reader-brightness")
+        app.buttons["reader.settings.close"].tap()
+        XCTAssertFalse(slider.exists)
+    }
+
     func testTypeCustomizationCanCancelApplyAndResetEachLayer() {
         let app = launch(context: "reader")
         revealReaderSettings(app)
@@ -153,7 +164,9 @@ final class ReaderSettingsUITests: XCTestCase {
                 revealReaderSettings(app)
             }
             let arabic = app.switches["\(prefix).visibility.arabic"]
-            for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
+            for _ in 0..<5 where !arabic.isHittable {
+                if context == "reader" { app.scrollViews.firstMatch.swipeUp() } else { app.swipeUp() }
+            }
             XCTAssertTrue(arabic.waitForExistence(timeout: 10))
             XCTAssertEqual(arabic.value as? String, "1")
             arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()

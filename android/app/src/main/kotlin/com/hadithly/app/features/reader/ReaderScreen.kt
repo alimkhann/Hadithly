@@ -279,6 +279,7 @@ fun ReaderScreen(
     val savedItems by viewModel.library.savedItems.collectAsStateWithLifecycle()
     val savedFolders by viewModel.library.folders.collectAsStateWithLifecycle()
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
+    val brightness = com.hadithly.app.core.theme.rememberReaderBrightness()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     // R4: the reader honors the ReaderTheme preference; everything outside
     // keeps the app-wide dark canvas.
@@ -304,7 +305,11 @@ fun ReaderScreen(
     // the page, the reader menu, and all sheets/dialogs presented from the
     // reader (contents, settings, bookmark, search, saved, paywall) — in
     // all four palettes, never the global app theme.
-    CompositionLocalProvider(LocalHadithlyColors provides colors, com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings) {
+    CompositionLocalProvider(
+        LocalHadithlyColors provides colors,
+        com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings,
+        com.hadithly.app.core.theme.LocalReaderBrightness provides brightness,
+    ) {
         MaterialTheme(colorScheme = com.hadithly.app.core.theme.nativeColorScheme(colors, colors.background.luminance() < 0.5f)) {
         Box(
             modifier = Modifier

@@ -11,6 +11,7 @@ struct ReaderQuickSettings: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.readerSystemDark) private var readerSystemDark
+    @Environment(\.readerBrightnessSession) private var brightness
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var sizeFeedback: Bool?
     @State private var sizeFeedbackRevision = 0
@@ -63,6 +64,19 @@ struct ReaderQuickSettings: View {
                     .accessibilityLabel("Appearance")
                     .accessibilityValue(Text(LocalizedStringKey(currentAppearance.title)))
                     .accessibilityIdentifier("reader.appearance")
+                }
+                if let brightness {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sun.min.fill").font(.caption)
+                        Slider(value: Binding(get: { brightness.value }, set: { brightness.set($0) }), in: 0.05...1)
+                            .accessibilityLabel("Brightness")
+                            .accessibilityValue(Text(brightness.value.formatted(.percent.precision(.fractionLength(0)))))
+                            .accessibilityIdentifier("reader.brightness")
+                        Image(systemName: "sun.max.fill").font(.body)
+                    }
+                    .foregroundStyle(palette.textSecondary)
+                    .tint(palette.interactive)
+                    .padding(.horizontal, 4)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 10) {
                     ForEach(ReaderPreset.allCases, id: \.self) { preset in
@@ -698,6 +712,7 @@ struct ReaderSettingsFixtureView: View {
             _ = environment.preferences.setVisibility(arabic: true, translation: true)
             showingSettings = context != "global" && context != "disabled"
         }
+        .readerBrightnessScope()
     }
 }
 #endif
