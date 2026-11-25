@@ -15,6 +15,8 @@ struct ReaderView: View {
     @Environment(Clerk.self) private var clerk
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.readerSystemDark) private var deviceSystemDark
+    @State private var observedDeviceDark: Bool?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -125,8 +127,24 @@ environment.readerExperience.pageTransition == .fastFade
         return readingPreferences.theme
     }
 
+    private var palettePreferences: ReaderPreferences {
+        var preferences = readingPreferences
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["PAGING_JUMP_DARK"] == "1" {
+            preferences.readerTheme = .dark
+            preferences.usesSeparateReaderTheme = true
+            preferences.localAppearance = nil
+        }
+        #endif
+        return preferences
+    }
+
+    private var deviceScheme: ColorScheme {
+        (observedDeviceDark ?? deviceSystemDark ?? (systemColorScheme == .dark)) ? .dark : .light
+    }
+
     private var palette: ReaderPalette {
-        ReaderPalette.resolved(readerTheme, systemDark: systemColorScheme == .dark)
+        ReaderPalette.resolved(palettePreferences, systemDark: deviceScheme == .dark)
     }
 
     private var liveWindowSafeInsets: UIEdgeInsets? {
@@ -193,6 +211,10 @@ environment.readerExperience.pageTransition == .fastFade
         }
 #if DEBUG
         .overlay(alignment: .topLeading) {
+            if ProcessInfo.processInfo.environment["PAGING_DEVICE_SCHEME"] == "1" {
+                Text(deviceScheme == .dark ? "dark" : "light")
+                    .accessibilityIdentifier("reader.deviceScheme")
+            }
             if ProcessInfo.processInfo.environment["READER_PERFORMANCE_PROBE"] == "1" {
                 ReaderPerformanceProbe(progress: scrollProgress)
             }
@@ -207,7 +229,25 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .environment(\.readerTheme, readerTheme)
         .environment(\.readerPalette, palette)
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
+        .environment(\.readerSystemDark, deviceScheme == .dark)
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: palettePreferences, systemDark: deviceScheme == .dark))
+        .task(id: scenePhase == .active && palettePreferences.localAppearance?.appearance == .device) {
+            guard scenePhase == .active, palettePreferences.localAppearance?.appearance == .device else {
+                observedDeviceDark = nil
+                return
+            }
+            while !Task.isCancelled {
+                let dark: Bool?
+                switch UIScreen.main.traitCollection.userInterfaceStyle {
+                case .dark: dark = true
+                case .light: dark = false
+                default: dark = nil
+                }
+                if observedDeviceDark != dark { observedDeviceDark = dark }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .task {
             if model == nil {
                 model = ReaderModel(
@@ -671,7 +711,9 @@ environment.readerExperience.pageTransition == .fastFade
             .nativeAppearanceBoundary()
             .environment(\.readerTheme, readerTheme)
             .environment(\.readerPalette, palette)
-            .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+            .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
+            .environment(\.readerSystemDark, deviceScheme == .dark)
+            .preferredColorScheme(ReaderPalette.preferredColorScheme(for: palettePreferences, systemDark: deviceScheme == .dark))
             .presentationBackground(palette.background)
     }
 
@@ -739,6 +781,8 @@ environment.readerExperience.pageTransition == .fastFade
                     .environment(\.dynamicTypeSize, dynamicTypeSize)
                     .environment(\.readerTheme, readerTheme)
                     .environment(\.readerPalette, palette)
+                    .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
+                    .environment(\.readerSystemDark, deviceScheme == .dark)
                     .environment(\.presentSavedUndo) { notice in
                         withAnimation(chromeAnimation) { readerUndoNotice = notice }
                     }
@@ -779,7 +823,7 @@ environment.readerExperience.pageTransition == .fastFade
                 let treatment = min(sheetDistance / max(viewportWidth, 1) * 2, 1)
                 let underlayTreatment = min(progress * 2, 1)
                 let cornerRadius = moving ? min(sheetDistance, 56) : 0
-                let dark = ReaderPalette.isDark(readerTheme, systemScheme: systemColorScheme)
+                let dark = ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme)
                 Group {
                     if let context = page.context {
                         let active = model.isCommitted(context)
@@ -3156,6 +3200,8 @@ struct HadithSourceSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
 
@@ -3210,7 +3256,7 @@ struct HadithSourceSheet: View {
                 }
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
         .accessibilityIdentifier("reader.sourceSheet")
     }
 
@@ -3232,6 +3278,8 @@ private struct NoteEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @State private var content: String = ""
     @State private var saveFailed = false
     @State private var editingScope: UUID?
@@ -3280,7 +3328,7 @@ private struct NoteEditorSheet: View {
             }
             .onChange(of: initialScope) { _, value in if editingScope != value { dismiss() } }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
     }
 }
 
@@ -4759,6 +4807,11 @@ struct ContentsNavigationFixture: View {
                     return
                 }
                 if let edgeStore {
+                    if ProcessInfo.processInfo.environment["PAGING_DEVICE_SCHEME"] == "1" {
+                        environment.preferences.setTheme(.light)
+                        environment.preferences.selectReaderPreset(.paper)
+                        environment.preferences.setReaderAppearance(.device)
+                    }
                     model.navigationTraceForUITest = { event in
                         requests += "|" + event
                         guard event == "drag-start", ProcessInfo.processInfo.environment["PAGING_EDGES_INTERRUPT"] == "1" else { return }

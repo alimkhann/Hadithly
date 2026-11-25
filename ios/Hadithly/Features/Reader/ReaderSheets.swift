@@ -335,6 +335,8 @@ struct ReaderSheetSectionLabel: View {
 struct CollectionOutlineSheet: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     let model: ReaderModel
     let arabicVisible: Bool
     var translationVisible: Bool = true
@@ -391,7 +393,7 @@ struct CollectionOutlineSheet: View {
                 }
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
         .onAppear {
             if let selected = model.selectedVolumeId {
                 expandedVolumes.insert(selected)
@@ -536,6 +538,8 @@ struct ReaderSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var path: [ReaderPreferencePanel] = []
 
@@ -562,7 +566,7 @@ struct ReaderSettingsSheet: View {
         .tint(palette.interactive)
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(480), .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
     }
 
     private var closeControl: some ToolbarContent {
@@ -683,6 +687,8 @@ struct TranslationSourceDetails: View {
 struct TranslationReportSheet: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     let model: ReaderModel
     let translation: ReaderTranslation
     let referenceDisplay: String
@@ -763,7 +769,7 @@ struct TranslationReportSheet: View {
                 }
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
         .onAppear { isFocused = true }
     }
 
@@ -805,6 +811,8 @@ struct ReaderSearchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @State private var query = ""
     @State private var results: (query: String, rows: [EnglishSearchResult]) = ("", [])
     @State private var isLoading = false
@@ -843,7 +851,7 @@ struct ReaderSearchSheet: View {
             // dead blank region below short content.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
         .onChange(of: query) { _, _ in scheduleSearch() }
         .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search English text")
         .onSubmit(of: .search) { scheduleSearch() }
@@ -954,6 +962,8 @@ struct ReaderSavedShortcutSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
+    @Environment(\.readerLocalAppearance) private var readerLocalAppearance
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(UserLibraryModel.self) private var library
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1041,7 +1051,7 @@ struct ReaderSavedShortcutSheet: View {
         } message: {
             Text("You can undo this action for five seconds from the message at the bottom.")
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
     }
 
     private var folderControl: some View {

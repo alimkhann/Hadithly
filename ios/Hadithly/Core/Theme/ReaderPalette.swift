@@ -53,6 +53,65 @@ struct ReaderPalette: Equatable {
         onInteractive: Color(hex: "FFFFFF")
     )
 
+    private static func presetPalette(_ background: String, _ surface: String, _ elevated: String,
+                                      _ text: String, _ secondary: String, _ divider: String,
+                                      dark: Bool) -> ReaderPalette {
+        let ink = Color(hex: text)
+        return ReaderPalette(background: Color(hex: background), surface: Color(hex: surface),
+                             surfaceElevated: Color(hex: elevated), textPrimary: ink,
+                             textSecondary: Color(hex: secondary), divider: Color(hex: divider),
+                             interactive: ink, interactiveSoft: ink.opacity(dark ? 0.15 : 0.10),
+                             onInteractive: Color(hex: dark ? background : "FFFFFF"))
+    }
+
+    static func resolved(_ preset: ReaderPreset, dark: Bool) -> ReaderPalette {
+        switch (preset, dark) {
+        case (.original, false): .light
+        case (.original, true): .dark
+        case (.paper, false): .paper
+        case (.paper, true): presetPalette("211D17", "302A21", "40372A", "F1E7D2", "B8AA90", "504638", dark: true)
+        case (.quiet, false): presetPalette("EEF3F1", "E1EBE6", "D1DED6", "20352B", "536A5D", "BCCDC3", dark: false)
+        case (.quiet, true): presetPalette("17211E", "24322D", "35453D", "E2F1E8", "A8BBB0", "43584C", dark: true)
+        case (.classic, false): presetPalette("F6F1E8", "EEE5D8", "E2D6C4", "36291D", "6E5E4E", "D1C1AA", dark: false)
+        case (.classic, true): presetPalette("241F1C", "332A24", "44382E", "F4E8D8", "BDAA98", "56483C", dark: true)
+        case (.bold, false): presetPalette("F4F3F5", "E9E7EB", "DAD6DE", "28252E", "66616C", "CAC4CF", dark: false)
+        case (.bold, true): presetPalette("1B1A22", "292733", "3A3745", "F0EDF8", "B4AEBD", "4B4758", dark: true)
+        case (.serene, false): presetPalette("EDF0F7", "E1E7F3", "D3DAE9", "273247", "5A6880", "B9C4D6", dark: false)
+        case (.serene, true): presetPalette("1B2030", "282F42", "384158", "E7EDFA", "A9B5CD", "48546A", dark: true)
+        }
+    }
+
+    static func resolved(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
+        guard let local = preferences.localAppearance else { return resolved(preferences.theme, systemDark: systemDark) }
+        return resolved(local.preset, dark: isDark(local.appearance, systemDark: systemDark))
+    }
+
+    static func isDark(_ appearance: ReaderAppearance, systemDark: Bool) -> Bool {
+        switch appearance {
+        case .light: false
+        case .dark: true
+        case .device: systemDark
+        }
+    }
+
+    static func preferredColorScheme(for preferences: ReaderPreferences, systemDark: Bool? = nil) -> ColorScheme? {
+        preferredColorScheme(for: preferences.theme, localAppearance: preferences.localAppearance, systemDark: systemDark)
+    }
+
+    static func preferredColorScheme(for theme: ReaderTheme, localAppearance: ReaderLocalAppearance?, systemDark: Bool? = nil) -> ColorScheme? {
+        guard let local = localAppearance else { return preferredColorScheme(for: theme) }
+        return switch local.appearance {
+        case .light: .light
+        case .dark: .dark
+        case .device: systemDark.map { $0 ? .dark : .light }
+        }
+    }
+
+    static func isDark(_ preferences: ReaderPreferences, systemScheme: ColorScheme) -> Bool {
+        guard let local = preferences.localAppearance else { return isDark(preferences.theme, systemScheme: systemScheme) }
+        return isDark(local.appearance, systemDark: systemScheme == .dark)
+    }
+
     /// Resolves the stored preference against the current OS appearance.
     static func resolved(_ theme: ReaderTheme, systemDark: Bool) -> ReaderPalette {
         switch theme {
@@ -91,6 +150,14 @@ private struct ReaderThemeKey: EnvironmentKey {
     static let defaultValue: ReaderTheme = .dark
 }
 
+private struct ReaderLocalAppearanceKey: EnvironmentKey {
+    static let defaultValue: ReaderLocalAppearance? = nil
+}
+
+private struct ReaderSystemDarkKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
 extension EnvironmentValues {
     var readerPalette: ReaderPalette {
         get { self[ReaderPaletteKey.self] }
@@ -102,6 +169,16 @@ extension EnvironmentValues {
     var readerTheme: ReaderTheme {
         get { self[ReaderThemeKey.self] }
         set { self[ReaderThemeKey.self] = newValue }
+    }
+
+    var readerLocalAppearance: ReaderLocalAppearance? {
+        get { self[ReaderLocalAppearanceKey.self] }
+        set { self[ReaderLocalAppearanceKey.self] = newValue }
+    }
+
+    var readerSystemDark: Bool? {
+        get { self[ReaderSystemDarkKey.self] }
+        set { self[ReaderSystemDarkKey.self] = newValue }
     }
 }
 

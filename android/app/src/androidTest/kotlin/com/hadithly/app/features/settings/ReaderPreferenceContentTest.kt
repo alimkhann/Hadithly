@@ -35,6 +35,59 @@ import org.junit.Test
 class ReaderPreferenceContentTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun readerStyleSelectionPreservesLegacyAndFollowsServerChanges() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("reader-style-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        try {
+            store.setReaderTheme(ReaderTheme.PAPER)
+            store.setSeparateReaderTheme(true)
+            store.setArabicFont(com.hadithly.app.core.preferences.ArabicFont.SYSTEM)
+            val before = store.preferences.value
+            org.junit.Assert.assertNull(before.readerStyle)
+            store.setReaderAppearance(com.hadithly.app.core.preferences.ReaderAppearance.DARK)
+            val styled = store.preferences.value
+            org.junit.Assert.assertEquals(before.updatedAt, styled.updatedAt, 0.0)
+            org.junit.Assert.assertEquals(before.arabicFont, styled.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPreset.PAPER, styled.readerStyle?.preset)
+            org.junit.Assert.assertEquals(ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, false, com.hadithly.app.core.theme.ReaderSurroundings()), ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, true, com.hadithly.app.core.theme.ReaderSurroundings()))
+            org.junit.Assert.assertNotEquals(ReaderPalettes.paper.background, ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, false, com.hadithly.app.core.theme.ReaderSurroundings()).background)
+            org.junit.Assert.assertEquals(styled.readerStyle, com.hadithly.app.core.preferences.PreferencesStore(shared, listOf("en")).preferences.value.readerStyle)
+            store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.QUIET)
+            val selected = store.preferences.value
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.NOTO_NASKH_ARABIC, selected.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, selected.translationFont)
+            store.setArabicFont(com.hadithly.app.core.preferences.ArabicFont.AMIRI)
+            store.setReaderAppearance(com.hadithly.app.core.preferences.ReaderAppearance.LIGHT)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, store.preferences.value.arabicFont)
+            val remote = store.preferences.value.copy(readerTheme = ReaderTheme.PAPER, updatedAt = System.currentTimeMillis().toDouble() + 60_000)
+            store.adoptServer(remote)
+            org.junit.Assert.assertNull(store.preferences.value.readerStyle)
+        } finally { shared.edit().clear().commit() }
+    }
+
+    @Test fun readerAppearanceMenuAndPresetCards() {
+        var preferences by mutableStateOf(ReaderPreferences())
+        compose.setContent {
+            HadithlyTheme {
+                CompositionLocalProvider(com.hadithly.app.core.theme.LocalReaderSurroundings provides com.hadithly.app.core.theme.ReaderSurroundings(available = false)) {
+                    ReaderPreferenceContent(
+                        preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                        onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                        onReaderPreset = { preset -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(preset, com.hadithly.app.core.preferences.ReaderAppearance.DARK, preset.legacyTheme)) },
+                        onReaderAppearance = { appearance -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(com.hadithly.app.core.preferences.ReaderPreset.PAPER, appearance, ReaderTheme.PAPER)) },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithTag("reader.appearance").performClick()
+        compose.onNodeWithText("Light sensor unavailable. Using device appearance.").assertExists()
+        compose.onNodeWithTag("reader.appearance.dark").performClick()
+        compose.onNodeWithTag("reader.quickTheme.paper").assertIsSelected()
+        compose.onNodeWithTag("reader.quickTheme.serene").performScrollTo().performClick().assertIsSelected()
+    }
+
     @Test fun customizeDraftCancelsAndResetsOnlyItsTextLayer() {
         var preferences by mutableStateOf(ReaderPreferences(
             arabicFont = com.hadithly.app.core.preferences.ArabicFont.AMIRI,

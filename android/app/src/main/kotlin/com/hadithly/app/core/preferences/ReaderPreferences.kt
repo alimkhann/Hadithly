@@ -41,6 +41,28 @@ enum class ReaderTheme(val wire: String) {
     }
 }
 
+@Serializable
+enum class ReaderAppearance(val title: String) {
+    LIGHT("Light"), DARK("Dark"), DEVICE("Match device"), SURROUNDINGS("Match surroundings")
+}
+
+@Serializable
+enum class ReaderPreset(val title: String, val legacyTheme: ReaderTheme, val arabic: ArabicFont, val translation: TranslationFont) {
+    ORIGINAL("Original", ReaderTheme.SYSTEM, ArabicFont.SYSTEM, TranslationFont.SYSTEM),
+    PAPER("Paper", ReaderTheme.PAPER, ArabicFont.AMIRI, TranslationFont.LITERATA),
+    QUIET("Quiet", ReaderTheme.SYSTEM, ArabicFont.NOTO_NASKH_ARABIC, TranslationFont.NOTO_SANS),
+    CLASSIC("Classic", ReaderTheme.SYSTEM, ArabicFont.SCHEHERAZADE_NEW, TranslationFont.LITERATA),
+    BOLD("Bold", ReaderTheme.SYSTEM, ArabicFont.AMIRI, TranslationFont.SYSTEM),
+    SERENE("Serene", ReaderTheme.SYSTEM, ArabicFont.NOTO_NASKH_ARABIC, TranslationFont.LITERATA),
+}
+
+@Serializable
+data class ReaderStyle(
+    val preset: ReaderPreset,
+    val appearance: ReaderAppearance,
+    val projectedTheme: ReaderTheme,
+)
+
 /** Licensed Arabic font ids (docs/FONT_LICENSES.md). Unknown ids fall back. */
 enum class ArabicFont(val wire: String) {
     SYSTEM("system"),
@@ -184,6 +206,7 @@ data class ReaderPreferences(
     val translationVisible: Boolean = true,
     val updatedAt: Double = 0.0,
     @Transient val typography: ReaderTypography = ReaderTypography(),
+    @Transient val readerStyle: ReaderStyle? = null,
 ) {
     companion object {
         const val SCHEMA_VERSION = 2

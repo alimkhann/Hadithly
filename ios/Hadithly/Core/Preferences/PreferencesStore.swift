@@ -11,6 +11,7 @@ import Observation
 final class PreferencesStore {
     static let storeKey = "reader.preferences.v1"
     static let localTypographyKey = "reader.typography.local.v1"
+    static let localAppearanceKey = "reader.appearance.local.v1"
     static let legacyLanguageKey = "user.preferredLanguage"
     static let legacyArabicFontSizeKey = "reader.arabicFontSize"
 
@@ -40,6 +41,11 @@ final class PreferencesStore {
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
             self.preferences.localTypography = typography.normalized
+        }
+        if let data = userDefaults.data(forKey: Self.localAppearanceKey),
+           let appearance = try? JSONDecoder().decode(ReaderLocalAppearance.self, from: data),
+           appearance.projectedTheme == self.preferences.theme {
+            self.preferences.localAppearance = appearance
         }
         if userDefaults.string(forKey: Self.storeKey) == nil, legacyLanguage == nil {
             let suggested = Self.suggestedLanguage(preferredLanguages)
@@ -127,6 +133,32 @@ final class PreferencesStore {
 
     func setSeparateReaderTheme(_ enabled: Bool) { update { $0.usesSeparateReaderTheme = enabled } }
     func setReaderTheme(_ theme: ReaderTheme) { update { $0.readerTheme = theme } }
+    func setReaderAppearance(_ appearance: ReaderAppearance) {
+        var next = preferences
+        let preset = next.localAppearance?.preset ?? (next.theme == .paper ? .paper : .original)
+        next.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: next.theme)
+        guard next != preferences else { return }
+        preferences = next
+        persist()
+    }
+
+#if DEBUG
+    func resetLocalReaderAppearanceForUITest() {
+        preferences.localAppearance = nil
+        persist()
+    }
+#endif
+
+    func selectReaderPreset(_ preset: ReaderPreset) {
+        update {
+            let appearance = $0.localAppearance?.appearance ?? .legacy($0.theme)
+            $0.usesSeparateReaderTheme = true
+            $0.readerTheme = preset.legacyTheme
+            $0.arabicFont = preset.fonts.arabic
+            $0.translationFont = preset.fonts.translation
+            $0.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: preset.legacyTheme)
+        }
+    }
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }
     func setTranslationFont(_ font: TranslationFont) { update { $0.translationFont = font } }
 
@@ -193,6 +225,8 @@ final class PreferencesStore {
         var incoming = incoming
         if preserveTranslationFont { incoming.translationFont = preferences.translationFont }
         incoming.localTypography = preferences.localTypography
+        incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme
+            ? preferences.localAppearance : nil
         guard let validated = try? ReaderPreferencesValidator.validated(incoming) else { return }
         guard validated.updatedAt > preferences.updatedAt else { return }
         preferences = validated
@@ -218,6 +252,9 @@ final class PreferencesStore {
     private func update(_ mutate: (inout ReaderPreferences) -> Void) {
         var next = preferences
         mutate(&next)
+        if let appearance = next.localAppearance, next.theme != appearance.projectedTheme {
+            next.localAppearance = nil
+        }
         next.updatedAt = Date().timeIntervalSince1970 * 1000
         guard let validated = try? ReaderPreferencesValidator.validated(next) else { return }
         preferences = validated
@@ -230,6 +267,11 @@ final class PreferencesStore {
         userDefaults.set(String(data: data, encoding: .utf8) ?? "", forKey: Self.storeKey)
         if let typography = try? JSONEncoder().encode(preferences.localTypography) {
             userDefaults.set(typography, forKey: Self.localTypographyKey)
+        }
+        if let appearance = preferences.localAppearance, let data = try? JSONEncoder().encode(appearance) {
+            userDefaults.set(data, forKey: Self.localAppearanceKey)
+        } else {
+            userDefaults.removeObject(forKey: Self.localAppearanceKey)
         }
     }
 }

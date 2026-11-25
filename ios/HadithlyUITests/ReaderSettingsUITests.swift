@@ -281,8 +281,28 @@ final class ReaderSettingsUITests: XCTestCase {
     func testSelectingPaperChangesRenderedSheetBackground() {
         let app = launch(context: "reader")
         app.buttons["reader.quickTheme.paper"].tap()
+        app.buttons["reader.appearance"].tap()
+        app.buttons["Light"].tap()
         assertPaperBackground(app)
         screenshot("reader-paper-selected")
+    }
+
+    func testPaperAdaptsAndPresetsApplyFontPairs() {
+        let app = launch(context: "reader")
+        app.buttons["reader.quickTheme.paper"].tap()
+        app.buttons["reader.appearance"].tap()
+        app.buttons["Light"].tap()
+        let light = app.screenshot().pngRepresentation
+        app.buttons["reader.appearance"].tap()
+        XCTAssertTrue(app.buttons["Match Surroundings unavailable on iOS"].exists)
+        app.buttons["Dark"].tap()
+        XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
+        XCTAssertEqual(app.buttons["reader.appearance"].value as? String, "Dark")
+        XCTAssertNotEqual(light, app.screenshot().pngRepresentation)
+        revealReaderSettings(app)
+        XCTAssertTrue(app.staticTexts["Amiri · 26 pt"].exists)
+        app.buttons["reader.settings.translation"].tap()
+        XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
     }
 
     func testReaderTypePreviewAtAccessibilitySize() {
@@ -308,8 +328,10 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.settings.arabic"].tap()
         for theme in ["light", "dark"] {
             app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
-            for _ in 0..<5 where !app.buttons["reader.quickTheme.\(theme)"].isHittable { app.swipeDown() }
-            app.buttons["reader.quickTheme.\(theme)"].tap()
+            for _ in 0..<5 where !app.buttons["reader.quickTheme.original"].isHittable { app.swipeDown() }
+            app.buttons["reader.quickTheme.original"].tap()
+            app.buttons["reader.appearance"].tap()
+            app.buttons[theme.capitalized].tap()
             revealReaderSettings(app)
             app.buttons["reader.settings.arabic"].tap()
             let row = app.buttons["reader.font.system"]

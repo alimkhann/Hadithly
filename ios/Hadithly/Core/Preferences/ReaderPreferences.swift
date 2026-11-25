@@ -77,6 +77,49 @@ enum ReaderTheme: String, Codable, CaseIterable {
     case dark
 }
 
+enum ReaderAppearance: String, Codable, CaseIterable {
+    case light, dark, device
+
+    var title: String {
+        switch self {
+        case .light: "Light"
+        case .dark: "Dark"
+        case .device: "Match Device"
+        }
+    }
+
+    static func legacy(_ theme: ReaderTheme) -> ReaderAppearance {
+        switch theme {
+        case .system: .device
+        case .light, .paper: .light
+        case .dark: .dark
+        }
+    }
+}
+
+enum ReaderPreset: String, Codable, CaseIterable {
+    case original, paper, quiet, classic, bold, serene
+
+    var fonts: (arabic: ArabicFont, translation: TranslationFont) {
+        switch self {
+        case .original: (.system, .system)
+        case .paper: (.amiri, .literata)
+        case .quiet: (.notoNaskhArabic, .notoSans)
+        case .classic: (.scheherazadeNew, .literata)
+        case .bold: (.amiri, .system)
+        case .serene: (.notoNaskhArabic, .literata)
+        }
+    }
+
+    var legacyTheme: ReaderTheme { self == .paper ? .paper : .system }
+}
+
+struct ReaderLocalAppearance: Codable, Equatable {
+    var preset: ReaderPreset
+    var appearance: ReaderAppearance
+    var projectedTheme: ReaderTheme
+}
+
 /// Licensed Arabic font identifiers (docs/FONT_LICENSES.md). Unknown ids
 /// decode to `.system` so older builds keep working when newer ones add a
 /// licensed face. No font binaries are bundled until R4.
@@ -167,6 +210,7 @@ struct ReaderPreferences: Codable, Equatable {
     var translationFontSize: Double = 16
     var translationFont: TranslationFont = .system
     var localTypography = ReaderLocalTypography()
+    var localAppearance: ReaderLocalAppearance?
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
     var updatedAt: Double = 0

@@ -7,10 +7,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
@@ -74,6 +76,26 @@ data class HadithlyColors(
 val LocalHadithlyColors = staticCompositionLocalOf { HadithlyColors() }
 
 @Composable
+fun ReaderSystemBars(reader: HadithlyColors, app: HadithlyColors) {
+    val view = LocalView.current
+    val activity = generateSequence(view.context) { context ->
+        (context as? android.content.ContextWrapper)?.baseContext
+    }.filterIsInstance<ComponentActivity>().firstOrNull()
+    fun apply(colors: HadithlyColors) {
+        val style = if (colors.background.luminance() < 0.5f) {
+            SystemBarStyle.dark(colors.background.toArgb())
+        } else {
+            SystemBarStyle.light(colors.background.toArgb(), colors.background.toArgb())
+        }
+        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+    SideEffect { apply(reader) }
+    DisposableEffect(activity, app) {
+        onDispose { apply(app) }
+    }
+}
+
+@Composable
 internal fun paletteSwitchColors(): SwitchColors {
     val colors = LocalHadithlyColors.current
     return SwitchDefaults.colors(
@@ -120,6 +142,39 @@ object ReaderPalettes {
     )
 
     val dark = HadithlyColors()
+
+    private fun palette(background: Long, surface: Long, elevated: Long, text: Long, secondary: Long, divider: Long, dark: Boolean): HadithlyColors {
+        val ink = Color(text)
+        return HadithlyColors(
+            background = Color(background), surface = Color(surface), surfaceElevated = Color(elevated),
+            textPrimary = ink, textSecondary = Color(secondary), divider = Color(divider),
+            interactive = ink, interactiveSoft = ink.copy(alpha = if (dark) 0.15f else 0.10f),
+            onInteractive = if (dark) Color(background) else Color.White,
+            accent = ink, accentSoft = ink.copy(alpha = if (dark) 0.15f else 0.10f),
+        )
+    }
+
+    private fun preset(preset: com.hadithly.app.core.preferences.ReaderPreset, dark: Boolean): HadithlyColors {
+        return when (preset) {
+            com.hadithly.app.core.preferences.ReaderPreset.ORIGINAL -> if (dark) this.dark else light
+            com.hadithly.app.core.preferences.ReaderPreset.PAPER -> if (!dark) paper else palette(0xFF211D17, 0xFF302A21, 0xFF40372A, 0xFFF1E7D2, 0xFFB8AA90, 0xFF504638, true)
+            com.hadithly.app.core.preferences.ReaderPreset.QUIET -> if (dark) palette(0xFF17211E, 0xFF24322D, 0xFF35453D, 0xFFE2F1E8, 0xFFA8BBB0, 0xFF43584C, true) else palette(0xFFEEF3F1, 0xFFE1EBE6, 0xFFD1DED6, 0xFF20352B, 0xFF536A5D, 0xFFBCCDC3, false)
+            com.hadithly.app.core.preferences.ReaderPreset.CLASSIC -> if (dark) palette(0xFF241F1C, 0xFF332A24, 0xFF44382E, 0xFFF4E8D8, 0xFFBDAA98, 0xFF56483C, true) else palette(0xFFF6F1E8, 0xFFEEE5D8, 0xFFE2D6C4, 0xFF36291D, 0xFF6E5E4E, 0xFFD1C1AA, false)
+            com.hadithly.app.core.preferences.ReaderPreset.BOLD -> if (dark) palette(0xFF1B1A22, 0xFF292733, 0xFF3A3745, 0xFFF0EDF8, 0xFFB4AEBD, 0xFF4B4758, true) else palette(0xFFF4F3F5, 0xFFE9E7EB, 0xFFDAD6DE, 0xFF28252E, 0xFF66616C, 0xFFCAC4CF, false)
+            com.hadithly.app.core.preferences.ReaderPreset.SERENE -> if (dark) palette(0xFF1B2030, 0xFF282F42, 0xFF384158, 0xFFE7EDFA, 0xFFA9B5CD, 0xFF48546A, true) else palette(0xFFEDF0F7, 0xFFE1E7F3, 0xFFD3DAE9, 0xFF273247, 0xFF5A6880, 0xFFB9C4D6, false)
+        }
+    }
+
+    fun resolved(style: com.hadithly.app.core.preferences.ReaderStyle?, legacy: com.hadithly.app.core.preferences.ReaderTheme, systemDark: Boolean, surroundings: ReaderSurroundings): HadithlyColors {
+        if (style == null) return resolved(legacy, systemDark)
+        val dark = when (style.appearance) {
+            com.hadithly.app.core.preferences.ReaderAppearance.LIGHT -> false
+            com.hadithly.app.core.preferences.ReaderAppearance.DARK -> true
+            com.hadithly.app.core.preferences.ReaderAppearance.DEVICE -> systemDark
+            com.hadithly.app.core.preferences.ReaderAppearance.SURROUNDINGS -> surroundings.dark ?: systemDark
+        }
+        return preset(style.preset, dark)
+    }
 
     /** Resolves the stored preference against the current OS appearance. */
     fun resolved(theme: com.hadithly.app.core.preferences.ReaderTheme, systemDark: Boolean): HadithlyColors =

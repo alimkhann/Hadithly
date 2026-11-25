@@ -2,6 +2,39 @@ import XCTest
 @testable import Hadithly
 
 final class PreferencesMigrationTests: XCTestCase {
+    @MainActor
+    func testLocalReaderAppearancePreservesLegacyAndRespectsRemoteTheme() {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        store.setReaderTheme(.paper)
+        store.setSeparateReaderTheme(true)
+        store.setArabicFont(.notoNaskhArabic)
+        let timestamp = store.preferences.updatedAt
+        var writes = 0
+        store.onPreferencesChanged = { _ in writes += 1 }
+
+        store.setReaderAppearance(.dark)
+        XCTAssertEqual(store.preferences.localAppearance?.preset, .paper)
+        XCTAssertEqual(store.preferences.arabicFont, .notoNaskhArabic)
+        XCTAssertEqual(store.preferences.updatedAt, timestamp)
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(PreferencesStore(userDefaults: defaults).preferences.localAppearance?.appearance, .dark)
+
+        store.selectReaderPreset(.classic)
+        XCTAssertEqual(store.preferences.arabicFont, .scheherazadeNew)
+        XCTAssertEqual(store.preferences.translationFont, .literata)
+        XCTAssertEqual(writes, 1)
+        store.setArabicFont(.amiri)
+        XCTAssertEqual(store.preferences.localAppearance?.preset, .classic)
+
+        var incoming = store.preferences
+        incoming.readerTheme = .paper
+        incoming.updatedAt += 60_000
+        store.adoptServer(incoming)
+        XCTAssertNil(store.preferences.localAppearance)
+        XCTAssertNil(PreferencesStore(userDefaults: defaults).preferences.localAppearance)
+    }
+
     private let suiteName = "test.preferences.migration"
 
     private func makeDefaults() -> UserDefaults {

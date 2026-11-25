@@ -53,6 +53,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         }
         const val STORE_KEY = "reader.preferences.v1"
         const val TYPOGRAPHY_KEY = "reader.typography.v1"
+        const val READER_STYLE_KEY = "reader.style.local.v1"
         const val LEGACY_LANGUAGE_KEY = "user.preferredLanguage"
         const val LEGACY_ARABIC_FONT_SIZE_KEY = "reader.arabicFontSize"
 
@@ -133,6 +134,38 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
     fun setSeparateReaderTheme(enabled: Boolean) = update { it.copy(usesSeparateReaderTheme = enabled) }
     fun setReaderTheme(theme: ReaderTheme) = update { it.copy(readerTheme = theme) }
+    fun setReaderPreset(preset: ReaderPreset) {
+        val current = _preferences.value
+        val effectiveTheme = if (current.usesSeparateReaderTheme) current.readerTheme else current.appTheme
+        val appearance = current.readerStyle?.appearance ?: when (effectiveTheme) {
+            ReaderTheme.DARK -> ReaderAppearance.DARK
+            ReaderTheme.LIGHT, ReaderTheme.PAPER -> ReaderAppearance.LIGHT
+            ReaderTheme.SYSTEM -> ReaderAppearance.DEVICE
+        }
+        update {
+            it.copy(
+                usesSeparateReaderTheme = true,
+                readerTheme = preset.legacyTheme,
+                arabicFont = preset.arabic,
+                translationFont = preset.translation,
+                readerStyle = ReaderStyle(preset, appearance, preset.legacyTheme),
+            )
+        }
+    }
+
+    fun setReaderAppearance(appearance: ReaderAppearance) {
+        val current = _preferences.value
+        val effectiveTheme = if (current.usesSeparateReaderTheme) current.readerTheme else current.appTheme
+        val style = current.readerStyle ?: ReaderStyle(
+            if (effectiveTheme == ReaderTheme.PAPER) ReaderPreset.PAPER else ReaderPreset.ORIGINAL,
+            appearance,
+            effectiveTheme,
+        )
+        val next = current.copy(readerStyle = style.copy(appearance = appearance))
+        if (next == current) return
+        _preferences.value = next
+        persist()
+    }
     fun setTranslationFontSize(size: Float) = update {
         it.copy(translationFontSize = size.coerceIn(14f, 22f))
     }
@@ -192,6 +225,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         val merged = incoming.copy(
             translationFont = if (preserveTranslationFont) _preferences.value.translationFont else incoming.translationFont,
             typography = _preferences.value.typography,
+            readerStyle = _preferences.value.readerStyle?.takeIf {
+                it.projectedTheme == if (incoming.usesSeparateReaderTheme) incoming.readerTheme else incoming.appTheme
+            },
         )
         val validated = runCatching { ReaderPreferencesValidator.validated(merged) }.getOrNull() ?: return
         if (validated.updatedAt <= _preferences.value.updatedAt) return
@@ -214,10 +250,16 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         val localTypography = target.getString(TYPOGRAPHY_KEY, null)?.let {
             runCatching { storeJson.decodeFromString(ReaderTypography.serializer(), it).normalized() }.getOrNull()
         } ?: ReaderTypography()
+        val localStyle = target.getString(READER_STYLE_KEY, null)?.let {
+            runCatching { storeJson.decodeFromString(ReaderStyle.serializer(), it) }.getOrNull()
+        }
         val initial = (if (storedJson == null && legacyLanguage == null) {
             val suggested = suggestedLanguage(preferredLanguages)
             result.preferences.copy(uiLocale = suggested, translationLocale = suggested)
-        } else result.preferences).copy(typography = localTypography)
+        } else result.preferences).let { loaded ->
+            val effectiveTheme = if (loaded.usesSeparateReaderTheme) loaded.readerTheme else loaded.appTheme
+            loaded.copy(typography = localTypography, readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme })
+        }
         target.edit().putString(STORE_KEY, storeJson.encodeToString(initial)).apply()
         return initial
     }
@@ -238,7 +280,9 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     private fun update(mutate: (ReaderPreferences) -> ReaderPreferences) {
-        val next = mutate(_preferences.value)
+        val edited = mutate(_preferences.value)
+        val effectiveTheme = if (edited.usesSeparateReaderTheme) edited.readerTheme else edited.appTheme
+        val next = edited.copy(readerStyle = edited.readerStyle?.takeIf { it.projectedTheme == effectiveTheme })
             .copy(updatedAt = System.currentTimeMillis().toDouble())
         val validated = runCatching { ReaderPreferencesValidator.validated(next) }.getOrElse { return }
         _preferences.value = validated
@@ -247,7 +291,11 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     private fun persist() {
-        prefs.edit().putString(STORE_KEY, storeJson.encodeToString(_preferences.value)).apply()
+        val edit = prefs.edit().putString(STORE_KEY, storeJson.encodeToString(_preferences.value))
+        val style = _preferences.value.readerStyle
+        if (style == null) edit.remove(READER_STYLE_KEY)
+        else edit.putString(READER_STYLE_KEY, storeJson.encodeToString(ReaderStyle.serializer(), style))
+        edit.apply()
     }
 
     private fun writeLegacyLanguage(code: String) {

@@ -10,6 +10,7 @@ struct ReaderQuickSettings: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var store: PreferencesStore { environment.preferences }
@@ -41,18 +42,42 @@ struct ReaderQuickSettings: View {
                     .accessibilityLabel(Text("Page turn"))
                     .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
                     .accessibilityIdentifier("reader.pageTransition")
+                    Menu {
+                        Picker("Appearance", selection: Binding(
+                            get: { currentAppearance },
+                            set: { store.setReaderAppearance($0) }
+                        )) {
+                            ForEach(ReaderAppearance.allCases, id: \.self) { appearance in
+                                Text(LocalizedStringKey(appearance.title)).tag(appearance)
+                            }
+                        }
+                        Divider()
+                        Button("Match Surroundings unavailable on iOS") {}.disabled(true)
+                    } label: {
+                        Image(systemName: "circle.lefthalf.filled")
+                            .frame(width: 48, height: 48)
+                            .background(palette.surface, in: Circle())
+                    }
+                    .accessibilityLabel("Appearance")
+                    .accessibilityValue(Text(LocalizedStringKey(currentAppearance.title)))
+                    .accessibilityIdentifier("reader.appearance")
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
-                    ForEach(ReaderTheme.allCases, id: \.self) { theme in
-                        let sample = ReaderPalette.resolved(theme, systemDark: colorScheme == .dark)
-                        let selected = store.preferences.theme == theme
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 10) {
+                    ForEach(ReaderPreset.allCases, id: \.self) { preset in
+                        let systemDark = readerSystemDark ?? (colorScheme == .dark)
+                        let dark = ReaderPalette.isDark(currentAppearance, systemDark: systemDark)
+                        let sample = ReaderPalette.resolved(preset, dark: dark)
+                        let selected = selectedPreset == preset
                         Button {
-                            store.setSeparateReaderTheme(true)
-                            store.setReaderTheme(theme)
+                            store.selectReaderPreset(preset)
                         } label: {
                             VStack(spacing: 3) {
-                                Text("Aa").font(.title2.weight(.medium))
-                                Text(LocalizedStringKey(theme.rawValue.capitalized)).font(.caption)
+                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                                    Text("Aa").font(Theme.translation(21, preset.fonts.translation))
+                                    Text("ع").font(Theme.arabic(21, preset.fonts.arabic))
+                                }
+                                .accessibilityHidden(true)
+                                Text(LocalizedStringKey(preset.rawValue.capitalized)).font(.caption)
                                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             }
                             .foregroundStyle(sample.textPrimary)
@@ -62,9 +87,9 @@ struct ReaderQuickSettings: View {
                             .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text(LocalizedStringKey(theme.rawValue.capitalized)))
+                        .accessibilityLabel(Text(LocalizedStringKey(preset.rawValue.capitalized)))
                         .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("reader.quickTheme.\(theme.rawValue)")
+                        .accessibilityIdentifier("reader.quickTheme.\(preset.rawValue)")
                     }
                 }
                 ReaderPreferenceSections(prefix: "reader", inQuickSettings: true)
@@ -75,6 +100,14 @@ struct ReaderQuickSettings: View {
         }
         .background(palette.background)
         .foregroundStyle(palette.textPrimary)
+    }
+
+    private var currentAppearance: ReaderAppearance {
+        store.preferences.localAppearance?.appearance ?? .legacy(store.preferences.theme)
+    }
+
+    private var selectedPreset: ReaderPreset {
+        store.preferences.localAppearance?.preset ?? (store.preferences.theme == .paper ? .paper : .original)
     }
 
     private func sizeButton(larger: Bool) -> some View {
@@ -614,17 +647,21 @@ struct ReaderSettingsFixtureView: View {
             }
         }
         .sheet(isPresented: $showingSettings) {
-            let theme = environment.preferences.preferences.theme
-            let palette = ReaderPalette.resolved(theme, systemDark: systemScheme == .dark)
+            let preferences = environment.preferences.preferences
+            let theme = preferences.theme
+            let palette = ReaderPalette.resolved(preferences, systemDark: systemScheme == .dark)
             ReaderSettingsSheet(onLanguage: { _ in })
                 .environment(\.readerTheme, theme)
+                .environment(\.readerLocalAppearance, preferences.localAppearance)
+                .environment(\.readerSystemDark, systemScheme == .dark)
                 .environment(\.readerPalette, palette)
-                .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))
+                .preferredColorScheme(ReaderPalette.preferredColorScheme(for: preferences))
                 .presentationBackground(palette.background)
         }
         .task {
             let values = ProcessInfo.processInfo.environment
             let theme = ReaderTheme(rawValue: values["READER_SETTINGS_THEME"] ?? "dark") ?? .dark
+            environment.preferences.resetLocalReaderAppearanceForUITest()
             environment.preferences.setTheme(theme)
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(values["READER_SETTINGS_LOCALE"] ?? "en")

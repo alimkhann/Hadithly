@@ -283,7 +283,11 @@ fun ReaderScreen(
     // R4: the reader honors the ReaderTheme preference; everything outside
     // keeps the app-wide dark canvas.
     val effectiveReaderTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-    val colors = com.hadithly.app.core.theme.ReaderPalettes.resolved(effectiveReaderTheme, systemDark)
+    val surroundings = com.hadithly.app.core.theme.rememberReaderSurroundings(
+        preferences.readerStyle?.appearance == com.hadithly.app.core.preferences.ReaderAppearance.SURROUNDINGS,
+    )
+    val colors = com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.readerStyle, effectiveReaderTheme, systemDark, surroundings)
+    com.hadithly.app.core.theme.ReaderSystemBars(colors, com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.appTheme, systemDark))
 
     var showContents by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -300,7 +304,7 @@ fun ReaderScreen(
     // the page, the reader menu, and all sheets/dialogs presented from the
     // reader (contents, settings, bookmark, search, saved, paywall) — in
     // all four palettes, never the global app theme.
-    CompositionLocalProvider(LocalHadithlyColors provides colors) {
+    CompositionLocalProvider(LocalHadithlyColors provides colors, com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings) {
         MaterialTheme(colorScheme = com.hadithly.app.core.theme.nativeColorScheme(colors, colors.background.luminance() < 0.5f)) {
         Box(
             modifier = Modifier
@@ -376,6 +380,8 @@ fun ReaderScreen(
                 onTranslationFont = app.preferences::setTranslationFont,
                 onArabicType = app.preferences::setArabicType,
                 onTranslationType = app.preferences::setTranslationType,
+                onReaderPreset = app.preferences::setReaderPreset,
+                onReaderAppearance = app.preferences::setReaderAppearance,
                 onTheme = { app.preferences.setSeparateReaderTheme(true); app.preferences.setReaderTheme(it) },
                 onArabicFont = app.preferences::setArabicFont,
                 onVisibility = { arabic: Boolean?, translation: Boolean? ->
@@ -3825,6 +3831,8 @@ internal fun SettingsSheet(
     onStepVisibleTextSize: (Boolean) -> Unit = {},
     onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int) -> Unit = { font, size, _, _ -> onArabicFont(font); onArabicFontSize(size) },
     onTranslationType: (com.hadithly.app.core.preferences.TranslationFont, Float, Boolean, Int) -> Unit = { font, size, _, _ -> onTranslationFont(font); onTranslationFontSize(size) },
+    onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
+    onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -3838,6 +3846,8 @@ internal fun SettingsSheet(
         onTranslationFont = onTranslationFont,
         onArabicType = onArabicType,
         onTranslationType = onTranslationType,
+        onReaderPreset = onReaderPreset,
+        onReaderAppearance = onReaderAppearance,
         onStepVisibleTextSize = onStepVisibleTextSize,
         onTheme = onTheme,
         onArabicFont = onArabicFont,

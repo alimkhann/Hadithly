@@ -157,3 +157,29 @@ checks plus nine reading-position unit tests. The emulator animator scale was
 restored to 0. New labels still need localization. Physical-device typography,
 spoken accessibility, native-language acceptance and the remaining requested
 layout controls are not covered by these checks.
+
+## Adaptive reader appearance, November 26
+
+Six reader presets now pair light and dark palettes with Arabic and translation
+font choices. Light, Dark and Match Device are separate from the preset. Paper
+can therefore remain Paper in either appearance. Existing readers retain their
+legacy theme and fonts until they select a preset or appearance. The richer
+appearance choice is device-local; supported legacy theme and font selections
+continue through the existing preference contract. A newer server theme that
+conflicts with the local projection clears the override.
+
+Android Match Surroundings uses the device light sensor when available, with
+hysteresis and a device-appearance fallback; the listener is active only in a
+visible reader or expanded Saved preview. iOS shows Match Surroundings as
+unavailable. Apple restricts its documented ambient-light SensorKit access to
+approved research apps, and screen brightness is not an ambient measurement.
+No camera access was added.
+
+Android emulator checks passed for preset selection, settings navigation,
+large text and Saved rendering; sensor hysteresis unit checks passed. The
+retained iPhone simulator passed preference migration, Paper light/dark and
+font-pair checks, and a deterministic Saved preview test. A live simulator
+check changed the system appearance while the app was forced light; Match
+Device tracked the change. The simulator appearance and Android animation
+scale were restored. Sensor behavior on physical devices, spoken accessibility,
+translations of new labels and backend sync of richer presets remain open.

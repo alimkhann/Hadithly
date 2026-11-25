@@ -5,6 +5,14 @@ import XCTest
 /// R4: reader themes, Arabic type ladder, source-provided chapter
 /// boundaries, layout projections, and the layout-change re-anchor.
 final class ReaderR4Tests: XCTestCase {
+    func testReaderDeviceAppearanceUsesDeviceSchemeEvenWithExplicitAppTheme() {
+        var preferences = ReaderPreferences()
+        preferences.appTheme = .light
+        preferences.localAppearance = ReaderLocalAppearance(preset: .paper, appearance: .device, projectedTheme: .light)
+        XCTAssertEqual(ReaderPalette.resolved(preferences, systemDark: true), ReaderPalette.resolved(.paper, dark: true))
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: true), .dark)
+        XCTAssertEqual(ReaderPalette.preferredColorScheme(for: preferences, systemDark: false), .light)
+    }
     func testLocalTypographyChangesLayoutProjection() {
         var preferences = ReaderPreferences()
         let baseline = preferences.layoutProjection

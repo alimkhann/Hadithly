@@ -72,6 +72,7 @@ private struct AppPaletteRoot<Content: View>: View {
             .nativeAppearanceBoundary()
             .environment(\.readerPalette, palette)
             .environment(\.readerTheme, theme)
+            .environment(\.readerSystemDark, UIScreen.main.traitCollection.userInterfaceStyle == .unspecified ? (systemScheme == .dark) : UIScreen.main.traitCollection.userInterfaceStyle == .dark)
             .tint(palette.interactive)
             .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))
     }

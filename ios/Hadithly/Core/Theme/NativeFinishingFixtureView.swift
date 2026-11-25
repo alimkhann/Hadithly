@@ -156,6 +156,10 @@ private struct FinishingSavedPreview: View {
             preferences.setArabicFont(.amiri)
             preferences.setArabicFontSize(34)
             preferences.setTranslationFontSize(22)
+            if ProcessInfo.processInfo.environment["FINISH_SAVED_PRESET"] == "paper-dark" {
+                preferences.selectReaderPreset(.paper)
+                preferences.setReaderAppearance(.dark)
+            }
             let mode = ProcessInfo.processInfo.environment["FINISH_SAVED_MODE"]
             _ = preferences.setVisibility(arabic: mode != "translation", translation: mode != "arabic")
             library = UserLibraryModel(guestData: GuestDataStore(storeURL: url))

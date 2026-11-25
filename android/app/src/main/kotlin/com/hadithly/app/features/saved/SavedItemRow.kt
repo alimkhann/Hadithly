@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,10 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.features.reader.ReaderArabicText
 import com.hadithly.app.features.reader.TranslationText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.LocalReaderSurroundings
+import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.rememberReaderSurroundings
+import com.hadithly.app.core.preferences.ReaderAppearance
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.R
@@ -128,25 +133,38 @@ fun SharedSavedItemRow(
         if (showFolder) folders.firstOrNull { it.id == item.folderId }?.let { Text(it.name, fontSize = 12.sp, color = colors.textSecondary) }
         item.noteContent?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = colors.textSecondary, maxLines = if (expanded) Int.MAX_VALUE else 2) }
         if (expanded) {
-            if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {
-                ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing)
-            }
-            val translationText = translationResult?.getOrNull()?.translation
-                ?: preview.englishText?.takeIf { language == "en" && it.isNotBlank() }
-            if (preferences.translationVisible && translationText != null) {
-                val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
-                CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing)
+            val inheritedSurroundings = LocalReaderSurroundings.current
+            val measuredSurroundings = rememberReaderSurroundings(
+                !inheritedSurroundings.managed && preferences.readerStyle?.appearance == ReaderAppearance.SURROUNDINGS,
+            )
+            val surroundings = if (inheritedSurroundings.managed) inheritedSurroundings else measuredSurroundings
+            val legacy = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
+            val previewColors = if (preferences.readerStyle == null) colors else ReaderPalettes.resolved(preferences.readerStyle, legacy, isSystemInDarkTheme(), surroundings)
+            val previewModifier = if (preferences.readerStyle == null) Modifier else Modifier
+                .fillMaxWidth().padding(top = 8.dp).background(previewColors.background, RoundedCornerShape(12.dp)).padding(12.dp)
+            CompositionLocalProvider(LocalHadithlyColors provides previewColors) {
+                Column(previewModifier) {
+                    if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {
+                        ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing)
+                    }
+                    val translationText = translationResult?.getOrNull()?.translation
+                        ?: preview.englishText?.takeIf { language == "en" && it.isNotBlank() }
+                    if (preferences.translationVisible && translationText != null) {
+                        val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
+                        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                            TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing)
+                        }
+                    }
+                    if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {
+                        CircularProgressIndicator(Modifier.size(20.dp).testTag("saved.preview.loading"), color = previewColors.textSecondary)
+                    } else if (((needsArabic || needsEnglish) && failed) || (preferences.translationVisible && translationResult?.isFailure == true && translationText == null)) {
+                        TextButton(onClick = { retry++ }, modifier = Modifier.testTag("saved.preview.retry")) {
+                            Text(stringResource(R.string.saved_preview_retry), color = previewColors.textSecondary)
+                        }
+                    } else if (preferences.translationVisible && translationText == null) {
+                        Text(nativeText("No translation yet"), color = previewColors.textSecondary)
+                    }
                 }
-            }
-            if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {
-                CircularProgressIndicator(Modifier.size(20.dp).testTag("saved.preview.loading"), color = colors.textSecondary)
-            } else if (((needsArabic || needsEnglish) && failed) || (preferences.translationVisible && translationResult?.isFailure == true && translationText == null)) {
-                TextButton(onClick = { retry++ }, modifier = Modifier.testTag("saved.preview.retry")) {
-                    Text(stringResource(R.string.saved_preview_retry), color = colors.textSecondary)
-                }
-            } else if (preferences.translationVisible && translationText == null) {
-                Text(nativeText("No translation yet"), color = colors.textSecondary)
             }
         }
         DropdownMenu(expanded = folderMenuOpen, onDismissRequest = { folderMenuOpen = false }) {

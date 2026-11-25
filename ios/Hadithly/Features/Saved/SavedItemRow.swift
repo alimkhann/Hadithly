@@ -182,6 +182,8 @@ private struct SavedHadithPreview: View {
     let ref: HadithRef
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
+    @Environment(\.readerSystemDark) private var readerSystemDark
+    @Environment(\.colorScheme) private var colorScheme
     @State private var source: (ref: HadithRef, result: Result<ReaderHadith, Error>)?
     @State private var stored: (request: TranslationRequest, result: Result<ReaderTranslation?, Error>)?
     @State private var retry = 0
@@ -199,6 +201,7 @@ private struct SavedHadithPreview: View {
 
     var body: some View {
         let preferences = environment.preferences.preferences
+        let previewPalette = preferences.localAppearance == nil ? palette : ReaderPalette.resolved(preferences, systemDark: readerSystemDark ?? (colorScheme == .dark))
         let language = preferences.translationLocale
         let request = preferences.translationVisible ? TranslationRequest(ref: ref, language: language, retry: retry) : nil
         let translationResult = stored?.request == request ? stored?.result : nil
@@ -212,21 +215,27 @@ private struct SavedHadithPreview: View {
         let text = translation?.translation ?? english
         VStack(alignment: .leading, spacing: 14) {
             if preferences.arabicVisible, !arabic.isEmpty {
-                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing)
+                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
-                ReaderStoredTranslationView(text: text, translation: translation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing)
+                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
             if (needsSource && sourceResult == nil) || (request != nil && translationResult == nil && text == nil) {
-                ProgressView().tint(palette.textSecondary)
+                ProgressView().tint(previewPalette.textSecondary)
             } else if (needsSource && hadith == nil) || (translationResult?.failed == true && text == nil) {
                 Button("Preview unavailable. Tap to retry.") {
                     if hadith == nil { source = nil }
                     retry += 1
-                }.foregroundStyle(palette.textSecondary)
+                }.foregroundStyle(previewPalette.textSecondary)
             } else if preferences.translationVisible, text?.isEmpty != false {
-                Text("No translation yet").foregroundStyle(palette.textSecondary)
+                Text("No translation yet").foregroundStyle(previewPalette.textSecondary)
+            }
+        }
+        .padding(preferences.localAppearance == nil ? 0 : 12)
+        .background {
+            if preferences.localAppearance != nil {
+                RoundedRectangle(cornerRadius: 10).fill(previewPalette.background)
             }
         }
         .task(id: needsSource ? SourceRequest(ref: ref, retry: retry) : nil) {
@@ -252,6 +261,17 @@ private struct SavedHadithPreview: View {
     }
 
     private func loadSource() async throws -> ReaderHadith {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["FINISH_SAVED_PRESET"] == "paper-dark" {
+            return ReaderHadith(
+                _id: "fixture-7", provider: "sunnah_now", canonicalId: ref.hadithId,
+                providerHadithId: "7", collectionSlug: "bukhari", volumeId: "1", chapterId: nil,
+                arabicText: "نص الحديث التجريبي", englishText: "A sample reading.", narrator: nil,
+                referenceDisplay: "Bukhari 7", collectionName: "Sahih al-Bukhari", chapterName: nil,
+                authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Fixture", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture")
+            )
+        }
+#endif
         guard let number = ref.hadithNumber else { throw PreviewError.unavailable }
         let volume: String
         if let knownVolume = ref.volumeId, !knownVolume.isEmpty {

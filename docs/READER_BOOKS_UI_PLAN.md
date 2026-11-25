@@ -12,9 +12,9 @@ introduce nonfunctional controls or Apple font assets.
   Arabic type, Translation, visibility and automatic translation directly
   below the tiles on both platforms. Each type page has a draft Customize
   editor for font, size, bold and line spacing; additional layout controls remain.
-- System, Light, Paper and Dark are currently values of `ReaderTheme`, which
-  combines color style and light/dark behavior. Arabic and translation fonts
-  are separate preferences. The existing System, Literata and Noto Sans
+- Existing legacy `ReaderTheme` values remain compatible. Six device-local
+  reader presets now combine paired palettes and font choices with a separate
+  appearance mode. Arabic and translation fonts remain editable separately. The existing System, Literata and Noto Sans
   translation fonts and bundled Arabic fonts have recorded licenses in
   [Font licenses](FONT_LICENSES.md).
 - Slide and Fast Fade are selectable. Curl is not in the menu. The iOS native
@@ -118,5 +118,5 @@ unrelated localization worktree changes intact. Commit completed units without
 pushing, and preserve unfinished work and the next exact task.
 
 Next unit: complete the remaining text layout options and localize the new
-controls. Continue adaptive themes, size feedback and Curl; the unfinished Curl
+controls. Continue size feedback, brightness and Curl; the unfinished Curl
 experiments remain unexposed.
