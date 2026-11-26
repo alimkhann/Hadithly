@@ -24,7 +24,8 @@ remaining Settings and typography work. Preserve the physical-device gates.
 The hidden [Curl prototype](READER_CURL_PROTOTYPE.md) needs a better fold,
 final-build visual capture, and matched performance checks before selection.
 The native iOS experiment and its remaining checks are recorded there; the
-Android mesh investigation is still in the worktree.
+Android mesh investigation is checkpointed in git. The latest iOS diagonal
+comparison and the next diagnostic are in the Curl record.
 Preserve the current preferences, sheet detent, and reader position on both
 platforms. Record missing reference evidence as a limit rather than claiming
 parity. The [tab header checkpoint](TAB_HEADER_VERIFICATION.md) lists remaining checks.

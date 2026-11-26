@@ -78,3 +78,19 @@ page gesture priority made those turns pass but prevented vertical scrolling,
 so that change was removed. The cancellation and return test passed with
 vertical scrolling restored. Both implementations remain debug-only; resolve
 the fold shape and gesture conflict before exposing Curl.
+
+An additional simulator comparison found the diagonal problem in the
+single-sided native pager too: a left-to-right return stayed on the same
+page. In the double-sided run, the equivalent RTL forward drag also stayed
+put. Moving the start from 8% to 16% of the screen width did not fix the
+single-sided return. A direction-aware gesture experiment preserved vertical
+scrolling, but its double-sided LTR diagonal turn failed, so it was removed.
+The double-sided LTR turn also failed in a separate unchanged-pager run, after
+passing in the earlier comparison. These inconsistent results do not isolate
+the cause to the edge, page color, or scroll arbitration. Keep the original
+edge tests and instrument gesture recognition and page-controller callbacks
+for both directions before attempting another arbitration change.
+The new dark double-sided cancellation and return fixture passed in both
+reading directions on the iPhone 18 Pro simulator, including vertical scroll
+before the canceled and committed straight turns. It does not cover the
+failing diagonal gesture or physical-device motion.

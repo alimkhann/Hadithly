@@ -340,8 +340,16 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testNativeCurlRealReaderCancellationAndReturn() {
+        assertNativeCurlCancellationAndReturn(darkDoubleCurl: false)
+    }
+
+    func testNativeDarkCurlCancellationAndReturn() {
+        assertNativeCurlCancellationAndReturn(darkDoubleCurl: true)
+    }
+
+    private func assertNativeCurlCancellationAndReturn(darkDoubleCurl: Bool) {
         for rtl in [false, true] {
-            let app = edgeFixture(rtl: rtl, nativeCurl: true)
+            let app = edgeFixture(rtl: rtl, nativeCurl: true, darkDoubleCurl: darkDoubleCurl)
             edgeLocation(app, "2:1")
             let text = app.staticTexts["reader.arabic"].firstMatch
             let initialY = text.frame.minY
