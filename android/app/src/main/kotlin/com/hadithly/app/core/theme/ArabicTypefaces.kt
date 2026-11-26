@@ -2,6 +2,9 @@ package com.hadithly.app.core.theme
 
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.ArabicFont
 import com.hadithly.app.core.preferences.TranslationFont
@@ -34,4 +37,14 @@ object TranslationTypefaces {
         TranslationFont.LITERATA -> literata
         TranslationFont.NOTO_SANS -> notoSans
     }
+}
+
+internal fun translationLetterSpacing(inherited: TextUnit, fontSize: Float, tracking: Int): TextUnit {
+    if (tracking == 0) return TextUnit.Unspecified
+    val base = when (inherited.type) {
+        TextUnitType.Sp -> inherited.value
+        TextUnitType.Em -> inherited.value * fontSize
+        else -> 0f
+    }
+    return (base + tracking / 10f).sp
 }

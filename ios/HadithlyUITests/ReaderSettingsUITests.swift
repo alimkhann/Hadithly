@@ -112,6 +112,13 @@ final class ReaderSettingsUITests: XCTestCase {
         customize.tap()
         for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         XCTAssertTrue(margin.exists)
+        let tracking = app.sliders["reader.customize.tracking"]
+        for _ in 0..<4 where !tracking.isHittable { app.swipeUp() }
+        tracking.adjust(toNormalizedSliderPosition: 0)
+        let originalTrackingPreview = preview.screenshot().pngRepresentation
+        tracking.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertNotEqual(originalTrackingPreview, preview.screenshot().pngRepresentation)
+        for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         let originalMarginPreview = preview.screenshot().pngRepresentation
         margin.adjust(toNormalizedSliderPosition: 1)
         XCTAssertNotEqual(originalMarginPreview, preview.screenshot().pngRepresentation)
@@ -121,6 +128,8 @@ final class ReaderSettingsUITests: XCTestCase {
         for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         XCTAssertTrue((margin.value as? String)?.contains("0") == true)
         margin.adjust(toNormalizedSliderPosition: 1)
+        for _ in 0..<4 where !tracking.isHittable { app.swipeUp() }
+        tracking.adjust(toNormalizedSliderPosition: 0.8)
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
         XCTAssertEqual(bold.value as? String, "0")
         XCTAssertEqual(spacing.value as? String, "0%")

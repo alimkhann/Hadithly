@@ -266,3 +266,23 @@ checked collapsing and reopening the list. Fixture captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/font-expansion-20261126/`. The new
 Font, Expanded and Collapsed strings still need localization; spoken TalkBack,
 physical-device checks and the remaining typography controls stay open.
+
+### Translation character spacing, November 26
+
+Both Customize panels for translation offer extra character spacing from 0 to 1 in
+0.1-point steps on iOS and 0.1 sp steps on Android, with 0 as the default. The preview, reader translations and
+Saved translation text use the same value. Done applies it locally; Cancel and
+Reset retain their existing draft and per-layer behavior. The value uses its
+own device-local key so an older client rewriting typography cannot erase it.
+It participates in the layout signature so returning to a scrolled page uses
+semantic reanchoring after a change. Arabic source text is unchanged.
+
+The iPhone 18 Pro simulator ran the reader settings draft/cancel/reset journey,
+preference migration and reading-layout tests, plus the scrolled-page return
+fixture after a tracking change. Android 16 ran the corresponding settings,
+large-text RTL, local persistence and scrolled-page return fixtures, and the
+reading-layout unit tests. The Android large RTL capture is at
+`/Users/alim/Developer/Artifacts/Hadithly/translation-tracking-20261126/android-rtl-large.png`.
+These are fixture checks, not native-language, spoken accessibility or physical-
+device acceptance. The new Character spacing label needs localization. Word
+spacing and the remaining reader UI work are still open.

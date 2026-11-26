@@ -2950,7 +2950,7 @@ private struct HadithBlock: View {
                             font: preferences.translationFont,
                             bold: preferences.localTypography.translationBold,
                             spacing: preferences.localTypography.translationSpacing,
-                            margin: preferences.localTypography.translationMargin,
+                            margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking,
                             ink: .init(
                                 requested: pendingInk && !translation.cached && isActivePage,
                                 active: isActivePage,
@@ -3121,7 +3121,7 @@ private struct HadithBlock: View {
     }
 
     private func translationText(_ text: String, storedTranslation: ReaderTranslation? = nil) -> some View {
-        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin)
+        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking)
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {
@@ -4757,6 +4757,14 @@ struct ContentsNavigationFixture: View {
                                 let preferences = environment.preferences.preferences
                                 environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, margin: 0)
                             }.accessibilityIdentifier("paging.resetTranslationMargin")
+                            Button("Character spacing") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, tracking: 10)
+                            }.accessibilityIdentifier("paging.translationTracking")
+                            Button("No character spacing") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, tracking: 0)
+                            }.accessibilityIdentifier("paging.resetTranslationTracking")
                             Button("Arabic margins") {
                                 let preferences = environment.preferences.preferences
                                 environment.preferences.setArabicType(font: preferences.arabicFont, size: preferences.arabicFontSize, margin: 24)

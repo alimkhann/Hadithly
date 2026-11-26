@@ -98,6 +98,7 @@ data class ReadingLayout(
     val translationSpacing: Int = 0,
     val translationMargin: Int = 0,
     val arabicMargin: Int = 0,
+    val translationTracking: Int = 0,
 ) {
     val signature: String
         get() {
@@ -118,6 +119,7 @@ data class ReadingLayout(
                 if (arabicMargin != 0) add("arabicMargin=$arabicMargin")
                 if (translationBold) add("translationBold=1")
                 if (translationSpacing != 0) add("translationSpacing=$translationSpacing")
+                if (translationTracking != 0) add("translationTracking=$translationTracking")
                 if (translationMargin != 0) add("translationMargin=$translationMargin")
             }
             val canonical = parts.joinToString("|")

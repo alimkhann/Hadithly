@@ -221,6 +221,7 @@ extension ReaderPreferences {
         if typography.arabicMargin != 0 { parts.append("arabicMargin=\(typography.arabicMargin)") }
         if typography.translationBold { parts.append("translationBold=1") }
         if typography.translationSpacing != 0 { parts.append("translationSpacing=\(typography.translationSpacing)") }
+        if typography.translationTracking != 0 { parts.append("translationTracking=\(typography.translationTracking)") }
         if typography.translationMargin != 0 { parts.append("translationMargin=\(typography.translationMargin)") }
         return parts.joined(separator: "|")
     }

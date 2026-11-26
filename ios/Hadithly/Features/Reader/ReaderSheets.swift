@@ -1144,6 +1144,7 @@ struct ReaderStoredTranslationView: View {
     var bold = false
     var spacing = 0
     var margin = 0
+    var tracking = 0
     var ink: ReaderInkText.Request? = nil
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
@@ -1155,6 +1156,7 @@ struct ReaderStoredTranslationView: View {
             }
             .font(bold ? Theme.translation(fontSize * textScale, font).bold() : Theme.translation(fontSize * textScale, font))
             .lineSpacing(7 * (1 + Double(spacing) / 100))
+            .tracking(Double(tracking) / 10)
             .multilineTextAlignment(.leading).foregroundStyle(palette.textPrimary.opacity(0.92))
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, CGFloat(margin))

@@ -430,6 +430,7 @@ struct ReaderPreferenceDetail: View {
                 .accessibilityIdentifier("\(prefix).translationPreview")
                 .font(preferences.localTypography.translationBold ? Theme.translation(preferences.translationFontSize, preferences.translationFont).bold() : Theme.translation(preferences.translationFontSize, preferences.translationFont))
                 .lineSpacing(7 * (1 + Double(preferences.localTypography.translationSpacing) / 100))
+                .tracking(Double(preferences.localTypography.translationTracking) / 10)
                 .padding(.horizontal, CGFloat(preferences.localTypography.translationMargin))
                 .lineLimit(pinsPreview ? 3 : nil)
                 .multilineTextAlignment(.leading)
@@ -484,6 +485,7 @@ private struct ReaderTypeCustomizationSheet: View {
     @State private var bold: Bool
     @State private var spacing: Int
     @State private var margin: Int
+    @State private var tracking: Int
     @State private var fontsExpanded = false
 
     init(panel: ReaderPreferencePanel, preferences: ReaderPreferences) {
@@ -494,6 +496,7 @@ private struct ReaderTypeCustomizationSheet: View {
         _translationFont = State(initialValue: preferences.translationFont)
         _bold = State(initialValue: panel == .arabic ? preferences.localTypography.arabicBold : preferences.localTypography.translationBold)
         _spacing = State(initialValue: panel == .arabic ? preferences.localTypography.arabicSpacing : preferences.localTypography.translationSpacing)
+        _tracking = State(initialValue: preferences.localTypography.translationTracking)
         _margin = State(initialValue: panel == .arabic ? preferences.localTypography.arabicMargin : preferences.localTypography.translationMargin)
     }
 
@@ -502,7 +505,7 @@ private struct ReaderTypeCustomizationSheet: View {
     private var isDefault: Bool {
         isArabic
             ? size == defaults.arabicFontSize && arabicFont == defaults.arabicFont && !bold && spacing == 0 && margin == 0
-            : size == defaults.translationFontSize && translationFont == defaults.translationFont && !bold && spacing == 0 && margin == 0
+            : size == defaults.translationFontSize && translationFont == defaults.translationFont && !bold && spacing == 0 && margin == 0 && tracking == 0
     }
 
     var body: some View {
@@ -558,6 +561,19 @@ private struct ReaderTypeCustomizationSheet: View {
                         .accessibilityIdentifier("reader.customize.bold")
                 }
                 Section("Layout") {
+                    if !isArabic {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Character spacing")
+                                Spacer()
+                                Text(verbatim: (Double(tracking) / 10).formatted(.number.precision(.fractionLength(1)).locale(locale)))
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                            Slider(value: Binding(get: { Double(tracking) }, set: { tracking = Int($0) }), in: 0...10, step: 1)
+                                .accessibilityLabel("Character spacing")
+                                .accessibilityIdentifier("reader.customize.tracking")
+                        }
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("Line spacing")
@@ -634,6 +650,7 @@ private struct ReaderTypeCustomizationSheet: View {
                 Text(verbatim: LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!)
                     .font(bold ? Theme.translation(size, translationFont).bold() : Theme.translation(size, translationFont))
                     .lineSpacing(7 * (1 + Double(spacing) / 100))
+                    .tracking(Double(tracking) / 10)
                     .padding(.horizontal, CGFloat(margin))
                     .multilineTextAlignment(.leading)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(translationLocale) ? .rightToLeft : .leftToRight)
@@ -669,6 +686,7 @@ private struct ReaderTypeCustomizationSheet: View {
         size = isArabic ? defaults.arabicFontSize : defaults.translationFontSize
         bold = false
         spacing = 0
+        tracking = 0
         margin = 0
         if isArabic { arabicFont = defaults.arabicFont } else { translationFont = defaults.translationFont }
     }
@@ -678,7 +696,7 @@ private struct ReaderTypeCustomizationSheet: View {
         if isArabic {
             store.setArabicType(font: arabicFont, size: size, bold: bold, spacing: spacing, margin: margin)
         } else {
-            store.setTranslationType(font: translationFont, size: size, bold: bold, spacing: spacing, margin: margin)
+            store.setTranslationType(font: translationFont, size: size, bold: bold, spacing: spacing, margin: margin, tracking: tracking)
         }
     }
 }

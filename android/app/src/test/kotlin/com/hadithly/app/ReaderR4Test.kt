@@ -4,6 +4,10 @@ import com.hadithly.app.core.preferences.ArabicTypeSize
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.translationLetterSpacing
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import com.hadithly.app.features.reader.ReaderChapterBoundaries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -15,6 +19,13 @@ import org.junit.Test
  * and the layout projection that recomputes layout signatures.
  */
 class ReaderR4Test {
+    @Test fun characterSpacingAddsToInheritedStyle() {
+        assertEquals(TextUnit.Unspecified, translationLetterSpacing(.5f.sp, 16f, 0))
+        assertEquals(1.3f, translationLetterSpacing(.5f.sp, 16f, 8).value, .0001f)
+        assertEquals(2.4f, translationLetterSpacing(.1f.em, 16f, 8).value, .0001f)
+        assertEquals(.8f, translationLetterSpacing(TextUnit.Unspecified, 16f, 8).value, .0001f)
+    }
+
     @org.junit.Test fun translationSizeInvalidatesLayoutProjection() {
         org.junit.Assert.assertNotEquals(
             com.hadithly.app.core.preferences.ReaderPreferences(translationFontSize = 14f).layoutProjection,
