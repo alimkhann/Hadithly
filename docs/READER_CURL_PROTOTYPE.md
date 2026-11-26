@@ -104,3 +104,16 @@ scroll/cancel/return, and mostly vertical diagonal scrolling in both
 directions. This remains a prototype; physical touch, motion, accessibility,
 and broader interruption behavior are not yet verified. Android's fold still
 needs work before Curl can be offered.
+
+The next Android experiment tapers the bend radius by the starting height and
+draws a faint transformed copy of the page on the folded back. This is an
+approximation, not a full conical paper model. Microsoft describes blending
+[conical and cylindrical deformation](https://devblogs.microsoft.com/cppblog/project-austin-part-2-of-6-page-curling/)
+for corner and center turns. Held captures of this experiment are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-prototype-20261126/`; the fold
+still looks too triangular. The emulator passed corner captures, LTR and RTL
+gestures, and scrolled-page checks with animations enabled. Its animator scale
+was restored to 0. The pixel comparison now ignores channel differences of
+four or less: the unchanged baseline produced a 4.8% exact-pixel difference,
+while all sampled differences were at most four, with the text stationary in
+the captured images. This does not prove physical-device smoothness.

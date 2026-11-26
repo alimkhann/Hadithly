@@ -81,7 +81,8 @@ bar. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
 The later native iOS curl experiment follows a corner and passes focused
 reader fixtures, but remains hidden while its visuals and device gates remain
 open. Android's mesh experiment now reveals the prepared neighboring page,
-but its fold remains triangular. The native iOS experiment now gives page
+and has a tapered bend and faint printed backside, but its fold remains
+triangular. The native iOS experiment now gives page
 turns priority while releasing vertical drags to scrolling; focused diagonal,
 RTL, and cancellation simulator checks pass. See the November 26 follow-up
 in the Curl verification for remaining gesture and physical-device gates.

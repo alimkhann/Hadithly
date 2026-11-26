@@ -1,10 +1,26 @@
 package com.hadithly.app.features.reader
 
 import androidx.compose.ui.geometry.Offset
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 class ReaderCurlMeshTest {
+    @Test fun cornerCurlTapersAndMirrorsAcrossThePage() {
+        fun mesh(startY: Float) = FloatArray(33 * 25 * 2).also {
+            fillCurlVertices(it, 100f, 200f, Offset(100f, startY), Offset(-50f, 0f))
+        }
+        fun x(vertices: FloatArray, row: Int) = vertices[(row * 33 + 28) * 2]
+        val top = mesh(0f)
+        val bottom = mesh(200f)
+        val middle = mesh(100f)
+        assertTrue("A corner fold must vary along the page", abs(x(top, 0) - x(top, 24)) > 1f)
+        assertEquals(x(top, 0), x(bottom, 24), 0.01f)
+        assertEquals(x(top, 24), x(bottom, 0), 0.01f)
+        assertEquals(x(middle, 0), x(middle, 24), 0.01f)
+    }
+
     @Test fun frontFacingMeshDoesNotFoldBackOverItself() {
         for ((start, drag) in listOf(Offset(100f, 100f) to Offset(-50f, 0f), Offset(0f, 100f) to Offset(50f, 0f))) {
             val vertices = FloatArray(33 * 25 * 2)

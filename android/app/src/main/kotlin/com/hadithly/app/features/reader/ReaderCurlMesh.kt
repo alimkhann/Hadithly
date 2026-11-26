@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -36,6 +37,13 @@ private const val MeshRows = 24
 private fun curlRadius(width: Float, distance: Float): Float =
     minOf(width * 0.16f, distance / PI.toFloat()).coerceAtLeast(0.01f)
 
+private fun curlRadiusAt(baseRadius: Float, height: Float, startY: Float, y: Float): Float {
+    val cornerWeight = abs(startY / height * 2f - 1f).coerceIn(0f, 1f)
+    val awayFromCorner = if (startY < height / 2f) y - startY else startY - y
+    val scale = (1f - cornerWeight * 0.7f * awayFromCorner / height).coerceIn(0.3f, 1.3f)
+    return baseRadius * scale
+}
+
 @Composable
 internal fun rememberReaderCurlMesh(
     active: Boolean,
@@ -48,8 +56,10 @@ internal fun rememberReaderCurlMesh(
     var bitmap by remember(active) { mutableStateOf<Bitmap?>(null) }
     var recorded by remember(active) { mutableStateOf(false) }
     val vertices = remember { FloatArray((MeshColumns + 1) * (MeshRows + 1) * 2) }
+    val backVertices = remember { FloatArray((MeshColumns + 1) * (MeshRows + 1) * 2) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val backPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val backTexturePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 40 } }
     val backPath = remember { Path() }
     LaunchedEffect(active, recorded) {
         if (active && recorded) {
@@ -85,7 +95,7 @@ internal fun rememberReaderCurlMesh(
             fillCurlVertices(vertices, size.width, size.height, down, drag)
             val canvas = drawContext.canvas.nativeCanvas
             canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
-            drawCurlBack(canvas, backPath, backPaint, size.width, size.height, down, drag, background.toArgb())
+            drawCurlBack(canvas, image, backVertices, backPath, backPaint, backTexturePaint, size.width, size.height, down, drag, background.toArgb())
             ReaderCurlPrototype.observedMeshDrawn = true
         }
     }
@@ -93,8 +103,11 @@ internal fun rememberReaderCurlMesh(
 
 private fun drawCurlBack(
     canvas: android.graphics.Canvas,
+    image: Bitmap,
+    vertices: FloatArray,
     path: Path,
     paint: Paint,
+    texturePaint: Paint,
     width: Float,
     height: Float,
     start: Offset,
@@ -106,14 +119,14 @@ private fun drawCurlBack(
     val normal = drag / distance
     val radius = curlRadius(width, distance)
     val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
-    val limit = -PI.toFloat() * radius * .5f
     fun signed(p: Offset) = (p.x - crease.x) * normal.x + (p.y - crease.y) * normal.y
+    fun boundaryDistance(p: Offset) = signed(p) + PI.toFloat() * curlRadiusAt(radius, height, start.y, p.y) * .5f
     val corners = listOf(Offset.Zero, Offset(width, 0f), Offset(width, height), Offset(0f, height))
     val clipped = ArrayList<Offset>(6)
     var previous = corners.last()
-    var previousDistance = signed(previous) - limit
+    var previousDistance = boundaryDistance(previous)
     for (current in corners) {
-        val currentDistance = signed(current) - limit
+        val currentDistance = boundaryDistance(current)
         if ((previousDistance <= 0f) != (currentDistance <= 0f)) {
             val fraction = previousDistance / (previousDistance - currentDistance)
             clipped.add(previous + (current - previous) * fraction)
@@ -124,11 +137,12 @@ private fun drawCurlBack(
     }
     if (clipped.size < 3) return
     fun project(p: Offset): Offset {
-        val d = signed(p)
-        val projected = if (d >= -PI.toFloat() * radius) radius * sin(d / radius) else -d - PI.toFloat() * radius
-        val lift = if (d >= -PI.toFloat() * radius) radius * (1f - cos(d / radius)) else 2f * radius
+        val localRadius = curlRadiusAt(radius, height, start.y, p.y)
+        val d = minOf(signed(p), -PI.toFloat() * localRadius * .5f)
+        val projected = if (d >= -PI.toFloat() * localRadius) localRadius * sin(d / localRadius) else -d - PI.toFloat() * localRadius
+        val lift = if (d >= -PI.toFloat() * localRadius) localRadius * (1f - cos(d / localRadius)) else 2f * localRadius
         val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
-        val point = p + normal * (projected - d)
+        val point = p + normal * (projected - signed(p))
         return Offset((point.x - width * .5f) * perspective + width * .5f, (point.y - height * .5f) * perspective + height * .5f)
     }
     path.reset()
@@ -146,6 +160,18 @@ private fun drawCurlBack(
     paint.shader = null
     paint.color = background
     canvas.drawPath(path, paint)
+    var index = 0
+    for (row in 0..MeshRows) {
+        for (column in 0..MeshColumns) {
+            val point = project(Offset(width * column / MeshColumns, height * row / MeshRows))
+            vertices[index++] = point.x
+            vertices[index++] = point.y
+        }
+    }
+    val saveCount = canvas.save()
+    canvas.clipPath(path)
+    canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, texturePaint)
+    canvas.restoreToCount(saveCount)
     val edge = crease - normal * radius
     val shadeEnd = edge + normal * (radius * 3f)
     paint.shader = LinearGradient(
@@ -167,12 +193,13 @@ internal fun fillCurlVertices(vertices: FloatArray, width: Float, height: Float,
     var index = 0
     for (row in 0..MeshRows) {
         val y = height * row / MeshRows
+        val localRadius = curlRadiusAt(radius, height, start.y, y)
         for (column in 0..MeshColumns) {
             val x = width * column / MeshColumns
             val distanceFromCrease = (x - crease.x) * nx + (y - crease.y) * ny
-            val frontDistance = distanceFromCrease.coerceAtLeast(-PI.toFloat() * radius * 0.5f)
-            val projected = if (frontDistance >= 0f) frontDistance else radius * sin(frontDistance / radius)
-            val lift = if (frontDistance < 0f) radius * (1f - cos(frontDistance / radius)) else 0f
+            val frontDistance = distanceFromCrease.coerceAtLeast(-PI.toFloat() * localRadius * 0.5f)
+            val projected = if (frontDistance >= 0f) frontDistance else localRadius * sin(frontDistance / localRadius)
+            val lift = if (frontDistance < 0f) localRadius * (1f - cos(frontDistance / localRadius)) else 0f
             val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
             val offset = projected - distanceFromCrease
             vertices[index++] = (x + nx * offset - width * 0.5f) * perspective + width * 0.5f
