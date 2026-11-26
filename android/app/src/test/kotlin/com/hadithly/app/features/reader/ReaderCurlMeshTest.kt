@@ -7,6 +7,17 @@ import org.junit.Test
 import kotlin.math.abs
 
 class ReaderCurlMeshTest {
+    @Test fun fingerCorrectionSettlesContinuouslyInBothDirections() {
+        assertEquals(35f, curlDragMagnitude(100f, .33f, true, 35f, true, null), .001f)
+        assertEquals(35f, curlDragMagnitude(100f, .33f, true, 35f, false, .33f), .001f)
+        assertEquals(0f, curlDragMagnitude(100f, 0f, true, 35f, false, .33f), .001f)
+        assertEquals(100f, curlDragMagnitude(100f, 1f, true, 35f, false, .33f), .001f)
+        assertEquals(65f, curlDragMagnitude(100f, .67f, false, -35f, true, null), .001f)
+        assertEquals(65f, curlDragMagnitude(100f, .67f, false, -35f, false, -.33f), .001f)
+        assertEquals(0f, curlDragMagnitude(100f, 0f, false, -35f, false, -.33f), .001f)
+        assertEquals(100f, curlDragMagnitude(100f, 1f, false, -35f, false, -.33f), .001f)
+    }
+
     @Test fun liftedCornerTracksTheDraggedEdge() {
         for (start in listOf(Offset(100f, 0f), Offset(100f, 200f), Offset(0f, 0f), Offset(0f, 200f))) {
             for (magnitude in listOf(8f, 40f, 90f)) {

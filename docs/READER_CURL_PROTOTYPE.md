@@ -184,3 +184,25 @@ not materially improve it. The experiment is retained on branch
 `codex/curl-radius-profile-probe` at `3822124`; captures are in the
 `rejected-profile` subdirectory. Selectable Curl, actual touch tracking, physical
 device performance and a convincing curved fold remain open.
+
+## Android held-finger displacement, November 26
+
+The held-corner fixture reproduced a gap: a -378 px finger displacement
+produced -357 px of mesh movement because pager touch slop was subtracted.
+The debug mesh now uses finger displacement while held, then tapers the
+correction to zero as the pager settles. Finished touch data is cleared so a
+later automatic turn does not reuse an earlier corner. The pure geometry test
+checks continuity at release and both settling endpoints, for forward and
+reverse turns.
+
+On the Android 16 emulator, held top/bottom corners in LTR and RTL matched the
+finger displacement within 2 px. A reverse held turn also matched, and the
+scrolled return, RTL gesture and explicit-selection interruption fixtures
+passed. The original animator scale 0 was restored. The reverse-page screenshot
+comparison now samples the exposed page from 60% of its width: the correctly
+positioned fold overlaps the earlier 50% boundary. Before/during inspection
+confirmed that this overlap, rather than scrolling, caused the original pixel
+assertion to fail. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-finger-tracking-20261126/`.
+This does not establish physical-device smoothness or solve the triangular fold;
+Curl remains hidden.

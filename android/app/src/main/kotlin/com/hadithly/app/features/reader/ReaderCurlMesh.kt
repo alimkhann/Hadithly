@@ -29,6 +29,8 @@ import kotlin.math.sin
 internal class ReaderCurlTouch {
     var start by mutableStateOf<Offset?>(null)
     var current by mutableStateOf<Offset?>(null)
+    var pressed by mutableStateOf(false)
+    var releasedProgress by mutableStateOf<Float?>(null)
 }
 
 private const val MeshColumns = 32
@@ -48,6 +50,7 @@ private fun curlRadiusAt(baseRadius: Float, height: Float, startY: Float, y: Flo
 internal fun rememberReaderCurlMesh(
     active: Boolean,
     fromLeft: Boolean,
+    movingForward: Boolean,
     touch: ReaderCurlTouch,
     background: Color,
     progress: () -> Float,
@@ -88,11 +91,16 @@ internal fun rememberReaderCurlMesh(
             val touchStart = touch.start ?: Offset(if (fromLeft) size.width else 0f, size.height)
             val down = Offset(if (fromLeft) size.width else 0f, touchStart.y)
             val current = touch.current ?: touchStart
-            val dx = (if (fromLeft) -1f else 1f) * amount * size.width
             val originalDx = current.x - touchStart.x
-            val dy = if (kotlin.math.abs(originalDx) > 1f) {
+            val direction = if (fromLeft) -1f else 1f
+            val magnitude = curlDragMagnitude(size.width, amount, movingForward, originalDx * direction, touch.pressed, touch.releasedProgress)
+            val dx = direction * magnitude
+            val dy = if (touch.pressed && movingForward) {
+                current.y - touchStart.y
+            } else if (kotlin.math.abs(originalDx) > 1f) {
                 (current.y - touchStart.y) * (kotlin.math.abs(dx / originalDx)).coerceAtMost(2f)
             } else 0f
+            ReaderCurlPrototype.observedMeshDragX = dx
             val drag = Offset(dx, dy)
             fillCurlVertices(vertices, size.width, size.height, down, drag)
             val canvas = drawContext.canvas.nativeCanvas
@@ -101,6 +109,26 @@ internal fun rememberReaderCurlMesh(
             ReaderCurlPrototype.observedMeshDrawn = true
         }
     }
+}
+
+internal fun curlDragMagnitude(
+    width: Float,
+    amount: Float,
+    movingForward: Boolean,
+    fingerTowardTurn: Float,
+    pressed: Boolean,
+    releasedProgress: Float?,
+): Float {
+    val held = (if (movingForward) fingerTowardTurn else width + fingerTowardTurn).coerceIn(0f, width)
+    if (pressed) return held
+    val release = releasedProgress ?: return amount * width
+    val releasedAmount = if (movingForward) abs(release) else 1f - abs(release)
+    val fraction = if (amount < releasedAmount) {
+        if (releasedAmount > 0f) amount / releasedAmount else 0f
+    } else {
+        if (releasedAmount < 1f) (1f - amount) / (1f - releasedAmount) else 0f
+    }.coerceIn(0f, 1f)
+    return (amount * width + (held - releasedAmount * width) * fraction).coerceIn(0f, width)
 }
 
 private fun drawCurlShadow(

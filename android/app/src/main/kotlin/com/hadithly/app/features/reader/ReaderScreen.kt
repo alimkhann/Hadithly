@@ -527,6 +527,7 @@ internal object ReaderCurlPrototype {
     @Volatile var observedTouch = false
     @Volatile var observedProgress = 0f
     @Volatile var observedDragX = 0f
+    @Volatile var observedMeshDragX = 0f
     @Volatile var observedMeshReady = false
     @Volatile var observedMeshActive = false
     @Volatile var observedMeshRecorded = false
@@ -658,6 +659,11 @@ private fun ReadingView(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
             .distinctUntilChanged().collect { (scrolling, slot) ->
+                if (!scrolling && !curlTouch.pressed) {
+                    curlTouch.start = null
+                    curlTouch.current = null
+                    curlTouch.releasedProgress = null
+                }
                 if (!scrolling && slot != 1) {
                     val committed = frozenSlots?.getOrNull(slot)?.let { viewModel.commitPreparedNeighbor(it) } == true
                     if (!committed) {
@@ -830,6 +836,8 @@ private fun ReadingView(
                         ReaderCurlPrototype.observedTouch = true
                         curlTouch.start = down.position
                         curlTouch.current = down.position
+                        curlTouch.releasedProgress = null
+                        curlTouch.pressed = true
                     }
                     touching = true
                     try {
@@ -841,6 +849,15 @@ private fun ReadingView(
                             }
                         } while (event.changes.any { it.pressed })
                     } finally {
+                        if (curl) {
+                            val progress = pagerState.currentPage - pagerState.settledPage + pagerState.currentPageOffsetFraction
+                            curlTouch.releasedProgress = progress.takeIf { kotlin.math.abs(it) > .0001f }
+                            curlTouch.pressed = false
+                            if (curlTouch.releasedProgress == null && !pagerState.isScrollInProgress) {
+                                curlTouch.start = null
+                                curlTouch.current = null
+                            }
+                        }
                         touching = false
                         lastInteraction++
                     }
@@ -1534,7 +1551,7 @@ internal fun DirectionAwareHorizontalPager(
                 val sheetShape = RoundedCornerShape((60f * cornerAmount).dp)
                 val sheetBackground = lerp(background, colors.surfaceElevated, sheetLift * 0.65f)
                 val underlayDim = if (layeredSlide && isUnderlying) (kotlin.math.abs(progress) * 4f).coerceIn(0f, 1f) * 0.12f else 0f
-                val mesh = if (curl) rememberReaderCurlMesh(curlTop, fromLeft, curlTouch, background) {
+                val mesh = if (curl) rememberReaderCurlMesh(curlTop, fromLeft, movingForward, curlTouch, background) {
                     val amount = kotlin.math.abs(state.currentPage - state.settledPage + state.currentPageOffsetFraction)
                     if (movingForward) amount else 1f - amount
                 } else Modifier

@@ -793,6 +793,7 @@ class ReaderPendingTurnTest {
     @Test fun curlPrototypeRtlAccessibility() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true)
     @Test fun curlPrototypeReducedMotion() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, curl = true)
     @Test fun slideDarkSurfaceCapture() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, slideCapture = true)
+    @Test fun curlMeshFollowsRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
     @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
 
     @OptIn(ExperimentalTestApi::class)
@@ -943,8 +944,8 @@ class ReaderPendingTurnTest {
                     val automation = instrumentation.uiAutomation
                     val metrics = instrumentation.targetContext.resources.displayMetrics
                     val y = (metrics.heightPixels * if (top) .2f else .8f).toInt()
-                    val startX = metrics.widthPixels * .9f
-                    val endX = metrics.widthPixels * .55f
+                    val startX = metrics.widthPixels * if (rtl) .1f else .9f
+                    val endX = metrics.widthPixels * if (rtl) .45f else .55f
                     val targetY = y + metrics.heightPixels * if (top) .08f else -.08f
                     ReaderCurlPrototype.observedTouch = false
                     ReaderCurlPrototype.observedProgress = 0f
@@ -983,6 +984,8 @@ class ReaderPendingTurnTest {
                     instrumentation.waitForIdleSync()
                     val touchDuringSwipe = ReaderCurlPrototype.observedTouch
                     val progressDuringSwipe = ReaderCurlPrototype.observedProgress
+                    val touchDragDuringSwipe = ReaderCurlPrototype.observedDragX
+                    val meshDragDuringSwipe = ReaderCurlPrototype.observedMeshDragX
                     val bitmap = try { automation.takeScreenshot() } finally { release.countDown() }
                     swipe.join(5_000)
                     println("CURL_CAPTURE top=$top progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX} active=${ReaderCurlPrototype.observedMeshActive} recorded=${ReaderCurlPrototype.observedMeshRecorded} ready=${ReaderCurlPrototype.observedMeshReady} threadAlive=${swipe.isAlive}")
@@ -991,6 +994,7 @@ class ReaderPendingTurnTest {
                     android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/${file.name}")).use { it.readBytes() }
                     assertTrue("The reader must receive the swipe", touchDuringSwipe)
                     assertTrue("The pager must move during the swipe: progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX}", kotlin.math.abs(progressDuringSwipe) > .01f)
+                    assertEquals("The lifted edge must follow the held finger displacement", touchDragDuringSwipe, meshDragDuringSwipe, 2f)
                     assertTrue("The curl must render its captured page while held", ReaderCurlPrototype.observedMeshReady)
                     assertTrue("The captured page must be drawn as a mesh", ReaderCurlPrototype.observedMeshDrawn)
                     compose.mainClock.autoAdvance = true
@@ -1013,7 +1017,7 @@ class ReaderPendingTurnTest {
                     var changed = 0
                     var sampled = 0
                     for (y in first.height / 4 until first.height * 3 / 4 step 3) {
-                        for (x in (if (reverse) first.width / 2 else first.width / 8) until (if (curl && !reverse) first.width / 2 else first.width * 7 / 8) step 3) {
+                        for (x in (if (reverse) first.width * 3 / 5 else first.width / 8) until (if (curl && !reverse) first.width / 2 else first.width * 7 / 8) step 3) {
                             val a = first.getPixel(x, y)
                             val b = second.getPixel(x, y)
                             // Bitmap capture can shift antialiasing by a few channel values without moving text.
@@ -1066,6 +1070,7 @@ class ReaderPendingTurnTest {
                         moveTo(Offset(center.x + width * .2f, center.y), delayMillis = 200)
                     }
                     val reverseDuring = compose.onRoot().captureToImage().asAndroidBitmap()
+                    assertEquals("The returning edge must follow the held finger displacement", -reverseBefore.width + ReaderCurlPrototype.observedDragX, ReaderCurlPrototype.observedMeshDragX, 2f)
                     val reverseChanged = changedFraction(reverseBefore, reverseDuring, reverse = true)
                     assertTrue("The reverse underlay must retain its scroll position ($reverseChanged changed)", reverseChanged < .03)
                     compose.onRoot().performTouchInput { cancel() }
