@@ -94,3 +94,13 @@ The new dark double-sided cancellation and return fixture passed in both
 reading directions on the iPhone 18 Pro simulator, including vertical scroll
 before the canceled and committed straight turns. It does not cover the
 failing diagonal gesture or physical-device motion.
+
+The subsequent gesture trace showed the scroll pan winning a failed diagonal
+return even though the native pager had a prepared neighbor. The debug pager
+now gives its pan priority and releases it when the initial movement is
+vertical. On the iPhone 18 Pro simulator, the cleaned implementation passed
+the diagonal round trip, dark cross-volume turns in both directions, dark
+scroll/cancel/return, and mostly vertical diagonal scrolling in both
+directions. This remains a prototype; physical touch, motion, accessibility,
+and broader interruption behavior are not yet verified. Android's fold still
+needs work before Curl can be offered.

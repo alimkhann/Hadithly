@@ -1,6 +1,36 @@
 #if DEBUG
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+private final class CurlAxisObserver: UIGestureRecognizer {
+    private var start: CGPoint?
+    private var decided = false
+    var onVertical: (() -> Void)?
+    var onEnd: (() -> Void)?
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch = touches.first, touches.count == 1 else { state = .failed; return }
+        start = touch.location(in: view)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard !decided, let start, let touch = touches.first else { return }
+        let point = touch.location(in: view)
+        let dx = abs(point.x - start.x), dy = abs(point.y - start.y)
+        guard max(dx, dy) >= 2 else { return }
+        decided = true
+        if dy > dx { onVertical?() }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        onEnd?()
+        state = .failed
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { onEnd?(); state = .failed }
+    override func reset() { start = nil; decided = false }
+}
 
 struct NativeCurlProbe: View {
     @State private var page = 0
@@ -135,15 +165,28 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         context.coordinator.update(self, controller: controller)
     }
 
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
+    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
         private var parent: NativeReaderCurl?
         private var hosts: [String: UIHostingController<AnyView>] = [:]
         private var backHosts: [String: UIHostingController<AnyView>] = [:]
         private var transitioning = false
         private var pending: (ReaderModel.RenderedPageContext, Int, String)?
+        private var axisObserver: CurlAxisObserver?
+        private var verticalTouch = false
+        private var pagePans: [UIPanGestureRecognizer] = []
+
+        private func prioritizePageTurns(in view: UIView) {
+            if let scroll = view as? UIScrollView {
+                // The scroll pan otherwise wins diagonal corner turns before UIKit can start the curl.
+                pagePans.forEach { scroll.panGestureRecognizer.require(toFail: $0) }
+            }
+            view.subviews.forEach { prioritizePageTurns(in: $0) }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
         func update(_ parent: NativeReaderCurl, controller: UIPageViewController) {
             self.parent = parent
-            controller.gestureRecognizers.forEach { $0.isEnabled = parent.enabled }
+            controller.gestureRecognizers.forEach { $0.isEnabled = parent.enabled && !verticalTouch }
             guard !transitioning else { return }
             let pages = [parent.previous, parent.current, parent.next].compactMap { $0 }
             let ids = Set(pages.map(\.id))
@@ -158,6 +201,27 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             let visible = host(for: parent.current)
             if controller.viewControllers?.first !== visible {
                 controller.setViewControllers([visible], direction: .forward, animated: false)
+            }
+            if axisObserver == nil {
+                let gesture = CurlAxisObserver()
+                gesture.delegate = self
+                gesture.cancelsTouchesInView = false
+                gesture.delaysTouchesBegan = false
+                gesture.onVertical = { [weak self] in
+                    self?.verticalTouch = true
+                    self?.pagePans.forEach { $0.isEnabled = false }
+                }
+                gesture.onEnd = { [weak self] in
+                    self?.verticalTouch = false
+                    self?.pagePans.forEach { $0.isEnabled = self?.parent?.enabled == true }
+                }
+                controller.view.addGestureRecognizer(gesture)
+                axisObserver = gesture
+                pagePans = controller.gestureRecognizers.compactMap { $0 as? UIPanGestureRecognizer }
+            }
+            DispatchQueue.main.async { [weak self, weak visible] in
+                guard let view = visible?.view else { return }
+                self?.prioritizePageTurns(in: view)
             }
         }
 

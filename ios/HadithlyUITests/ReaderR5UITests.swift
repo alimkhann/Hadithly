@@ -347,6 +347,19 @@ final class ReaderR5UITests: XCTestCase {
         assertNativeCurlCancellationAndReturn(darkDoubleCurl: true)
     }
 
+    func testNativeCurlDiagonalVerticalDragScrolls() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, nativeCurl: true, darkDoubleCurl: true)
+            let text = app.staticTexts["reader.arabic"].firstMatch
+            let initialY = text.frame.minY
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.25)), withVelocity: .slow, thenHoldForDuration: 0)
+            edgeLocation(app, "2:1")
+            XCTAssertLessThan(text.frame.minY, initialY - 20, "A mostly vertical drag must scroll")
+            app.terminate()
+        }
+    }
+
     private func assertNativeCurlCancellationAndReturn(darkDoubleCurl: Bool) {
         for rtl in [false, true] {
             let app = edgeFixture(rtl: rtl, nativeCurl: true, darkDoubleCurl: darkDoubleCurl)
