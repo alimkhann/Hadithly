@@ -60,7 +60,9 @@ internal fun rememberReaderCurlMesh(
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val backPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val backTexturePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 40 } }
+    val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val backPath = remember { Path() }
+    val shadowPath = remember { Path() }
     LaunchedEffect(active, recorded) {
         if (active && recorded) {
             bitmap = layer.toImageBitmap().asAndroidBitmap()
@@ -95,10 +97,43 @@ internal fun rememberReaderCurlMesh(
             fillCurlVertices(vertices, size.width, size.height, down, drag)
             val canvas = drawContext.canvas.nativeCanvas
             canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
-            drawCurlBack(canvas, image, backVertices, backPath, backPaint, backTexturePaint, size.width, size.height, down, drag, background.toArgb())
+            drawCurlBack(canvas, image, backVertices, backPath, shadowPath, backPaint, shadowPaint, backTexturePaint, size.width, size.height, down, drag, background.toArgb())
             ReaderCurlPrototype.observedMeshDrawn = true
         }
     }
+}
+
+private fun drawCurlShadow(
+    canvas: android.graphics.Canvas,
+    paint: Paint,
+    pagePath: Path,
+    shadowPath: Path,
+    width: Float,
+    height: Float,
+    start: Offset,
+    drag: Offset,
+) {
+    val distance = hypot(drag.x, drag.y)
+    if (distance < 1f) return
+    val normal = drag / distance
+    val radius = curlRadius(width, distance)
+    val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
+    val edge = crease - normal * radius
+    val spread = maxOf(radius * .08f, width * .008f)
+    val begin = edge + normal * spread
+    val end = edge - normal * spread
+    paint.shader = LinearGradient(
+        begin.x, begin.y, end.x, end.y,
+        intArrayOf(0x00000000, 0x18000000, 0x00000000),
+        floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP,
+    )
+    shadowPath.set(pagePath)
+    shadowPath.offset(-normal.x * spread, -normal.y * spread)
+    val saveCount = canvas.save()
+    canvas.clipPath(shadowPath)
+    canvas.drawRect(0f, 0f, width, height, paint)
+    canvas.restoreToCount(saveCount)
+    paint.shader = null
 }
 
 private fun drawCurlBack(
@@ -106,7 +141,9 @@ private fun drawCurlBack(
     image: Bitmap,
     vertices: FloatArray,
     path: Path,
+    shadowPath: Path,
     paint: Paint,
+    shadowPaint: Paint,
     texturePaint: Paint,
     width: Float,
     height: Float,
@@ -157,6 +194,7 @@ private fun drawCurlBack(
         }
     }
     path.close()
+    drawCurlShadow(canvas, shadowPaint, path, shadowPath, width, height, start, drag)
     paint.shader = null
     paint.color = background
     canvas.drawPath(path, paint)

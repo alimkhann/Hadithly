@@ -127,3 +127,17 @@ the test for top and bottom corners on both sides. Captures of the rejected
 candidate are in the `rejected-curve` subdirectory. The next fold must preserve
 mesh orientation as well as finger tracking; a curved outline alone is not
 sufficient.
+
+The Android prototype now adds a narrow contact shadow clipped to the folded
+page. A broader shadow darkened the reverse underlay and failed the scrolled
+return check; the clipped version passed held top and bottom corners, reverse
+scroll return, and RTL gestures on the Android 16 emulator. Captures are in
+the `shadow` subdirectory. This does not resolve the triangular flap or prove
+physical-device performance.
+
+For the remaining geometry, [Page Curl for Compose](https://github.com/oleksandrbalan/pagecurl)
+draws a reflected flat polygon, so its pager does not satisfy the requested
+curved sheet. The MIT-licensed [Compose Lab page-turn example](https://github.com/DimiVlachos/compose-lab)
+uses perspective strips and fanned fold lines, but is a two-page book demo.
+Its geometry needs a single-page prototype and explicit integration with the
+existing reader's gesture, loading and position ownership before adoption.
