@@ -1,0 +1,182 @@
+package com.hadithly.app.features.reader
+
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+internal class ReaderCurlTouch {
+    var start by mutableStateOf<Offset?>(null)
+    var current by mutableStateOf<Offset?>(null)
+}
+
+private const val MeshColumns = 32
+private const val MeshRows = 24
+
+private fun curlRadius(width: Float, distance: Float): Float =
+    minOf(width * 0.16f, distance / PI.toFloat()).coerceAtLeast(0.01f)
+
+@Composable
+internal fun rememberReaderCurlMesh(
+    active: Boolean,
+    fromLeft: Boolean,
+    touch: ReaderCurlTouch,
+    background: Color,
+    progress: () -> Float,
+): Modifier {
+    val layer = rememberGraphicsLayer()
+    var bitmap by remember(active) { mutableStateOf<Bitmap?>(null) }
+    var recorded by remember(active) { mutableStateOf(false) }
+    val vertices = remember { FloatArray((MeshColumns + 1) * (MeshRows + 1) * 2) }
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val backPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val backPath = remember { Path() }
+    LaunchedEffect(active, recorded) {
+        if (active && recorded) {
+            bitmap = layer.toImageBitmap().asAndroidBitmap()
+            ReaderCurlPrototype.observedMeshReady = true
+        }
+    }
+    return Modifier.drawWithContent {
+        if (!active) {
+            drawContent()
+            return@drawWithContent
+        }
+        ReaderCurlPrototype.observedMeshActive = true
+        if (!recorded && size.width > 0f && size.height > 0f) {
+            layer.record { this@drawWithContent.drawContent() }
+            recorded = true
+            ReaderCurlPrototype.observedMeshRecorded = true
+        }
+        val image = bitmap
+        if (image == null) {
+            drawLayer(layer)
+        } else {
+            val amount = kotlin.math.abs(progress()).coerceIn(0f, 1f)
+            val touchStart = touch.start ?: Offset(if (fromLeft) size.width else 0f, size.height)
+            val down = Offset(if (fromLeft) size.width else 0f, touchStart.y)
+            val current = touch.current ?: touchStart
+            val dx = (if (fromLeft) -1f else 1f) * amount * size.width
+            val originalDx = current.x - touchStart.x
+            val dy = if (kotlin.math.abs(originalDx) > 1f) {
+                (current.y - touchStart.y) * (kotlin.math.abs(dx / originalDx)).coerceAtMost(2f)
+            } else 0f
+            val drag = Offset(dx, dy)
+            fillCurlVertices(vertices, size.width, size.height, down, drag)
+            val canvas = drawContext.canvas.nativeCanvas
+            canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
+            drawCurlBack(canvas, backPath, backPaint, size.width, size.height, down, drag, background.toArgb())
+            ReaderCurlPrototype.observedMeshDrawn = true
+        }
+    }
+}
+
+private fun drawCurlBack(
+    canvas: android.graphics.Canvas,
+    path: Path,
+    paint: Paint,
+    width: Float,
+    height: Float,
+    start: Offset,
+    drag: Offset,
+    background: Int,
+) {
+    val distance = hypot(drag.x, drag.y)
+    if (distance < 1f) return
+    val normal = drag / distance
+    val radius = curlRadius(width, distance)
+    val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
+    val limit = -PI.toFloat() * radius * .5f
+    fun signed(p: Offset) = (p.x - crease.x) * normal.x + (p.y - crease.y) * normal.y
+    val corners = listOf(Offset.Zero, Offset(width, 0f), Offset(width, height), Offset(0f, height))
+    val clipped = ArrayList<Offset>(6)
+    var previous = corners.last()
+    var previousDistance = signed(previous) - limit
+    for (current in corners) {
+        val currentDistance = signed(current) - limit
+        if ((previousDistance <= 0f) != (currentDistance <= 0f)) {
+            val fraction = previousDistance / (previousDistance - currentDistance)
+            clipped.add(previous + (current - previous) * fraction)
+        }
+        if (currentDistance <= 0f) clipped.add(current)
+        previous = current
+        previousDistance = currentDistance
+    }
+    if (clipped.size < 3) return
+    fun project(p: Offset): Offset {
+        val d = signed(p)
+        val projected = if (d >= -PI.toFloat() * radius) radius * sin(d / radius) else -d - PI.toFloat() * radius
+        val lift = if (d >= -PI.toFloat() * radius) radius * (1f - cos(d / radius)) else 2f * radius
+        val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
+        val point = p + normal * (projected - d)
+        return Offset((point.x - width * .5f) * perspective + width * .5f, (point.y - height * .5f) * perspective + height * .5f)
+    }
+    path.reset()
+    val first = project(clipped.first())
+    path.moveTo(first.x, first.y)
+    for (i in clipped.indices) {
+        val a = clipped[i]
+        val b = clipped[(i + 1) % clipped.size]
+        for (step in 1..12) {
+            val point = project(a + (b - a) * (step / 12f))
+            path.lineTo(point.x, point.y)
+        }
+    }
+    path.close()
+    paint.shader = null
+    paint.color = background
+    canvas.drawPath(path, paint)
+    val edge = crease - normal * radius
+    val shadeEnd = edge + normal * (radius * 3f)
+    paint.shader = LinearGradient(
+        edge.x, edge.y, shadeEnd.x, shadeEnd.y,
+        intArrayOf(0x52000000, 0x18000000, 0x00000000),
+        floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP,
+    )
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawPath(path, paint)
+    paint.shader = null
+}
+
+internal fun fillCurlVertices(vertices: FloatArray, width: Float, height: Float, start: Offset, drag: Offset) {
+    val distance = hypot(drag.x, drag.y)
+    val nx = if (distance > 0.01f) drag.x / distance else 1f
+    val ny = if (distance > 0.01f) drag.y / distance else 0f
+    val radius = curlRadius(width, distance)
+    val crease = start + drag * 0.5f + Offset(nx, ny) * (PI.toFloat() * radius * 0.5f)
+    var index = 0
+    for (row in 0..MeshRows) {
+        val y = height * row / MeshRows
+        for (column in 0..MeshColumns) {
+            val x = width * column / MeshColumns
+            val distanceFromCrease = (x - crease.x) * nx + (y - crease.y) * ny
+            val frontDistance = distanceFromCrease.coerceAtLeast(-PI.toFloat() * radius * 0.5f)
+            val projected = if (frontDistance >= 0f) frontDistance else radius * sin(frontDistance / radius)
+            val lift = if (frontDistance < 0f) radius * (1f - cos(frontDistance / radius)) else 0f
+            val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
+            val offset = projected - distanceFromCrease
+            vertices[index++] = (x + nx * offset - width * 0.5f) * perspective + width * 0.5f
+            vertices[index++] = (y + ny * offset - height * 0.5f) * perspective + height * 0.5f
+        }
+    }
+}

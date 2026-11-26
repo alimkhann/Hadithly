@@ -787,13 +787,15 @@ class ReaderPendingTurnTest {
     @Test fun curlPrototypeRtlGestures() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = true, curl = true)
     @Test fun curlPrototypeRtlAccessibility() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true)
     @Test fun curlPrototypeReducedMotion() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, curl = true)
+    @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         if (reducedMotion) assertEquals("Run this case with animator_duration_scale=0", 0f, motionScale, 0f)
+        if (curl && !reducedMotion) assertTrue("Run curl checks with animator_duration_scale greater than 0", motionScale > 0f)
         val original = app.preferences.preferences.value
         val originalTransition = app.readerExperience.pageTransition.value
         val automatic = app.readerExperience.automaticallyTranslates.value
@@ -810,9 +812,10 @@ class ReaderPendingTurnTest {
             loads++
             val grown = growInactiveSource && request.volume == "2" && request.index == 0
             val number = (request.volume.toInt() - 1) * 2 + request.index + 1
+            val nextPageMarker = meshCheck && number == 2
             val hadith = ReaderHadith("fixture-$number", "sunnah_now", "sunnah_now:bukhari:$number", "$number",
-                "bukhari", request.volume, arabicText = "نص الحديث ".repeat(12),
-                englishText = "Readable fixture $number. " + "Long source text for layout and vertical scrolling. ".repeat(if (grown) 50 else 18),
+                "bukhari", request.volume, arabicText = (if (nextPageMarker) "الصفحة التالية " else "نص الحديث ").repeat(12),
+                englishText = if (nextPageMarker) "Next page text. ".repeat(50) else "Readable fixture $number. " + "Long source text for layout and vertical scrolling. ".repeat(if (grown) 50 else 18),
                 referenceDisplay = "Bukhari $number", collectionName = "Fixture",
                 authenticity = AuthenticityClaim("unknown", claimScope = "hadith", sourceLabel = "Fixture",
                     sourceName = "Fixture", sourceUrl = "", verificationMethod = "fixture"))
@@ -880,6 +883,79 @@ class ReaderPendingTurnTest {
                 }
             }
             waitPosition("1", 0)
+            if (meshCheck) {
+                compose.waitUntil(10_000) { model.preparedNeighbor(com.hadithly.app.core.preferences.ReaderPageTurn.NEXT) != null }
+                fun captureCorner(top: Boolean): android.graphics.Bitmap {
+                    compose.mainClock.autoAdvance = false
+                    val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    val automation = instrumentation.uiAutomation
+                    val metrics = instrumentation.targetContext.resources.displayMetrics
+                    val y = (metrics.heightPixels * if (top) .2f else .8f).toInt()
+                    val startX = metrics.widthPixels * .9f
+                    val endX = metrics.widthPixels * .55f
+                    val targetY = y + metrics.heightPixels * if (top) .08f else -.08f
+                    ReaderCurlPrototype.observedTouch = false
+                    ReaderCurlPrototype.observedProgress = 0f
+                    ReaderCurlPrototype.observedDragX = 0f
+                    ReaderCurlPrototype.observedMeshReady = false
+                    ReaderCurlPrototype.observedMeshActive = false
+                    ReaderCurlPrototype.observedMeshRecorded = false
+                    ReaderCurlPrototype.observedMeshDrawn = false
+                    val reached = java.util.concurrent.CountDownLatch(1)
+                    val release = java.util.concurrent.CountDownLatch(1)
+                    val swipe = Thread {
+                        val downTime = android.os.SystemClock.uptimeMillis()
+                        fun send(action: Int, x: Float, eventY: Float) {
+                            val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, x, eventY, 0)
+                            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+                        }
+                        send(android.view.MotionEvent.ACTION_DOWN, startX, y.toFloat())
+                        for (step in 1..10) {
+                            Thread.sleep(40)
+                            val fraction = step / 10f
+                            val verticalFraction = ((step - 4) / 6f).coerceIn(0f, 1f)
+                            send(android.view.MotionEvent.ACTION_MOVE, startX + (endX - startX) * fraction, y + (targetY - y) * verticalFraction)
+                        }
+                        reached.countDown()
+                        check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
+                        send(android.view.MotionEvent.ACTION_CANCEL, endX, targetY)
+                    }
+                    swipe.start()
+                    assertTrue("The swipe must reach the held position", reached.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+                    while (!ReaderCurlPrototype.observedMeshDrawn && android.os.SystemClock.uptimeMillis() < deadline) {
+                        compose.mainClock.advanceTimeBy(16)
+                        Thread.sleep(40)
+                    }
+                    instrumentation.waitForIdleSync()
+                    val touchDuringSwipe = ReaderCurlPrototype.observedTouch
+                    val progressDuringSwipe = ReaderCurlPrototype.observedProgress
+                    val bitmap = try { automation.takeScreenshot() } finally { release.countDown() }
+                    swipe.join(5_000)
+                    println("CURL_CAPTURE top=$top progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX} active=${ReaderCurlPrototype.observedMeshActive} recorded=${ReaderCurlPrototype.observedMeshRecorded} ready=${ReaderCurlPrototype.observedMeshReady} threadAlive=${swipe.isAlive}")
+                    val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "curl-mesh-${if (top) "top" else "bottom"}.png")
+                    file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/${file.name}")).use { it.readBytes() }
+                    assertTrue("The reader must receive the swipe", touchDuringSwipe)
+                    assertTrue("The pager must move during the swipe: progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX}", kotlin.math.abs(progressDuringSwipe) > .01f)
+                    assertTrue("The curl must render its captured page while held", ReaderCurlPrototype.observedMeshReady)
+                    assertTrue("The captured page must be drawn as a mesh", ReaderCurlPrototype.observedMeshDrawn)
+                    compose.mainClock.autoAdvance = true
+                    compose.waitForIdle()
+                    return bitmap
+                }
+                val top = captureCorner(true)
+                val bottom = captureCorner(false)
+                var changed = 0
+                for (y in top.height / 4 until top.height * 3 / 4 step 4) {
+                    for (x in top.width / 4 until top.width * 3 / 4 step 4) {
+                        if (top.getPixel(x, y) != bottom.getPixel(x, y)) changed++
+                    }
+                }
+                assertTrue("Different corner drags must change the folded page", changed > 200)
+                return
+            }
             if ((fastFade || scrollCheck) && gestures && !rtl && !reducedMotion) {
                 fun changedFraction(first: android.graphics.Bitmap, second: android.graphics.Bitmap, reverse: Boolean = false): Double {
                     var changed = 0
@@ -1032,6 +1108,7 @@ class ReaderPendingTurnTest {
             }
             compose.runOnIdle { assertEquals("Only the controlled fixture cache loads ran", if (rtl && !gestures) 12 else 6, loads) }
         } finally {
+            compose.mainClock.autoAdvance = true
             compose.runOnUiThread {
                 ReaderCurlPrototype.enabled = false
                 app.readerExperience.setPageTransition(originalTransition)

@@ -759,6 +759,8 @@ environment.readerExperience.pageTransition == .fastFade
             current: current, previous: model.renderedNeighbor(.previous), next: model.renderedNeighbor(.next),
             direction: pagingPolicy.pageDirection, navigationRevision: model.navigationRevision,
             enabled: !readerModalPresented,
+            backside: ProcessInfo.processInfo.environment["PAGING_NATIVE_DOUBLE"] == "1" &&
+                ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme) ? palette.surface : nil,
             content: { context in
                 AnyView(
                     ReaderPageView(

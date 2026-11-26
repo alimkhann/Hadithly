@@ -23,10 +23,15 @@ private struct NativeCurlPager: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(page: $page) }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+        let rightSpine = ProcessInfo.processInfo.environment["PAGING_SPINE_MAX"] == "1"
+        let options: [UIPageViewController.OptionsKey: Any]? = rightSpine ? [.spineLocation: NSNumber(value: UIPageViewController.SpineLocation.max.rawValue)] : nil
+        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal, options: options)
+        let doubleSided = ProcessInfo.processInfo.environment["PAGING_DOUBLE_SIDED"] == "1"
+        controller.isDoubleSided = doubleSided
         controller.dataSource = context.coordinator
         controller.delegate = context.coordinator
-        controller.setViewControllers([context.coordinator.pages[0]], direction: .forward, animated: false)
+        let pages = context.coordinator.pages
+        controller.setViewControllers([doubleSided ? pages[rightSpine ? 4 : 1] : pages[0]], direction: .forward, animated: false)
         return controller
     }
 
@@ -38,10 +43,25 @@ private struct NativeCurlPager: UIViewControllerRepresentable {
 
         init(page: Binding<Int>) {
             _page = page
-            pages = (0..<3).map { index in
-                let host = UIHostingController(rootView: NativeCurlProbePage(index: index))
-                host.view.backgroundColor = .systemBackground
-                return host
+            if ProcessInfo.processInfo.environment["PAGING_DOUBLE_SIDED"] == "1" {
+                let rightSpine = ProcessInfo.processInfo.environment["PAGING_SPINE_MAX"] == "1"
+                pages = (0..<(rightSpine ? 6 : 7)).map { index in
+                    let isBack = index.isMultiple(of: 2) != rightSpine
+                    let host = UIHostingController(rootView: AnyView(
+                        Group {
+                            if isBack { Color.black.ignoresSafeArea() }
+                            else { NativeCurlProbePage(index: rightSpine ? (4 - index) / 2 : index / 2) }
+                        }
+                    ))
+                    host.view.backgroundColor = isBack ? .black : .systemBackground
+                    return host
+                }
+            } else {
+                pages = (0..<3).map { index in
+                    let host = UIHostingController(rootView: NativeCurlProbePage(index: index))
+                    host.view.backgroundColor = .systemBackground
+                    return host
+                }
             }
         }
 
@@ -56,8 +76,14 @@ private struct NativeCurlPager: UIViewControllerRepresentable {
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-            guard completed, let visible = pageViewController.viewControllers?.first, let index = pages.firstIndex(of: visible) else { return }
-            page = index
+            guard completed else { return }
+            if ProcessInfo.processInfo.environment["PAGING_DOUBLE_SIDED"] == "1" {
+                let rightSpine = ProcessInfo.processInfo.environment["PAGING_SPINE_MAX"] == "1"
+                guard let index = pageViewController.viewControllers?.compactMap({ pages.firstIndex(of: $0) }).first(where: { $0.isMultiple(of: 2) == rightSpine }) else { return }
+                page = rightSpine ? (4 - index) / 2 : index / 2
+            } else if let visible = pageViewController.viewControllers?.first, let index = pages.firstIndex(of: visible) {
+                page = index
+            }
         }
     }
 }
@@ -88,13 +114,17 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     let direction: HorizontalDirection
     let navigationRevision: Int
     let enabled: Bool
+    let backside: Color?
     let content: (ReaderModel.RenderedPageContext) -> AnyView
     let commit: (ReaderModel.RenderedPageContext, Int, String) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> UIPageViewController {
-        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal)
+        let rightSpine = backside != nil && direction == .rtl
+        let options: [UIPageViewController.OptionsKey: Any]? = rightSpine ? [.spineLocation: NSNumber(value: UIPageViewController.SpineLocation.max.rawValue)] : nil
+        let controller = UIPageViewController(transitionStyle: .pageCurl, navigationOrientation: .horizontal, options: options)
+        controller.isDoubleSided = backside != nil
         controller.dataSource = context.coordinator
         controller.delegate = context.coordinator
         context.coordinator.update(self, controller: controller)
@@ -108,6 +138,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         private var parent: NativeReaderCurl?
         private var hosts: [String: UIHostingController<AnyView>] = [:]
+        private var backHosts: [String: UIHostingController<AnyView>] = [:]
         private var transitioning = false
         private var pending: (ReaderModel.RenderedPageContext, Int, String)?
         func update(_ parent: NativeReaderCurl, controller: UIPageViewController) {
@@ -117,8 +148,12 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             let pages = [parent.previous, parent.current, parent.next].compactMap { $0 }
             let ids = Set(pages.map(\.id))
             hosts = hosts.filter { ids.contains($0.key) }
+            backHosts = backHosts.filter { ids.contains($0.key) }
             for page in pages {
                 if let host = hosts[page.id] { host.rootView = parent.content(page) }
+                if let host = backHosts[page.id], let color = parent.backside {
+                    host.rootView = AnyView(color.ignoresSafeArea().accessibilityHidden(true))
+                }
             }
             let visible = host(for: parent.current)
             if controller.viewControllers?.first !== visible {
@@ -134,6 +169,22 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             return host
         }
 
+        private func backHost(for context: ReaderModel.RenderedPageContext, color: Color) -> UIHostingController<AnyView> {
+            if let host = backHosts[context.id] { return host }
+            let host = UIHostingController(rootView: AnyView(color.ignoresSafeArea().accessibilityHidden(true)))
+            backHosts[context.id] = host
+            return host
+        }
+
+        private func doubledPages(_ parent: NativeReaderCurl, color: Color) -> [UIViewController] {
+            let pages = parent.direction == .ltr
+                ? [parent.previous, parent.current, parent.next]
+                : [parent.next, parent.current, parent.previous]
+            return pages.compactMap { $0 }.flatMap {
+                parent.direction == .rtl ? [host(for: $0), backHost(for: $0, color: color)] : [backHost(for: $0, color: color), host(for: $0)]
+            }
+        }
+
         private func neighbor(before: Bool) -> UIViewController? {
             guard let parent else { return nil }
             let previous = before == (parent.direction == .ltr)
@@ -141,11 +192,21 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
+            if let parent, let color = parent.backside {
+                let pages = doubledPages(parent, color: color)
+                guard let index = pages.firstIndex(of: viewController), index > 0 else { return nil }
+                return pages[index - 1]
+            }
             guard viewController === pageViewController.viewControllers?.first else { return nil }
             return neighbor(before: true)
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, viewControllerAfter viewController: UIViewController) -> UIViewController? {
+            if let parent, let color = parent.backside {
+                let pages = doubledPages(parent, color: color)
+                guard let index = pages.firstIndex(of: viewController), index + 1 < pages.count else { return nil }
+                return pages[index + 1]
+            }
             guard viewController === pageViewController.viewControllers?.first else { return nil }
             return neighbor(before: false)
         }
@@ -154,14 +215,26 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             guard let parent, let target = pendingViewControllers.first else { return }
             transitioning = true
             let page = [parent.previous, parent.next].compactMap { $0 }.first { hosts[$0.id] === target }
-            pending = page.map { ($0, parent.navigationRevision, parent.current.id) }
+            if let page {
+                pending = (page, parent.navigationRevision, parent.current.id)
+            } else if parent.backside != nil {
+                pending = (parent.current, parent.navigationRevision, parent.current.id)
+            } else {
+                pending = nil
+            }
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
             transitioning = false
             defer { pending = nil }
             guard let parent else { return }
-            if completed, let pending, parent.commit(pending.0, pending.1, pending.2) { return }
+            if completed, let pending {
+                let destination = parent.backside == nil ? pending.0 :
+                    [parent.previous, parent.next].compactMap { $0 }.first { candidate in
+                        pageViewController.viewControllers?.contains(where: { hosts[candidate.id] === $0 }) == true
+                    }
+                if let destination, parent.commit(destination, pending.1, pending.2) { return }
+            }
             let visible = host(for: parent.current)
             if pageViewController.viewControllers?.first !== visible {
                 pageViewController.setViewControllers([visible], direction: .forward, animated: false)

@@ -5,6 +5,39 @@ import XCTest
 /// proves it against development Convex with the pre-R5 outline shape
 /// (volumes exactly as before, jump navigating through the canonical path).
 final class ReaderR5UITests: XCTestCase {
+
+    func testNativeDoubleSidedRightSpineProbe() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeCurlProbe"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_DOUBLE_SIDED": "1", "PAGING_SPINE_MAX": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let current = app.staticTexts["nativeCurl.page"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
+        left.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
+        right.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+    }
+
+    func testNativeDoubleSidedCurlProbe() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NativeCurlProbe"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_DOUBLE_SIDED": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let current = app.staticTexts["nativeCurl.page"]
+        XCTAssertTrue(current.waitForExistence(timeout: 10))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.84))
+        right.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: current)], timeout: 5) == .completed)
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.84))
+        left.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.60)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: current)], timeout: 5) == .completed)
+    }
+
     func testNativeCurlProbeEdgeTurn() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeCurlProbe"]
@@ -265,7 +298,7 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false) -> XCUIApplication {
+    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false, darkDoubleCurl: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", fastFade ? "fast-fade" : "slide"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
@@ -274,7 +307,7 @@ final class ReaderR5UITests: XCTestCase {
                                  "PAGING_EDGES_REDUCE_MOTION": reduceMotion ? "1" : "0",
                                  "PAGING_EDGES_INTERRUPT": interrupt ? "1" : "0",
                                  "PAGING_NATIVE_CURL": nativeCurl ? "1" : "0", "PAGING_NATIVE_CURL_MISSING": missingNativeNeighbor ? "1" : "0", "PAGING_JUMP": jump ? "1" : "0",
-                                 "PAGING_JUMP_DARK": jump ? "1" : "0", "PAGING_CURL": curl ? "1" : "0"]
+                                 "PAGING_JUMP_DARK": jump || darkDoubleCurl ? "1" : "0", "PAGING_NATIVE_DOUBLE": darkDoubleCurl ? "1" : "0", "PAGING_CURL": curl ? "1" : "0"]
         app.launch()
         XCTAssertTrue(app.staticTexts["paging.location"].waitForExistence(timeout: 10))
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "ready"), object: app.staticTexts["paging.ready"])], timeout: 10) == .completed)
@@ -292,14 +325,30 @@ final class ReaderR5UITests: XCTestCase {
         edgeLocation(app, "2:1")
     }
 
+    func testNativeDarkDoubleSidedCurlAcrossVolumes() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, nativeCurl: true, darkDoubleCurl: true)
+            edgeLocation(app, "2:1")
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.08 : 0.92, dy: 0.84))
+            let destination = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.88 : 0.12, dy: 0.60))
+            start.press(forDuration: 0.1, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0)
+            edgeLocation(app, "3:0")
+            edgeDrag(app, forward: false, rtl: rtl, slow: true)
+            edgeLocation(app, "2:1")
+            app.terminate()
+        }
+    }
+
     func testNativeCurlRealReaderCancellationAndReturn() {
         for rtl in [false, true] {
             let app = edgeFixture(rtl: rtl, nativeCurl: true)
             edgeLocation(app, "2:1")
+            let text = app.staticTexts["reader.arabic"].firstMatch
+            let initialY = text.frame.minY
             app.swipeUp()
             Thread.sleep(forTimeInterval: 1)
-            let text = app.staticTexts["reader.arabic"].firstMatch
             let before = text.frame.minY
+            XCTAssertLessThan(before, initialY - 20, "Vertical scrolling must remain available during native curl")
             let fromX: CGFloat = rtl ? 0.08 : 0.92
             let sign: CGFloat = rtl ? 1 : -1
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: fromX, dy: 0.75))

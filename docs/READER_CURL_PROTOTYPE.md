@@ -62,3 +62,19 @@ the adjacent page should be. Front and back clipping need correction before
 another visual comparison. The capture test now detects animator scale 0,
 which otherwise silently exercises the reduced-motion fallback. Android's
 animator scale was restored to 0. Neither experiment is selectable.
+
+## Corner follow-up, November 26
+
+The Android mesh clips the front and reveals the prepared neighboring page;
+the held-corner capture now shows distinct next-page text beneath the fold.
+The top and bottom corner gestures and the gesture matrix passed on the
+emulator with animations enabled, as did the mesh geometry unit tests. The
+backside still looks like a large triangle rather than a curved sheet. The
+emulator's animator scale was restored to 0.
+
+On iOS, a double-sided native page with a right-hand spine passed an isolated
+probe, but diagonal turns in the real RTL reader remain unreliable. Giving the
+page gesture priority made those turns pass but prevented vertical scrolling,
+so that change was removed. The cancellation and return test passed with
+vertical scrolling restored. Both implementations remain debug-only; resolve
+the fold shape and gesture conflict before exposing Curl.
