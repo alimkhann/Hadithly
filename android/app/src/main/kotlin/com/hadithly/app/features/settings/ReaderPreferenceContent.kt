@@ -72,7 +72,7 @@ internal fun ReaderPreferenceContent(
         onArabicFont(font)
         onArabicFontSize(size)
     },
-    onTranslationType: (TranslationFont, Float, Boolean, Int) -> Unit = { font, size, _, _ ->
+    onTranslationType: (TranslationFont, Float, Boolean, Int, Int) -> Unit = { font, size, _, _, _ ->
         onTranslationFont(font)
         onTranslationFontSize(size)
     },
@@ -110,8 +110,9 @@ internal fun ReaderPreferenceContent(
             }
         } else {
             if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize ||
-                edited.typography.translationBold != preferences.typography.translationBold || edited.typography.translationSpacing != preferences.typography.translationSpacing) {
-                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing)
+                edited.typography.translationBold != preferences.typography.translationBold || edited.typography.translationSpacing != preferences.typography.translationSpacing ||
+                edited.typography.translationMargin != preferences.typography.translationMargin) {
+                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing, edited.typography.translationMargin)
             }
         }
         draft = null
@@ -198,12 +199,17 @@ internal fun ReaderPreferenceContent(
                     PreferenceLineSpacing(spacing, "$prefix.customize.spacing") { value ->
                         draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicSpacing = value) else edited.typography.copy(translationSpacing = value))
                     }
+                    if (!arabic) {
+                        PreferenceTextMargin(edited.typography.translationMargin, "$prefix.customize.margin") { value ->
+                            draft = edited.copy(typography = edited.typography.copy(translationMargin = value))
+                        }
+                    }
                 }
                 val defaults = ReaderPreferences()
                 val modified = if (panel == "Arabic type") {
                     edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0
                 } else {
-                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0
+                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0
                 }
                 TextButton(
                     onClick = {
@@ -212,7 +218,7 @@ internal fun ReaderPreferenceContent(
                                 typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0))
                         } else {
                             edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize,
-                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0))
+                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0))
                         }
                     },
                     enabled = modified,
@@ -444,7 +450,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             textAlign = if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
             style = LocalTextStyle.current.copy(textDirection = if (LocaleFallback.isRTL(preferences.translationLocale)) TextDirection.Rtl else TextDirection.Ltr),
             maxLines = if (pinned) 3 else Int.MAX_VALUE,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = padding, vertical = padding).testTag("$prefix.translationPreview"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = padding + preferences.typography.translationMargin.dp, vertical = padding).testTag("$prefix.translationPreview"),
         )
     }
 }
@@ -521,6 +527,25 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
     ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
+}
+
+@Composable
+private fun PreferenceTextMargin(value: Int, tag: String, onChange: (Int) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(nativeText("Text margins"), color = colors.textPrimary)
+            Text(readerTypeSizeLabel(value.toFloat()), color = colors.textSecondary)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange((kotlin.math.round(it / 4f).toInt() * 4).coerceIn(0, 24)) },
+            valueRange = 0f..24f,
+            steps = 5,
+            modifier = Modifier.testTag(tag),
+            colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive),
+        )
+    }
 }
 
 @Composable

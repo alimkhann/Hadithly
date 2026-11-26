@@ -101,6 +101,18 @@ final class ReaderSettingsUITests: XCTestCase {
         app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
         app.buttons["reader.settings.translation"].tap()
         customize.tap()
+        let margin = app.sliders["reader.customize.margin"]
+        for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
+        XCTAssertTrue(margin.exists)
+        let originalMarginPreview = preview.screenshot().pngRepresentation
+        margin.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertNotEqual(originalMarginPreview, preview.screenshot().pngRepresentation)
+        screenshot("customize-translation-margins")
+        app.buttons["reader.customize.cancel"].tap()
+        customize.tap()
+        for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
+        XCTAssertTrue((margin.value as? String)?.contains("0") == true)
+        margin.adjust(toNormalizedSliderPosition: 1)
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
         XCTAssertEqual(bold.value as? String, "0")
         XCTAssertEqual(spacing.value as? String, "0%")
@@ -111,11 +123,14 @@ final class ReaderSettingsUITests: XCTestCase {
         customize.tap()
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
         XCTAssertEqual(bold.value as? String, "1")
+        for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
+        XCTAssertTrue((margin.value as? String)?.contains("24") == true)
         let reset = app.buttons["reader.customize.reset"]
         for _ in 0..<4 where !reset.isHittable { app.swipeUp() }
         reset.tap()
         XCTAssertEqual(bold.value as? String, "0")
         XCTAssertEqual(spacing.value as? String, "0%")
+        XCTAssertTrue((margin.value as? String)?.contains("0") == true)
         app.buttons["reader.customize.done"].tap()
 
         app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()

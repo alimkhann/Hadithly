@@ -1028,6 +1028,32 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertEqual(normalizedViewport(), expected, accuracy: 0.005)
     }
 
+    func testTranslationMarginChangePreservesRecentPosition() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", "PAGING_FONT_TEST": "1"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["paging.resetTranslationMargin"].tap()
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
+        Thread.sleep(forTimeInterval: 0.6)
+        func normalizedViewport() -> Double {
+            let values = app.staticTexts["paging.viewport"].label.split(separator: "|").compactMap { Double($0) }
+            return values.count == 2 ? -values[0] / values[1] : -1
+        }
+        let expected = normalizedViewport()
+        XCTAssertGreaterThan(expected, 0.01)
+        app.swipeLeft()
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        app.buttons["paging.translationMargin"].tap()
+        app.swipeRight()
+        XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(normalizedViewport(), expected, accuracy: 0.005)
+    }
+
     func testGuestSavingNoteUndoAndSavedReaderReturn() {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]

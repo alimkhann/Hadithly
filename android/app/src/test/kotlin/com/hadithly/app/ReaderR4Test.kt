@@ -123,6 +123,19 @@ class ReaderR4Test {
 
         preferences = preferences.copy(translationLocale = "ur")
         assertNotEquals(baseline, preferences.layoutProjection)
+
+        val default = ReaderPreferences()
+        assertNotEquals(default.layoutProjection, default.copy(typography = default.typography.copy(translationMargin = 12)).layoutProjection)
+    }
+
+    @Test
+    fun `older local typography keeps its values when margin is missing`() {
+        val decoded = kotlinx.serialization.json.Json.decodeFromString(
+            com.hadithly.app.core.preferences.ReaderTypography.serializer(),
+            """{"arabicBold":true,"arabicSpacing":20,"translationBold":true,"translationSpacing":-10}""",
+        )
+        assertEquals(com.hadithly.app.core.preferences.ReaderTypography(true, 20, true, -10, 0), decoded)
+        assertEquals(12, decoded.copy(translationMargin = 10).normalized().translationMargin)
     }
 
     @Test

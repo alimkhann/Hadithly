@@ -220,6 +220,7 @@ extension ReaderPreferences {
         if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }
         if typography.translationBold { parts.append("translationBold=1") }
         if typography.translationSpacing != 0 { parts.append("translationSpacing=\(typography.translationSpacing)") }
+        if typography.translationMargin != 0 { parts.append("translationMargin=\(typography.translationMargin)") }
         return parts.joined(separator: "|")
     }
 }

@@ -179,6 +179,25 @@ struct ReaderLocalTypography: Codable, Equatable {
     var arabicSpacing = 0
     var translationBold = false
     var translationSpacing = 0
+    var translationMargin = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case arabicBold, arabicSpacing, translationBold, translationSpacing
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        arabicBold = try values.decodeIfPresent(Bool.self, forKey: .arabicBold) ?? false
+        arabicSpacing = try values.decodeIfPresent(Int.self, forKey: .arabicSpacing) ?? 0
+        translationBold = try values.decodeIfPresent(Bool.self, forKey: .translationBold) ?? false
+        translationSpacing = try values.decodeIfPresent(Int.self, forKey: .translationSpacing) ?? 0
+    }
+
+    static func normalizedMargin(_ value: Int) -> Int {
+        Int((Double(min(24, max(0, value))) / 4).rounded()) * 4
+    }
 
     static func normalizedSpacing(_ value: Int) -> Int {
         let bounded = min(40, max(-20, value))
@@ -189,6 +208,7 @@ struct ReaderLocalTypography: Codable, Equatable {
         var result = self
         result.arabicSpacing = Self.normalizedSpacing(arabicSpacing)
         result.translationSpacing = Self.normalizedSpacing(translationSpacing)
+        result.translationMargin = Self.normalizedMargin(translationMargin)
         return result
     }
 }

@@ -171,10 +171,12 @@ data class ReaderTypography(
     val arabicSpacing: Int = 0,
     val translationBold: Boolean = false,
     val translationSpacing: Int = 0,
+    @Transient val translationMargin: Int = 0,
 ) {
     fun normalized() = copy(
         arabicSpacing = normalizeSpacing(arabicSpacing),
         translationSpacing = normalizeSpacing(translationSpacing),
+        translationMargin = ((translationMargin.coerceIn(0, 24) + 2) / 4) * 4,
     )
 
     companion object {
@@ -234,6 +236,7 @@ data class ReaderPreferences(
             translationFont.wire,
             typography.arabicBold.toString(), typography.arabicSpacing.toString(),
             typography.translationBold.toString(), typography.translationSpacing.toString(),
+            typography.translationMargin.toString(),
         ).joinToString("|")
 }
 

@@ -73,11 +73,12 @@ final class PreferencesMigrationTests: XCTestCase {
         store.onPreferencesChanged = { _ in emissions += 1 }
         let originalTimestamp = store.preferences.updatedAt
         store.setArabicType(font: .system, size: 26, bold: true, spacing: 35)
-        store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30)
+        store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30, margin: 25)
         XCTAssertEqual(emissions, 0)
         XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
         XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
+        XCTAssertEqual(store.preferences.localTypography.translationMargin, 24)
 
         var server = ReaderPreferences()
         server.translationLocale = "ru"
@@ -88,13 +89,27 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertTrue(store.preferences.localTypography.translationBold)
         XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
+        XCTAssertEqual(store.preferences.localTypography.translationMargin, 24)
         XCTAssertEqual(emissions, 0)
 
         let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(store.preferences)) as? [String: Any])
         XCTAssertNil(wire["localTypography"])
         defaults.set(String(data: try JSONEncoder().encode(server), encoding: .utf8), forKey: PreferencesStore.storeKey)
+        defaults.set(Data("{\"arabicBold\":true,\"arabicSpacing\":40,\"translationBold\":true,\"translationSpacing\":-20}".utf8), forKey: PreferencesStore.localTypographyKey)
         let reopened = PreferencesStore(userDefaults: defaults)
         XCTAssertEqual(reopened.preferences.localTypography, store.preferences.localTypography)
+    }
+
+    @MainActor
+    func testOlderLocalTypographyKeepsExistingValues() {
+        let defaults = makeDefaults()
+        defaults.set(Data("{\"arabicBold\":true,\"arabicSpacing\":20,\"translationBold\":true,\"translationSpacing\":-10}".utf8), forKey: PreferencesStore.localTypographyKey)
+        let typography = PreferencesStore(userDefaults: defaults).preferences.localTypography
+        XCTAssertTrue(typography.arabicBold)
+        XCTAssertEqual(typography.arabicSpacing, 20)
+        XCTAssertTrue(typography.translationBold)
+        XCTAssertEqual(typography.translationSpacing, -10)
+        XCTAssertEqual(typography.translationMargin, 0)
     }
 
     func testWithoutLegacyStateSeedsEnglishDefaults() {

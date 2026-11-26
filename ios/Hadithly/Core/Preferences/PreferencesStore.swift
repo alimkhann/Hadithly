@@ -11,6 +11,7 @@ import Observation
 final class PreferencesStore {
     static let storeKey = "reader.preferences.v1"
     static let localTypographyKey = "reader.typography.local.v1"
+    static let translationMarginKey = "reader.translationMargin.local.v1"
     static let localAppearanceKey = "reader.appearance.local.v1"
     static let legacyLanguageKey = "user.preferredLanguage"
     static let legacyArabicFontSizeKey = "reader.arabicFontSize"
@@ -42,6 +43,7 @@ final class PreferencesStore {
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
             self.preferences.localTypography = typography.normalized
         }
+        self.preferences.localTypography.translationMargin = ReaderLocalTypography.normalizedMargin(userDefaults.integer(forKey: Self.translationMarginKey))
         if let data = userDefaults.data(forKey: Self.localAppearanceKey),
            let appearance = try? JSONDecoder().decode(ReaderLocalAppearance.self, from: data),
            appearance.projectedTheme == self.preferences.theme {
@@ -171,12 +173,13 @@ final class PreferencesStore {
         }
     }
 
-    func setTranslationType(font: TranslationFont, size: Double, bold: Bool? = nil, spacing: Int? = nil) {
+    func setTranslationType(font: TranslationFont, size: Double, bold: Bool? = nil, spacing: Int? = nil, margin: Int? = nil) {
         updateType {
             $0.translationFont = font
             $0.translationFontSize = min(22, max(14, size))
             if let bold { $0.localTypography.translationBold = bold }
             if let spacing { $0.localTypography.translationSpacing = ReaderLocalTypography.normalizedSpacing(spacing) }
+            if let margin { $0.localTypography.translationMargin = ReaderLocalTypography.normalizedMargin(margin) }
         }
     }
 
@@ -268,6 +271,7 @@ final class PreferencesStore {
         if let typography = try? JSONEncoder().encode(preferences.localTypography) {
             userDefaults.set(typography, forKey: Self.localTypographyKey)
         }
+        userDefaults.set(preferences.localTypography.translationMargin, forKey: Self.translationMarginKey)
         if let appearance = preferences.localAppearance, let data = try? JSONEncoder().encode(appearance) {
             userDefaults.set(data, forKey: Self.localAppearanceKey)
         } else {

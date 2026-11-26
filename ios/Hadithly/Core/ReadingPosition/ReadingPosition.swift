@@ -159,8 +159,9 @@ struct ReadingLayout: Equatable, Sendable {
     let arabicSpacing: Int
     let translationBold: Bool
     let translationSpacing: Int
+    let translationMargin: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -174,6 +175,7 @@ struct ReadingLayout: Equatable, Sendable {
         self.arabicSpacing = arabicSpacing
         self.translationBold = translationBold
         self.translationSpacing = translationSpacing
+        self.translationMargin = translationMargin
     }
 
     var signature: String {
@@ -195,6 +197,7 @@ struct ReadingLayout: Equatable, Sendable {
         if arabicSpacing != 0 { parts.append("arabicSpacing=\(arabicSpacing)") }
         if translationBold { parts.append("translationBold=1") }
         if translationSpacing != 0 { parts.append("translationSpacing=\(translationSpacing)") }
+        if translationMargin != 0 { parts.append("translationMargin=\(translationMargin)") }
         let canonical = parts.joined(separator: "|")
         let digest = SHA256.hash(data: Data(canonical.utf8))
         return "ls1:" + digest.map { String(format: "%02x", $0) }.joined()
@@ -214,7 +217,8 @@ struct ReadingLayout: Equatable, Sendable {
             arabicBold: arabicBold,
             arabicSpacing: arabicSpacing,
             translationBold: translationBold,
-            translationSpacing: translationSpacing
+            translationSpacing: translationSpacing,
+            translationMargin: translationMargin
         )
     }
 }

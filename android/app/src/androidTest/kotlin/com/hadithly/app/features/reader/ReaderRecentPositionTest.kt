@@ -312,8 +312,9 @@ class ReaderRecentPositionTest {
     @Test fun recreatedActivePageRetainsPosition() = renderedJourney(false, recreate = true)
     @Test fun inactiveLargeBilingualLayoutChangeReanchors() = renderedJourney(false, changeLayout = true)
     @Test fun quickSizeReanchorsScrolledPage() = renderedJourney(false, quickSize = true)
+    @Test fun translationMarginReanchorsScrolledPage() = renderedJourney(false, changeMargin = true)
 
-    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false, quickSize: Boolean = false) {
+    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false, quickSize: Boolean = false, changeMargin: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val directory = java.io.File(app.cacheDir, "recent-render-${System.nanoTime()}").apply { mkdirs() }
@@ -323,8 +324,9 @@ class ReaderRecentPositionTest {
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
         lateinit var model: ReaderViewModel
         compose.runOnUiThread {
+            if (changeMargin) app.preferences.setTranslationType(original.translationFont, original.translationFontSize, margin = 0)
             app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
-                arabicVisible = true, translationVisible = true, arabicFontSize = if (quickSize) 26f else original.arabicFontSize,
+                arabicVisible = !changeMargin, translationVisible = true, arabicFontSize = if (quickSize) 26f else original.arabicFontSize,
                 translationFontSize = if (quickSize) 16f else original.translationFontSize,
                 readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))
             model = ReaderViewModel(app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION, translationReads = noTranslationReads,
@@ -379,6 +381,10 @@ class ReaderRecentPositionTest {
                     app.preferences.adoptServer(current.copy(arabicFontSize = 40f, translationFontSize = 22f,
                         updatedAt = current.updatedAt + 1))
                 }
+                if (changeMargin) compose.runOnIdle {
+                    val current = app.preferences.preferences.value
+                    app.preferences.setTranslationType(current.translationFont, current.translationFontSize, margin = 24)
+                }
                 compose.onRoot().performTouchInput { swipeRight(durationMillis = 500) }
                 compose.waitUntil(5_000) { model.state.value.pageIndex == 0 && model.state.value.verticalLanding == null }
             }
@@ -393,9 +399,9 @@ class ReaderRecentPositionTest {
                     if (before.getPixel(x, y) != after.getPixel(x, y)) different++
                 }
             }
-            if (!changeLayout && !quickSize) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
+            if (!changeLayout && !quickSize && !changeMargin) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
             compose.runOnIdle { model.saveCurrentProgress() }
-            if (changeLayout || quickSize) {
+            if (changeLayout || quickSize || changeMargin) {
                 compose.waitUntil(5_000) {
                     val actual = library.progressFor("bukhari")?.position
                     actual != null && actual.anchor.providerHadithId == "1" && actual.updatedAt > beforePosition.updatedAt && actual.rawPageOffset > 20.0 &&
@@ -407,6 +413,10 @@ class ReaderRecentPositionTest {
         } finally {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
+                if (changeMargin) {
+                    val current = app.preferences.preferences.value
+                    app.preferences.setTranslationType(current.translationFont, current.translationFontSize, margin = original.typography.translationMargin)
+                }
                 app.preferences.adoptServer(original.copy(updatedAt = app.preferences.preferences.value.updatedAt + 1))
             }
             scope.cancel(); directory.deleteRecursively()

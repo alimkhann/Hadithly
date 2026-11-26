@@ -210,3 +210,24 @@ settings, passed. The iOS rendered slider is in
 `/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/ios-brightness.png`.
 Physical-device brightness behavior, Control Center/quick-settings interaction,
 spoken accessibility and localization of the new label remain open.
+
+## Translation margins, November 26
+
+The translation Customize editor now offers margins from 0 to 24 points on
+iOS and density-independent pixels on Android, in steps of four. The default
+is zero. The draft preview updates immediately; Cancel discards the change,
+Done applies it, and Reset clears it without changing Arabic settings. Reader
+and Saved translation text use the same setting. The setting stays on the
+device in a separate key, so an older client rewriting its typography payload
+does not erase it. Layout signatures include nonzero margins for semantic
+position restoration.
+
+The iPhone 18 Pro simulator passed the editor preview, cancel, apply and reset
+check, preference migration checks, and a scrolled-reader return after a
+margin change. The Android 16 emulator passed the editor and persistence
+checks, including large-text RTL, and a translation-visible scrolled-reader
+return after changing margins. Android and iOS layout and reading-position unit
+checks passed. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/reader-margins-20261126/`.
+The new label still needs localization. Physical-device, spoken accessibility,
+Saved preview, and native-language checks remain open.

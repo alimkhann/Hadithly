@@ -11,7 +11,8 @@ introduce nonfunctional controls or Apple font assets.
 - The reader sheet has size controls, a page-turn menu, four theme tiles, and
   Arabic type, Translation, visibility and automatic translation directly
   below the tiles on both platforms. Each type page has a draft Customize
-  editor for font, size, bold and line spacing; additional layout controls remain.
+  editor for font, size, bold and line spacing. Translation also has adjustable
+  margins; additional layout controls remain.
 - Existing legacy `ReaderTheme` values remain compatible. Six device-local
   reader presets now combine paired palettes and font choices with a separate
   appearance mode. Arabic and translation fonts remain editable separately. The existing System, Literata and Noto Sans

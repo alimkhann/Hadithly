@@ -2948,6 +2948,7 @@ private struct HadithBlock: View {
                             font: preferences.translationFont,
                             bold: preferences.localTypography.translationBold,
                             spacing: preferences.localTypography.translationSpacing,
+                            margin: preferences.localTypography.translationMargin,
                             ink: .init(
                                 requested: pendingInk && !translation.cached && isActivePage,
                                 active: isActivePage,
@@ -3118,7 +3119,7 @@ private struct HadithBlock: View {
     }
 
     private func translationText(_ text: String, storedTranslation: ReaderTranslation? = nil) -> some View {
-        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing)
+        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin)
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {
@@ -4746,6 +4747,14 @@ struct ContentsNavigationFixture: View {
                                 .accessibilityIdentifier("paging.translationFont")
                             Button("System font") { environment.preferences.setTranslationFont(.system) }
                                 .accessibilityIdentifier("paging.systemFont")
+                            Button("Translation margins") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, margin: 24)
+                            }.accessibilityIdentifier("paging.translationMargin")
+                            Button("No margins") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, margin: 0)
+                            }.accessibilityIdentifier("paging.resetTranslationMargin")
                         }
                         if ProcessInfo.processInfo.environment["PAGING_TRANSLATION_GROWTH"] == "1" {
                             Button("Expand translation") {

@@ -65,6 +65,10 @@ final class ReadingPositionTests: XCTestCase {
         XCTAssertEqual(changedPage.arabicSpacing, 20)
         XCTAssertTrue(changedPage.translationBold)
         XCTAssertEqual(changedPage.translationSpacing, -10)
+        let withMargin = ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationMargin: 12)
+        XCTAssertEqual(withMargin.withPaginationVersion(2).translationMargin, 12)
+        XCTAssertNotEqual(withMargin.signature, withMargin.withPaginationVersion(2).signature)
+        XCTAssertNotEqual(withMargin.signature, ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1).signature)
     }
 
     func testOldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {
