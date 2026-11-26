@@ -573,6 +573,7 @@ private struct ReaderTypeCustomizationSheet: View {
                             }
                             Slider(value: Binding(get: { Double(tracking) }, set: { tracking = Int($0) }), in: 0...10, step: 1)
                                 .accessibilityLabel("Character spacing")
+                                .accessibilityValue(Text(verbatim: (Double(tracking) / 10).formatted(.number.precision(.fractionLength(1)).locale(locale))))
                                 .accessibilityIdentifier("reader.customize.tracking")
                         }
                     }
@@ -586,6 +587,7 @@ private struct ReaderTypeCustomizationSheet: View {
                             }
                             Slider(value: Binding(get: { Double(wordSpacing) }, set: { wordSpacing = Int($0) }), in: 0...40, step: 4)
                                 .accessibilityLabel("Word spacing")
+                                .accessibilityValue(Text(verbatim: (Double(wordSpacing) / 10).formatted(.number.precision(.fractionLength(1)).locale(locale))))
                                 .accessibilityIdentifier("reader.customize.wordSpacing")
                         }
                     }

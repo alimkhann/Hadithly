@@ -578,13 +578,14 @@ private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag
 private fun PreferenceWordSpacing(value: Int, tag: String, onChange: (Int) -> Unit) {
     val colors = LocalHadithlyColors.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val valueLabel = String.format(locale, "%.1f", value / 10f)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(nativeText("Word spacing"), color = colors.textPrimary)
-            Text(String.format(locale, "%.1f", value / 10f), color = colors.textSecondary)
+            Text(valueLabel, color = colors.textSecondary)
         }
         Slider(value = value / 10f, onValueChange = { onChange((kotlin.math.round(it * 2.5f).toInt() * 4).coerceIn(0, 40)) },
-            valueRange = 0f..4f, steps = 9, modifier = Modifier.testTag(tag),
+            valueRange = 0f..4f, steps = 9, modifier = Modifier.testTag(tag).semantics { stateDescription = valueLabel },
             colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive))
     }
 }
@@ -593,13 +594,14 @@ private fun PreferenceWordSpacing(value: Int, tag: String, onChange: (Int) -> Un
 private fun PreferenceCharacterSpacing(value: Int, tag: String, onChange: (Int) -> Unit) {
     val colors = LocalHadithlyColors.current
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val valueLabel = String.format(locale, "%.1f", value / 10f)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(nativeText("Character spacing"), color = colors.textPrimary)
-            Text(String.format(locale, "%.1f", value / 10f), color = colors.textSecondary)
+            Text(valueLabel, color = colors.textSecondary)
         }
         Slider(value = value / 10f, onValueChange = { onChange(kotlin.math.round(it * 10).toInt().coerceIn(0, 10)) },
-            valueRange = 0f..1f, steps = 9, modifier = Modifier.testTag(tag),
+            valueRange = 0f..1f, steps = 9, modifier = Modifier.testTag(tag).semantics { stateDescription = valueLabel },
             colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive))
     }
 }

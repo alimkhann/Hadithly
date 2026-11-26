@@ -306,3 +306,12 @@ The iPhone 18 Pro simulator passed preference and reading-layout tests plus
 settings and scrolled-page fixtures. The new Word spacing label still needs
 localization; native-language, spoken accessibility and physical-device checks
 remain open. Arabic source customization and selectable Curl remain unfinished.
+
+### Spacing slider values, November 26
+
+Character and word spacing sliders now expose their displayed decimal values
+as accessibility values, rather than the default percentage. The iPhone 18 Pro
+simulator UI fixture verified the values and that adjustment, preview, cancel
+and reset still work. Android 16 semantic checks verified the values and
+SetProgress actions; the large-text RTL fixture also passed. Spoken VoiceOver
+and TalkBack checks and localization of these labels remain open.

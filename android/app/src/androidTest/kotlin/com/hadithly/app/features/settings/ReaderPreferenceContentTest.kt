@@ -217,9 +217,11 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         val wordPreview = pixels(compose.onNodeWithTag("reader.translationPreview"))
         compose.onNodeWithTag("reader.customize.wordSpacing").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(4f) }
+        compose.onNodeWithTag("reader.customize.wordSpacing").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4.0"))
         assertTrue("Word spacing updates the live preview", !wordPreview.contentEquals(pixels(compose.onNodeWithTag("reader.translationPreview"))))
         val trackingPreview = pixels(compose.onNodeWithTag("reader.translationPreview"))
         compose.onNodeWithTag("reader.customize.tracking").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(1f) }
+        compose.onNodeWithTag("reader.customize.tracking").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1.0"))
         assertTrue("Character spacing updates the live preview", !trackingPreview.contentEquals(pixels(compose.onNodeWithTag("reader.translationPreview"))))
         val marginPreview = pixels(compose.onNodeWithTag("reader.translationPreview"))
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
