@@ -11,6 +11,7 @@ import Observation
 final class PreferencesStore {
     static let storeKey = "reader.preferences.v1"
     static let localTypographyKey = "reader.typography.local.v1"
+    static let arabicMarginKey = "reader.arabicMargin.local.v1"
     static let translationMarginKey = "reader.translationMargin.local.v1"
     static let localAppearanceKey = "reader.appearance.local.v1"
     static let legacyLanguageKey = "user.preferredLanguage"
@@ -43,6 +44,7 @@ final class PreferencesStore {
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
             self.preferences.localTypography = typography.normalized
         }
+        self.preferences.localTypography.arabicMargin = ReaderLocalTypography.normalizedMargin(userDefaults.integer(forKey: Self.arabicMarginKey))
         self.preferences.localTypography.translationMargin = ReaderLocalTypography.normalizedMargin(userDefaults.integer(forKey: Self.translationMarginKey))
         if let data = userDefaults.data(forKey: Self.localAppearanceKey),
            let appearance = try? JSONDecoder().decode(ReaderLocalAppearance.self, from: data),
@@ -164,12 +166,13 @@ final class PreferencesStore {
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }
     func setTranslationFont(_ font: TranslationFont) { update { $0.translationFont = font } }
 
-    func setArabicType(font: ArabicFont, size: Double, bold: Bool? = nil, spacing: Int? = nil) {
+    func setArabicType(font: ArabicFont, size: Double, bold: Bool? = nil, spacing: Int? = nil, margin: Int? = nil) {
         updateType {
             $0.arabicFont = font
             $0.arabicFontSize = min(ReaderPreferences.maxArabicFontSize, max(ReaderPreferences.minArabicFontSize, size))
             if let bold { $0.localTypography.arabicBold = bold }
             if let spacing { $0.localTypography.arabicSpacing = ReaderLocalTypography.normalizedSpacing(spacing) }
+            if let margin { $0.localTypography.arabicMargin = ReaderLocalTypography.normalizedMargin(margin) }
         }
     }
 
@@ -272,6 +275,7 @@ final class PreferencesStore {
             userDefaults.set(typography, forKey: Self.localTypographyKey)
         }
         userDefaults.set(preferences.localTypography.translationMargin, forKey: Self.translationMarginKey)
+        userDefaults.set(preferences.localTypography.arabicMargin, forKey: Self.arabicMarginKey)
         if let appearance = preferences.localAppearance, let data = try? JSONEncoder().encode(appearance) {
             userDefaults.set(data, forKey: Self.localAppearanceKey)
         } else {

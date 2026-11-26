@@ -2937,7 +2937,7 @@ internal fun HadithBlock(
         }
 
         if (preferences.arabicVisible) {
-            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing)
+            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing, preferences.typography.arabicMargin)
         }
 
         // Translation-only and mixed modes retain the narrator at the
@@ -3494,6 +3494,7 @@ internal fun ReaderArabicText(
     font: com.hadithly.app.core.preferences.ArabicFont,
     bold: Boolean = false,
     spacing: Int = 0,
+    margin: Int = 0,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Text(
@@ -3504,7 +3505,7 @@ internal fun ReaderArabicText(
             color = LocalHadithlyColors.current.textPrimary,
             lineHeight = (fontSize + fontSize * 0.75f * (1f + spacing / 100f)).sp,
             textAlign = TextAlign.Start,
-            modifier = Modifier.fillMaxWidth().testTag("reader.arabic"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = margin.dp).testTag("reader.arabic"),
         )
     }
 }
@@ -3823,7 +3824,7 @@ internal fun SettingsSheet(
     onTranslationFontSize: (Float) -> Unit,
     onTranslationFont: (com.hadithly.app.core.preferences.TranslationFont) -> Unit = {},
     onStepVisibleTextSize: (Boolean) -> Unit = {},
-    onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int) -> Unit = { font, size, _, _ -> onArabicFont(font); onArabicFontSize(size) },
+    onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int, Int) -> Unit = { font, size, _, _, _ -> onArabicFont(font); onArabicFontSize(size) },
     onTranslationType: (com.hadithly.app.core.preferences.TranslationFont, Float, Boolean, Int, Int) -> Unit = { font, size, _, _, _ -> onTranslationFont(font); onTranslationFontSize(size) },
     onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},

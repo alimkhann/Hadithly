@@ -177,6 +177,7 @@ enum TranslationFont: String, CaseIterable, Codable {
 struct ReaderLocalTypography: Codable, Equatable {
     var arabicBold = false
     var arabicSpacing = 0
+    var arabicMargin = 0
     var translationBold = false
     var translationSpacing = 0
     var translationMargin = 0
@@ -207,6 +208,7 @@ struct ReaderLocalTypography: Codable, Equatable {
     var normalized: Self {
         var result = self
         result.arabicSpacing = Self.normalizedSpacing(arabicSpacing)
+        result.arabicMargin = Self.normalizedMargin(arabicMargin)
         result.translationSpacing = Self.normalizedSpacing(translationSpacing)
         result.translationMargin = Self.normalizedMargin(translationMargin)
         return result

@@ -104,6 +104,34 @@ class SavedItemRowTest {
         assertEquals(readerTranslation.lineHeight, savedTranslation.lineHeight)
     }
 
+    @Test fun readerAndSavedPreviewApplyMarginsIndependently() {
+        val ref = HadithRef("margin-fixture", "bukhari", "Bukhari", "1", "7", "نص محفوظ", "Saved English text", "Bukhari 7")
+        val item = SavedItemEntry("margin-fixture", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)
+        var typography by mutableStateOf(com.hadithly.app.core.preferences.ReaderTypography())
+        compose.setContent {
+            HadithlyTheme {
+                Column {
+                    com.hadithly.app.features.reader.ReaderArabicText("نص القارئ", 26f, ArabicFont.SYSTEM, margin = typography.arabicMargin)
+                    com.hadithly.app.features.reader.TranslationText("Reader English text", 16f, margin = typography.translationMargin)
+                    SharedSavedItemRow(item, emptyList(), true, {}, { _, _, _ -> }, {}, {}, {}, {},
+                        preferences = ReaderPreferences(typography = typography))
+                }
+            }
+        }
+        compose.onNodeWithTag("saved.preview.margin-fixture").performClick()
+        fun width(text: String) = compose.onNodeWithText(text).textLayout().layoutInput.constraints.maxWidth
+        val readerArabic = width("نص القارئ")
+        val savedArabic = width("نص محفوظ")
+        val savedTranslation = width("Saved English text")
+        compose.runOnIdle { typography = typography.copy(arabicMargin = 16) }
+        assertEquals(readerArabic - width("نص القارئ"), savedArabic - width("نص محفوظ"))
+        assertEquals(savedTranslation, width("Saved English text"))
+        val readerTranslation = width("Reader English text")
+        compose.runOnIdle { typography = typography.copy(translationMargin = 12) }
+        assertEquals(readerTranslation - width("Reader English text"), savedTranslation - width("Saved English text"))
+        org.junit.Assert.assertTrue("Both margins must reduce available width", savedArabic > width("نص محفوظ") && savedTranslation > width("Saved English text"))
+    }
+
     @Test fun guestPreviewLoadsBothTextsWithoutNavigating() {
         val ref = HadithRef("guest", "bukhari", "Bukhari", "1", "57", "", null, "Guest reference")
         val item = SavedItemEntry("guest", 1.0, 2.0, bookmarkCreatedAt = 1.0, noteContent = "Private note", hadith = ref)

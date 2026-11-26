@@ -155,6 +155,9 @@ private struct FinishingSavedPreview: View {
             preferences.setReaderTheme(.dark)
             preferences.setArabicFont(.amiri)
             preferences.setArabicFontSize(34)
+            if let rawMargin = ProcessInfo.processInfo.environment["FINISH_ARABIC_MARGIN"], let margin = Int(rawMargin) {
+                preferences.setArabicType(font: .amiri, size: 34, margin: margin)
+            }
             preferences.setTranslationFontSize(22)
             if ProcessInfo.processInfo.environment["FINISH_SAVED_PRESET"] == "paper-dark" {
                 preferences.selectReaderPreset(.paper)

@@ -126,6 +126,7 @@ class ReaderR4Test {
 
         val default = ReaderPreferences()
         assertNotEquals(default.layoutProjection, default.copy(typography = default.typography.copy(translationMargin = 12)).layoutProjection)
+        assertNotEquals(default.layoutProjection, default.copy(typography = default.typography.copy(arabicMargin = 12)).layoutProjection)
     }
 
     @Test

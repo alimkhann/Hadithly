@@ -160,8 +160,9 @@ struct ReadingLayout: Equatable, Sendable {
     let translationBold: Bool
     let translationSpacing: Int
     let translationMargin: Int
+    let arabicMargin: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -176,6 +177,7 @@ struct ReadingLayout: Equatable, Sendable {
         self.translationBold = translationBold
         self.translationSpacing = translationSpacing
         self.translationMargin = translationMargin
+        self.arabicMargin = arabicMargin
     }
 
     var signature: String {
@@ -195,6 +197,7 @@ struct ReadingLayout: Equatable, Sendable {
         if translationFontId != "system" { parts.append("translationFont=\(translationFontId)") }
         if arabicBold { parts.append("arabicBold=1") }
         if arabicSpacing != 0 { parts.append("arabicSpacing=\(arabicSpacing)") }
+        if arabicMargin != 0 { parts.append("arabicMargin=\(arabicMargin)") }
         if translationBold { parts.append("translationBold=1") }
         if translationSpacing != 0 { parts.append("translationSpacing=\(translationSpacing)") }
         if translationMargin != 0 { parts.append("translationMargin=\(translationMargin)") }
@@ -218,7 +221,8 @@ struct ReadingLayout: Equatable, Sendable {
             arabicSpacing: arabicSpacing,
             translationBold: translationBold,
             translationSpacing: translationSpacing,
-            translationMargin: translationMargin
+            translationMargin: translationMargin,
+            arabicMargin: arabicMargin
         )
     }
 }

@@ -68,7 +68,7 @@ internal fun ReaderPreferenceContent(
     onStepVisibleTextSize: (Boolean) -> Unit = {},
     onReaderPreset: (ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (ReaderAppearance) -> Unit = {},
-    onArabicType: (ArabicFont, Float, Boolean, Int) -> Unit = { font, size, _, _ ->
+    onArabicType: (ArabicFont, Float, Boolean, Int, Int) -> Unit = { font, size, _, _, _ ->
         onArabicFont(font)
         onArabicFontSize(size)
     },
@@ -105,8 +105,9 @@ internal fun ReaderPreferenceContent(
         val edited = draft ?: return
         if (panel == "Arabic type") {
             if (edited.arabicFont != preferences.arabicFont || edited.arabicFontSize != preferences.arabicFontSize ||
-                edited.typography.arabicBold != preferences.typography.arabicBold || edited.typography.arabicSpacing != preferences.typography.arabicSpacing) {
-                onArabicType(edited.arabicFont, edited.arabicFontSize, edited.typography.arabicBold, edited.typography.arabicSpacing)
+                edited.typography.arabicBold != preferences.typography.arabicBold || edited.typography.arabicSpacing != preferences.typography.arabicSpacing ||
+                edited.typography.arabicMargin != preferences.typography.arabicMargin) {
+                onArabicType(edited.arabicFont, edited.arabicFontSize, edited.typography.arabicBold, edited.typography.arabicSpacing, edited.typography.arabicMargin)
             }
         } else {
             if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize ||
@@ -199,15 +200,14 @@ internal fun ReaderPreferenceContent(
                     PreferenceLineSpacing(spacing, "$prefix.customize.spacing") { value ->
                         draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicSpacing = value) else edited.typography.copy(translationSpacing = value))
                     }
-                    if (!arabic) {
-                        PreferenceTextMargin(edited.typography.translationMargin, "$prefix.customize.margin") { value ->
-                            draft = edited.copy(typography = edited.typography.copy(translationMargin = value))
-                        }
+                    val margin = if (arabic) edited.typography.arabicMargin else edited.typography.translationMargin
+                    PreferenceTextMargin(margin, "$prefix.customize.margin") { value ->
+                        draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicMargin = value) else edited.typography.copy(translationMargin = value))
                     }
                 }
                 val defaults = ReaderPreferences()
                 val modified = if (panel == "Arabic type") {
-                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0
+                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
                 } else {
                     edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0
                 }
@@ -215,7 +215,7 @@ internal fun ReaderPreferenceContent(
                     onClick = {
                         draft = if (panel == "Arabic type") {
                             edited.copy(arabicFont = defaults.arabicFont, arabicFontSize = defaults.arabicFontSize,
-                                typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0))
+                                typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0))
                         } else {
                             edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize,
                                 typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0))
@@ -429,7 +429,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
     val padding = if (pinned) 12.dp else 16.dp
     when (panel) {
         "Arabic type" -> Text(
-            com.hadithly.app.features.onboarding.PreparedTranslationExample.arabic,
+            "اقرأ النص الأصلي، وافهم معناه بلغتك، وتابع القراءة بالخط الذي يناسبك.",
             fontSize = preferences.arabicFontSize.sp,
             fontFamily = ArabicTypefaces.forFont(preferences.arabicFont),
             fontWeight = if (preferences.typography.arabicBold) FontWeight.Bold else FontWeight.Medium,
@@ -437,7 +437,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             textAlign = TextAlign.Center,
             color = colors.textPrimary,
             maxLines = if (pinned) 3 else Int.MAX_VALUE,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = padding).testTag("$prefix.typePreview"),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp + preferences.typography.arabicMargin.dp, vertical = padding).testTag("$prefix.typePreview"),
         )
         "Translation" -> Text(
             LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }

@@ -215,7 +215,7 @@ private struct SavedHadithPreview: View {
         let text = translation?.translation ?? english
         VStack(alignment: .leading, spacing: 14) {
             if preferences.arabicVisible, !arabic.isEmpty {
-                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing)
+                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
                 ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin)

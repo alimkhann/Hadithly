@@ -97,6 +97,7 @@ data class ReadingLayout(
     val translationBold: Boolean = false,
     val translationSpacing: Int = 0,
     val translationMargin: Int = 0,
+    val arabicMargin: Int = 0,
 ) {
     val signature: String
         get() {
@@ -114,6 +115,7 @@ data class ReadingLayout(
                 if (translationFontId != "system") add("translationFont=$translationFontId")
                 if (arabicBold) add("arabicBold=1")
                 if (arabicSpacing != 0) add("arabicSpacing=$arabicSpacing")
+                if (arabicMargin != 0) add("arabicMargin=$arabicMargin")
                 if (translationBold) add("translationBold=1")
                 if (translationSpacing != 0) add("translationSpacing=$translationSpacing")
                 if (translationMargin != 0) add("translationMargin=$translationMargin")

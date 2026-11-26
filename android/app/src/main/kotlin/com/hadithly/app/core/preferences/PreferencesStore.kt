@@ -54,6 +54,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         const val STORE_KEY = "reader.preferences.v1"
         const val TYPOGRAPHY_KEY = "reader.typography.v1"
         const val TRANSLATION_MARGIN_KEY = "reader.translationMargin.v1"
+        const val ARABIC_MARGIN_KEY = "reader.arabicMargin.v1"
         const val READER_STYLE_KEY = "reader.style.local.v1"
         const val LEGACY_LANGUAGE_KEY = "user.preferredLanguage"
         const val LEGACY_ARABIC_FONT_SIZE_KEY = "reader.arabicFontSize"
@@ -187,11 +188,11 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
-    fun setArabicType(font: ArabicFont, size: Float, bold: Boolean = _preferences.value.typography.arabicBold, spacing: Int = _preferences.value.typography.arabicSpacing) = updateType {
+    fun setArabicType(font: ArabicFont, size: Float, bold: Boolean = _preferences.value.typography.arabicBold, spacing: Int = _preferences.value.typography.arabicSpacing, margin: Int = _preferences.value.typography.arabicMargin) = updateType {
         it.copy(
             arabicFont = font,
             arabicFontSize = size.coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE),
-            typography = it.typography.copy(arabicBold = bold, arabicSpacing = spacing),
+            typography = it.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin).normalized(),
         )
     }
 
@@ -250,7 +251,10 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         val result = migrate(storedJson, legacyLanguage, legacySize)
         val localTypography = (target.getString(TYPOGRAPHY_KEY, null)?.let {
             runCatching { storeJson.decodeFromString(ReaderTypography.serializer(), it).normalized() }.getOrNull()
-        } ?: ReaderTypography()).copy(translationMargin = target.getInt(TRANSLATION_MARGIN_KEY, 0)).normalized()
+        } ?: ReaderTypography()).copy(
+            translationMargin = target.getInt(TRANSLATION_MARGIN_KEY, 0),
+            arabicMargin = target.getInt(ARABIC_MARGIN_KEY, 0),
+        ).normalized()
         val localStyle = target.getString(READER_STYLE_KEY, null)?.let {
             runCatching { storeJson.decodeFromString(ReaderStyle.serializer(), it) }.getOrNull()
         }
@@ -276,6 +280,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             .putString(STORE_KEY, storeJson.encodeToString(validated))
             .putString(TYPOGRAPHY_KEY, storeJson.encodeToString(validated.typography))
             .putInt(TRANSLATION_MARGIN_KEY, validated.typography.translationMargin)
+            .putInt(ARABIC_MARGIN_KEY, validated.typography.arabicMargin)
             .apply()
         _preferences.value = validated
         if (syncedChanged) onPreferencesChanged?.invoke(validated)

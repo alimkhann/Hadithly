@@ -72,11 +72,12 @@ final class PreferencesMigrationTests: XCTestCase {
         var emissions = 0
         store.onPreferencesChanged = { _ in emissions += 1 }
         let originalTimestamp = store.preferences.updatedAt
-        store.setArabicType(font: .system, size: 26, bold: true, spacing: 35)
+        store.setArabicType(font: .system, size: 26, bold: true, spacing: 35, margin: 13)
         store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30, margin: 25)
         XCTAssertEqual(emissions, 0)
         XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
         XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
+        XCTAssertEqual(store.preferences.localTypography.arabicMargin, 12)
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
         XCTAssertEqual(store.preferences.localTypography.translationMargin, 24)
 
@@ -88,6 +89,7 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertTrue(store.preferences.localTypography.arabicBold)
         XCTAssertTrue(store.preferences.localTypography.translationBold)
         XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
+        XCTAssertEqual(store.preferences.localTypography.arabicMargin, 12)
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
         XCTAssertEqual(store.preferences.localTypography.translationMargin, 24)
         XCTAssertEqual(emissions, 0)
@@ -110,6 +112,7 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertTrue(typography.translationBold)
         XCTAssertEqual(typography.translationSpacing, -10)
         XCTAssertEqual(typography.translationMargin, 0)
+        XCTAssertEqual(typography.arabicMargin, 0)
     }
 
     func testWithoutLegacyStateSeedsEnglishDefaults() {

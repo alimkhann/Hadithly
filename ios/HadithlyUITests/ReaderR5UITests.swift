@@ -1029,13 +1029,21 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testTranslationMarginChangePreservesRecentPosition() {
+        assertMarginChangePreservesRecentPosition(arabic: false)
+    }
+
+    func testArabicMarginChangePreservesRecentPosition() {
+        assertMarginChangePreservesRecentPosition(arabic: true)
+    }
+
+    private func assertMarginChangePreservesRecentPosition(arabic: Bool) {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", "PAGING_FONT_TEST": "1"]
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons["paging.resetTranslationMargin"].tap()
+        app.buttons[arabic ? "paging.resetArabicMargin" : "paging.resetTranslationMargin"].tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.6)
@@ -1047,7 +1055,7 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertGreaterThan(expected, 0.01)
         app.swipeLeft()
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
-        app.buttons["paging.translationMargin"].tap()
+        app.buttons[arabic ? "paging.arabicMargin" : "paging.translationMargin"].tap()
         app.swipeRight()
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.6)

@@ -2523,6 +2523,7 @@ struct ReaderArabicText: View {
     let color: Color
     var bold = false
     var spacing = 0
+    var margin = 0
 
     var body: some View {
         Text(text)
@@ -2532,6 +2533,7 @@ struct ReaderArabicText: View {
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, CGFloat(margin))
             .environment(\.layoutDirection, .rightToLeft)
             .accessibilityIdentifier("reader.arabic")
     }
@@ -2620,7 +2622,7 @@ private struct HadithBlock: View {
             }
 
             if preferences.arabicVisible {
-                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing)
+                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
             }
 
             if narratorPlacement == .belowArabic {
@@ -4755,6 +4757,14 @@ struct ContentsNavigationFixture: View {
                                 let preferences = environment.preferences.preferences
                                 environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, margin: 0)
                             }.accessibilityIdentifier("paging.resetTranslationMargin")
+                            Button("Arabic margins") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setArabicType(font: preferences.arabicFont, size: preferences.arabicFontSize, margin: 24)
+                            }.accessibilityIdentifier("paging.arabicMargin")
+                            Button("No Arabic margins") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setArabicType(font: preferences.arabicFont, size: preferences.arabicFontSize, margin: 0)
+                            }.accessibilityIdentifier("paging.resetArabicMargin")
                         }
                         if ProcessInfo.processInfo.environment["PAGING_TRANSLATION_GROWTH"] == "1" {
                             Button("Expand translation") {

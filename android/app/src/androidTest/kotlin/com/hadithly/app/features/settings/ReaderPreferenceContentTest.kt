@@ -145,7 +145,7 @@ class ReaderPreferenceContentTest {
             arabicFontSize = 30f,
             translationFont = com.hadithly.app.core.preferences.TranslationFont.LITERATA,
             translationFontSize = 18f,
-            typography = com.hadithly.app.core.preferences.ReaderTypography(translationBold = true, translationSpacing = -10),
+            typography = com.hadithly.app.core.preferences.ReaderTypography(translationBold = true, translationSpacing = -10, translationMargin = 12),
         ))
         compose.setContent {
             HadithlyTheme {
@@ -156,7 +156,7 @@ class ReaderPreferenceContentTest {
                     onTranslationFontSize = { preferences = preferences.copy(translationFontSize = it) },
                     onTheme = {}, onArabicFont = { preferences = preferences.copy(arabicFont = it) },
                     onTranslationFont = { preferences = preferences.copy(translationFont = it) },
-                    onArabicType = { font, size, bold, spacing -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing)) },
+                    onArabicType = { font, size, bold, spacing, margin -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin)) },
                     onTranslationType = { font, size, bold, spacing, margin -> preferences = preferences.copy(translationFont = font, translationFontSize = size, typography = preferences.typography.copy(translationBold = bold, translationSpacing = spacing, translationMargin = margin)) },
                     onVisibility = { _, _ -> },
                 )
@@ -172,15 +172,26 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize.bold").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.spacing").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(20f) }
         assertTrue("Bold and spacing update the live preview", !beforeStyle.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
+        val beforeMargin = pixels(compose.onNodeWithTag("reader.typePreview"))
+        compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
+        assertTrue("Arabic margins update the live preview", !beforeMargin.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
         compose.runOnIdle {
             org.junit.Assert.assertEquals(30f, preferences.arabicFontSize)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, preferences.arabicFont)
             org.junit.Assert.assertEquals(false, preferences.typography.arabicBold)
             org.junit.Assert.assertEquals(0, preferences.typography.arabicSpacing)
+            org.junit.Assert.assertEquals(0, preferences.typography.arabicMargin)
         }
         compose.onNodeWithTag("reader.customize.cancel").performClick()
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.font.amiri").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(16, preferences.typography.arabicMargin)
+            org.junit.Assert.assertEquals(12, preferences.typography.translationMargin)
+        }
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.done").performClick()
         compose.runOnIdle {
@@ -190,6 +201,8 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, preferences.translationFont)
             org.junit.Assert.assertEquals(true, preferences.typography.translationBold)
             org.junit.Assert.assertEquals(-10, preferences.typography.translationSpacing)
+            org.junit.Assert.assertEquals(0, preferences.typography.arabicMargin)
+            org.junit.Assert.assertEquals(12, preferences.typography.translationMargin)
         }
         compose.onNodeWithTag("reader.settings.back").performClick()
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
@@ -198,7 +211,7 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         assertTrue("Margins update the live preview", !marginPreview.contentEquals(pixels(compose.onNodeWithTag("reader.translationPreview"))))
         compose.onNodeWithTag("reader.customize.cancel").performClick()
-        compose.runOnIdle { org.junit.Assert.assertEquals(0, preferences.typography.translationMargin) }
+        compose.runOnIdle { org.junit.Assert.assertEquals(12, preferences.typography.translationMargin) }
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         compose.onNodeWithTag("reader.customize.translationSize.larger").performScrollTo().performClick()
@@ -238,6 +251,7 @@ class ReaderPreferenceContentTest {
                         preferences = preferences, prefix = "reader",
                         onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
                         onTranslationFont = { preferences = preferences.copy(translationFont = it) },
+                        onArabicType = { font, size, bold, spacing, margin -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin)) },
                         onTranslationType = { font, size, bold, spacing, margin -> preferences = preferences.copy(translationFont = font, translationFontSize = size, typography = preferences.typography.copy(translationBold = bold, translationSpacing = spacing, translationMargin = margin)) },
                         onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
                     )
@@ -252,6 +266,12 @@ class ReaderPreferenceContentTest {
         compose.runOnIdle {
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, preferences.translationFont)
         }
+        compose.onNodeWithTag("reader.settings.back").performClick()
+        compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(24f) }
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(24, preferences.typography.arabicMargin) }
     }
 
     @Test fun applyingTextTypePersistsOnceAndPreservesOtherLayer() {
@@ -262,7 +282,7 @@ class ReaderPreferenceContentTest {
         var updates = 0
         store.onPreferencesChanged = { updates++ }
         try {
-            store.setArabicType(com.hadithly.app.core.preferences.ArabicFont.AMIRI, 30f, true, 20)
+            store.setArabicType(com.hadithly.app.core.preferences.ArabicFont.AMIRI, 30f, true, 20, 25)
             org.junit.Assert.assertEquals(1, updates)
             store.setTranslationType(com.hadithly.app.core.preferences.TranslationFont.LITERATA, 18f, true, -20, 25)
             org.junit.Assert.assertEquals(2, updates)
@@ -273,7 +293,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(30f, saved.arabicFontSize)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, saved.translationFont)
             org.junit.Assert.assertEquals(18f, saved.translationFontSize)
-            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderTypography(true, 20, true, -20, 24), saved.typography)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderTypography(true, 20, true, -20, 24, 24), saved.typography)
         } finally { shared.edit().clear().commit() }
     }
 

@@ -307,6 +307,26 @@ final class NativeFinishingUITests: XCTestCase {
         }
     }
 
+    func testSavedArabicPreviewUsesReaderMargins() {
+        var heights: [CGFloat] = []
+        for margin in [0, 24] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-NativeFinishingFixture"]
+            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+                "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
+                "FINISH_ARABIC_MARGIN": String(margin)]
+            app.launch()
+            let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            preview.tap()
+            let arabic = app.staticTexts["reader.arabic"]
+            XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+            heights.append(arabic.frame.height)
+            app.terminate()
+        }
+        XCTAssertGreaterThan(heights[1], heights[0])
+    }
+
     func testSavedPreviewUsesReaderPresetWithoutChangingSavedChrome() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]

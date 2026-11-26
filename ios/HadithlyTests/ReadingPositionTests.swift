@@ -52,6 +52,8 @@ final class ReadingPositionTests: XCTestCase {
             paginationVersion: 1
         )
         XCTAssertEqual(base.signature, "ls1:324f02d0222d25b14b33ac33e3f409d48d042d041e38bdf9b987b93a29ba7442")
+        let margins = ReadingLayout(locale: "ur-PK", arabicVisible: true, translationVisible: true, arabicFontId: "noto-naskh-arabic", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, translationMargin: 16, arabicMargin: 12)
+        XCTAssertEqual(margins.signature, "ls1:5e6477f966a2823a901d1c220b3b49996345a4faf2a666ba4320f7ff3e5e997d")
         XCTAssertNotEqual(base.signature, base.withPaginationVersion(2).signature)
     }
 
@@ -69,6 +71,9 @@ final class ReadingPositionTests: XCTestCase {
         XCTAssertEqual(withMargin.withPaginationVersion(2).translationMargin, 12)
         XCTAssertNotEqual(withMargin.signature, withMargin.withPaginationVersion(2).signature)
         XCTAssertNotEqual(withMargin.signature, ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1).signature)
+        let withArabicMargin = ReadingLayout(locale: "en", arabicVisible: true, translationVisible: true, arabicFontId: "system", arabicFontSize: 26, widthClass: .compact, paginationVersion: 1, arabicMargin: 12)
+        XCTAssertNotEqual(withArabicMargin.signature, withMargin.signature)
+        XCTAssertEqual(withArabicMargin.withPaginationVersion(2).arabicMargin, 12)
     }
 
     func testOldGeometryAndTranslationSizeUseSemanticAnchorWithoutRewritingPosition() {

@@ -231,3 +231,23 @@ checks passed. Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/reader-margins-20261126/`.
 The new label still needs localization. Physical-device, spoken accessibility,
 Saved preview, and native-language checks remain open.
+
+## Arabic margins, November 26
+
+Arabic Customize now has its own 0–24 margin control. Its preview uses a
+longer Arabic sample so a margin change visibly reflows the text. The Arabic
+and translation values are stored separately, and resetting either editor
+leaves the other value intact. The Arabic margin also participates in the
+shared reading-layout signature; the previous zero-margin signature is
+unchanged.
+
+On the iPhone 18 Pro simulator and Android 16 emulator, editor fixtures passed
+preview, cancel, apply, reset and large-text RTL checks, and scrolled-reader fixtures returned
+to the saved position after an Arabic margin change. Saved preview checks
+confirmed the Arabic margin on both platforms; Android also checked translation
+margins independently. Both platforms passed the shared signature vector and
+local preference compatibility checks. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/arabic-margins-20261126/`.
+The label still needs localization. Native-language review of the sample,
+iOS translation Saved-preview verification, physical devices and spoken
+accessibility remain open.

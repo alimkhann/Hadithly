@@ -25,6 +25,9 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertEqual(preferences.layoutProjection, baseline)
         preferences.localTypography.translationMargin = 12
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
+        preferences.localTypography.translationMargin = 0
+        preferences.localTypography.arabicMargin = 12
+        XCTAssertNotEqual(preferences.layoutProjection, baseline)
     }
     func testTranslationSizeInvalidatesLayoutProjection() {
         var small = ReaderPreferences(); small.translationFontSize = 14

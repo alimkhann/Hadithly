@@ -1981,7 +1981,8 @@ final class ReaderModel {
             arabicSpacing: preferences.localTypography.arabicSpacing,
             translationBold: preferences.localTypography.translationBold,
             translationSpacing: preferences.localTypography.translationSpacing,
-            translationMargin: preferences.localTypography.translationMargin
+            translationMargin: preferences.localTypography.translationMargin,
+            arabicMargin: preferences.localTypography.arabicMargin
         )
     }
 
