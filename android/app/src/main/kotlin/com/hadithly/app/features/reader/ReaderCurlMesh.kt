@@ -173,15 +173,8 @@ private fun drawCurlBack(
         previousDistance = currentDistance
     }
     if (clipped.size < 3) return
-    fun project(p: Offset): Offset {
-        val localRadius = curlRadiusAt(radius, height, start.y, p.y)
-        val d = minOf(signed(p), -PI.toFloat() * localRadius * .5f)
-        val projected = if (d >= -PI.toFloat() * localRadius) localRadius * sin(d / localRadius) else -d - PI.toFloat() * localRadius
-        val lift = if (d >= -PI.toFloat() * localRadius) localRadius * (1f - cos(d / localRadius)) else 2f * localRadius
-        val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
-        val point = p + normal * (projected - signed(p))
-        return Offset((point.x - width * .5f) * perspective + width * .5f, (point.y - height * .5f) * perspective + height * .5f)
-    }
+    val projection = CurlBackProjection(width, height, start, drag)
+    fun project(p: Offset): Offset = projection.project(p)
     path.reset()
     val first = project(clipped.first())
     path.moveTo(first.x, first.y)
@@ -222,12 +215,35 @@ private fun drawCurlBack(
     paint.shader = null
 }
 
+private class CurlBackProjection(width: Float, private val height: Float, private val start: Offset, drag: Offset) {
+    private val distance = hypot(drag.x, drag.y)
+    private val normal = drag / distance
+    private val radius = curlRadius(width, distance)
+    private val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
+    private val edgeTarget = start + drag
+
+    fun project(point: Offset): Offset {
+        val signed = (point.x - crease.x) * normal.x + (point.y - crease.y) * normal.y
+        val localRadius = curlRadiusAt(radius, height, start.y, point.y)
+        val d = minOf(signed, -PI.toFloat() * localRadius * .5f)
+        val projected = if (d >= -PI.toFloat() * localRadius) localRadius * sin(d / localRadius) else -d - PI.toFloat() * localRadius
+        val lift = if (d >= -PI.toFloat() * localRadius) localRadius * (1f - cos(d / localRadius)) else 2f * localRadius
+        val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
+        val unfolded = point + normal * (projected - signed)
+        return edgeTarget + (unfolded - edgeTarget) * perspective
+    }
+}
+
+internal fun projectCurlBackPoint(point: Offset, width: Float, height: Float, start: Offset, drag: Offset): Offset =
+    CurlBackProjection(width, height, start, drag).project(point)
+
 internal fun fillCurlVertices(vertices: FloatArray, width: Float, height: Float, start: Offset, drag: Offset) {
     val distance = hypot(drag.x, drag.y)
     val nx = if (distance > 0.01f) drag.x / distance else 1f
     val ny = if (distance > 0.01f) drag.y / distance else 0f
     val radius = curlRadius(width, distance)
     val crease = start + drag * 0.5f + Offset(nx, ny) * (PI.toFloat() * radius * 0.5f)
+    val edgeTarget = start + drag
     var index = 0
     for (row in 0..MeshRows) {
         val y = height * row / MeshRows
@@ -240,8 +256,8 @@ internal fun fillCurlVertices(vertices: FloatArray, width: Float, height: Float,
             val lift = if (frontDistance < 0f) localRadius * (1f - cos(frontDistance / localRadius)) else 0f
             val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
             val offset = projected - distanceFromCrease
-            vertices[index++] = (x + nx * offset - width * 0.5f) * perspective + width * 0.5f
-            vertices[index++] = (y + ny * offset - height * 0.5f) * perspective + height * 0.5f
+            vertices[index++] = (x + nx * offset - edgeTarget.x) * perspective + edgeTarget.x
+            vertices[index++] = (y + ny * offset - edgeTarget.y) * perspective + edgeTarget.y
         }
     }
 }

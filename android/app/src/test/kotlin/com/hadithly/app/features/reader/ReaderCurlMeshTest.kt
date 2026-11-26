@@ -7,6 +7,17 @@ import org.junit.Test
 import kotlin.math.abs
 
 class ReaderCurlMeshTest {
+    @Test fun liftedCornerTracksTheDraggedEdge() {
+        for (start in listOf(Offset(100f, 0f), Offset(100f, 200f), Offset(0f, 0f), Offset(0f, 200f))) {
+            for (magnitude in listOf(8f, 40f, 90f)) {
+                val drag = Offset(if (start.x == 0f) magnitude else -magnitude, if (start.y == 0f) magnitude * .25f else -magnitude * .25f)
+                val actual = projectCurlBackPoint(start, 100f, 200f, start, drag)
+                assertEquals(start.x + drag.x, actual.x, .01f)
+                assertEquals(start.y + drag.y, actual.y, .01f)
+            }
+        }
+    }
+
     @Test fun cornerCurlTapersAndMirrorsAcrossThePage() {
         fun mesh(startY: Float) = FloatArray(33 * 25 * 2).also {
             fillCurlVertices(it, 100f, 200f, Offset(100f, startY), Offset(-50f, 0f))

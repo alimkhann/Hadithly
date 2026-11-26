@@ -165,3 +165,22 @@ confirmed that the debug mesh renderer was active. Animator scale was restored
 to its original value of 0. These are fixture results. They do not resolve
 Android's fold shape or verify physical-device motion, accessibility or other
 interruption types, so Curl remains hidden.
+
+## Android edge projection, November 26
+
+The previous perspective projection scaled the lifted corner around the screen
+center, moving it away from the edge position implied by the drag. Front and
+back now project around that edge target. Geometry checks cover diagonal drags
+from all four corners and confirm the lifted corner stays at the computed edge
+target without inverting the tested front mesh. The Android 16 emulator passed
+held corner, scrolled return, RTL and interrupted-turn fixtures with animator
+scale 1; the original scale 0 was restored. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-edge-anchor-20261126/`.
+
+The edge target is derived from pager progress; this is not proof of exact
+physical finger tracking. The folded backside still looks triangular. A
+quadratic radius-profile experiment was discarded after the held capture did
+not materially improve it. The experiment is retained on branch
+`codex/curl-radius-profile-probe` at `3822124`; captures are in the
+`rejected-profile` subdirectory. Selectable Curl, actual touch tracking, physical
+device performance and a convincing curved fold remain open.
