@@ -314,6 +314,20 @@ final class ReaderR5UITests: XCTestCase {
         return app
     }
 
+    func testNativeCurlExplicitVolumeSelectionDuringTurnWins() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, interrupt: true, nativeCurl: true, darkDoubleCurl: true)
+            edgeLocation(app, "2:1")
+            edgeDrag(app, forward: false, rtl: rtl, slow: true)
+            XCTAssertTrue(app.staticTexts["a5.requests"].label.contains("interrupt-select"))
+            edgeLocation(app, "3:0")
+            Thread.sleep(forTimeInterval: 0.6)
+            edgeLocation(app, "3:0")
+            XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.label.contains("301"))
+            app.terminate()
+        }
+    }
+
     func testNativeCurlRealReaderAcrossVolumes() {
         let app = edgeFixture(nativeCurl: true)
         defer { app.terminate() }

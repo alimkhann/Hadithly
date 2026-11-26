@@ -715,7 +715,9 @@ class ReaderPendingTurnTest {
     @Test fun renderedCachedVolumeEdgeSwipeAndReturn() = renderedCachedVolumeEdge(false)
     @Test fun renderedExplicitSelectionCancelsCachedEdgeMidDrag() = renderedCachedVolumeEdge(true)
 
-    private fun renderedCachedVolumeEdge(interruptDrag: Boolean) {
+    @Test fun curlExplicitSelectionCancelsCachedEdgeMidDrag() = renderedCachedVolumeEdge(true, curl = true)
+
+    private fun renderedCachedVolumeEdge(interruptDrag: Boolean, curl: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val directory = File(app.cacheDir, "prepared-render-${System.nanoTime()}").apply { mkdirs() }
@@ -726,6 +728,7 @@ class ReaderPendingTurnTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
+                ReaderCurlPrototype.enabled = curl
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = false,
                     translationVisible = true, readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
@@ -754,7 +757,9 @@ class ReaderPendingTurnTest {
             compose.waitUntil(10_000) { model.state.value.preparedCacheRevision > 0 && model.state.value.verticalLanding == null }
             compose.onNodeWithText("Readable volume 1", substring = true).assertIsDisplayed()
             if (interruptDrag) {
+                if (curl) ReaderCurlPrototype.observedMeshActive = false
                 compose.onRoot().performTouchInput { down(center); moveTo(centerLeft) }
+                if (curl) compose.waitUntil(5_000) { ReaderCurlPrototype.observedMeshActive }
                 compose.runOnIdle { model.selectVolume("1") }
                 compose.onRoot().performTouchInput { up() }
                 compose.waitForIdle()
@@ -770,7 +775,7 @@ class ReaderPendingTurnTest {
             }
             compose.runOnIdle { assertEquals(2, calls) }
         } finally {
-            compose.runOnUiThread { owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
+            compose.runOnUiThread { ReaderCurlPrototype.enabled = false; owner.viewModelStore.clear(); app.preferences.adoptServer(original) }
             scope.cancel(); directory.deleteRecursively()
         }
     }

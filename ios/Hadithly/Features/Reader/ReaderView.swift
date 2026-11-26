@@ -791,6 +791,7 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 )
             },
+            onTransition: { model.navigationTraceForUITest?("drag-start") },
             commit: { destination, revision, originID in
                 guard model.navigationRevision == revision, model.renderedCurrentPage()?.id == originID else { return false }
                 return model.commitRenderedPage(destination)

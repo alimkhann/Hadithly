@@ -146,6 +146,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     let enabled: Bool
     let backside: Color?
     let content: (ReaderModel.RenderedPageContext) -> AnyView
+    let onTransition: () -> Void
     let commit: (ReaderModel.RenderedPageContext, Int, String) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -286,6 +287,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
             } else {
                 pending = nil
             }
+            parent.onTransition()
         }
 
         func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {

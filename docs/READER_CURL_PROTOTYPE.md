@@ -153,3 +153,15 @@ MIT license are retained on branch `codex/curl-perspective-probe`, commit
 `/Users/alim/Developer/Artifacts/Hadithly/curl-perspective-20261126/`.
 The experiment has not established finger tracking, release behavior or
 performance. Selectable Curl and the physical-device checks remain open.
+
+## Interrupted native turns, November 26
+
+The debug iOS native pager now exposes its transition-start event to the reader
+fixture. On the iPhone 18 Pro simulator, selecting volume 3 during a slow
+backward Curl won over the pending turn in both LTR and RTL; volume 3 and its
+text remained visible after settling. On the Android 16 emulator, explicitly
+selecting the current volume during a held cached-edge drag also won; the test
+confirmed that the debug mesh renderer was active. Animator scale was restored
+to its original value of 0. These are fixture results. They do not resolve
+Android's fold shape or verify physical-device motion, accessibility or other
+interruption types, so Curl remains hidden.
