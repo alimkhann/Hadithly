@@ -1598,6 +1598,7 @@ class ReaderViewModel(
             translationSpacing = preferences.typography.translationSpacing,
             translationMargin = preferences.typography.translationMargin,
             translationTracking = preferences.typography.translationTracking,
+            translationWordSpacing = preferences.typography.translationWordSpacing,
             arabicMargin = preferences.typography.arabicMargin,
         )
     }

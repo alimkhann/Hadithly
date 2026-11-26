@@ -285,4 +285,24 @@ reading-layout unit tests. The Android large RTL capture is at
 `/Users/alim/Developer/Artifacts/Hadithly/translation-tracking-20261126/android-rtl-large.png`.
 These are fixture checks, not native-language, spoken accessibility or physical-
 device acceptance. The new Character spacing label needs localization. Word
-spacing and the remaining reader UI work are still open.
+spacing was added in the follow-up below; the remaining reader UI work stays open.
+
+### Translation word spacing, November 26
+
+Both translation Customize panels offer extra word spacing from 0 to 4, in
+0.4-point steps on iOS and 0.4 sp steps on Android. The default is 0. The
+preview, reader translation, animated translation reveal and Saved translation
+render the same setting; the original text is unchanged. Ordinary, nonbreaking
+and narrow nonbreaking spaces receive spacing. Newlines and tabs remain intact.
+Done applies the local setting; Cancel and Reset retain their per-layer draft
+behavior. Its separate local key survives an older typography payload, and the
+layout signature includes it for semantic reanchoring.
+
+The Android 16 emulator passed preview, draft/cancel/reset, old-client local
+persistence, large RTL, animated reveal with word spacing, and scrolled-page return fixtures. Unit tests check the
+unchanged text and space ranges. The RTL capture is at
+`/Users/alim/Developer/Artifacts/Hadithly/translation-word-spacing-20261126/android-rtl-large.png`.
+The iPhone 18 Pro simulator passed preference and reading-layout tests plus
+settings and scrolled-page fixtures. The new Word spacing label still needs
+localization; native-language, spoken accessibility and physical-device checks
+remain open. Arabic source customization and selectable Curl remain unfinished.

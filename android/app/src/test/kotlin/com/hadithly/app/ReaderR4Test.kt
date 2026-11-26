@@ -5,6 +5,7 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.translationLetterSpacing
+import com.hadithly.app.core.theme.translationWordSpacedText
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
@@ -19,6 +20,16 @@ import org.junit.Test
  * and the layout projection that recomputes layout signatures.
  */
 class ReaderR4Test {
+    @Test fun wordSpacingPreservesTextAndStylesOnlySpaces() {
+        val original = "One  اثنان\u00a0trois\u202ffour\nthree"
+        val styled = translationWordSpacedText(original, .5f.sp, 16f, 8, 24)
+        assertEquals(original, styled.text)
+        assertEquals(listOf(3, 4, 10, 16), styled.spanStyles.map { it.start })
+        assertEquals(listOf(4, 5, 11, 17), styled.spanStyles.map { it.end })
+        assertEquals(3.7f, styled.spanStyles.first().item.letterSpacing.value, .0001f)
+        assertTrue(translationWordSpacedText(original, .5f.sp, 16f, 8, 0).spanStyles.isEmpty())
+    }
+
     @Test fun characterSpacingAddsToInheritedStyle() {
         assertEquals(TextUnit.Unspecified, translationLetterSpacing(.5f.sp, 16f, 0))
         assertEquals(1.3f, translationLetterSpacing(.5f.sp, 16f, 8).value, .0001f)

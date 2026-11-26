@@ -218,7 +218,7 @@ private struct SavedHadithPreview: View {
                 ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
-                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking)
+                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
             if (needsSource && sourceResult == nil) || (request != nil && translationResult == nil && text == nil) {

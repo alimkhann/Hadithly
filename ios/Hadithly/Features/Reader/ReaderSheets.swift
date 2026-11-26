@@ -1135,6 +1135,25 @@ struct ReaderBookmarkPlacementDialog: View {
 
 }
 
+func readerTranslationText(_ text: String, tracking: Int, wordSpacing: Int) -> Text {
+    guard wordSpacing > 0 else { return Text(verbatim: text) }
+    var result = AttributedString()
+    var run = ""
+    for character in text {
+        if character == " " || character == "\u{00a0}" || character == "\u{202f}" {
+            result.append(AttributedString(run))
+            run = ""
+            var space = AttributedString(String(character))
+            space.kern = Double(tracking + wordSpacing) / 10
+            result.append(space)
+        } else {
+            run.append(character)
+        }
+    }
+    result.append(AttributedString(run))
+    return Text(result)
+}
+
 struct ReaderStoredTranslationView: View {
     let text: String
     let translation: ReaderTranslation?
@@ -1145,14 +1164,15 @@ struct ReaderStoredTranslationView: View {
     var spacing = 0
     var margin = 0
     var tracking = 0
+    var wordSpacing = 0
     var ink: ReaderInkText.Request? = nil
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
     var body: some View {
         VStack(spacing: 10) {
             Group {
-                if let ink { ReaderInkText(text: text, request: ink) }
-                else { Text(text) }
+                if let ink { ReaderInkText(text: text, request: ink, tracking: tracking, wordSpacing: wordSpacing) }
+                else { readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing) }
             }
             .font(bold ? Theme.translation(fontSize * textScale, font).bold() : Theme.translation(fontSize * textScale, font))
             .lineSpacing(7 * (1 + Double(spacing) / 100))
@@ -1175,14 +1195,18 @@ struct ReaderInkText: View {
 
     private let text: String
     private let request: Request
+    private let tracking: Int
+    private let wordSpacing: Int
     @State private var phrases: [String]?
     @State private var time: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init(text: String, request: Request) {
+    init(text: String, request: Request, tracking: Int = 0, wordSpacing: Int = 0) {
         self.text = text
         self.request = request
+        self.tracking = tracking
+        self.wordSpacing = wordSpacing
         let words = request.requested ? text.split(whereSeparator: \.isWhitespace).count : 0
         _phrases = State(initialValue: request.requested ? Self.phrases(in: text, target: max(6, (words + 8) / 9)) : nil)
         _time = State(initialValue: request.requested ? 0 : Self.duration)
@@ -1194,17 +1218,17 @@ struct ReaderInkText: View {
         Group {
             if let phrases, #available(iOS 18, *) {
                 phrases.enumerated().reduce(Text(verbatim: "")) { result, phrase in
-                    result + Text(verbatim: phrase.element).customAttribute(InkPhrase(index: phrase.offset))
+                    result + readerTranslationText(phrase.element, tracking: tracking, wordSpacing: wordSpacing).customAttribute(InkPhrase(index: phrase.offset))
                 }
                 .textRenderer(InkRenderer(time: elapsed, phraseCount: phrases.count))
             } else if phrases != nil {
                 let remaining = pow(1 - min(1, elapsed / 0.34), 3)
-                Text(verbatim: text)
+                readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing)
                     .opacity(1 - remaining)
                     .blur(radius: 2 * remaining)
                     .offset(y: 4 * remaining)
             } else {
-                Text(verbatim: text)
+                readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing)
             }
         }
         .accessibilityLabel(Text(verbatim: text))

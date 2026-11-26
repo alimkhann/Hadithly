@@ -74,7 +74,7 @@ internal fun ReaderPreferenceContent(
         onArabicFont(font)
         onArabicFontSize(size)
     },
-    onTranslationType: (TranslationFont, Float, Boolean, Int, Int, Int) -> Unit = { font, size, _, _, _, _ ->
+    onTranslationType: (TranslationFont, Float, Boolean, Int, Int, Int, Int) -> Unit = { font, size, _, _, _, _, _ ->
         onTranslationFont(font)
         onTranslationFontSize(size)
     },
@@ -116,8 +116,9 @@ internal fun ReaderPreferenceContent(
             if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize ||
                 edited.typography.translationBold != preferences.typography.translationBold || edited.typography.translationSpacing != preferences.typography.translationSpacing ||
                 edited.typography.translationMargin != preferences.typography.translationMargin ||
-                edited.typography.translationTracking != preferences.typography.translationTracking) {
-                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing, edited.typography.translationMargin, edited.typography.translationTracking)
+                edited.typography.translationTracking != preferences.typography.translationTracking ||
+                edited.typography.translationWordSpacing != preferences.typography.translationWordSpacing) {
+                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing, edited.typography.translationMargin, edited.typography.translationTracking, edited.typography.translationWordSpacing)
             }
         }
         draft = null
@@ -232,6 +233,11 @@ internal fun ReaderPreferenceContent(
                             draft = edited.copy(typography = edited.typography.copy(translationTracking = value))
                         }
                     }
+                    if (!arabic) {
+                        PreferenceWordSpacing(edited.typography.translationWordSpacing, "$prefix.customize.wordSpacing") { value ->
+                            draft = edited.copy(typography = edited.typography.copy(translationWordSpacing = value))
+                        }
+                    }
                     PreferenceLineSpacing(spacing, "$prefix.customize.spacing") { value ->
                         draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicSpacing = value) else edited.typography.copy(translationSpacing = value))
                     }
@@ -244,7 +250,7 @@ internal fun ReaderPreferenceContent(
                 val modified = if (panel == "Arabic type") {
                     edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
                 } else {
-                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0
+                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0
                 }
                 TextButton(
                     onClick = {
@@ -253,7 +259,7 @@ internal fun ReaderPreferenceContent(
                                 typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0))
                         } else {
                             edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize,
-                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0))
+                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0, translationWordSpacing = 0))
                         }
                     },
                     enabled = modified,
@@ -475,8 +481,11 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp + preferences.typography.arabicMargin.dp, vertical = padding).testTag("$prefix.typePreview"),
         )
         "Translation" -> Text(
-            LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }
+            com.hadithly.app.core.theme.translationWordSpacedText(
+                LocaleFallback.fallbackChain(preferences.translationLocale).firstNotNullOfOrNull { com.hadithly.app.features.onboarding.PreparedTranslationExample.translations[it] }
                 ?: com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("en"),
+                LocalTextStyle.current.letterSpacing, preferences.translationFontSize, preferences.typography.translationTracking, preferences.typography.translationWordSpacing,
+            ),
             fontSize = preferences.translationFontSize.sp,
             fontFamily = TranslationTypefaces.forFont(preferences.translationFont),
             fontWeight = if (preferences.typography.translationBold) FontWeight.Bold else FontWeight.Normal,
@@ -563,6 +572,21 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
     ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
+}
+
+@Composable
+private fun PreferenceWordSpacing(value: Int, tag: String, onChange: (Int) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(nativeText("Word spacing"), color = colors.textPrimary)
+            Text(String.format(locale, "%.1f", value / 10f), color = colors.textSecondary)
+        }
+        Slider(value = value / 10f, onValueChange = { onChange((kotlin.math.round(it * 2.5f).toInt() * 4).coerceIn(0, 40)) },
+            valueRange = 0f..4f, steps = 9, modifier = Modifier.testTag(tag),
+            colors = SliderDefaults.colors(thumbColor = colors.interactive, activeTrackColor = colors.interactive))
+    }
 }
 
 @Composable

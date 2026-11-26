@@ -312,11 +312,12 @@ class ReaderRecentPositionTest {
     @Test fun recreatedActivePageRetainsPosition() = renderedJourney(false, recreate = true)
     @Test fun inactiveLargeBilingualLayoutChangeReanchors() = renderedJourney(false, changeLayout = true)
     @Test fun quickSizeReanchorsScrolledPage() = renderedJourney(false, quickSize = true)
+    @Test fun translationWordSpacingReanchorsScrolledPage() = renderedJourney(false, changeWordSpacing = true)
     @Test fun translationTrackingReanchorsScrolledPage() = renderedJourney(false, changeTracking = true)
     @Test fun translationMarginReanchorsScrolledPage() = renderedJourney(false, changeMargin = true)
     @Test fun arabicMarginReanchorsScrolledPage() = renderedJourney(false, changeArabicMargin = true)
 
-    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false, quickSize: Boolean = false, changeMargin: Boolean = false, changeArabicMargin: Boolean = false, changeTracking: Boolean = false) {
+    private fun renderedJourney(partialHeader: Boolean, recreate: Boolean = false, changeLayout: Boolean = false, quickSize: Boolean = false, changeMargin: Boolean = false, changeArabicMargin: Boolean = false, changeTracking: Boolean = false, changeWordSpacing: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val directory = java.io.File(app.cacheDir, "recent-render-${System.nanoTime()}").apply { mkdirs() }
@@ -328,9 +329,10 @@ class ReaderRecentPositionTest {
         compose.runOnUiThread {
             if (changeMargin) app.preferences.setTranslationType(original.translationFont, original.translationFontSize, margin = 0)
             if (changeTracking) app.preferences.setTranslationType(original.translationFont, original.translationFontSize, tracking = 0)
+            if (changeWordSpacing) app.preferences.setTranslationType(original.translationFont, original.translationFontSize, wordSpacing = 0)
             if (changeArabicMargin) app.preferences.setArabicType(original.arabicFont, original.arabicFontSize, margin = 0)
             app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
-                arabicVisible = !changeMargin && !changeTracking, translationVisible = !changeArabicMargin, arabicFontSize = if (quickSize) 26f else original.arabicFontSize,
+                arabicVisible = !changeMargin && !changeTracking && !changeWordSpacing, translationVisible = !changeArabicMargin, arabicFontSize = if (quickSize) 26f else original.arabicFontSize,
                 translationFontSize = if (quickSize) 16f else original.translationFontSize,
                 readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))
             model = ReaderViewModel(app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION, translationReads = noTranslationReads,
@@ -389,6 +391,10 @@ class ReaderRecentPositionTest {
                     val current = app.preferences.preferences.value
                     app.preferences.setTranslationType(current.translationFont, current.translationFontSize, margin = 24)
                 }
+                if (changeWordSpacing) compose.runOnIdle {
+                    val current = app.preferences.preferences.value
+                    app.preferences.setTranslationType(current.translationFont, current.translationFontSize, wordSpacing = 40)
+                }
                 if (changeTracking) compose.runOnIdle {
                     val current = app.preferences.preferences.value
                     app.preferences.setTranslationType(current.translationFont, current.translationFontSize, tracking = 10)
@@ -411,9 +417,9 @@ class ReaderRecentPositionTest {
                     if (before.getPixel(x, y) != after.getPixel(x, y)) different++
                 }
             }
-            if (!changeLayout && !quickSize && !changeMargin && !changeArabicMargin && !changeTracking) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
+            if (!changeLayout && !quickSize && !changeMargin && !changeArabicMargin && !changeTracking && !changeWordSpacing) assertTrue("Returning rendered text differs by ${different.toDouble() / pixels}", different.toDouble() / pixels < .03)
             compose.runOnIdle { model.saveCurrentProgress() }
-            if (changeLayout || quickSize || changeMargin || changeArabicMargin || changeTracking) {
+            if (changeLayout || quickSize || changeMargin || changeArabicMargin || changeTracking || changeWordSpacing) {
                 compose.waitUntil(5_000) {
                     val actual = library.progressFor("bukhari")?.position
                     actual != null && actual.anchor.providerHadithId == "1" && actual.updatedAt > beforePosition.updatedAt && actual.rawPageOffset > 20.0 &&
@@ -425,6 +431,10 @@ class ReaderRecentPositionTest {
         } finally {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
+                if (changeWordSpacing) {
+                    val current = app.preferences.preferences.value
+                    app.preferences.setTranslationType(current.translationFont, current.translationFontSize, wordSpacing = original.typography.translationWordSpacing)
+                }
                 if (changeTracking) {
                     val current = app.preferences.preferences.value
                     app.preferences.setTranslationType(current.translationFont, current.translationFontSize, tracking = original.typography.translationTracking)

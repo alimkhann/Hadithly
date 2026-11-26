@@ -1,5 +1,8 @@
 package com.hadithly.app.core.theme
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
@@ -47,4 +50,15 @@ internal fun translationLetterSpacing(inherited: TextUnit, fontSize: Float, trac
         else -> 0f
     }
     return (base + tracking / 10f).sp
+}
+
+internal fun translationWordSpacedText(text: String, inherited: TextUnit, fontSize: Float, tracking: Int, wordSpacing: Int): AnnotatedString {
+    if (wordSpacing == 0) return AnnotatedString(text)
+    val spacing = translationLetterSpacing(inherited, fontSize, tracking + wordSpacing)
+    return buildAnnotatedString {
+        append(text)
+        text.forEachIndexed { index, character ->
+            if (character == ' ' || character == '\u00a0' || character == '\u202f') addStyle(SpanStyle(letterSpacing = spacing), index, index + 1)
+        }
+    }
 }

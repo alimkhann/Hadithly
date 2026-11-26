@@ -69,11 +69,12 @@ class ReaderInkRevealTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun twoLongTranslationsRevealInReader() = checkReader(reducedMotion = false)
+    @Test fun wordSpacedTranslationsRevealInReader() = checkReader(reducedMotion = false, wordSpacing = true)
     @Test fun reducedMotionDrawsCompleteTranslationImmediately() = checkReader(reducedMotion = true)
 
     @Test fun translationFeedbackInReader() = checkReader(reducedMotion = false, feedback = true)
 
-    private fun checkReader(reducedMotion: Boolean, feedback: Boolean = false) {
+    private fun checkReader(reducedMotion: Boolean, feedback: Boolean = false, wordSpacing: Boolean = false) {
         val activity = compose.activity
         val app = activity.application as HadithlyApplication
         assertNull(com.clerk.api.Clerk.user)
@@ -104,6 +105,7 @@ class ReaderInkRevealTest {
         try {
             shell("settings put global $scale ${if (reducedMotion) 0 else 1}")
             compose.runOnUiThread {
+                if (wordSpacing) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, wordSpacing = 24)
                 preferences(arabic = !feedback)
                 model = ReaderViewModel(
                     app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
@@ -181,7 +183,8 @@ class ReaderInkRevealTest {
                 val firstBounds = result.fetchSemanticsNode().boundsInRoot
                 val first = result.captureToImage().asAndroidBitmap()
                 val ready = compose.onNode(
-                    hasTestTag("reader.translationAnnouncement") and hasAnyAncestor(row),
+                    hasTestTag("reader.translationAnnouncement") and hasAnyAncestor(row) and
+                        SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation ready")),
                     useUnmergedTree = true,
                 )
                 ready.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Translation ready")))
@@ -218,6 +221,7 @@ class ReaderInkRevealTest {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(originalPreferences.copy(updatedAt = app.preferences.preferences.value.updatedAt + 1))
+                if (wordSpacing) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, wordSpacing = originalPreferences.typography.translationWordSpacing)
             }
             scope.cancel()
             directory.deleteRecursively()

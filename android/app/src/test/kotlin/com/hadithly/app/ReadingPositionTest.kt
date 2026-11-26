@@ -79,6 +79,7 @@ class ReadingPositionTest {
         assertNotEquals(base.signature, custom.signature)
         assertNotEquals(base.signature, base.copy(translationMargin = 12).signature)
         assertNotEquals(base.signature, base.copy(translationTracking = 8).signature)
+        assertNotEquals(base.signature, base.copy(translationWordSpacing = 24).signature)
         assertNotEquals(base.signature, base.copy(arabicMargin = 12).signature)
         assertNotEquals(base.copy(arabicMargin = 12).signature, base.copy(translationMargin = 12).signature)
     }

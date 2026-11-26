@@ -1054,14 +1054,18 @@ final class ReaderR5UITests: XCTestCase {
         assertMarginChangePreservesRecentPosition(arabic: false, tracking: true)
     }
 
-    private func assertMarginChangePreservesRecentPosition(arabic: Bool, tracking: Bool = false) {
+    func testTranslationWordSpacingChangePreservesRecentPosition() {
+        assertMarginChangePreservesRecentPosition(arabic: false, wordSpacing: true)
+    }
+
+    private func assertMarginChangePreservesRecentPosition(arabic: Bool, tracking: Bool = false, wordSpacing: Bool = false) {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", "PAGING_FONT_TEST": "1"]
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))
-        app.buttons[tracking ? "paging.resetTranslationTracking" : arabic ? "paging.resetArabicMargin" : "paging.resetTranslationMargin"].tap()
+        app.buttons[wordSpacing ? "paging.resetTranslationWordSpacing" : tracking ? "paging.resetTranslationTracking" : arabic ? "paging.resetArabicMargin" : "paging.resetTranslationMargin"].tap()
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)), withVelocity: .slow, thenHoldForDuration: 0)
         Thread.sleep(forTimeInterval: 0.6)
@@ -1073,12 +1077,13 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertGreaterThan(expected, 0.01)
         app.swipeLeft()
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "1"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
-        app.buttons[tracking ? "paging.translationTracking" : arabic ? "paging.arabicMargin" : "paging.translationMargin"].tap()
+        app.buttons[wordSpacing ? "paging.translationWordSpacing" : tracking ? "paging.translationTracking" : arabic ? "paging.arabicMargin" : "paging.translationMargin"].tap()
         app.swipeRight()
         XCTAssertTrue(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "0"), object: app.staticTexts["paging.page"])], timeout: 5) == .completed)
         Thread.sleep(forTimeInterval: 0.6)
         XCTAssertEqual(normalizedViewport(), expected, accuracy: 0.005)
         if tracking { app.buttons["paging.resetTranslationTracking"].tap() }
+        if wordSpacing { app.buttons["paging.resetTranslationWordSpacing"].tap() }
     }
 
     func testGuestSavingNoteUndoAndSavedReaderReturn() {

@@ -161,9 +161,10 @@ struct ReadingLayout: Equatable, Sendable {
     let translationSpacing: Int
     let translationMargin: Int
     let translationTracking: Int
+    let translationWordSpacing: Int
     let arabicMargin: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0, translationWordSpacing: Int = 0) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -179,6 +180,7 @@ struct ReadingLayout: Equatable, Sendable {
         self.translationSpacing = translationSpacing
         self.translationMargin = translationMargin
         self.translationTracking = translationTracking
+        self.translationWordSpacing = translationWordSpacing
         self.arabicMargin = arabicMargin
     }
 
@@ -202,6 +204,7 @@ struct ReadingLayout: Equatable, Sendable {
         if arabicMargin != 0 { parts.append("arabicMargin=\(arabicMargin)") }
         if translationBold { parts.append("translationBold=1") }
         if translationSpacing != 0 { parts.append("translationSpacing=\(translationSpacing)") }
+        if translationWordSpacing != 0 { parts.append("translationWordSpacing=\(translationWordSpacing)") }
         if translationTracking != 0 { parts.append("translationTracking=\(translationTracking)") }
         if translationMargin != 0 { parts.append("translationMargin=\(translationMargin)") }
         let canonical = parts.joined(separator: "|")
@@ -226,7 +229,8 @@ struct ReadingLayout: Equatable, Sendable {
             translationSpacing: translationSpacing,
             translationMargin: translationMargin,
             arabicMargin: arabicMargin,
-            translationTracking: translationTracking
+            translationTracking: translationTracking,
+            translationWordSpacing: translationWordSpacing
         )
     }
 }

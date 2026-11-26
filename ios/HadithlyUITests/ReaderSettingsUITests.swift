@@ -112,6 +112,12 @@ final class ReaderSettingsUITests: XCTestCase {
         customize.tap()
         for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         XCTAssertTrue(margin.exists)
+        let wordSpacing = app.sliders["reader.customize.wordSpacing"]
+        for _ in 0..<4 where !wordSpacing.isHittable { app.swipeUp() }
+        wordSpacing.adjust(toNormalizedSliderPosition: 0)
+        let originalWordPreview = preview.screenshot().pngRepresentation
+        wordSpacing.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertNotEqual(originalWordPreview, preview.screenshot().pngRepresentation)
         let tracking = app.sliders["reader.customize.tracking"]
         for _ in 0..<4 where !tracking.isHittable { app.swipeUp() }
         tracking.adjust(toNormalizedSliderPosition: 0)
