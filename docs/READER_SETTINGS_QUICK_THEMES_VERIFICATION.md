@@ -251,3 +251,18 @@ local preference compatibility checks. Captures are in
 The label still needs localization. Native-language review of the sample,
 iOS translation Saved-preview verification, physical devices and spoken
 accessibility remain open.
+
+### Android expandable font row, November 26
+
+The Arabic and translation Customize panels now show the selected font in a
+collapsed row; opening it reveals the existing font choices and previews. This
+matches the expandable control already present on iOS. Closing and reopening
+the list does not discard the draft. Cancel, reset and Done retain their existing
+per-layer behavior.
+
+The Android 16 emulator passed all 16 `ReaderPreferenceContentTest` cases,
+including the large-text RTL and draft/reset fixtures. A focused rerun also
+checked collapsing and reopening the list. Fixture captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/font-expansion-20261126/`. The new
+Font, Expanded and Collapsed strings still need localization; spoken TalkBack,
+physical-device checks and the remaining typography controls stay open.

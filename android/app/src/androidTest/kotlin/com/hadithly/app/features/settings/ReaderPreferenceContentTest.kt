@@ -167,6 +167,13 @@ class ReaderPreferenceContentTest {
         val originalPreview = pixels(compose.onNodeWithTag("reader.typePreview"))
         compose.onNodeWithTag("reader.customize.arabicSize.larger").performScrollTo().performClick()
         assertTrue("The draft updates the visible preview", !originalPreview.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
+        compose.onNodeWithTag("reader.customize.font.system").assertDoesNotExist()
+        capture("customize-font-collapsed")
+        compose.onNodeWithTag("reader.customize.fonts").performScrollTo().performClick()
+        capture("customize-font-expanded")
+        compose.onNodeWithTag("reader.customize.fonts").performClick()
+        compose.onNodeWithTag("reader.customize.font.system").assertDoesNotExist()
+        compose.onNodeWithTag("reader.customize.fonts").performClick()
         compose.onNodeWithTag("reader.customize.font.system").performScrollTo().performClick()
         val beforeStyle = pixels(compose.onNodeWithTag("reader.typePreview"))
         compose.onNodeWithTag("reader.customize.bold").performScrollTo().performClick()
@@ -184,6 +191,7 @@ class ReaderPreferenceContentTest {
         }
         compose.onNodeWithTag("reader.customize.cancel").performClick()
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.fonts").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.font.amiri").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         compose.onNodeWithTag("reader.customize.done").performClick()
@@ -261,6 +269,7 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
         compose.onNodeWithTag("reader.translationPreview").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("reader.customize.fonts").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.translationFont.literata").performScrollTo().performClick()
         compose.onNodeWithTag("reader.customize.done").performClick()
         compose.runOnIdle {

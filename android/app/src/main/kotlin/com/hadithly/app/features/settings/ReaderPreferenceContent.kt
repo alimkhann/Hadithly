@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.*
@@ -98,6 +100,7 @@ internal fun ReaderPreferenceContent(
     if (prefix == "reader") AttachReaderBrightnessToDialog(brightness)
     var draft by remember { mutableStateOf<ReaderPreferences?>(null) }
     val customizing = draft != null
+    var fontsExpanded by remember(customizing) { mutableStateOf(false) }
     fun back() {
         if (customizing) draft = null else panel = null
     }
@@ -167,12 +170,6 @@ internal fun ReaderPreferenceContent(
                             { draft = edited.copy(arabicFontSize = ArabicTypeSize.stepDown(edited.arabicFontSize)) },
                             { draft = edited.copy(arabicFontSize = ArabicTypeSize.stepUp(edited.arabicFontSize)) },
                         )
-                        ArabicFont.entries.forEach { font ->
-                            PreferenceChoice(
-                                readerFontLabel(font), edited.arabicFont == font,
-                                "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font),
-                            ) { draft = edited.copy(arabicFont = font) }
-                        }
                     } else {
                         PreferenceSize(
                             edited.translationFontSize,
@@ -182,11 +179,43 @@ internal fun ReaderPreferenceContent(
                             { draft = edited.copy(translationFontSize = edited.translationFontSize - 2f) },
                             { draft = edited.copy(translationFontSize = edited.translationFontSize + 2f) },
                         )
-                        TranslationFont.entries.forEach { font ->
-                            PreferenceChoice(
-                                font.displayName, edited.translationFont == font,
-                                "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font),
-                            ) { draft = edited.copy(translationFont = font) }
+                    }
+                    val arabic = panel == "Arabic type"
+                    val selectedFont = if (arabic) readerFontLabel(edited.arabicFont) else edited.translationFont.displayName
+                    val fontState = nativeText(if (fontsExpanded) "Expanded" else "Collapsed")
+                    Surface(
+                        onClick = { fontsExpanded = !fontsExpanded },
+                        color = colors.surface,
+                        modifier = Modifier.testTag("$prefix.customize.fonts").semantics {
+                            stateDescription = fontState
+                        },
+                    ) {
+                        ListItem(
+                            headlineContent = { Text(nativeText("Font"), color = colors.textPrimary) },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(nativeText(selectedFont), color = colors.textSecondary)
+                                    Icon(if (fontsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = colors.textSecondary)
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = colors.surface),
+                        )
+                    }
+                    if (fontsExpanded) {
+                        if (arabic) {
+                            ArabicFont.entries.forEach { font ->
+                                PreferenceChoice(
+                                    readerFontLabel(font), edited.arabicFont == font,
+                                    "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font),
+                                ) { draft = edited.copy(arabicFont = font) }
+                            }
+                        } else {
+                            TranslationFont.entries.forEach { font ->
+                                PreferenceChoice(
+                                    font.displayName, edited.translationFont == font,
+                                    "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font),
+                                ) { draft = edited.copy(translationFont = font) }
+                            }
                         }
                     }
                 }
