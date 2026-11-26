@@ -141,3 +141,15 @@ curved sheet. The MIT-licensed [Compose Lab page-turn example](https://github.co
 uses perspective strips and fanned fold lines, but is a two-page book demo.
 Its geometry needs a single-page prototype and explicit integration with the
 existing reader's gesture, loading and position ownership before adoption.
+
+## Perspective strip experiment, November 26
+
+An Android experiment replaces the existing mesh with projected, hinged strips.
+The held-corner instrumentation case passed, but the dark and light captures
+show fragmented text and do not produce a convincing fold. This does not meet
+the visual bar, so the experiment is not in the app. Its source and upstream
+MIT license are retained on branch `codex/curl-perspective-probe`, commit
+`8838477`. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-perspective-20261126/`.
+The experiment has not established finger tracking, release behavior or
+performance. Selectable Curl and the physical-device checks remain open.

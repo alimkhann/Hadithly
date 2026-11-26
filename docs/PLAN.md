@@ -86,7 +86,7 @@ triangular. A curved-boundary experiment was discarded after a geometry check
 found inverted mesh cells. The native iOS experiment now gives page
 turns priority while releasing vertical drags to scrolling; focused diagonal,
 RTL, and cancellation simulator checks pass. See the November 26 follow-up
-in the Curl verification for remaining gesture and physical-device gates.
+in the Curl verification for remaining gesture and physical-device gates. A later perspective-strip experiment fragmented text and is retained separately on branch `codex/curl-perspective-probe`; it was not promoted into the app.
 
 ## Offline saved-position checkpoint, November 6
 

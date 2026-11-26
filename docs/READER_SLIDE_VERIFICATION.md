@@ -47,3 +47,13 @@ The iOS dark frame shows the rounded lifted sheet and adjacent page. The
 Android recording shows a light-theme fixture, so its dark treatment and both
 apps' physical-device smoothness still need direct checks. The light treatment
 is palette-derived; the Books capture only establishes the dark appearance.
+
+## Recording detail, November 26
+
+The owner's observation matches the recorded dark Slide at 16.2–17.8 seconds:
+the moving page becomes a rounded, outlined gray sheet against the black
+reader. Its text remains bright; the adjacent page's text is dimmer. The border
+and shadow mark the moving sheet's edge as it crosses the adjacent text. Both
+apps already implement these elements in the surface follow-up above. This
+comparison does not establish light-theme colors or physical-device smoothness;
+Android's dark surface still needs a direct recorded comparison.
