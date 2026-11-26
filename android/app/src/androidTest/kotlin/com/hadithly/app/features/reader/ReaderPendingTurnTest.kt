@@ -787,10 +787,11 @@ class ReaderPendingTurnTest {
     @Test fun curlPrototypeRtlGestures() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = true, curl = true)
     @Test fun curlPrototypeRtlAccessibility() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true)
     @Test fun curlPrototypeReducedMotion() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, curl = true)
+    @Test fun slideDarkSurfaceCapture() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, slideCapture = true)
     @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -852,6 +853,9 @@ class ReaderPendingTurnTest {
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, arabicFontSize = if (rtl) 34f else 26f,
                     translationFontSize = if (rtl) 20f else 16f,
+                    appTheme = if (slideCapture) com.hadithly.app.core.preferences.ReaderTheme.DARK else original.appTheme,
+                    usesSeparateReaderTheme = if (slideCapture) false else original.usesSeparateReaderTheme,
+                    readerStyle = if (slideCapture) null else original.readerStyle,
                     readingDirection = if (rtl) com.hadithly.app.core.preferences.ReadingDirection.RTL else com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
                 store.beginReading()
@@ -883,6 +887,49 @@ class ReaderPendingTurnTest {
                 }
             }
             waitPosition("1", 0)
+            if (slideCapture) {
+                compose.waitUntil(10_000) { model.preparedNeighbor(com.hadithly.app.core.preferences.ReaderPageTurn.NEXT) != null }
+                compose.mainClock.autoAdvance = false
+                val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                val automation = instrumentation.uiAutomation
+                val metrics = instrumentation.targetContext.resources.displayMetrics
+                val reached = java.util.concurrent.CountDownLatch(1)
+                val release = java.util.concurrent.CountDownLatch(1)
+                val swipe = Thread {
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    fun send(action: Int, x: Float) {
+                        val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action, x, metrics.heightPixels * .2f, 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+                    }
+                    send(android.view.MotionEvent.ACTION_DOWN, metrics.widthPixels * .9f)
+                    for (step in 1..10) {
+                        Thread.sleep(40)
+                        send(android.view.MotionEvent.ACTION_MOVE, metrics.widthPixels * (.9f - .4f * step / 10f))
+                    }
+                    reached.countDown()
+                    check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
+                    send(android.view.MotionEvent.ACTION_CANCEL, metrics.widthPixels * .5f)
+                }
+                swipe.start()
+                try {
+                    assertTrue("Swipe reached held position", reached.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    repeat(20) { compose.mainClock.advanceTimeBy(16); Thread.sleep(20) }
+                    val bitmap = automation.takeScreenshot()
+                    val movingSurface = android.graphics.Color.red(bitmap.getPixel(bitmap.width / 5, bitmap.height / 10))
+                    val underlyingSurface = android.graphics.Color.red(bitmap.getPixel(bitmap.width * 4 / 5, bitmap.height / 10))
+                    assertTrue("Held Slide must show the lifted sheet over the darker adjacent page", movingSurface > underlyingSurface + 5)
+                    val file = File(instrumentation.targetContext.getExternalFilesDir(null), "slide-dark-held.png")
+                    file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/${file.name}")).use { it.readBytes() }
+                } finally {
+                    release.countDown()
+                    swipe.join(5_000)
+                    compose.mainClock.autoAdvance = true
+                }
+                waitPosition("1", 0)
+                return
+            }
             if (meshCheck) {
                 compose.waitUntil(10_000) { model.preparedNeighbor(com.hadithly.app.core.preferences.ReaderPageTurn.NEXT) != null }
                 fun captureCorner(top: Boolean): android.graphics.Bitmap {

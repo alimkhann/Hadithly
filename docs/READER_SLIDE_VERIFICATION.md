@@ -56,4 +56,14 @@ reader. Its text remains bright; the adjacent page's text is dimmer. The border
 and shadow mark the moving sheet's edge as it crosses the adjacent text. Both
 apps already implement these elements in the surface follow-up above. This
 comparison does not establish light-theme colors or physical-device smoothness;
-Android's dark surface still needs a direct recorded comparison.
+Android's dark surface has since been captured below; a motion recording remains open.
+
+Android 16 emulator follow-up: a held forward drag in the dark fixture shows
+the moving gray surface with rounded corners and a fine edge over the darker
+adjacent page. The capture is at
+`/Users/alim/Developer/Artifacts/Hadithly/slide-dark-20261126/android-held.png`.
+The instrumented capture checks that both surfaces are visible and that a
+canceled drag returns to the original page. It passed alongside the existing
+three-volume forward/reverse gesture matrix with animator scale 1; the original
+scale 0 was restored. This still does not measure physical-device smoothness,
+reverse-turn dark appearance, or the exact Books easing.
