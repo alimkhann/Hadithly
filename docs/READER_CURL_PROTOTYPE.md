@@ -117,3 +117,13 @@ was restored to 0. The pixel comparison now ignores channel differences of
 four or less: the unchanged baseline produced a 4.8% exact-pixel difference,
 while all sampled differences were at most four, with the text stationary in
 the captured images. This does not prove physical-device smoothness.
+
+Another Android candidate curved the fold boundary and reused it for the front
+and back. Held emulator captures showed a rounder flap but visible distortion.
+A new geometry test found inverted front-facing triangles in diagonal corner
+turns. Computing the projection from the boundary's local direction also
+failed that check, so both variants were discarded. The existing mesh passes
+the test for top and bottom corners on both sides. Captures of the rejected
+candidate are in the `rejected-curve` subdirectory. The next fold must preserve
+mesh orientation as well as finger tracking; a curved outline alone is not
+sufficient.
