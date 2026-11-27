@@ -371,3 +371,14 @@ Selected-mode Android emulator checks covered the menu, persistence, RTL, edge
 taps and scrolled return. iOS simulator checks covered menu persistence and
 forward/reverse selected-mode turns in LTR and RTL. Earlier
 entries describing Curl as hidden record the state at the time of those checks.
+
+### Selected-mode loading and motion checks, November 28
+
+The iOS simulator passed an unprepared-neighbor turn and an RTL large-text
+forward/reverse journey with Reduce Motion while Curl was selected. The Android
+emulator passed delayed-page and canceled-turn checks using the stored Curl
+choice, plus reduced-motion and RTL accessibility-action fixtures. One combined
+Android run used animator scale 0 for the normal-motion case and failed its
+setup assertion; the cases passed separately at their required scales, and the
+original scale 0 was restored. These fixture checks do not replace physical
+phone, spoken accessibility, or fold-quality feedback.

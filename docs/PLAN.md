@@ -83,9 +83,8 @@ generation checks remain open. Curl remains open.
 
 November 28: Curl is selectable on both readers at the owner's request for
 phone testing. The Android fold and physical-device performance remain open. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
-The later native iOS curl experiment follows a corner and passes focused
-reader fixtures, but remains hidden while its visuals and device gates remain
-open. Android's mesh experiment now reveals the prepared neighboring page,
+The native iOS curl follows a corner and passes focused reader fixtures; its
+physical-device and accessibility checks remain open. Android's mesh experiment now reveals the prepared neighboring page,
 and has a tapered bend, faint printed backside and clipped contact shadow. Reverse
 diagonal tracking follows the finger, and both prototypes support edge taps, but the Android fold remains triangular. A curved-boundary experiment was discarded after a geometry check
 found inverted mesh cells. The native iOS experiment now gives page

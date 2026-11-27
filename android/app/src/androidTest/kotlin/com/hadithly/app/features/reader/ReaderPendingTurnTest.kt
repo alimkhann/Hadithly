@@ -323,8 +323,12 @@ class ReaderPendingTurnTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
-                ReaderCurlPrototype.enabled = curl
-                app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
+                ReaderCurlPrototype.enabled = false
+                app.readerExperience.setPageTransition(when {
+                    curl -> com.hadithly.app.core.preferences.ReaderPageTransition.CURL
+                    fastFade -> com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE
+                    else -> com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE
+                })
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en",
                     arabicVisible = false, translationVisible = true,
                     readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR, updatedAt = original.updatedAt + 1))

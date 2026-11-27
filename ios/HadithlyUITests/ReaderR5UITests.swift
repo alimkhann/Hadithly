@@ -369,6 +369,25 @@ final class ReaderR5UITests: XCTestCase {
         }
     }
 
+    func testSelectedCurlRequestsUnpreparedPage() {
+        let app = edgeFixture(missingNativeNeighbor: true, selectedCurl: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        XCTAssertEqual(app.staticTexts["paging.nativeNext"].label, "missing")
+        edgeDrag(app, forward: true, slow: true)
+        edgeLocation(app, "3:0")
+    }
+
+    func testSelectedCurlRespectsReduceMotion() {
+        let app = edgeFixture(rtl: true, large: true, reduceMotion: true, selectedCurl: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        edgeDrag(app, forward: true, rtl: true, slow: true)
+        edgeLocation(app, "3:0")
+        edgeDrag(app, forward: false, rtl: true)
+        edgeLocation(app, "2:1")
+    }
+
     func testNativeCurlRealReaderAcrossVolumes() {
         let app = edgeFixture(nativeCurl: true)
         defer { app.terminate() }
