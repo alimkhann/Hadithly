@@ -338,3 +338,23 @@ an edge tap does not call the control toggle. Animator duration scale was
 restored to 0. These are debug-only fixture checks. The triangular Android fold,
 physical-device motion, loading interruption and accessibility gates remain
 open, and Curl is not yet selectable.
+
+## GPU surface probe, November 28
+
+A separate Android experiment used a runtime shader to sample the front and
+back of a curled page directly, avoiding the fixed mesh grid. It tested a
+cylindrical surface and a tapered, curved boundary. Held top and bottom corner
+checks, a long RTL drag, edge taps and scrolled reverse return passed on the
+Android 16 emulator. The long RTL capture still shows a stretched, leaf-shaped
+fold, so the shader was not adopted. [Android's RuntimeShader API](https://developer.android.com/reference/android/graphics/RuntimeShader)
+requires API 33; the app supports API 26, so this experiment also lacks an
+older-device rendering path. No frame-time or physical-device claim follows from
+these fixtures. Animator duration scale was restored to 0.
+
+The candidate and its fixture changes are retained on `codex/curl-shader-probe`
+at `04de0288c8738578fd26cd743268aef68cb69d80`. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-shader-20261128/`. A front-only
+lighting experiment was also discarded because its visual effect was negligible.
+The next geometry attempt should solve the full cylinder-to-cone deformation
+and its page-edge constraints before comparing rendered motion and performance
+across supported devices. Curl remains hidden.
