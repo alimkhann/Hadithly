@@ -345,6 +345,31 @@ Captures are in
 These fixture checks do not replace physical-device, spoken accessibility or
 native-language review.
 
+### Translation justification, November 27
+
+Translation Customize now offers Justify text, off by default. Its draft
+updates the preview immediately; Cancel discards the change and Reset turns it
+off without changing Arabic settings. The local preference survives reloads
+and older preference payloads. Reader and Saved translations use it, and it is
+included in the shared layout signature for semantic reanchoring. Arabic source
+text is unchanged.
+
+Android uses Compose text justification. On iOS, justified text uses a native
+label because SwiftUI Text does not expose justified alignment; its short
+new-translation reveal is a whole-text fade instead of the existing phrase
+reveal. Reduce Motion and cached text appear immediately. The isolated native
+rendering probe is on `codex/justify-text-probe` at `a5fc0fa`.
+
+The Android 16 emulator and iPhone 18 Pro simulator passed preview, cancel,
+apply, reset, local persistence and scrolled-return checks. Saved preview
+checks passed on both; Android also passed a large-text RTL editor check and
+the justified translation reveal fixture. A matching signature vector passed
+on both platforms. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/translation-justification-20261127/`.
+The new label needs localization. Arabic-source justification, physical-device
+rendering and performance, spoken accessibility and native-language review
+remain open.
+
 ### Reset follows the selected preset, November 27
 
 Reset in each type editor now restores that layer's font from the selected

@@ -13,6 +13,7 @@ final class PreferencesStore {
     static let localTypographyKey = "reader.typography.local.v1"
     static let arabicMarginKey = "reader.arabicMargin.local.v1"
     static let translationWordSpacingKey = "reader.translationWordSpacing.local.v1"
+    static let translationJustifiedKey = "reader.translationJustified.local.v1"
     static let translationTrackingKey = "reader.translationTracking.local.v1"
     static let translationMarginKey = "reader.translationMargin.local.v1"
     static let localAppearanceKey = "reader.appearance.local.v1"
@@ -48,6 +49,7 @@ final class PreferencesStore {
         }
         self.preferences.localTypography.arabicMargin = ReaderLocalTypography.normalizedMargin(userDefaults.integer(forKey: Self.arabicMarginKey))
         self.preferences.localTypography.translationWordSpacing = min(40, max(0, userDefaults.integer(forKey: Self.translationWordSpacingKey)))
+        self.preferences.localTypography.translationJustified = userDefaults.bool(forKey: Self.translationJustifiedKey)
         self.preferences.localTypography.translationTracking = min(10, max(0, userDefaults.integer(forKey: Self.translationTrackingKey)))
         self.preferences.localTypography.translationMargin = ReaderLocalTypography.normalizedMargin(userDefaults.integer(forKey: Self.translationMarginKey))
         if let data = userDefaults.data(forKey: Self.localAppearanceKey),
@@ -180,7 +182,7 @@ final class PreferencesStore {
         }
     }
 
-    func setTranslationType(font: TranslationFont, size: Double, bold: Bool? = nil, spacing: Int? = nil, margin: Int? = nil, tracking: Int? = nil, wordSpacing: Int? = nil) {
+    func setTranslationType(font: TranslationFont, size: Double, bold: Bool? = nil, spacing: Int? = nil, margin: Int? = nil, tracking: Int? = nil, wordSpacing: Int? = nil, justified: Bool? = nil) {
         updateType {
             $0.translationFont = font
             $0.translationFontSize = min(22, max(14, size))
@@ -189,6 +191,7 @@ final class PreferencesStore {
             if let margin { $0.localTypography.translationMargin = ReaderLocalTypography.normalizedMargin(margin) }
             if let tracking { $0.localTypography.translationTracking = min(10, max(0, tracking)) }
             if let wordSpacing { $0.localTypography.translationWordSpacing = min(40, max(0, wordSpacing)) }
+            if let justified { $0.localTypography.translationJustified = justified }
         }
     }
 
@@ -281,6 +284,7 @@ final class PreferencesStore {
             userDefaults.set(typography, forKey: Self.localTypographyKey)
         }
         userDefaults.set(preferences.localTypography.translationWordSpacing, forKey: Self.translationWordSpacingKey)
+        userDefaults.set(preferences.localTypography.translationJustified, forKey: Self.translationJustifiedKey)
         userDefaults.set(preferences.localTypography.translationTracking, forKey: Self.translationTrackingKey)
         userDefaults.set(preferences.localTypography.translationMargin, forKey: Self.translationMarginKey)
         userDefaults.set(preferences.localTypography.arabicMargin, forKey: Self.arabicMarginKey)

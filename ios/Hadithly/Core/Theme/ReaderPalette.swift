@@ -224,6 +224,7 @@ extension ReaderPreferences {
         if typography.translationWordSpacing != 0 { parts.append("translationWordSpacing=\(typography.translationWordSpacing)") }
         if typography.translationTracking != 0 { parts.append("translationTracking=\(typography.translationTracking)") }
         if typography.translationMargin != 0 { parts.append("translationMargin=\(typography.translationMargin)") }
+        if typography.translationJustified { parts.append("translationJustified=1") }
         return parts.joined(separator: "|")
     }
 }

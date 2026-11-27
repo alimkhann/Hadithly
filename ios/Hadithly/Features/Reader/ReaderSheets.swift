@@ -1154,6 +1154,57 @@ func readerTranslationText(_ text: String, tracking: Int, wordSpacing: Int) -> T
     return Text(result)
 }
 
+struct ReaderJustifiedText: UIViewRepresentable {
+    let text: String
+    let font: TranslationFont
+    let size: CGFloat
+    let bold: Bool
+    let spacing: Int
+    let tracking: Int
+    let wordSpacing: Int
+    let color: Color
+    let rightToLeft: Bool
+    var maxLines = 0
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.numberOfLines = maxLines
+        let face: UIFont
+        switch font {
+        case .system: face = .systemFont(ofSize: size)
+        case .literata: face = UIFont(name: "Literata-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .notoSans: face = UIFont(name: "NotoSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        }
+        let selectedFont = bold ? UIFont(descriptor: face.fontDescriptor.withSymbolicTraits(.traitBold) ?? face.fontDescriptor, size: size) : face
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .justified
+        paragraph.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        paragraph.lineSpacing = 7 * (1 + CGFloat(spacing) / 100)
+        let attributed = NSMutableAttributedString(string: text, attributes: [
+            .font: selectedFont, .foregroundColor: UIColor(color), .paragraphStyle: paragraph,
+            .kern: CGFloat(tracking) / 10,
+        ])
+        if wordSpacing > 0 {
+            let source = text as NSString
+            for index in 0..<source.length where [0x20, 0xa0, 0x202f].contains(Int(source.character(at: index))) {
+                attributed.addAttribute(.kern, value: CGFloat(tracking + wordSpacing) / 10, range: NSRange(location: index, length: 1))
+            }
+        }
+        label.attributedText = attributed
+        label.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
+}
+
 struct ReaderStoredTranslationView: View {
     let text: String
     let translation: ReaderTranslation?
@@ -1165,13 +1216,28 @@ struct ReaderStoredTranslationView: View {
     var margin = 0
     var tracking = 0
     var wordSpacing = 0
+    var justified = false
     var ink: ReaderInkText.Request? = nil
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var revealed = false
 
     var body: some View {
         VStack(spacing: 10) {
             Group {
-                if let ink { ReaderInkText(text: text, request: ink, tracking: tracking, wordSpacing: wordSpacing) }
+                if justified {
+                    ReaderJustifiedText(text: text, font: font, size: fontSize * textScale, bold: bold, spacing: spacing, tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)
+                        .opacity(ink?.requested == true && ink?.active == true && !reduceMotion && scenePhase == .active && !revealed ? 0 : 1)
+                        .onAppear {
+                            guard let ink else { return }
+                            ink.consume()
+                            if ink.requested && ink.active && !reduceMotion && scenePhase == .active {
+                                withAnimation(.easeOut(duration: 0.34)) { revealed = true }
+                            } else { revealed = true }
+                        }
+                } else if let ink { ReaderInkText(text: text, request: ink, tracking: tracking, wordSpacing: wordSpacing) }
                 else { readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing) }
             }
             .font(bold ? Theme.translation(fontSize * textScale, font).bold() : Theme.translation(fontSize * textScale, font))

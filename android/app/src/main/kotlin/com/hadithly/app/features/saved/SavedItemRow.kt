@@ -152,7 +152,7 @@ fun SharedSavedItemRow(
                     if (preferences.translationVisible && translationText != null) {
                         val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
                         CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                            TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing, margin = preferences.typography.translationMargin, tracking = preferences.typography.translationTracking, wordSpacing = preferences.typography.translationWordSpacing)
+                            TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing, margin = preferences.typography.translationMargin, tracking = preferences.typography.translationTracking, wordSpacing = preferences.typography.translationWordSpacing, justified = preferences.typography.translationJustified)
                         }
                     }
                     if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {

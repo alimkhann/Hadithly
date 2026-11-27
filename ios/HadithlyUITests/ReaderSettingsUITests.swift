@@ -99,6 +99,39 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["26 pt"].exists)
     }
 
+    func testTranslationJustificationPreviewCancelApplyAndReset() {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.settings.translation"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        customize.tap()
+        let preview = app.staticTexts["reader.customize.preview"]
+        let natural = preview.screenshot().pngRepresentation
+        let justify = app.switches["reader.customize.justify"]
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(justify.value as? String, "1")
+        XCTAssertNotEqual(natural, preview.screenshot().pngRepresentation)
+        screenshot("translation-justified-preview")
+        app.buttons["reader.customize.cancel"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        XCTAssertEqual(justify.value as? String, "0")
+        justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        app.buttons["reader.customize.done"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        XCTAssertEqual(justify.value as? String, "1")
+        let reset = app.buttons["reader.customize.reset"]
+        for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertEqual(justify.value as? String, "0")
+        app.buttons["reader.customize.done"].tap()
+    }
+
     func testTypeLayoutDraftCancelApplyAndReset() {
         let app = launch(context: "reader")
         revealReaderSettings(app)

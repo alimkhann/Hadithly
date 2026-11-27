@@ -163,6 +163,10 @@ private struct FinishingSavedPreview: View {
                 preferences.selectReaderPreset(.paper)
                 preferences.setReaderAppearance(.dark)
             }
+            if let value = ProcessInfo.processInfo.environment["FINISH_JUSTIFY"] {
+                let current = preferences.preferences
+                preferences.setTranslationType(font: current.translationFont, size: current.translationFontSize, justified: value == "1")
+            }
             let mode = ProcessInfo.processInfo.environment["FINISH_SAVED_MODE"]
             _ = preferences.setVisibility(arabic: mode != "translation", translation: mode != "arabic")
             library = UserLibraryModel(guestData: GuestDataStore(storeURL: url))

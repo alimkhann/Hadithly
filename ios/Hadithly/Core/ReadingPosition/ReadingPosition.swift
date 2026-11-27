@@ -162,9 +162,10 @@ struct ReadingLayout: Equatable, Sendable {
     let translationMargin: Int
     let translationTracking: Int
     let translationWordSpacing: Int
+    let translationJustified: Bool
     let arabicMargin: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0, translationWordSpacing: Int = 0) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0, translationWordSpacing: Int = 0, translationJustified: Bool = false) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -181,6 +182,7 @@ struct ReadingLayout: Equatable, Sendable {
         self.translationMargin = translationMargin
         self.translationTracking = translationTracking
         self.translationWordSpacing = translationWordSpacing
+        self.translationJustified = translationJustified
         self.arabicMargin = arabicMargin
     }
 
@@ -207,6 +209,7 @@ struct ReadingLayout: Equatable, Sendable {
         if translationWordSpacing != 0 { parts.append("translationWordSpacing=\(translationWordSpacing)") }
         if translationTracking != 0 { parts.append("translationTracking=\(translationTracking)") }
         if translationMargin != 0 { parts.append("translationMargin=\(translationMargin)") }
+        if translationJustified { parts.append("translationJustified=1") }
         let canonical = parts.joined(separator: "|")
         let digest = SHA256.hash(data: Data(canonical.utf8))
         return "ls1:" + digest.map { String(format: "%02x", $0) }.joined()
@@ -230,7 +233,8 @@ struct ReadingLayout: Equatable, Sendable {
             translationMargin: translationMargin,
             arabicMargin: arabicMargin,
             translationTracking: translationTracking,
-            translationWordSpacing: translationWordSpacing
+            translationWordSpacing: translationWordSpacing,
+            translationJustified: translationJustified
         )
     }
 }

@@ -70,11 +70,12 @@ class ReaderInkRevealTest {
 
     @Test fun twoLongTranslationsRevealInReader() = checkReader(reducedMotion = false)
     @Test fun wordSpacedTranslationsRevealInReader() = checkReader(reducedMotion = false, wordSpacing = true)
+    @Test fun justifiedTranslationsRevealInReader() = checkReader(reducedMotion = false, justified = true)
     @Test fun reducedMotionDrawsCompleteTranslationImmediately() = checkReader(reducedMotion = true)
 
     @Test fun translationFeedbackInReader() = checkReader(reducedMotion = false, feedback = true)
 
-    private fun checkReader(reducedMotion: Boolean, feedback: Boolean = false, wordSpacing: Boolean = false) {
+    private fun checkReader(reducedMotion: Boolean, feedback: Boolean = false, wordSpacing: Boolean = false, justified: Boolean = false) {
         val activity = compose.activity
         val app = activity.application as HadithlyApplication
         assertNull(com.clerk.api.Clerk.user)
@@ -106,6 +107,7 @@ class ReaderInkRevealTest {
             shell("settings put global $scale ${if (reducedMotion) 0 else 1}")
             compose.runOnUiThread {
                 if (wordSpacing) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, wordSpacing = 24)
+                if (justified) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, justified = true)
                 preferences(arabic = !feedback)
                 model = ReaderViewModel(
                     app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
@@ -222,6 +224,7 @@ class ReaderInkRevealTest {
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(originalPreferences.copy(updatedAt = app.preferences.preferences.value.updatedAt + 1))
                 if (wordSpacing) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, wordSpacing = originalPreferences.typography.translationWordSpacing)
+                if (justified) app.preferences.setTranslationType(originalPreferences.translationFont, originalPreferences.translationFontSize, justified = originalPreferences.typography.translationJustified)
             }
             scope.cancel()
             directory.deleteRecursively()

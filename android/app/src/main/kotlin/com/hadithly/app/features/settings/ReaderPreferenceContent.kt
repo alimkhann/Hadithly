@@ -74,7 +74,7 @@ internal fun ReaderPreferenceContent(
         onArabicFont(font)
         onArabicFontSize(size)
     },
-    onTranslationType: (TranslationFont, Float, Boolean, Int, Int, Int, Int) -> Unit = { font, size, _, _, _, _, _ ->
+    onTranslationType: (TranslationFont, Float, Boolean, Int, Int, Int, Int, Boolean) -> Unit = { font, size, _, _, _, _, _, _ ->
         onTranslationFont(font)
         onTranslationFontSize(size)
     },
@@ -117,8 +117,9 @@ internal fun ReaderPreferenceContent(
                 edited.typography.translationBold != preferences.typography.translationBold || edited.typography.translationSpacing != preferences.typography.translationSpacing ||
                 edited.typography.translationMargin != preferences.typography.translationMargin ||
                 edited.typography.translationTracking != preferences.typography.translationTracking ||
-                edited.typography.translationWordSpacing != preferences.typography.translationWordSpacing) {
-                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing, edited.typography.translationMargin, edited.typography.translationTracking, edited.typography.translationWordSpacing)
+                edited.typography.translationWordSpacing != preferences.typography.translationWordSpacing ||
+                edited.typography.translationJustified != preferences.typography.translationJustified) {
+                onTranslationType(edited.translationFont, edited.translationFontSize, edited.typography.translationBold, edited.typography.translationSpacing, edited.typography.translationMargin, edited.typography.translationTracking, edited.typography.translationWordSpacing, edited.typography.translationJustified)
             }
         }
         draft = null
@@ -245,13 +246,18 @@ internal fun ReaderPreferenceContent(
                     PreferenceTextMargin(margin, "$prefix.customize.margin") { value ->
                         draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicMargin = value) else edited.typography.copy(translationMargin = value))
                     }
+                    if (!arabic) {
+                        PreferenceSwitch("Justify text", edited.typography.translationJustified, "$prefix.customize.justify") { value ->
+                            draft = edited.copy(typography = edited.typography.copy(translationJustified = value))
+                        }
+                    }
                 }
                 val defaults = ReaderPreferences()
                 val preset = preferences.readerStyle?.preset ?: ReaderPreset.ORIGINAL
                 val modified = if (panel == "Arabic type") {
                     edited.arabicFont != preset.arabic || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
                 } else {
-                    edited.translationFont != preset.translation || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0
+                    edited.translationFont != preset.translation || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0 || edited.typography.translationJustified
                 }
                 TextButton(
                     onClick = {
@@ -260,7 +266,7 @@ internal fun ReaderPreferenceContent(
                                 typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0))
                         } else {
                             edited.copy(translationFont = preset.translation, translationFontSize = defaults.translationFontSize,
-                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0, translationWordSpacing = 0))
+                                typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0, translationWordSpacing = 0, translationJustified = false))
                         }
                     },
                     enabled = modified,
@@ -498,7 +504,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             lineHeight = (preferences.translationFontSize + 7f * (1f + preferences.typography.translationSpacing / 100f)).sp,
             letterSpacing = com.hadithly.app.core.theme.translationLetterSpacing(LocalTextStyle.current.letterSpacing, preferences.translationFontSize, preferences.typography.translationTracking),
             color = colors.textPrimary,
-            textAlign = if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
+            textAlign = if (preferences.typography.translationJustified) TextAlign.Justify else if (LocaleFallback.isRTL(preferences.translationLocale)) TextAlign.Right else TextAlign.Left,
             style = LocalTextStyle.current.copy(textDirection = if (LocaleFallback.isRTL(preferences.translationLocale)) TextDirection.Rtl else TextDirection.Ltr),
             maxLines = if (pinned) 3 else Int.MAX_VALUE,
             modifier = Modifier.fillMaxWidth().padding(horizontal = padding + preferences.typography.translationMargin.dp, vertical = padding).testTag("$prefix.translationPreview"),

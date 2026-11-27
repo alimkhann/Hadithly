@@ -2951,7 +2951,7 @@ private struct HadithBlock: View {
                             font: preferences.translationFont,
                             bold: preferences.localTypography.translationBold,
                             spacing: preferences.localTypography.translationSpacing,
-                            margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing,
+                            margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified,
                             ink: .init(
                                 requested: pendingInk && !translation.cached && isActivePage,
                                 active: isActivePage,
@@ -3122,7 +3122,7 @@ private struct HadithBlock: View {
     }
 
     private func translationText(_ text: String, storedTranslation: ReaderTranslation? = nil) -> some View {
-        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
+        ReaderStoredTranslationView(text: text, translation: storedTranslation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {
@@ -4745,6 +4745,16 @@ struct ContentsNavigationFixture: View {
                         Button("Recreate reader") { readerRevision += 1 }.accessibilityIdentifier("paging.recreate")
                         Button("Larger text") { environment.preferences.setArabicFontSize(40); environment.preferences.setTranslationFontSize(22) }
                             .accessibilityIdentifier("paging.grow")
+                        if ProcessInfo.processInfo.environment["PAGING_JUSTIFY_TEST"] == "1" {
+                            Button("Justify") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: true)
+                            }.accessibilityIdentifier("paging.justify")
+                            Button("No justification") {
+                                let preferences = environment.preferences.preferences
+                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: false)
+                            }.accessibilityIdentifier("paging.resetJustify")
+                        }
                         if ProcessInfo.processInfo.environment["PAGING_FONT_TEST"] == "1" {
                             Button("Literata") { environment.preferences.setTranslationFont(.literata) }
                                 .accessibilityIdentifier("paging.translationFont")

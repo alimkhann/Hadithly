@@ -100,6 +100,7 @@ data class ReadingLayout(
     val arabicMargin: Int = 0,
     val translationTracking: Int = 0,
     val translationWordSpacing: Int = 0,
+    val translationJustified: Boolean = false,
 ) {
     val signature: String
         get() {
@@ -123,6 +124,7 @@ data class ReadingLayout(
                 if (translationWordSpacing != 0) add("translationWordSpacing=$translationWordSpacing")
                 if (translationTracking != 0) add("translationTracking=$translationTracking")
                 if (translationMargin != 0) add("translationMargin=$translationMargin")
+                if (translationJustified) add("translationJustified=1")
             }
             val canonical = parts.joinToString("|")
             val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))

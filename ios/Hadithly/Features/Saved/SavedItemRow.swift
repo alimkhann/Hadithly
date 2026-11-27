@@ -218,7 +218,7 @@ private struct SavedHadithPreview: View {
                 ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
-                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
+                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
             if (needsSource && sourceResult == nil) || (request != nil && translationResult == nil && text == nil) {
@@ -266,7 +266,7 @@ private struct SavedHadithPreview: View {
             return ReaderHadith(
                 _id: "fixture-7", provider: "sunnah_now", canonicalId: ref.hadithId,
                 providerHadithId: "7", collectionSlug: "bukhari", volumeId: "1", chapterId: nil,
-                arabicText: "نص الحديث التجريبي", englishText: "A sample reading.", narrator: nil,
+                arabicText: "نص الحديث التجريبي", englishText: ProcessInfo.processInfo.environment["FINISH_JUSTIFY"] == nil ? "A sample reading." : "A person who follows a path seeking knowledge will find the way easier. This longer sample has enough words to show several lines in the saved preview.", narrator: nil,
                 referenceDisplay: "Bukhari 7", collectionName: "Sahih al-Bukhari", chapterName: nil,
                 authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Fixture", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture")
             )
