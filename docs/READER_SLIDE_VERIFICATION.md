@@ -73,3 +73,12 @@ Android held-drag capture. Both show the lifted dark sheet, rounded corners,
 edge outline and dimmer adjacent page. The moving page's text stays bright;
 the lighter appearance comes mainly from its background. This is a visual
 comparison of still frames, not proof of matching easing or light-theme color.
+
+The Android 16 emulator also held a reverse drag on a prepared previous page.
+The captured incoming sheet has the rounded, outlined, lighter surface over
+the darker current page. Forward and reverse cancel fixtures both returned to
+their original page and checked that the lifted surface no longer remained
+after settling. The reverse capture is at
+`/Users/alim/Developer/Artifacts/Hadithly/slide-dark-reverse-20261127/android-held.png`.
+Animator scale was restored to 0. This does not establish reverse-turn motion
+on a physical device or measure animation smoothness.

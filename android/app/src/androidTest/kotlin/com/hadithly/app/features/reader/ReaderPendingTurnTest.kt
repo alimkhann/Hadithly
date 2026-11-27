@@ -793,11 +793,12 @@ class ReaderPendingTurnTest {
     @Test fun curlPrototypeRtlAccessibility() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true)
     @Test fun curlPrototypeReducedMotion() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, curl = true)
     @Test fun slideDarkSurfaceCapture() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, slideCapture = true)
+    @Test fun slideDarkReverseSurfaceCapture() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, slideCapture = true, slideReverse = true)
     @Test fun curlMeshFollowsRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
     @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -894,7 +895,9 @@ class ReaderPendingTurnTest {
             }
             waitPosition("1", 0)
             if (slideCapture) {
-                compose.waitUntil(10_000) { model.preparedNeighbor(com.hadithly.app.core.preferences.ReaderPageTurn.NEXT) != null }
+                if (slideReverse) accessibilityTurn(next = true, volume = "1", index = 1)
+                val neighbor = if (slideReverse) com.hadithly.app.core.preferences.ReaderPageTurn.PREVIOUS else com.hadithly.app.core.preferences.ReaderPageTurn.NEXT
+                compose.waitUntil(10_000) { model.preparedNeighbor(neighbor) != null }
                 compose.mainClock.autoAdvance = false
                 val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                 val automation = instrumentation.uiAutomation
@@ -908,10 +911,12 @@ class ReaderPendingTurnTest {
                         event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
                         try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
                     }
-                    send(android.view.MotionEvent.ACTION_DOWN, metrics.widthPixels * .9f)
+                    val start = if (slideReverse) .1f else .9f
+                    val direction = if (slideReverse) 1f else -1f
+                    send(android.view.MotionEvent.ACTION_DOWN, metrics.widthPixels * start)
                     for (step in 1..10) {
                         Thread.sleep(40)
-                        send(android.view.MotionEvent.ACTION_MOVE, metrics.widthPixels * (.9f - .4f * step / 10f))
+                        send(android.view.MotionEvent.ACTION_MOVE, metrics.widthPixels * (start + direction * .4f * step / 10f))
                     }
                     reached.countDown()
                     check(release.await(30, java.util.concurrent.TimeUnit.SECONDS))
@@ -925,7 +930,7 @@ class ReaderPendingTurnTest {
                     val movingSurface = android.graphics.Color.red(bitmap.getPixel(bitmap.width / 5, bitmap.height / 10))
                     val underlyingSurface = android.graphics.Color.red(bitmap.getPixel(bitmap.width * 4 / 5, bitmap.height / 10))
                     assertTrue("Held Slide must show the lifted sheet over the darker adjacent page", movingSurface > underlyingSurface + 5)
-                    val file = File(instrumentation.targetContext.getExternalFilesDir(null), "slide-dark-held.png")
+                    val file = File(instrumentation.targetContext.getExternalFilesDir(null), if (slideReverse) "slide-dark-reverse-held.png" else "slide-dark-held.png")
                     file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                     android.os.ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/${file.name}")).use { it.readBytes() }
                 } finally {
@@ -933,7 +938,12 @@ class ReaderPendingTurnTest {
                     swipe.join(5_000)
                     compose.mainClock.autoAdvance = true
                 }
-                waitPosition("1", 0)
+                waitPosition("1", if (slideReverse) 1 else 0)
+                compose.waitForIdle()
+                val settled = automation.takeScreenshot()
+                val left = android.graphics.Color.red(settled.getPixel(settled.width / 5, settled.height / 10))
+                val right = android.graphics.Color.red(settled.getPixel(settled.width * 4 / 5, settled.height / 10))
+                assertTrue("Settled page must not retain the lifted sheet surface", kotlin.math.abs(left - right) <= 2)
                 return
             }
             if (meshCheck) {
