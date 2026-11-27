@@ -277,12 +277,16 @@ internal fun ReaderPreferenceContent(
                                         val canChange = (preferences.arabicVisible && if (larger) preferences.arabicFontSize < ReaderPreferences.MAX_ARABIC_FONT_SIZE else preferences.arabicFontSize > ReaderPreferences.MIN_ARABIC_FONT_SIZE) ||
                                             (preferences.translationVisible && if (larger) preferences.translationFontSize < 22f else preferences.translationFontSize > 14f)
                                         val label = nativeText(if (larger) "Larger type" else "Smaller type")
-                                        val currentSize = if (preferences.arabicVisible) preferences.arabicFontSize else preferences.translationFontSize
+                                        val arabicSize = readerTypeSizeLabel(preferences.arabicFontSize)
+                                        val translationSize = readerTypeSizeLabel(preferences.translationFontSize)
+                                        val sizeValue = if (preferences.arabicVisible && preferences.translationVisible) {
+                                            "${nativeText("Arabic type")}: $arabicSize, ${nativeText("Translation")}: $translationSize"
+                                        } else if (preferences.arabicVisible) arabicSize else translationSize
                                         TextButton(onClick = {
                                             onStepVisibleTextSize(larger)
                                             sizeFeedback = larger
                                             sizeFeedbackRevision++
-                                        }, enabled = canChange, modifier = Modifier.weight(1f).testTag("reader.quickSize.${if (larger) "larger" else "smaller"}").semantics { stateDescription = "${currentSize.toInt()} pt" }) {
+                                        }, enabled = canChange, modifier = Modifier.weight(1f).testTag("reader.quickSize.${if (larger) "larger" else "smaller"}").semantics { stateDescription = sizeValue }) {
                                             Text("A", fontSize = if (larger) 24.sp else 18.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
                                         }
                                     }

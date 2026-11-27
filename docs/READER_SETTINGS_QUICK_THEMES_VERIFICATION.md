@@ -196,6 +196,19 @@ expiry and both size updates. Spoken accessibility and physical-device timing
 remain unverified. The iOS capture is at
 `/Users/alim/Developer/Artifacts/Hadithly/reader-followup-20261121/ios-size-dots.png`.
 
+### Quick size accessibility value, November 27
+
+When both text layers are visible, the quick size buttons now expose both
+localized layer names and sizes. With one layer visible, the value contains
+only that size. This matches the existing action, which changes every visible
+layer in one update; the dots continue to show the Arabic ladder when both
+layers are visible.
+
+The Android 16 emulator and iPhone 18 Pro simulator passed the two-layer,
+translation-only and Arabic-label semantic checks. The pre-change fixtures
+reported only the Arabic size. Spoken VoiceOver and TalkBack, other languages
+and physical-device checks remain open.
+
 ## Reader brightness, November 26
 
 A brightness slider now follows the quick controls on both apps. Android uses a

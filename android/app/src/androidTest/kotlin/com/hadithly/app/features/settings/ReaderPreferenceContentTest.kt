@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -84,6 +85,22 @@ class ReaderPreferenceContentTest {
         compose.mainClock.advanceTimeBy(2_100)
         compose.onNodeWithTag("reader.quickSize.feedback").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
+    }
+
+    @Test fun quickSizeValueUsesArabicLabels() {
+        compose.setContent {
+            com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "ar") {
+                ReaderPreferenceContent(
+                    preferences = ReaderPreferences(uiLocale = "ar"), prefix = "reader", onLanguage = {},
+                    onArabicFontSize = {}, onTranslationFontSize = {}, onTheme = {}, onArabicFont = {},
+                    onVisibility = { _, _ -> },
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.quickSize.larger").assert(SemanticsMatcher("Arabic size labels") { node ->
+            val value = node.config.getOrNull(SemanticsProperties.StateDescription).orEmpty()
+            value.contains("الخط العربي") && value.contains("الترجمة")
+        })
     }
 
     @Test fun readerStyleSelectionPreservesLegacyAndFollowsServerChanges() {
@@ -411,6 +428,7 @@ class ReaderPreferenceContentTest {
                 }
             }
             compose.onNodeWithTag("reader.quickSize.larger").performClick()
+            compose.onNodeWithTag("reader.quickSize.larger").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Arabic type: 30 pt, Translation: 18 pt"))
             compose.runOnIdle {
                 org.junit.Assert.assertEquals(30f, store.preferences.value.arabicFontSize)
                 org.junit.Assert.assertEquals(18f, store.preferences.value.translationFontSize)
@@ -418,6 +436,7 @@ class ReaderPreferenceContentTest {
                 store.setVisibility(arabic = false)
             }
             compose.onNodeWithTag("reader.quickSize.smaller").performClick()
+            compose.onNodeWithTag("reader.quickSize.smaller").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "16 pt"))
             compose.runOnIdle {
                 org.junit.Assert.assertEquals(30f, store.preferences.value.arabicFontSize)
                 org.junit.Assert.assertEquals(16f, store.preferences.value.translationFontSize)

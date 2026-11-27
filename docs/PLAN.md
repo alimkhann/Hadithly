@@ -21,6 +21,7 @@ are implemented locally, with a reader-scoped brightness slider; further type
 controls, localization and selectable Curl remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md) and [margin verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#arabic-margins-november-26).
 Arabic type previews now align to the same right-to-left edge as the reader.
 Type-editor Reset restores the selected preset's font for that layer.
+Quick-size accessibility values report both sizes when both layers are visible.
 Physical-device and native-language verification remain open.
 
 The owner prioritized Apple Books-inspired UI work ahead of the remaining

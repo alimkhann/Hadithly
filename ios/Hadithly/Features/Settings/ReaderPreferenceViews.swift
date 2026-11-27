@@ -15,6 +15,7 @@ struct ReaderQuickSettings: View {
     @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.readerBrightnessSession) private var brightness
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.locale) private var locale
     @State private var sizeFeedback: Bool?
     @State private var sizeFeedbackRevision = 0
 
@@ -137,6 +138,11 @@ struct ReaderQuickSettings: View {
         let preferences = store.preferences
         let canChangeArabic = preferences.arabicVisible && (larger ? preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize : preferences.arabicFontSize > ReaderPreferences.minArabicFontSize)
         let canChangeTranslation = preferences.translationVisible && (larger ? preferences.translationFontSize < 22 : preferences.translationFontSize > 14)
+        let arabicSize = localizedReaderTypeSize(preferences.arabicFontSize, locale: locale)
+        let translationSize = localizedReaderTypeSize(preferences.translationFontSize, locale: locale)
+        let sizeValue = preferences.arabicVisible && preferences.translationVisible
+            ? "\(AppLocalization.string("Arabic type", locale: locale)): \(arabicSize), \(AppLocalization.string("Translation", locale: locale)): \(translationSize)"
+            : preferences.arabicVisible ? arabicSize : translationSize
         return Button {
             store.stepVisibleTextSize(larger: larger)
             sizeFeedback = larger
@@ -164,7 +170,7 @@ struct ReaderQuickSettings: View {
             }
         }
         .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
-        .accessibilityValue(Text("\(Int(preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize)) pt"))
+        .accessibilityValue(Text(verbatim: sizeValue))
         .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
     }
 }
@@ -770,7 +776,7 @@ struct ReaderSettingsFixtureView: View {
             environment.preferences.setTranslationLocale("en")
             environment.preferences.setArabicType(font: .system, size: 26, bold: false, spacing: 0, margin: 0)
             environment.preferences.setTranslationType(font: .system, size: 16, bold: false, spacing: 0, margin: 0)
-            _ = environment.preferences.setVisibility(arabic: true, translation: true)
+            _ = environment.preferences.setVisibility(arabic: context != "translationOnly", translation: true)
             showingSettings = context != "global" && context != "disabled"
         }
         .readerBrightnessScope()

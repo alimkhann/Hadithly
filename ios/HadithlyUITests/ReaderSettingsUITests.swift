@@ -220,23 +220,27 @@ final class ReaderSettingsUITests: XCTestCase {
         let larger = app.buttons["reader.quickSize.larger"]
         XCTAssertTrue(larger.waitForExistence(timeout: 5))
         larger.tap()
-        XCTAssertEqual(larger.value as? String, "30 pt")
+        XCTAssertEqual(larger.value as? String, "Arabic type: 30 pt, Translation: 18 pt")
         screenshot("quick-size-feedback")
         revealReaderSettings(app)
         XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
         let translationRow = app.buttons["reader.settings.translation"]
         for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
         XCTAssertTrue(app.staticTexts["EN · 18 pt"].exists)
-        let arabic = app.switches["reader.visibility.arabic"]
-        for _ in 0..<5 where !arabic.isHittable { app.swipeUp() }
-        arabic.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
+
+    func testQuickSizeValueWithTranslationOnly() {
+        let app = launch(context: "translationOnly")
         let smaller = app.buttons["reader.quickSize.smaller"]
-        for _ in 0..<5 where !smaller.isHittable { app.swipeDown() }
         smaller.tap()
-        revealReaderSettings(app)
-        XCTAssertTrue(app.staticTexts["System · 30 pt"].exists)
-        for _ in 0..<5 where !translationRow.isHittable { app.swipeUp() }
-        XCTAssertTrue(app.staticTexts["EN · 16 pt"].exists)
+        XCTAssertEqual(smaller.value as? String, "14 pt")
+    }
+
+    func testQuickSizeValueUsesArabicLabels() {
+        let app = launch(context: "reader", locale: "ar")
+        let value = app.buttons["reader.quickSize.larger"].value as? String ?? ""
+        XCTAssertTrue(value.contains("الخط العربي"))
+        XCTAssertTrue(value.contains("الترجمة"))
     }
 
     func testBothEntryPointsKeepSettingsAndNativeNavigation() {
