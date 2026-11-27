@@ -797,9 +797,11 @@ class ReaderPendingTurnTest {
     @Test fun curlMeshFollowsRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
     @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
     @Test fun curlMeshDarkCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true, darkCurl = true)
+    @Test fun curlMeshDarkLongCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true, darkCurl = true, longCorner = true)
+    @Test fun curlMeshDarkLongRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true, darkCurl = true, longCorner = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false, darkCurl: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false, darkCurl: Boolean = false, longCorner: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -956,7 +958,7 @@ class ReaderPendingTurnTest {
                     val metrics = instrumentation.targetContext.resources.displayMetrics
                     val y = (metrics.heightPixels * if (top) .2f else .8f).toInt()
                     val startX = metrics.widthPixels * if (rtl) .1f else .9f
-                    val endX = metrics.widthPixels * if (rtl) .45f else .55f
+                    val endX = metrics.widthPixels * if (longCorner) { if (rtl) .8f else .2f } else { if (rtl) .45f else .55f }
                     val targetY = y + metrics.heightPixels * if (top) .08f else -.08f
                     ReaderCurlPrototype.observedTouch = false
                     ReaderCurlPrototype.observedProgress = 0f
@@ -1002,7 +1004,7 @@ class ReaderPendingTurnTest {
                     val bitmap = try { automation.takeScreenshot() } finally { release.countDown() }
                     swipe.join(5_000)
                     println("CURL_CAPTURE top=$top progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX} active=${ReaderCurlPrototype.observedMeshActive} recorded=${ReaderCurlPrototype.observedMeshRecorded} ready=${ReaderCurlPrototype.observedMeshReady} threadAlive=${swipe.isAlive}")
-                    val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "curl-mesh-${if (top) "top" else "bottom"}.png")
+                    val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "curl-mesh-${if (top) "top" else "bottom"}${if (longCorner) "-long" else ""}${if (rtl) "-rtl" else ""}.png")
                     file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                     android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/${file.name}")).use { it.readBytes() }
                     assertTrue("The reader must receive the swipe", touchDuringSwipe)

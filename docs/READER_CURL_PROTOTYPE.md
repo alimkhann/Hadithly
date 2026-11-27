@@ -298,3 +298,20 @@ OpenGL renderer is a useful reference for a continuous surface, but is not a
 reader integration and has not been adopted. The next geometry candidate must
 still preserve finger tracking, text continuity and the reader's existing page
 ownership across supported Android versions.
+
+## Gentle curved boundary probe, November 27
+
+A new candidate used a smaller curved boundary than the earlier detached-flap
+experiment. Its front mesh passed the existing geometry sweep and its held dark
+corners and scrolled reverse fixture passed on the Android 16 emulator. A longer
+corner drag stayed attached, but the moving text distorted more while the fold
+still looked triangular. The extra per-frame path clipping also has no measured
+performance benefit. The candidate was discarded; the patch and comparisons are
+in `/Users/alim/Developer/Artifacts/Hadithly/curl-gentle-curve-20261127/`.
+
+The retained reader fixture now captures long top and bottom corner drags in
+LTR and RTL and checks held finger tracking. Both cases passed against the
+existing prototype; these checks do not automatically judge fold realism. The
+emulator animator duration scale was restored to 0. The next renderer needs a
+continuous curved surface that preserves text and is measured under motion;
+Curl remains hidden.
