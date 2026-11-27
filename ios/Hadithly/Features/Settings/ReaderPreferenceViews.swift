@@ -474,6 +474,7 @@ struct ReaderPreferenceDetail: View {
 private struct ReaderTypeCustomizationSheet: View {
     let panel: ReaderPreferencePanel
     let translationLocale: String
+    let preset: ReaderPreset
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
@@ -493,6 +494,7 @@ private struct ReaderTypeCustomizationSheet: View {
     init(panel: ReaderPreferencePanel, preferences: ReaderPreferences) {
         self.panel = panel
         self.translationLocale = preferences.translationLocale
+        self.preset = preferences.localAppearance?.preset ?? .original
         _size = State(initialValue: panel == .arabic ? preferences.arabicFontSize : preferences.translationFontSize)
         _arabicFont = State(initialValue: preferences.arabicFont)
         _translationFont = State(initialValue: preferences.translationFont)
@@ -507,8 +509,8 @@ private struct ReaderTypeCustomizationSheet: View {
     private var defaults: ReaderPreferences { ReaderPreferences() }
     private var isDefault: Bool {
         isArabic
-            ? size == defaults.arabicFontSize && arabicFont == defaults.arabicFont && !bold && spacing == 0 && margin == 0
-            : size == defaults.translationFontSize && translationFont == defaults.translationFont && !bold && spacing == 0 && margin == 0 && tracking == 0 && wordSpacing == 0
+            ? size == defaults.arabicFontSize && arabicFont == preset.fonts.arabic && !bold && spacing == 0 && margin == 0
+            : size == defaults.translationFontSize && translationFont == preset.fonts.translation && !bold && spacing == 0 && margin == 0 && tracking == 0 && wordSpacing == 0
     }
 
     var body: some View {
@@ -708,7 +710,7 @@ private struct ReaderTypeCustomizationSheet: View {
         tracking = 0
         wordSpacing = 0
         margin = 0
-        if isArabic { arabicFont = defaults.arabicFont } else { translationFont = defaults.translationFont }
+        if isArabic { arabicFont = preset.fonts.arabic } else { translationFont = preset.fonts.translation }
     }
 
     private func apply() {

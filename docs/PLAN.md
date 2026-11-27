@@ -20,6 +20,7 @@ Slide surface treatment are implemented. Adaptive reader presets and appearance
 are implemented locally, with a reader-scoped brightness slider; further type
 controls, localization and selectable Curl remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md) and [margin verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#arabic-margins-november-26).
 Arabic type previews now align to the same right-to-left edge as the reader.
+Type-editor Reset restores the selected preset's font for that layer.
 Physical-device and native-language verification remain open.
 
 The owner prioritized Apple Books-inspired UI work ahead of the remaining

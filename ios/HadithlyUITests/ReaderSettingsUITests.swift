@@ -15,6 +15,34 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertFalse(slider.exists)
     }
 
+    func testResetRestoresPresetFonts() {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.quickTheme.paper"].tap()
+        app.buttons["reader.settings.arabic"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        customize.tap()
+        app.buttons["reader.customize.fonts"].tap()
+        app.buttons["reader.customize.font.system"].tap()
+        for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["reader.customize.reset"].isEnabled)
+        app.buttons["reader.customize.reset"].tap()
+        app.buttons["reader.customize.done"].tap()
+        for _ in 0..<4 where !app.buttons["reader.font.amiri"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["reader.font.amiri"].isSelected)
+        app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+        app.buttons["reader.settings.translation"].tap()
+        customize.tap()
+        app.buttons["reader.customize.fonts"].tap()
+        app.buttons["reader.customize.font.system"].tap()
+        for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["reader.customize.reset"].isEnabled)
+        app.buttons["reader.customize.reset"].tap()
+        app.buttons["reader.customize.done"].tap()
+        for _ in 0..<4 where !app.buttons["reader.translationFont.literata"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
+    }
+
     func testTypeCustomizationCanCancelApplyAndResetEachLayer() {
         let app = launch(context: "reader")
         revealReaderSettings(app)

@@ -247,18 +247,19 @@ internal fun ReaderPreferenceContent(
                     }
                 }
                 val defaults = ReaderPreferences()
+                val preset = preferences.readerStyle?.preset ?: ReaderPreset.ORIGINAL
                 val modified = if (panel == "Arabic type") {
-                    edited.arabicFont != defaults.arabicFont || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
+                    edited.arabicFont != preset.arabic || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
                 } else {
-                    edited.translationFont != defaults.translationFont || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0
+                    edited.translationFont != preset.translation || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0
                 }
                 TextButton(
                     onClick = {
                         draft = if (panel == "Arabic type") {
-                            edited.copy(arabicFont = defaults.arabicFont, arabicFontSize = defaults.arabicFontSize,
+                            edited.copy(arabicFont = preset.arabic, arabicFontSize = defaults.arabicFontSize,
                                 typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0))
                         } else {
-                            edited.copy(translationFont = defaults.translationFont, translationFontSize = defaults.translationFontSize,
+                            edited.copy(translationFont = preset.translation, translationFontSize = defaults.translationFontSize,
                                 typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0, translationWordSpacing = 0))
                         }
                     },

@@ -139,6 +139,44 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.quickTheme.serene").performScrollTo().performClick().assertIsSelected()
     }
 
+    @Test fun resetRestoresPresetFontForEachTextLayer() {
+        val preset = com.hadithly.app.core.preferences.ReaderPreset.PAPER
+        var preferences by mutableStateOf(ReaderPreferences(
+            readerStyle = com.hadithly.app.core.preferences.ReaderStyle(preset, com.hadithly.app.core.preferences.ReaderAppearance.LIGHT, ReaderTheme.PAPER),
+            translationFont = com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS,
+        ))
+        compose.setContent {
+            HadithlyTheme {
+                ReaderPreferenceContent(
+                    preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                    onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                    onArabicType = { font, _, _, _, _ -> preferences = preferences.copy(arabicFont = font) },
+                    onTranslationType = { font, _, _, _, _, _, _ -> preferences = preferences.copy(translationFont = font) },
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(preset.arabic, preferences.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, preferences.translationFont)
+        }
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.reset").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("reader.customize.cancel").performClick()
+        compose.onNodeWithTag("reader.settings.back").performClick()
+        compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.reset").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.done").performClick()
+        compose.runOnIdle {
+            org.junit.Assert.assertEquals(preset.arabic, preferences.arabicFont)
+            org.junit.Assert.assertEquals(preset.translation, preferences.translationFont)
+        }
+    }
+
     @Test fun customizeDraftCancelsAndResetsOnlyItsTextLayer() {
         var preferences by mutableStateOf(ReaderPreferences(
             arabicFont = com.hadithly.app.core.preferences.ArabicFont.AMIRI,

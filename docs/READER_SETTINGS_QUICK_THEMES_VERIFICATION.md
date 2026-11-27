@@ -331,3 +331,17 @@ Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/arabic-preview-alignment-20261127/`.
 These fixture checks do not replace physical-device, spoken accessibility or
 native-language review.
+
+### Reset follows the selected preset, November 27
+
+Reset in each type editor now restores that layer's font from the selected
+reader preset. Size and layout controls return to their existing defaults, and
+the other text layer is preserved. With no stored preset, reset retains the
+original System-font default. The reset control is disabled when the edited
+layer already matches those defaults.
+
+Both native fixtures reproduced the previous Paper-theme mismatch before the
+change. On the Android 16 emulator and iPhone 18 Pro simulator, the new checks
+restored Amiri for Arabic and Literata for translation. The existing draft,
+cancel and reset journey also passed on both, along with Android's large-text
+RTL case. Physical-device and spoken accessibility checks remain open.
