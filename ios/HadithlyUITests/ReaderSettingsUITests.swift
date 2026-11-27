@@ -15,6 +15,27 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertFalse(slider.exists)
     }
 
+    func testReselectingThemePreservesCustomizedFont() {
+        let app = launch(context: "reader")
+        app.buttons["reader.quickTheme.paper"].tap()
+        revealReaderSettings(app)
+        app.buttons["reader.settings.arabic"].tap()
+        let system = app.buttons["reader.font.system"]
+        for _ in 0..<4 where !system.isHittable { app.swipeUp() }
+        system.tap()
+        app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
+        let paper = app.buttons["reader.quickTheme.paper"]
+        for _ in 0..<4 where !paper.isHittable { app.swipeDown() }
+        paper.tap()
+        revealReaderSettings(app)
+        XCTAssertTrue(app.staticTexts["System · 26 pt"].exists)
+        let classic = app.buttons["reader.quickTheme.classic"]
+        for _ in 0..<4 where !classic.isHittable { app.swipeDown() }
+        classic.tap()
+        revealReaderSettings(app)
+        XCTAssertTrue(app.staticTexts["Scheherazade New · 26 pt"].exists)
+    }
+
     func testResetRestoresPresetFonts() {
         let app = launch(context: "reader")
         revealReaderSettings(app)

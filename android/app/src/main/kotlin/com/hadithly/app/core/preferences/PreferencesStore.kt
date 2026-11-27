@@ -142,6 +142,10 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     fun setReaderTheme(theme: ReaderTheme) = update { it.copy(readerTheme = theme) }
     fun setReaderPreset(preset: ReaderPreset) {
         val current = _preferences.value
+        if (current.readerStyle?.preset == preset && current.readerStyle.presetSelected) {
+            if (!current.usesSeparateReaderTheme) update { it.copy(readerTheme = it.appTheme, usesSeparateReaderTheme = true) }
+            return
+        }
         val effectiveTheme = if (current.usesSeparateReaderTheme) current.readerTheme else current.appTheme
         val appearance = current.readerStyle?.appearance ?: when (effectiveTheme) {
             ReaderTheme.DARK -> ReaderAppearance.DARK
@@ -166,6 +170,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             if (effectiveTheme == ReaderTheme.PAPER) ReaderPreset.PAPER else ReaderPreset.ORIGINAL,
             appearance,
             effectiveTheme,
+            presetSelected = false,
         )
         val next = current.copy(readerStyle = style.copy(appearance = appearance))
         if (next == current) return

@@ -122,16 +122,65 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, false, com.hadithly.app.core.theme.ReaderSurroundings()), ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, true, com.hadithly.app.core.theme.ReaderSurroundings()))
             org.junit.Assert.assertNotEquals(ReaderPalettes.paper.background, ReaderPalettes.resolved(styled.readerStyle, ReaderTheme.PAPER, false, com.hadithly.app.core.theme.ReaderSurroundings()).background)
             org.junit.Assert.assertEquals(styled.readerStyle, com.hadithly.app.core.preferences.PreferencesStore(shared, listOf("en")).preferences.value.readerStyle)
+            store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.PAPER)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, store.preferences.value.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, store.preferences.value.translationFont)
             store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.QUIET)
             val selected = store.preferences.value
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.NOTO_NASKH_ARABIC, selected.arabicFont)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, selected.translationFont)
+            store.setArabicFont(com.hadithly.app.core.preferences.ArabicFont.AMIRI)
+            store.setTranslationFont(com.hadithly.app.core.preferences.TranslationFont.LITERATA)
+            val customized = store.preferences.value
+            store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.QUIET)
+            org.junit.Assert.assertEquals(customized, store.preferences.value)
+            shared.edit().putString(com.hadithly.app.core.preferences.PreferencesStore.READER_STYLE_KEY,
+                """{"preset":"QUIET","appearance":"DARK","projectedTheme":"system"}""").commit()
+            val olderStyle = com.hadithly.app.core.preferences.PreferencesStore(shared, listOf("en"))
+            val beforeOldReselection = olderStyle.preferences.value
+            olderStyle.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.QUIET)
+            org.junit.Assert.assertEquals(beforeOldReselection, olderStyle.preferences.value)
+            store.setSeparateReaderTheme(false)
+            store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.QUIET)
+            org.junit.Assert.assertTrue(store.preferences.value.usesSeparateReaderTheme)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, store.preferences.value.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, store.preferences.value.translationFont)
+            store.setReaderPreset(com.hadithly.app.core.preferences.ReaderPreset.CLASSIC)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.SCHEHERAZADE_NEW, store.preferences.value.arabicFont)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, store.preferences.value.translationFont)
             store.setArabicFont(com.hadithly.app.core.preferences.ArabicFont.AMIRI)
             store.setReaderAppearance(com.hadithly.app.core.preferences.ReaderAppearance.LIGHT)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.AMIRI, store.preferences.value.arabicFont)
             val remote = store.preferences.value.copy(readerTheme = ReaderTheme.PAPER, updatedAt = System.currentTimeMillis().toDouble() + 60_000)
             store.adoptServer(remote)
             org.junit.Assert.assertNull(store.preferences.value.readerStyle)
+        } finally { shared.edit().clear().commit() }
+    }
+
+    @Test fun reselectingThemePreservesCustomizedFont() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val shared = context.getSharedPreferences("reader-reselect-test", android.content.Context.MODE_PRIVATE)
+        shared.edit().clear().commit()
+        val store = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en"))
+        try {
+            compose.setContent {
+                val preferences by store.preferences.collectAsState()
+                HadithlyTheme {
+                    ReaderPreferenceContent(
+                        preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                        onTheme = {}, onArabicFont = store::setArabicFont, onVisibility = { _, _ -> },
+                        onReaderPreset = store::setReaderPreset,
+                    )
+                }
+            }
+            compose.onNodeWithTag("reader.quickTheme.paper").performClick()
+            compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.font.system").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.settings.back").performClick()
+            compose.onNodeWithTag("reader.quickTheme.paper").performScrollTo().performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.SYSTEM, store.preferences.value.arabicFont) }
+            compose.onNodeWithTag("reader.quickTheme.classic").performScrollTo().performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ArabicFont.SCHEHERAZADE_NEW, store.preferences.value.arabicFont) }
         } finally { shared.edit().clear().commit() }
     }
 

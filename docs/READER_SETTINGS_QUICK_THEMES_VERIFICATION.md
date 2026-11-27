@@ -184,6 +184,20 @@ Device tracked the change. The simulator appearance and Android animation
 scale were restored. Sensor behavior on physical devices, spoken accessibility,
 translations of new labels and backend sync of richer presets remain open.
 
+### Theme reselection, November 27
+
+Tapping the already selected theme no longer replaces customized fonts. When
+the reader already has its own theme, it also avoids a redundant write. Choosing a different theme still applies
+its font pair. A theme inferred from a legacy appearance is treated as
+unselected until the reader explicitly chooses it, so its first selection
+still applies the preset fonts. Older appearance records without this marker
+preserve existing customizations when reselected.
+
+The Android 16 emulator and iPhone 18 Pro simulator passed the card journey,
+first selection after a legacy appearance change, older-record compatibility,
+and the separate-reader-theme case. The existing per-layer reset checks also
+passed. Physical-device and spoken accessibility checks remain open.
+
 ## Size-step feedback, November 26
 
 The quick size controls show temporary dots beneath the tapped control, without

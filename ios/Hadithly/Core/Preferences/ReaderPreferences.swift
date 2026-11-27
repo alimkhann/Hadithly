@@ -118,6 +118,7 @@ struct ReaderLocalAppearance: Codable, Equatable {
     var preset: ReaderPreset
     var appearance: ReaderAppearance
     var projectedTheme: ReaderTheme
+    var presetSelected: Bool? = nil
 }
 
 /// Licensed Arabic font identifiers (docs/FONT_LICENSES.md). Unknown ids

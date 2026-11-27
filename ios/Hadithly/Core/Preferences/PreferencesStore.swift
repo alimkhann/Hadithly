@@ -148,7 +148,7 @@ final class PreferencesStore {
     func setReaderAppearance(_ appearance: ReaderAppearance) {
         var next = preferences
         let preset = next.localAppearance?.preset ?? (next.theme == .paper ? .paper : .original)
-        next.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: next.theme)
+        next.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: next.theme, presetSelected: next.localAppearance == nil ? false : next.localAppearance?.presetSelected)
         guard next != preferences else { return }
         preferences = next
         persist()
@@ -162,13 +162,19 @@ final class PreferencesStore {
 #endif
 
     func selectReaderPreset(_ preset: ReaderPreset) {
+        if preferences.localAppearance?.preset == preset, preferences.localAppearance?.presetSelected != false {
+            if !preferences.usesSeparateReaderTheme {
+                update { $0.readerTheme = $0.appTheme; $0.usesSeparateReaderTheme = true }
+            }
+            return
+        }
         update {
             let appearance = $0.localAppearance?.appearance ?? .legacy($0.theme)
             $0.usesSeparateReaderTheme = true
             $0.readerTheme = preset.legacyTheme
             $0.arabicFont = preset.fonts.arabic
             $0.translationFont = preset.fonts.translation
-            $0.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: preset.legacyTheme)
+            $0.localAppearance = ReaderLocalAppearance(preset: preset, appearance: appearance, projectedTheme: preset.legacyTheme, presetSelected: true)
         }
     }
     func setTranslationFontSize(_ size: Double) { update { $0.translationFontSize = min(22, max(14, size)) } }

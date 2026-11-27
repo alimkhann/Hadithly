@@ -61,6 +61,7 @@ data class ReaderStyle(
     val preset: ReaderPreset,
     val appearance: ReaderAppearance,
     val projectedTheme: ReaderTheme,
+    val presetSelected: Boolean = true,
 )
 
 /** Licensed Arabic font ids (docs/FONT_LICENSES.md). Unknown ids fall back. */

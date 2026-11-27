@@ -20,15 +20,39 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertEqual(writes, 0)
         XCTAssertEqual(PreferencesStore(userDefaults: defaults).preferences.localAppearance?.appearance, .dark)
 
+        store.selectReaderPreset(.paper)
+        XCTAssertEqual(store.preferences.arabicFont, .amiri)
+        XCTAssertEqual(store.preferences.translationFont, .literata)
+        XCTAssertEqual(writes, 1)
+
         store.selectReaderPreset(.classic)
         XCTAssertEqual(store.preferences.arabicFont, .scheherazadeNew)
         XCTAssertEqual(store.preferences.translationFont, .literata)
-        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(writes, 2)
         store.setArabicFont(.amiri)
         XCTAssertEqual(store.preferences.localAppearance?.preset, .classic)
+        store.setTranslationFont(.notoSans)
+        let customized = store.preferences
+        let writesBeforeReselection = writes
+        store.selectReaderPreset(.classic)
+        XCTAssertEqual(store.preferences, customized)
+        XCTAssertEqual(writes, writesBeforeReselection)
+        defaults.set(Data("{\"preset\":\"classic\",\"appearance\":\"dark\",\"projectedTheme\":\"system\"}".utf8), forKey: PreferencesStore.localAppearanceKey)
+        let olderStyle = PreferencesStore(userDefaults: defaults)
+        let beforeOldReselection = olderStyle.preferences
+        olderStyle.selectReaderPreset(.classic)
+        XCTAssertEqual(olderStyle.preferences, beforeOldReselection)
+        store.setSeparateReaderTheme(false)
+        store.selectReaderPreset(.classic)
+        XCTAssertTrue(store.preferences.usesSeparateReaderTheme)
+        XCTAssertEqual(store.preferences.arabicFont, .amiri)
+        XCTAssertEqual(store.preferences.translationFont, .notoSans)
+        store.selectReaderPreset(.paper)
+        XCTAssertEqual(store.preferences.arabicFont, .amiri)
+        XCTAssertEqual(store.preferences.translationFont, .literata)
 
         var incoming = store.preferences
-        incoming.readerTheme = .paper
+        incoming.readerTheme = .system
         incoming.updatedAt += 60_000
         store.adoptServer(incoming)
         XCTAssertNil(store.preferences.localAppearance)
