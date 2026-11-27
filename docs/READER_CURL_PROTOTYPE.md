@@ -259,3 +259,16 @@ It is an alpha renderer, not a drop-in reader integration. Android's
 [hardware-accelerated drawing support](https://developer.android.com/develop/ui/views/graphics/hardware-accel)
 lists `drawVertices` from API 29, while Hadithly supports API 26. A triangle
 renderer therefore needs an explicit older-device path and performance checks.
+
+## Conical surface probe, November 27
+
+A separate prototype projected the front and back from a conical surface and
+solved for the crease position that puts the grabbed corner at the finger. It
+passed the held dark-corner emulator fixture and the corner anchor check. A
+stronger taper was also captured. Both captures still show a triangular flap.
+The center-edge diagonal geometry sweep failed because a front mesh triangle
+inverted. The prototype is not integrated and cannot be selected. It is
+retained on `codex/curl-conical-probe` at `87d6b73`, with captures and logs in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-conical-probe-20261127/`.
+The next candidate needs a smooth cylinder-to-cone transition and a continuous
+front/back surface before motion or physical-device performance can be judged.
