@@ -796,9 +796,10 @@ class ReaderPendingTurnTest {
     @Test fun slideDarkReverseSurfaceCapture() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, slideCapture = true, slideReverse = true)
     @Test fun curlMeshFollowsRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
     @Test fun curlMeshFollowsDifferentCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true)
+    @Test fun curlMeshDarkCorners() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, meshCheck = true, darkCurl = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false, darkCurl: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -860,9 +861,9 @@ class ReaderPendingTurnTest {
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, arabicFontSize = if (rtl) 34f else 26f,
                     translationFontSize = if (rtl) 20f else 16f,
-                    appTheme = if (slideCapture) com.hadithly.app.core.preferences.ReaderTheme.DARK else original.appTheme,
-                    usesSeparateReaderTheme = if (slideCapture) false else original.usesSeparateReaderTheme,
-                    readerStyle = if (slideCapture) null else original.readerStyle,
+                    appTheme = if (slideCapture || darkCurl) com.hadithly.app.core.preferences.ReaderTheme.DARK else original.appTheme,
+                    usesSeparateReaderTheme = if (slideCapture || darkCurl) false else original.usesSeparateReaderTheme,
+                    readerStyle = if (slideCapture || darkCurl) null else original.readerStyle,
                     readingDirection = if (rtl) com.hadithly.app.core.preferences.ReadingDirection.RTL else com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
                 store.beginReading()

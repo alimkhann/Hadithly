@@ -237,3 +237,25 @@ is preserved on `codex/curl-curved-boundary-probe` at `38f051d`; captures are in
 Emulator frame samples were slow for both the prototype and the existing mesh;
 they do not establish physical-device performance. The next attempt needs a
 continuous page surface through the full drag, followed by device measurement.
+
+## Android dark backside, November 27
+
+The existing dark prototype drew the backside in the same near-black color as
+the page, making the fold difficult to see. The backside now uses a small
+palette-derived lift for dark backgrounds; light backgrounds retain their
+previous color. The existing fold shadow and texture remain in place.
+
+On the Android 16 emulator, held top and bottom corners in dark mode, RTL
+corners and the scrolled-page return fixture passed with animator scale 1.
+Scale 0 was restored. Before and after captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-dark-shading-20261127/`.
+The iOS native experiment was not changed. This shading makes the triangular
+backside easier to distinguish; it does not fix the shape or establish motion
+performance, and Curl remains hidden.
+
+For the next geometry experiment, [PaperStack](https://github.com/lomanf/PaperStack)
+provides a permissively licensed conical deformation and touch-tracking example.
+It is an alpha renderer, not a drop-in reader integration. Android's
+[hardware-accelerated drawing support](https://developer.android.com/develop/ui/views/graphics/hardware-accel)
+lists `drawVertices` from API 29, while Hadithly supports API 26. A triangle
+renderer therefore needs an explicit older-device path and performance checks.
