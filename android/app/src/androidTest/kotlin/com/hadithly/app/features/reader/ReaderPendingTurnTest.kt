@@ -997,6 +997,8 @@ class ReaderPendingTurnTest {
                     val progressDuringSwipe = ReaderCurlPrototype.observedProgress
                     val touchDragDuringSwipe = ReaderCurlPrototype.observedDragX
                     val meshDragDuringSwipe = ReaderCurlPrototype.observedMeshDragX
+                    val touchVerticalDuringSwipe = ReaderCurlPrototype.observedDragY
+                    val meshVerticalDuringSwipe = ReaderCurlPrototype.observedMeshDragY
                     val bitmap = try { automation.takeScreenshot() } finally { release.countDown() }
                     swipe.join(5_000)
                     println("CURL_CAPTURE top=$top progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX} active=${ReaderCurlPrototype.observedMeshActive} recorded=${ReaderCurlPrototype.observedMeshRecorded} ready=${ReaderCurlPrototype.observedMeshReady} threadAlive=${swipe.isAlive}")
@@ -1006,6 +1008,7 @@ class ReaderPendingTurnTest {
                     assertTrue("The reader must receive the swipe", touchDuringSwipe)
                     assertTrue("The pager must move during the swipe: progress=$progressDuringSwipe drag=${ReaderCurlPrototype.observedDragX}", kotlin.math.abs(progressDuringSwipe) > .01f)
                     assertEquals("The lifted edge must follow the held finger displacement", touchDragDuringSwipe, meshDragDuringSwipe, 2f)
+                    assertEquals("The lifted edge must follow vertical finger displacement", touchVerticalDuringSwipe, meshVerticalDuringSwipe, 2f)
                     assertTrue("The curl must render its captured page while held", ReaderCurlPrototype.observedMeshReady)
                     assertTrue("The captured page must be drawn as a mesh", ReaderCurlPrototype.observedMeshDrawn)
                     compose.mainClock.autoAdvance = true
@@ -1078,10 +1081,18 @@ class ReaderPendingTurnTest {
                     assertTrue("The reverse fixture must scroll", changedFraction(reverseTop, reverseBefore, reverse = true) > .03)
                     compose.onRoot().performTouchInput {
                         down(center)
-                        moveTo(Offset(center.x + width * .2f, center.y), delayMillis = 200)
+                        moveTo(Offset(center.x + width * .2f, center.y - height * .04f), delayMillis = 200)
                     }
                     val reverseDuring = compose.onRoot().captureToImage().asAndroidBitmap()
+                    if (curl) {
+                        val capture = File(app.getExternalFilesDir(null), "curl-reverse-diagonal.png")
+                        capture.outputStream().use { reverseDuring.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cp ${capture.absolutePath} /sdcard/Pictures/${capture.name}")
+                        ).use { it.readBytes() }
+                    }
                     assertEquals("The returning edge must follow the held finger displacement", -reverseBefore.width + ReaderCurlPrototype.observedDragX, ReaderCurlPrototype.observedMeshDragX, 2f)
+                    assertEquals("The returning edge must follow vertical finger displacement", ReaderCurlPrototype.observedDragY, ReaderCurlPrototype.observedMeshDragY, 2f)
                     val reverseChanged = changedFraction(reverseBefore, reverseDuring, reverse = true)
                     assertTrue("The reverse underlay must retain its scroll position ($reverseChanged changed)", reverseChanged < .03)
                     compose.onRoot().performTouchInput { cancel() }

@@ -272,3 +272,29 @@ retained on `codex/curl-conical-probe` at `87d6b73`, with captures and logs in
 `/Users/alim/Developer/Artifacts/Hadithly/curl-conical-probe-20261127/`.
 The next candidate needs a smooth cylinder-to-cone transition and a continuous
 front/back surface before motion or physical-device performance can be judged.
+
+## Android reverse diagonal tracking, November 27
+
+The scrolled reverse-turn fixture reproduced vertical overshoot. A held
+96-pixel upward finger displacement moved the prototype fold 192 pixels because
+reverse turns multiplied vertical displacement by a ratio derived from the
+horizontal turn. The fold now uses the finger's vertical displacement while
+held. After release, that displacement tapers continuously to zero at either
+settling endpoint, using the same progress envelope as the horizontal correction.
+The existing pager still owns the gesture and landing.
+
+On the Android 16 emulator, the reverse diagonal fixture passed with the
+scrolled underlay preserved. Held forward top and bottom corners were also
+checked in LTR and RTL, and the geometry unit tests cover both release paths.
+The iPhone 18 Pro simulator passed its unchanged native Curl cancellation and
+return fixture. The Android reverse capture is in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-reverse-vertical-20261127/`.
+Animator duration scale was restored to 0. These checks do not resolve the
+triangular fold or prove device smoothness, so Curl remains hidden.
+
+The [Harism page-curl example](https://github.com/harism/android-pagecurl)
+uses a cylindrical surface with scan lines concentrated across the bend. Its
+OpenGL renderer is a useful reference for a continuous surface, but is not a
+reader integration and has not been adopted. The next geometry candidate must
+still preserve finger tracking, text continuity and the reader's existing page
+ownership across supported Android versions.

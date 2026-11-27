@@ -18,6 +18,17 @@ class ReaderCurlMeshTest {
         assertEquals(100f, curlDragMagnitude(100f, 1f, false, -35f, false, -.33f), .001f)
     }
 
+    @Test fun verticalFingerDisplacementSettlesContinuouslyInBothDirections() {
+        for ((movingForward, release, amount) in listOf(Triple(true, .33f, .33f), Triple(false, -.33f, .67f))) {
+            assertEquals(-24f, curlDragVertical(-24f, amount, movingForward, true, null), .001f)
+            assertEquals(-24f, curlDragVertical(-24f, amount, movingForward, false, release), .001f)
+            assertEquals(0f, curlDragVertical(-24f, 0f, movingForward, false, release), .001f)
+            assertEquals(0f, curlDragVertical(-24f, 1f, movingForward, false, release), .001f)
+            assertEquals(-12f, curlDragVertical(-24f, amount / 2f, movingForward, false, release), .001f)
+            assertEquals(-12f, curlDragVertical(-24f, (1f + amount) / 2f, movingForward, false, release), .001f)
+        }
+    }
+
     @Test fun liftedCornerTracksTheDraggedEdge() {
         for (start in listOf(Offset(100f, 0f), Offset(100f, 200f), Offset(0f, 0f), Offset(0f, 200f))) {
             for (magnitude in listOf(8f, 40f, 90f)) {

@@ -101,12 +101,9 @@ internal fun rememberReaderCurlMesh(
             val direction = if (fromLeft) -1f else 1f
             val magnitude = curlDragMagnitude(size.width, amount, movingForward, originalDx * direction, touch.pressed, touch.releasedProgress)
             val dx = direction * magnitude
-            val dy = if (touch.pressed && movingForward) {
-                current.y - touchStart.y
-            } else if (kotlin.math.abs(originalDx) > 1f) {
-                (current.y - touchStart.y) * (kotlin.math.abs(dx / originalDx)).coerceAtMost(2f)
-            } else 0f
+            val dy = curlDragVertical(current.y - touchStart.y, amount, movingForward, touch.pressed, touch.releasedProgress)
             ReaderCurlPrototype.observedMeshDragX = dx
+            ReaderCurlPrototype.observedMeshDragY = dy
             val drag = Offset(dx, dy)
             fillCurlVertices(vertices, size.width, size.height, down, drag)
             val canvas = drawContext.canvas.nativeCanvas
@@ -134,13 +131,29 @@ internal fun curlDragMagnitude(
     if (pressed) return held
     val release = releasedProgress ?: return amount * width
     val releasedAmount = if (movingForward) abs(release) else 1f - abs(release)
-    val fraction = if (amount < releasedAmount) {
+    val fraction = curlReleaseWeight(amount, releasedAmount)
+    return (amount * width + (held - releasedAmount * width) * fraction).coerceIn(0f, width)
+}
+
+internal fun curlDragVertical(
+    fingerDisplacement: Float,
+    amount: Float,
+    movingForward: Boolean,
+    pressed: Boolean,
+    releasedProgress: Float?,
+): Float {
+    if (pressed) return fingerDisplacement
+    val release = releasedProgress ?: return 0f
+    val releasedAmount = if (movingForward) abs(release) else 1f - abs(release)
+    return fingerDisplacement * curlReleaseWeight(amount, releasedAmount)
+}
+
+private fun curlReleaseWeight(amount: Float, releasedAmount: Float): Float =
+    (if (amount < releasedAmount) {
         if (releasedAmount > 0f) amount / releasedAmount else 0f
     } else {
         if (releasedAmount < 1f) (1f - amount) / (1f - releasedAmount) else 0f
-    }.coerceIn(0f, 1f)
-    return (amount * width + (held - releasedAmount * width) * fraction).coerceIn(0f, width)
-}
+    }).coerceIn(0f, 1f)
 
 private fun curlFrontDistance(distance: Float, radius: Float): Float {
     val front = maxOf(distance, -PI.toFloat() * radius * .5f)

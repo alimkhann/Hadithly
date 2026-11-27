@@ -527,7 +527,9 @@ internal object ReaderCurlPrototype {
     @Volatile var observedTouch = false
     @Volatile var observedProgress = 0f
     @Volatile var observedDragX = 0f
+    @Volatile var observedDragY = 0f
     @Volatile var observedMeshDragX = 0f
+    @Volatile var observedMeshDragY = 0f
     @Volatile var observedMeshReady = false
     @Volatile var observedMeshActive = false
     @Volatile var observedMeshRecorded = false
@@ -846,6 +848,7 @@ private fun ReadingView(
                             if (curl) event.changes.firstOrNull { it.id == down.id }?.let {
                                 curlTouch.current = it.position
                                 ReaderCurlPrototype.observedDragX = it.position.x - down.position.x
+                                ReaderCurlPrototype.observedDragY = it.position.y - down.position.y
                             }
                         } while (event.changes.any { it.pressed })
                     } finally {
