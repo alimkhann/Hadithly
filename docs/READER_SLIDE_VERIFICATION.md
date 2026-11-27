@@ -67,3 +67,9 @@ canceled drag returns to the original page. It passed alongside the existing
 three-volume forward/reverse gesture matrix with animator scale 1; the original
 scale 0 was restored. This still does not measure physical-device smoothness,
 reverse-turn dark appearance, or the exact Books easing.
+
+November 27: the recorded 16.2–17.8 second sequence was compared again with the
+Android held-drag capture. Both show the lifted dark sheet, rounded corners,
+edge outline and dimmer adjacent page. The moving page's text stays bright;
+the lighter appearance comes mainly from its background. This is a visual
+comparison of still frames, not proof of matching easing or light-theme color.

@@ -225,3 +225,15 @@ curved-crease experiment still distorted text and failed the expanded orientatio
 check; its source is retained at `af81799` on `codex/curl-curved-crease-probe`.
 This repair does not make the triangular fold realistic or establish physical-
 device performance. Curl remains hidden.
+
+## Android curved boundary experiment, November 27
+
+A further prototype clipped the front and back along the same curved boundary
+used by the mesh. It passed the 120-case geometry sweep and held-corner fixture,
+but a long bottom-corner drag produced a detached, leaf-shaped fold over the
+page. It is not a convincing page turn, so it was not merged. The experiment
+is preserved on `codex/curl-curved-boundary-probe` at `38f051d`; captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-curved-boundary-20261127/`.
+Emulator frame samples were slow for both the prototype and the existing mesh;
+they do not establish physical-device performance. The next attempt needs a
+continuous page surface through the full drag, followed by device measurement.
