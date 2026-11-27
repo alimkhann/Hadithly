@@ -2526,14 +2526,15 @@ struct ReaderArabicText: View {
     var spacing = 0
     var margin = 0
     var justified = false
+    var wordSpacing = 0
     @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
     var body: some View {
         Group {
             if justified {
-                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: 0, color: color, rightToLeft: true)
+                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: color, rightToLeft: true)
             } else {
-                Text(text)
+                readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
             }
         }
             .font(bold ? Theme.arabic(size, font).bold() : Theme.arabic(size, font))
@@ -2631,7 +2632,7 @@ private struct HadithBlock: View {
             }
 
             if preferences.arabicVisible {
-                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified)
+                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
             if narratorPlacement == .belowArabic {

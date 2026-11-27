@@ -175,6 +175,39 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.customize.done"].tap()
     }
 
+    func testArabicWordSpacingPreviewCancelApplyAndReset() {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.settings.arabic"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        customize.tap()
+        let preview = app.staticTexts["reader.customize.preview"]
+        let slider = app.sliders["reader.customize.wordSpacing"]
+        app.swipeUp()
+        for _ in 0..<5 where !slider.isHittable { app.swipeUp() }
+        let original = preview.screenshot().pngRepresentation
+        slider.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertEqual(slider.value as? String, "4.0")
+        XCTAssertNotEqual(original, preview.screenshot().pngRepresentation)
+        screenshot("arabic-word-spacing-preview")
+        app.buttons["reader.customize.cancel"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !slider.isHittable { app.swipeUp() }
+        XCTAssertEqual(slider.value as? String, "0.0")
+        slider.adjust(toNormalizedSliderPosition: 1)
+        app.buttons["reader.customize.done"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !slider.isHittable { app.swipeUp() }
+        XCTAssertEqual(slider.value as? String, "4.0")
+        let reset = app.buttons["reader.customize.reset"]
+        for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertEqual(slider.value as? String, "0.0")
+        app.buttons["reader.customize.done"].tap()
+    }
+
     func testTranslationJustificationPreviewCancelApplyAndReset() {
         let app = launch(context: "reader")
         revealReaderSettings(app)

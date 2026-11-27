@@ -52,7 +52,7 @@ internal fun translationLetterSpacing(inherited: TextUnit, fontSize: Float, trac
     return (base + tracking / 10f).sp
 }
 
-internal fun translationWordSpacedText(text: String, inherited: TextUnit, fontSize: Float, tracking: Int, wordSpacing: Int): AnnotatedString {
+internal fun readerWordSpacedText(text: String, inherited: TextUnit, fontSize: Float, tracking: Int, wordSpacing: Int): AnnotatedString {
     if (wordSpacing == 0) return AnnotatedString(text)
     val spacing = translationLetterSpacing(inherited, fontSize, tracking + wordSpacing)
     return buildAnnotatedString {

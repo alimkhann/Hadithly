@@ -178,6 +178,7 @@ data class ReaderTypography(
     @Transient val translationWordSpacing: Int = 0,
     @Transient val translationJustified: Boolean = false,
     @Transient val arabicJustified: Boolean = false,
+    @Transient val arabicWordSpacing: Int = 0,
 ) {
     fun normalized() = copy(
         arabicSpacing = normalizeSpacing(arabicSpacing),
@@ -185,6 +186,7 @@ data class ReaderTypography(
         translationMargin = ((translationMargin.coerceIn(0, 24) + 2) / 4) * 4,
         translationTracking = translationTracking.coerceIn(0, 10),
         translationWordSpacing = translationWordSpacing.coerceIn(0, 40),
+        arabicWordSpacing = arabicWordSpacing.coerceIn(0, 40),
         arabicMargin = ((arabicMargin.coerceIn(0, 24) + 2) / 4) * 4,
     )
 
@@ -246,7 +248,7 @@ data class ReaderPreferences(
             typography.arabicBold.toString(), typography.arabicSpacing.toString(),
             typography.arabicMargin.toString(),
             typography.translationBold.toString(), typography.translationSpacing.toString(),
-            typography.translationMargin.toString(), typography.translationTracking.toString(), typography.translationWordSpacing.toString(), typography.translationJustified.toString(), typography.arabicJustified.toString(),
+            typography.translationMargin.toString(), typography.translationTracking.toString(), typography.translationWordSpacing.toString(), typography.translationJustified.toString(), typography.arabicJustified.toString(), typography.arabicWordSpacing.toString(),
         ).joinToString("|")
 }
 

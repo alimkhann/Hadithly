@@ -216,7 +216,7 @@ class ReaderPreferenceContentTest {
                 ReaderPreferenceContent(
                     preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
                     onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
-                    onArabicType = { font, _, _, _, _, _ -> preferences = preferences.copy(arabicFont = font) },
+                    onArabicType = { font, _, _, _, _, _, _ -> preferences = preferences.copy(arabicFont = font) },
                     onTranslationType = { font, _, _, _, _, _, _, _ -> preferences = preferences.copy(translationFont = font) },
                 )
             }
@@ -266,7 +266,7 @@ class ReaderPreferenceContentTest {
                     onTranslationFontSize = { preferences = preferences.copy(translationFontSize = it) },
                     onTheme = {}, onArabicFont = { preferences = preferences.copy(arabicFont = it) },
                     onTranslationFont = { preferences = preferences.copy(translationFont = it) },
-                    onArabicType = { font, size, bold, spacing, margin, justified -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified)) },
+                    onArabicType = { font, size, bold, spacing, margin, justified, wordSpacing -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified, arabicWordSpacing = wordSpacing)) },
                     onTranslationType = { font, size, bold, spacing, margin, tracking, wordSpacing, justified -> preferences = preferences.copy(translationFont = font, translationFontSize = size, typography = preferences.typography.copy(translationBold = bold, translationSpacing = spacing, translationMargin = margin, translationTracking = tracking, translationWordSpacing = wordSpacing, translationJustified = justified)) },
                     onVisibility = { _, _ -> },
                 )
@@ -292,6 +292,9 @@ class ReaderPreferenceContentTest {
         val beforeMargin = pixels(compose.onNodeWithTag("reader.typePreview"))
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         assertTrue("Arabic margins update the live preview", !beforeMargin.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
+        val beforeWordSpacing = pixels(compose.onNodeWithTag("reader.typePreview"))
+        compose.onNodeWithTag("reader.customize.wordSpacing").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(2.4f) }
+        assertTrue("Arabic word spacing updates the live preview", !beforeWordSpacing.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
         val beforeJustification = pixels(compose.onNodeWithTag("reader.typePreview"))
         compose.onNodeWithTag("reader.customize.justify").performScrollTo().performClick()
         assertTrue("Arabic justification updates the live preview", !beforeJustification.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
@@ -301,6 +304,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(false, preferences.typography.arabicBold)
             org.junit.Assert.assertEquals(0, preferences.typography.arabicSpacing)
             org.junit.Assert.assertEquals(0, preferences.typography.arabicMargin)
+            org.junit.Assert.assertEquals(0, preferences.typography.arabicWordSpacing)
             org.junit.Assert.assertEquals(false, preferences.typography.arabicJustified)
         }
         compose.onNodeWithTag("reader.customize.cancel").performClick()
@@ -309,8 +313,10 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize.font.amiri").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         compose.onNodeWithTag("reader.customize.justify").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.wordSpacing").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(2.4f) }
         compose.onNodeWithTag("reader.customize.done").performClick()
         compose.runOnIdle {
+            org.junit.Assert.assertEquals(24, preferences.typography.arabicWordSpacing)
             org.junit.Assert.assertEquals(16, preferences.typography.arabicMargin)
             org.junit.Assert.assertEquals(true, preferences.typography.arabicJustified)
             org.junit.Assert.assertEquals(12, preferences.typography.translationMargin)
@@ -326,6 +332,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(true, preferences.typography.translationBold)
             org.junit.Assert.assertEquals(-10, preferences.typography.translationSpacing)
             org.junit.Assert.assertEquals(0, preferences.typography.arabicMargin)
+            org.junit.Assert.assertEquals(0, preferences.typography.arabicWordSpacing)
             org.junit.Assert.assertEquals(false, preferences.typography.arabicJustified)
             org.junit.Assert.assertEquals(12, preferences.typography.translationMargin)
         }
@@ -393,7 +400,7 @@ class ReaderPreferenceContentTest {
                         preferences = preferences, prefix = "reader",
                         onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
                         onTranslationFont = { preferences = preferences.copy(translationFont = it) },
-                        onArabicType = { font, size, bold, spacing, margin, justified -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified)) },
+                        onArabicType = { font, size, bold, spacing, margin, justified, wordSpacing -> preferences = preferences.copy(arabicFont = font, arabicFontSize = size, typography = preferences.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified, arabicWordSpacing = wordSpacing)) },
                         onTranslationType = { font, size, bold, spacing, margin, tracking, wordSpacing, justified -> preferences = preferences.copy(translationFont = font, translationFontSize = size, typography = preferences.typography.copy(translationBold = bold, translationSpacing = spacing, translationMargin = margin, translationTracking = tracking, translationWordSpacing = wordSpacing, translationJustified = justified)) },
                         onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
                     )
@@ -462,7 +469,7 @@ class ReaderPreferenceContentTest {
         store.onPreferencesChanged = { updates++ }
         try {
             val beforeTimestamp = store.preferences.value.updatedAt
-            store.setArabicType(store.preferences.value.arabicFont, store.preferences.value.arabicFontSize, true, 20, justified = true)
+            store.setArabicType(store.preferences.value.arabicFont, store.preferences.value.arabicFontSize, true, 20, justified = true, wordSpacing = 24)
             store.setTranslationType(store.preferences.value.translationFont, store.preferences.value.translationFontSize, true, -20, justified = true)
             store.setArabicType(store.preferences.value.arabicFont, store.preferences.value.arabicFontSize, justified = false)
             org.junit.Assert.assertEquals(true, store.preferences.value.typography.translationJustified)
@@ -475,6 +482,7 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(true, store.preferences.value.typography.arabicBold)
             org.junit.Assert.assertEquals(true, store.preferences.value.typography.arabicJustified)
             org.junit.Assert.assertEquals(20, store.preferences.value.typography.arabicSpacing)
+            org.junit.Assert.assertEquals(24, store.preferences.value.typography.arabicWordSpacing)
             org.junit.Assert.assertEquals(true, store.preferences.value.typography.translationBold)
             org.junit.Assert.assertEquals(true, store.preferences.value.typography.translationJustified)
             org.junit.Assert.assertEquals(-20, store.preferences.value.typography.translationSpacing)

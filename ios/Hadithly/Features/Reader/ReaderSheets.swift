@@ -1135,7 +1135,7 @@ struct ReaderBookmarkPlacementDialog: View {
 
 }
 
-func readerTranslationText(_ text: String, tracking: Int, wordSpacing: Int) -> Text {
+func readerWordSpacedText(_ text: String, tracking: Int, wordSpacing: Int) -> Text {
     guard wordSpacing > 0 else { return Text(verbatim: text) }
     var result = AttributedString()
     var run = ""
@@ -1278,7 +1278,7 @@ struct ReaderStoredTranslationView: View {
                             } else { revealed = true }
                         }
                 } else if let ink { ReaderInkText(text: text, request: ink, tracking: tracking, wordSpacing: wordSpacing) }
-                else { readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing) }
+                else { readerWordSpacedText(text, tracking: tracking, wordSpacing: wordSpacing) }
             }
             .font(bold ? Theme.translation(fontSize * textScale, font).bold() : Theme.translation(fontSize * textScale, font))
             .lineSpacing(7 * (1 + Double(spacing) / 100))
@@ -1324,17 +1324,17 @@ struct ReaderInkText: View {
         Group {
             if let phrases, #available(iOS 18, *) {
                 phrases.enumerated().reduce(Text(verbatim: "")) { result, phrase in
-                    result + readerTranslationText(phrase.element, tracking: tracking, wordSpacing: wordSpacing).customAttribute(InkPhrase(index: phrase.offset))
+                    result + readerWordSpacedText(phrase.element, tracking: tracking, wordSpacing: wordSpacing).customAttribute(InkPhrase(index: phrase.offset))
                 }
                 .textRenderer(InkRenderer(time: elapsed, phraseCount: phrases.count))
             } else if phrases != nil {
                 let remaining = pow(1 - min(1, elapsed / 0.34), 3)
-                readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing)
+                readerWordSpacedText(text, tracking: tracking, wordSpacing: wordSpacing)
                     .opacity(1 - remaining)
                     .blur(radius: 2 * remaining)
                     .offset(y: 4 * remaining)
             } else {
-                readerTranslationText(text, tracking: tracking, wordSpacing: wordSpacing)
+                readerWordSpacedText(text, tracking: tracking, wordSpacing: wordSpacing)
             }
         }
         .accessibilityLabel(Text(verbatim: text))

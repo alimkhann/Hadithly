@@ -2954,7 +2954,7 @@ internal fun HadithBlock(
         }
 
         if (preferences.arabicVisible) {
-            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified)
+            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
         }
 
         // Translation-only and mixed modes retain the narrator at the
@@ -3519,10 +3519,15 @@ internal fun ReaderArabicText(
     spacing: Int = 0,
     margin: Int = 0,
     justified: Boolean = false,
+    wordSpacing: Int = 0,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
+        val spacedText = remember(text, inherited, fontSize, wordSpacing) {
+            com.hadithly.app.core.theme.readerWordSpacedText(text, inherited, fontSize, 0, wordSpacing)
+        }
         Text(
-            text = text,
+            text = spacedText,
             fontSize = fontSize.sp,
             fontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(font),
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
@@ -3550,7 +3555,7 @@ internal fun TranslationText(
     val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
     val spacedText = remember(text, inherited, fontSize, tracking, wordSpacing) {
-        com.hadithly.app.core.theme.translationWordSpacedText(text, inherited, fontSize, tracking, wordSpacing)
+        com.hadithly.app.core.theme.readerWordSpacedText(text, inherited, fontSize, tracking, wordSpacing)
     }
     Column(modifier = Modifier.padding(horizontal = margin.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val ink = if (inkReveal) rememberTranslationInk(text) else null
@@ -3857,7 +3862,7 @@ internal fun SettingsSheet(
     onTranslationFontSize: (Float) -> Unit,
     onTranslationFont: (com.hadithly.app.core.preferences.TranslationFont) -> Unit = {},
     onStepVisibleTextSize: (Boolean) -> Unit = {},
-    onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int, Int, Boolean) -> Unit = { font, size, _, _, _, _ -> onArabicFont(font); onArabicFontSize(size) },
+    onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int, Int, Boolean, Int) -> Unit = { font, size, _, _, _, _, _ -> onArabicFont(font); onArabicFontSize(size) },
     onTranslationType: (com.hadithly.app.core.preferences.TranslationFont, Float, Boolean, Int, Int, Int, Int, Boolean) -> Unit = { font, size, _, _, _, _, _, _ -> onTranslationFont(font); onTranslationFontSize(size) },
     onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},

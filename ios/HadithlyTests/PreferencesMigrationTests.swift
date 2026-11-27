@@ -96,13 +96,14 @@ final class PreferencesMigrationTests: XCTestCase {
         var emissions = 0
         store.onPreferencesChanged = { _ in emissions += 1 }
         let originalTimestamp = store.preferences.updatedAt
-        store.setArabicType(font: .system, size: 26, bold: true, spacing: 35, margin: 13, justified: true)
+        store.setArabicType(font: .system, size: 26, bold: true, spacing: 35, margin: 13, justified: true, wordSpacing: 24)
         store.setTranslationType(font: .system, size: 16, bold: true, spacing: -30, margin: 25, tracking: 8, wordSpacing: 24, justified: true)
         XCTAssertEqual(emissions, 0)
         XCTAssertEqual(store.preferences.updatedAt, originalTimestamp)
         XCTAssertEqual(store.preferences.localTypography.arabicSpacing, 40)
         XCTAssertEqual(store.preferences.localTypography.arabicMargin, 12)
         XCTAssertTrue(store.preferences.localTypography.arabicJustified)
+        XCTAssertEqual(store.preferences.localTypography.arabicWordSpacing, 24)
         XCTAssertEqual(store.preferences.localTypography.translationSpacing, -20)
         XCTAssertEqual(store.preferences.localTypography.translationWordSpacing, 24)
         XCTAssertTrue(store.preferences.localTypography.translationJustified)

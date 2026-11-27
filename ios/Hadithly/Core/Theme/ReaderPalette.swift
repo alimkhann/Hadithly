@@ -220,6 +220,7 @@ extension ReaderPreferences {
         if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }
         if typography.arabicMargin != 0 { parts.append("arabicMargin=\(typography.arabicMargin)") }
         if typography.arabicJustified { parts.append("arabicJustified=1") }
+        if typography.arabicWordSpacing != 0 { parts.append("arabicWordSpacing=\(typography.arabicWordSpacing)") }
         if typography.translationBold { parts.append("translationBold=1") }
         if typography.translationSpacing != 0 { parts.append("translationSpacing=\(typography.translationSpacing)") }
         if typography.translationWordSpacing != 0 { parts.append("translationWordSpacing=\(typography.translationWordSpacing)") }

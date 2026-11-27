@@ -415,3 +415,22 @@ change. On the Android 16 emulator and iPhone 18 Pro simulator, the new checks
 restored Amiri for Arabic and Literata for translation. The existing draft,
 cancel and reset journey also passed on both, along with Android's large-text
 RTL case. Physical-device and spoken accessibility checks remain open.
+
+### Arabic word spacing, November 27
+
+Arabic Customize now has its own word-spacing control, from 0 to 4 in 0.4
+steps. It changes whitespace only, preserves the translation setting, and
+applies to the preview, reader and Saved, including justified text. Cancel
+discards the draft and Reset restores zero. The value is local, survives an
+older client rewriting preferences, and participates in the reading-layout
+signature so the reader can re-anchor after reflow.
+
+The iPhone 18 Pro simulator passed the preview, cancel, apply, reset and local
+persistence checks; the captured preview is in
+`/Users/alim/Developer/Artifacts/Hadithly/arabic-word-spacing-20261127/`.
+The Android 16 emulator passed the equivalent draft and persistence checks,
+reader and Saved rendering with justification, and scrolled-position
+re-anchoring. The cross-platform signature vector and Android whitespace-span
+test passed. Physical-device, spoken accessibility, native-language and
+localization checks remain open; the simulator preview is not native-language
+approval.

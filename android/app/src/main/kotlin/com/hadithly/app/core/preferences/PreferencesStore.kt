@@ -56,6 +56,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         const val TRANSLATION_WORD_SPACING_KEY = "reader.translationWordSpacing.v1"
         const val TRANSLATION_JUSTIFIED_KEY = "reader.translationJustified.v1"
         const val ARABIC_JUSTIFIED_KEY = "reader.arabicJustified.v1"
+        const val ARABIC_WORD_SPACING_KEY = "reader.arabicWordSpacing.v1"
         const val TRANSLATION_TRACKING_KEY = "reader.translationTracking.v1"
         const val TRANSLATION_MARGIN_KEY = "reader.translationMargin.v1"
         const val ARABIC_MARGIN_KEY = "reader.arabicMargin.v1"
@@ -197,11 +198,11 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     }
 
     fun setArabicFont(font: ArabicFont) = update { it.copy(arabicFont = font) }
-    fun setArabicType(font: ArabicFont, size: Float, bold: Boolean = _preferences.value.typography.arabicBold, spacing: Int = _preferences.value.typography.arabicSpacing, margin: Int = _preferences.value.typography.arabicMargin, justified: Boolean = _preferences.value.typography.arabicJustified) = updateType {
+    fun setArabicType(font: ArabicFont, size: Float, bold: Boolean = _preferences.value.typography.arabicBold, spacing: Int = _preferences.value.typography.arabicSpacing, margin: Int = _preferences.value.typography.arabicMargin, justified: Boolean = _preferences.value.typography.arabicJustified, wordSpacing: Int = _preferences.value.typography.arabicWordSpacing) = updateType {
         it.copy(
             arabicFont = font,
             arabicFontSize = size.coerceIn(ReaderPreferences.MIN_ARABIC_FONT_SIZE, ReaderPreferences.MAX_ARABIC_FONT_SIZE),
-            typography = it.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified).normalized(),
+            typography = it.typography.copy(arabicBold = bold, arabicSpacing = spacing, arabicMargin = margin, arabicJustified = justified, arabicWordSpacing = wordSpacing).normalized(),
         )
     }
 
@@ -266,6 +267,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             translationWordSpacing = target.getInt(TRANSLATION_WORD_SPACING_KEY, 0),
             translationJustified = target.getBoolean(TRANSLATION_JUSTIFIED_KEY, false),
             arabicJustified = target.getBoolean(ARABIC_JUSTIFIED_KEY, false),
+            arabicWordSpacing = target.getInt(ARABIC_WORD_SPACING_KEY, 0),
             arabicMargin = target.getInt(ARABIC_MARGIN_KEY, 0),
         ).normalized()
         val localStyle = target.getString(READER_STYLE_KEY, null)?.let {
@@ -297,6 +299,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
             .putInt(TRANSLATION_WORD_SPACING_KEY, validated.typography.translationWordSpacing)
             .putBoolean(TRANSLATION_JUSTIFIED_KEY, validated.typography.translationJustified)
             .putBoolean(ARABIC_JUSTIFIED_KEY, validated.typography.arabicJustified)
+            .putInt(ARABIC_WORD_SPACING_KEY, validated.typography.arabicWordSpacing)
             .putInt(ARABIC_MARGIN_KEY, validated.typography.arabicMargin)
             .apply()
         _preferences.value = validated

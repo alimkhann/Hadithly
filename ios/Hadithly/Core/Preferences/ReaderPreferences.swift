@@ -186,6 +186,7 @@ struct ReaderLocalTypography: Codable, Equatable {
     var translationWordSpacing = 0
     var translationJustified = false
     var arabicJustified = false
+    var arabicWordSpacing = 0
 
     private enum CodingKeys: String, CodingKey {
         case arabicBold, arabicSpacing, translationBold, translationSpacing
@@ -218,6 +219,7 @@ struct ReaderLocalTypography: Codable, Equatable {
         result.translationMargin = Self.normalizedMargin(translationMargin)
         result.translationTracking = min(10, max(0, translationTracking))
         result.translationWordSpacing = min(40, max(0, translationWordSpacing))
+        result.arabicWordSpacing = min(40, max(0, arabicWordSpacing))
         return result
     }
 }
