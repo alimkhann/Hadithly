@@ -315,3 +315,19 @@ simulator UI fixture verified the values and that adjustment, preview, cancel
 and reset still work. Android 16 semantic checks verified the values and
 SetProgress actions; the large-text RTL fixture also passed. Spoken VoiceOver
 and TalkBack checks and localization of these labels remain open.
+
+### Arabic preview alignment, November 27
+
+The Arabic type and Customize previews now align their text to the right,
+matching the Arabic reader text. Previously the sample was centered, so its
+line endings did not reflect the page. The direction is explicit even when the
+app interface is left-to-right.
+
+The Android 16 emulator passed draft, cancel, reset and large-text RTL
+customization checks. The iPhone 18 Pro simulator passed the accessibility-size
+Arabic margin check and the standard-size cancel, apply and reset journey.
+The latter fixture now scrolls to controls that are below the visible sheet.
+Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/arabic-preview-alignment-20261127/`.
+These fixture checks do not replace physical-device, spoken accessibility or
+native-language review.

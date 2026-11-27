@@ -419,8 +419,9 @@ struct ReaderPreferenceDetail: View {
                 .font(preferences.localTypography.arabicBold ? Theme.arabic(preferences.arabicFontSize, preferences.arabicFont).bold() : Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
                 .lineSpacing(preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100))
                 .padding(.horizontal, CGFloat(preferences.localTypography.arabicMargin))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, .rightToLeft)
                 .lineLimit(pinsPreview ? 3 : nil)
                 .padding(.vertical, pinsPreview ? 0 : 12)
                 .accessibilityLabel("Arabic type preview")
@@ -660,7 +661,8 @@ private struct ReaderTypeCustomizationSheet: View {
                     .font(bold ? Theme.arabic(size, arabicFont).bold() : Theme.arabic(size, arabicFont))
                     .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
                     .padding(.horizontal, CGFloat(margin))
-                    .multilineTextAlignment(.center)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.layoutDirection, .rightToLeft)
                     .accessibilityLabel("Arabic type preview")
             } else {
@@ -673,7 +675,7 @@ private struct ReaderTypeCustomizationSheet: View {
                     .environment(\.layoutDirection, LocaleFallback.isRTL(translationLocale) ? .rightToLeft : .leftToRight)
             }
         }
-        .frame(maxWidth: .infinity, alignment: isArabic ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 4)
         .accessibilityIdentifier("reader.customize.preview")
     }

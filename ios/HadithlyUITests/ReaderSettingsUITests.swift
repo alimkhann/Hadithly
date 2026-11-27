@@ -39,6 +39,7 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.customize.font.amiri"].tap()
         app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
         app.buttons["reader.customize.done"].tap()
+        for _ in 0..<4 where !app.buttons["reader.font.amiri"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["reader.font.amiri"].isSelected)
         XCTAssertTrue(app.staticTexts["30 pt"].exists)
 
@@ -53,6 +54,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["18 pt"].exists)
 
         customize.tap()
+        for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
         XCTAssertTrue(app.buttons["reader.translationFont.system"].isSelected)
@@ -62,6 +64,7 @@ final class ReaderSettingsUITests: XCTestCase {
 
         app.buttons["reader.settings.arabic"].tap()
         customize.tap()
+        for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
         XCTAssertTrue(app.buttons["reader.font.system"].isSelected)
