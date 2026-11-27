@@ -571,7 +571,8 @@ private fun ReadingView(
     val pagingPolicy = remember(preferences) { ReaderPagingPolicy(preferences) }
     val reduceMotion = !com.hadithly.app.core.theme.rememberMotionAllowed()
     val pageTransition by experience.pageTransition.collectAsStateWithLifecycle()
-    val curl = com.hadithly.app.BuildConfig.DEBUG && ReaderCurlPrototype.enabled && !reduceMotion
+    val curl = !reduceMotion && (pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.CURL ||
+        (com.hadithly.app.BuildConfig.DEBUG && ReaderCurlPrototype.enabled))
     val fastFade = pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE && !reduceMotion && !curl
     var activeListState by remember { mutableStateOf<LazyListState?>(null) }
     val fadeListState = rememberLazyListState()

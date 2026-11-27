@@ -298,9 +298,9 @@ final class ReaderR5UITests: XCTestCase {
         add(attachment)
     }
 
-    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false, darkDoubleCurl: Bool = false) -> XCUIApplication {
+    private func edgeFixture(rtl: Bool = false, large: Bool = false, reduceMotion: Bool = false, interrupt: Bool = false, jump: Bool = false, fastFade: Bool = false, curl: Bool = false, nativeCurl: Bool = false, missingNativeNeighbor: Bool = false, darkDoubleCurl: Bool = false, selectedCurl: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", fastFade ? "fast-fade" : "slide"]
+        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", selectedCurl ? "curl" : fastFade ? "fast-fade" : "slide"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_EDGES": "1",
                                  "PAGING_EDGES_RTL": rtl ? "1" : "0",
                                  "A5_LOCALE": rtl ? "ar" : "en", "A5_LARGE_TEXT": large ? "1" : "0",
@@ -355,6 +355,18 @@ final class ReaderR5UITests: XCTestCase {
         edgeLocation(app, "3:0")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
         edgeLocation(app, "2:1")
+    }
+
+    func testSelectedCurlTurnsAcrossVolumes() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, darkDoubleCurl: true, selectedCurl: true)
+            edgeLocation(app, "2:1")
+            edgeDrag(app, forward: true, rtl: rtl, slow: true)
+            edgeLocation(app, "3:0")
+            edgeDrag(app, forward: false, rtl: rtl, slow: true)
+            edgeLocation(app, "2:1")
+            app.terminate()
+        }
     }
 
     func testNativeCurlRealReaderAcrossVolumes() {

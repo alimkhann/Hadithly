@@ -37,7 +37,7 @@ struct ReaderQuickSettings: View {
                             set: { environment.readerExperience.pageTransition = $0 }
                         )) {
                             ForEach(ReaderPageTransition.allCases, id: \.self) { mode in
-                                Text(LocalizedStringKey(mode.title)).tag(mode)
+                                Label(LocalizedStringKey(mode.title), systemImage: mode.symbol).tag(mode)
                             }
                         }
                     } label: {
@@ -336,7 +336,8 @@ struct ReaderPreferenceDetail: View {
                 Section("Arabic font") {
                     ForEach(ArabicFont.allCases, id: \.self) { font in
                         choice(font.displayName, selected: preferences.arabicFont == font,
-                               font: Theme.arabic(fontChoiceSize, font),
+                               font: Theme.arabic(fontChoiceSize, font), sample: "الحديث",
+                               sampleFont: Theme.arabic(fontChoiceSize * 1.3, font),
                                identifier: "\(prefix).font.\(font.rawValue)") { store.setArabicFont(font) }
                     }
                 }
@@ -360,7 +361,8 @@ struct ReaderPreferenceDetail: View {
                 Section("Translation") {
                     ForEach(TranslationFont.allCases, id: \.self) { font in
                         choice(font.displayName, selected: preferences.translationFont == font,
-                               font: Theme.translation(fontChoiceSize, font),
+                               font: Theme.translation(fontChoiceSize, font), sample: "Aa",
+                               sampleFont: Theme.translation(fontChoiceSize * 1.3, font),
                                identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
                     }
                 }
@@ -469,14 +471,18 @@ struct ReaderPreferenceDetail: View {
         }
     }
 
-    private func choice(_ title: String, flag: String? = nil, selected: Bool, font: Font? = nil, identifier: String, action: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, flag: String? = nil, selected: Bool, font: Font? = nil, sample: String? = nil, sampleFont: Font? = nil, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if let flag {
                     Text(flag).accessibilityHidden(true)
                 }
                 Text(LocalizedStringKey(title)).font(font).foregroundStyle(palette.textPrimary)
-                Spacer()
+                Spacer(minLength: 8)
+                if let sample {
+                    Text(verbatim: sample).font(sampleFont).foregroundStyle(palette.textSecondary)
+                        .lineLimit(1).accessibilityHidden(true)
+                }
                 if selected {
                     Image(systemName: "checkmark").font(.body.weight(.semibold))
                         .foregroundStyle(palette.interactive)
@@ -570,14 +576,16 @@ private struct ReaderTypeCustomizationSheet: View {
                         if isArabic {
                             ForEach(ArabicFont.allCases, id: \.self) { font in
                                 fontChoice(font.displayName, selected: arabicFont == font,
-                                           font: Theme.arabic(fontChoiceSize, font), identifier: font.rawValue) {
+                                           font: Theme.arabic(fontChoiceSize, font), sample: "الحديث",
+                                           sampleFont: Theme.arabic(fontChoiceSize * 1.3, font), identifier: font.rawValue) {
                                     arabicFont = font
                                 }
                             }
                         } else {
                             ForEach(TranslationFont.allCases, id: \.self) { font in
                                 fontChoice(font.displayName, selected: translationFont == font,
-                                           font: Theme.translation(fontChoiceSize, font), identifier: font.rawValue) {
+                                           font: Theme.translation(fontChoiceSize, font), sample: "Aa",
+                                           sampleFont: Theme.translation(fontChoiceSize * 1.3, font), identifier: font.rawValue) {
                                     translationFont = font
                                 }
                             }
@@ -716,11 +724,13 @@ private struct ReaderTypeCustomizationSheet: View {
         .accessibilityIdentifier("reader.customize.preview")
     }
 
-    private func fontChoice(_ name: String, selected: Bool, font: Font, identifier: String, action: @escaping () -> Void) -> some View {
+    private func fontChoice(_ name: String, selected: Bool, font: Font, sample: String, sampleFont: Font, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 Text(LocalizedStringKey(name)).font(font)
-                Spacer()
+                Spacer(minLength: 8)
+                Text(verbatim: sample).font(sampleFont).foregroundStyle(palette.textSecondary)
+                    .lineLimit(1).accessibilityHidden(true)
                 if selected { Image(systemName: "checkmark").foregroundStyle(palette.interactive) }
             }
             .foregroundStyle(palette.textPrimary)

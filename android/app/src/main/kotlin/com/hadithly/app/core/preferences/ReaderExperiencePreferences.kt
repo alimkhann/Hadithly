@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class ReaderPageTransition(val wire: String, val title: String) {
-    SLIDE("slide", "Slide"), FAST_FADE("fast-fade", "Fast Fade");
+    SLIDE("slide", "Slide"), CURL("curl", "Curl"), FAST_FADE("fast-fade", "Fast Fade");
 
     companion object {
         fun fromWire(value: String?) = entries.firstOrNull { it.wire == value } ?: SLIDE

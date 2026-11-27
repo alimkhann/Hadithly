@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -32,6 +31,7 @@ private final class CurlAxisObserver: UIGestureRecognizer {
     override func reset() { start = nil; decided = false }
 }
 
+#if DEBUG
 struct NativeCurlProbe: View {
     @State private var page = 0
 
@@ -136,6 +136,8 @@ private struct NativeCurlProbePage: View {
         .background(Color(uiColor: .systemBackground))
     }
 }
+
+#endif
 
 struct NativeReaderCurl: UIViewControllerRepresentable {
     let current: ReaderModel.RenderedPageContext
@@ -352,4 +354,3 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         }
     }
 }
-#endif

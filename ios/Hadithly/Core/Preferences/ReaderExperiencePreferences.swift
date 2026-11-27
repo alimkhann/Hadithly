@@ -3,9 +3,24 @@ import Observation
 
 enum ReaderPageTransition: String, CaseIterable {
     case slide
+    case curl
     case fastFade = "fast-fade"
 
-    var title: String { self == .slide ? "Slide" : "Fast Fade" }
+    var title: String {
+        switch self {
+        case .slide: "Slide"
+        case .curl: "Curl"
+        case .fastFade: "Fast Fade"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .slide: "rectangle.split.2x1"
+        case .curl: "book.pages"
+        case .fastFade: "circle.lefthalf.filled"
+        }
+    }
 }
 
 @MainActor

@@ -104,8 +104,8 @@ introduce nonfunctional controls or Apple font assets.
    corners, cancellation, forward/reverse, RTL, scrolled return, unloaded and
    delayed pages, cross-volume transitions, interruption, Reduce Motion and
    accessibility actions. Compare matched physical-device frame and memory
-   behavior, including long bilingual text, before adding Curl to the shared
-   Settings menu and testing its local persistence. The iOS and Android
+   behavior, including long bilingual text, while Curl is available in the shared Settings menu for owner testing. Verify
+   its local persistence. The iOS and Android
    prototypes and their missing evidence stay visible in the curl record.
 
 ## Verification and continuation
@@ -119,4 +119,4 @@ unrelated localization worktree changes intact. Commit completed units without
 pushing, and preserve unfinished work and the next exact task.
 
 Next unit: complete the remaining text layout options and localize the new
-controls. Continue Curl and physical-device brightness verification; the unfinished Curl experiments remain unexposed.
+controls. Continue Curl and physical-device brightness verification; Curl is selectable for owner testing; its unfinished geometry and device gates remain open.

@@ -16,6 +16,8 @@ import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -211,14 +213,14 @@ internal fun ReaderPreferenceContent(
                             ArabicFont.entries.forEach { font ->
                                 PreferenceChoice(
                                     readerFontLabel(font), edited.arabicFont == font,
-                                    "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font),
+                                    "$prefix.customize.font.${font.wire}", fontFamily = ArabicTypefaces.forFont(font), sample = "الحديث",
                                 ) { draft = edited.copy(arabicFont = font) }
                             }
                         } else {
                             TranslationFont.entries.forEach { font ->
                                 PreferenceChoice(
                                     font.displayName, edited.translationFont == font,
-                                    "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font),
+                                    "$prefix.customize.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font), sample = "Aa",
                                 ) { draft = edited.copy(translationFont = font) }
                             }
                         }
@@ -326,7 +328,15 @@ internal fun ReaderPreferenceContent(
                                     ReaderPageTransition.entries.forEach { mode ->
                                         DropdownMenuItem(
                                             text = { Text(nativeText(mode.title)) },
-                                            leadingIcon = { if (pageTransition == mode) Icon(Icons.Filled.Check, contentDescription = null) },
+                                            leadingIcon = {
+                                                val icon = when (mode) {
+                                                    ReaderPageTransition.SLIDE -> Icons.Filled.ViewCarousel
+                                                    ReaderPageTransition.CURL -> Icons.Filled.MenuBook
+                                                    ReaderPageTransition.FAST_FADE -> Icons.Filled.BlurOn
+                                                }
+                                                Icon(icon, contentDescription = null)
+                                            },
+                                            trailingIcon = { if (pageTransition == mode) Icon(Icons.Filled.Check, contentDescription = null) },
                                             onClick = { experience.setPageTransition(mode); pageTurnMenuOpen = false },
                                             modifier = Modifier.testTag("reader.pageTransition.${mode.wire}").semantics {
                                                 role = Role.RadioButton
@@ -425,7 +435,10 @@ internal fun ReaderPreferenceContent(
                 }
                 if (prefix == "reader") CustomizeButton { draft = preferences }
                 PreferenceSection("Arabic font") {
-                    ArabicFont.entries.forEach { font -> PreferenceChoice(readerFontLabel(font), preferences.arabicFont == font, "$prefix.font.${font.wire}") { onArabicFont(font) } }
+                    ArabicFont.entries.forEach { font ->
+                        PreferenceChoice(readerFontLabel(font), preferences.arabicFont == font, "$prefix.font.${font.wire}",
+                            fontFamily = ArabicTypefaces.forFont(font), sample = "الحديث") { onArabicFont(font) }
+                    }
                 }
             }
             panel == "Translation" -> {
@@ -436,7 +449,7 @@ internal fun ReaderPreferenceContent(
                 if (prefix == "reader") CustomizeButton { draft = preferences }
                 PreferenceSection("Translation") {
                     TranslationFont.entries.forEach { font ->
-                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font)) { onTranslationFont(font) }
+                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font), sample = "Aa") { onTranslationFont(font) }
                     }
                 }
                 PreferenceSection("Language") {
@@ -579,9 +592,21 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 }
 
 @Composable
-private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, onClick: () -> Unit) {
+private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, sample: String? = null, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    ListItem(leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null, headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) }, trailingContent = { RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary)) }, colors = ListItemDefaults.colors(containerColor = colors.surface), modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag))
+    ListItem(
+        leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null,
+        headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontFamily = fontFamily) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (sample != null) Text(sample, fontSize = 23.sp, fontFamily = fontFamily, color = colors.textSecondary,
+                    maxLines = 1, modifier = Modifier.padding(end = 8.dp).clearAndSetSemantics {})
+                RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary))
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = colors.surface),
+        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag),
+    )
 }
 
 @Composable

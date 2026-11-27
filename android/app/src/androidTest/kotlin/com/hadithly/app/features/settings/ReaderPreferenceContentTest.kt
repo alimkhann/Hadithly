@@ -558,6 +558,8 @@ class ReaderPreferenceContentTest {
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE, preferences.pageTransition.value)
             preferences.setPageTransition(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE)
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE, com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared).pageTransition.value)
+            preferences.setPageTransition(com.hadithly.app.core.preferences.ReaderPageTransition.CURL)
+            org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.CURL, com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared).pageTransition.value)
             shared.edit().putString("reader.pageTransition", "unknown").commit()
             org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE, com.hadithly.app.core.preferences.ReaderExperiencePreferences(shared).pageTransition.value)
         } finally { shared.edit().clear().commit() }
@@ -690,6 +692,18 @@ class ReaderPreferenceContentTest {
                 org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE, experience.pageTransition.value)
                 compose.onNodeWithTag("reader.pageTransition").performClick()
                 compose.onNodeWithTag("reader.pageTransition.fast-fade").assertIsSelected()
+                compose.onNodeWithTag("reader.pageTransition.curl").performClick()
+                org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.ReaderPageTransition.CURL, experience.pageTransition.value)
+                compose.onNodeWithTag("reader.pageTransition").performClick()
+                compose.onNodeWithTag("reader.pageTransition.curl").assertIsSelected()
+                if (fontScale == 1f) {
+                    val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                    val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "reader-curl-menu.png")
+                    file.outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/Hadithly-reader-curl-menu.png")
+                    ).use { it.readBytes() }
+                }
                 compose.onNodeWithTag("reader.pageTransition.slide").performClick()
             } finally { compose.runOnUiThread { experience.setPageTransition(original) } }
         }

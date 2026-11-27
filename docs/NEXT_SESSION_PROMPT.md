@@ -21,8 +21,8 @@ The first Slide motion slice and its remaining checks are in
 Fast Fade is selectable on both apps; its checks and open performance gates
 are in [verification](FAST_FADE_PROTOTYPE.md). Continue with Curl and the
 remaining Settings and typography work. Preserve the physical-device gates.
-The hidden [Curl prototype](READER_CURL_PROTOTYPE.md) needs a better fold,
-final-build visual capture, and matched performance checks before selection.
+The selectable [Curl prototype](READER_CURL_PROTOTYPE.md) needs a better Android fold,
+final-build visual capture, and matched performance checks.
 The native iOS experiment and its remaining checks are recorded there; the
 Android mesh investigation is checkpointed in git. The latest iOS diagonal
 comparison and the next diagnostic are in the Curl record.

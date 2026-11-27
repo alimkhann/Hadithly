@@ -434,3 +434,18 @@ re-anchoring. The cross-platform signature vector and Android whitespace-span
 test passed. Physical-device, spoken accessibility, native-language and
 localization checks remain open; the simulator preview is not native-language
 approval.
+
+### Font samples and page-turn icons, November 28
+
+Arabic font rows now show the same Arabic word in each face, and translation
+font rows show a larger Latin sample. This applies in both the type screen and
+Customize on iOS and Android. Samples are decorative for accessibility; the
+font name and selection remain the row's accessible content. Slide, Curl and
+Fast Fade now have distinct icons in each platform's page-turn menu.
+
+The iPhone 18 Pro simulator passed the Curl menu persistence, Arabic
+accessibility-size menu, and Customize cancel/apply/reset journeys. The Android
+16 emulator passed the settings journey, Customize cancel/apply/reset, and
+large-text settings journey. Captures and earlier motion recordings are in the
+[local gallery](/Users/alim/Developer/Artifacts/Hadithly/reader-ui-final-20261128/index.html).
+Physical-device, spoken accessibility and native-language checks remain open.

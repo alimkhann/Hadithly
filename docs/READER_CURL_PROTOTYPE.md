@@ -358,3 +358,16 @@ lighting experiment was also discarded because its visual effect was negligible.
 The next geometry attempt should solve the full cylinder-to-cone deformation
 and its page-edge constraints before comparing rendered motion and performance
 across supported devices. Curl remains hidden.
+
+## Curl selectable for owner testing, November 28
+
+The owner requested Curl in Page Turn for phone testing despite the remaining
+visual and device gates. Both native menus now include it and persist the choice
+locally. iOS uses the native page-curl controller; Android uses the existing
+finger-driven mesh. Reduce Motion keeps the existing non-curl fallback. The
+previously noted Android fold shape, physical-device smoothness and memory,
+spoken accessibility and loading-interruption checks remain open. The Android release build and the iOS arm64 simulator release build passed.
+Selected-mode Android emulator checks covered the menu, persistence, RTL, edge
+taps and scrolled return. iOS simulator checks covered menu persistence and
+forward/reverse selected-mode turns in LTR and RTL. Earlier
+entries describing Curl as hidden record the state at the time of those checks.

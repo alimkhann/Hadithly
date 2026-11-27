@@ -18,11 +18,12 @@ the theme cards on both apps. Focused native checks are recorded in
 Customize editors for font, size, bold, line spacing, translation character spacing, independent Arabic and translation word spacing, justification and text margins, and the reference-based
 Slide surface treatment are implemented. Adaptive reader presets and appearance
 are implemented locally, with a reader-scoped brightness slider; further type
-controls, localization and selectable Curl remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md) and [margin verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#arabic-margins-november-26).
+controls, localization and Curl polish remain unfinished. Curl is selectable for owner testing. See [Slide verification](READER_SLIDE_VERIFICATION.md) and [margin verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#arabic-margins-november-26).
 Arabic type previews now align to the same right-to-left edge as the reader.
 Type-editor Reset restores the selected preset's font for that layer.
 Reselecting a theme preserves later font customizations.
 Quick-size accessibility values report both sizes when both layers are visible.
+Font choices show script samples, and each page-turn style has an icon.
 Physical-device and native-language verification remain open.
 
 The owner prioritized Apple Books-inspired UI work ahead of the remaining
@@ -80,9 +81,8 @@ replacement and its targeted checks are recorded in [Fast Fade verification](FAS
 Physical-device smoothness, memory, spoken accessibility, and signed-in
 generation checks remain open. Curl remains open.
 
-November 12: a debug-only Curl prototype exercises both readers without adding
-a Settings option. Its current fold and performance do not meet the shipping
-bar. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
+November 28: Curl is selectable on both readers at the owner's request for
+phone testing. The Android fold and physical-device performance remain open. [Verification](READER_CURL_PROTOTYPE.md) records the checks and next work.
 The later native iOS curl experiment follows a corner and passes focused
 reader fixtures, but remains hidden while its visuals and device gates remain
 open. Android's mesh experiment now reveals the prepared neighboring page,

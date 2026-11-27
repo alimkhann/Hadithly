@@ -53,10 +53,16 @@ environment.readerExperience.pageTransition == .fastFade
 
     private var nativeCurlProbeEnabled: Bool {
 #if DEBUG
-        ProcessInfo.processInfo.environment["PAGING_NATIVE_CURL"] == "1" && !reduceMotion
-#else
-        false
+        if ProcessInfo.processInfo.environment["PAGING_NATIVE_CURL"] == "1" { return !reduceMotion }
 #endif
+        return environment.readerExperience.pageTransition == .curl && !reduceMotion
+    }
+
+    private var nativeCurlUsesBackside: Bool {
+#if DEBUG
+        if ProcessInfo.processInfo.environment["PAGING_NATIVE_DOUBLE"] == "1" { return true }
+#endif
+        return environment.readerExperience.pageTransition == .curl
     }
 
 #if DEBUG
@@ -471,15 +477,11 @@ environment.readerExperience.pageTransition == .fastFade
             ZStack {
                 palette.background.ignoresSafeArea()
 
-#if DEBUG
                 if nativeCurlProbeEnabled, let current = model.renderedCurrentPage() {
                     nativeCurlPage(model, current: current)
                 } else {
                     pageStrip(model, viewportWidth: viewport.size.width)
                 }
-#else
-                pageStrip(model, viewportWidth: viewport.size.width)
-#endif
 
                 ZStack {
                     if model.chromeVisible {
@@ -753,14 +755,12 @@ environment.readerExperience.pageTransition == .fastFade
             && model.isCommitted(frozenOrigin)
     }
 
-#if DEBUG
     private func nativeCurlPage(_ model: ReaderModel, current: ReaderModel.RenderedPageContext) -> some View {
         NativeReaderCurl(
             current: current, previous: model.renderedNeighbor(.previous), next: model.renderedNeighbor(.next),
             direction: pagingPolicy.pageDirection, navigationRevision: model.navigationRevision,
             enabled: !readerModalPresented,
-            backside: ProcessInfo.processInfo.environment["PAGING_NATIVE_DOUBLE"] == "1" &&
-                ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme) ? palette.surface : nil,
+            backside: nativeCurlUsesBackside && ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme) ? palette.surface : nil,
             content: { context in
                 AnyView(
                     ReaderPageView(
@@ -792,7 +792,11 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 )
             },
-            onTransition: { model.navigationTraceForUITest?("drag-start") },
+            onTransition: {
+#if DEBUG
+                model.navigationTraceForUITest?("drag-start")
+#endif
+            },
             onUnpreparedTurn: { turnPage(model, turn: $0) },
             commit: { destination, revision, originID in
                 guard model.navigationRevision == revision, model.renderedCurrentPage()?.id == originID else { return false }
@@ -801,7 +805,6 @@ environment.readerExperience.pageTransition == .fastFade
         )
         .ignoresSafeArea(edges: [.top, .bottom])
     }
-#endif
 
     private func pageStrip(_ model: ReaderModel, viewportWidth: CGFloat) -> some View {
         let targets = stripTargets(model)

@@ -13,6 +13,8 @@ final class NativePresentationTests: XCTestCase {
         XCTAssertEqual(preferences.pageTransition, .slide)
         preferences.pageTransition = .fastFade
         XCTAssertEqual(ReaderExperiencePreferences(defaults: defaults).pageTransition, .fastFade)
+        preferences.pageTransition = .curl
+        XCTAssertEqual(ReaderExperiencePreferences(defaults: defaults).pageTransition, .curl)
         defaults.set("unknown", forKey: "reader.pageTransition")
         XCTAssertEqual(ReaderExperiencePreferences(defaults: defaults).pageTransition, .slide)
         XCTAssertTrue(preferences.automaticallyTranslates)

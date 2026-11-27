@@ -859,8 +859,12 @@ class ReaderPendingTurnTest {
         }
         try {
             compose.runOnUiThread {
-                ReaderCurlPrototype.enabled = curl
-                app.readerExperience.setPageTransition(if (fastFade) com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE else com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE)
+                ReaderCurlPrototype.enabled = false
+                app.readerExperience.setPageTransition(when {
+                    curl -> com.hadithly.app.core.preferences.ReaderPageTransition.CURL
+                    fastFade -> com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE
+                    else -> com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE
+                })
                 app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, arabicFontSize = if (rtl) 34f else 26f,
