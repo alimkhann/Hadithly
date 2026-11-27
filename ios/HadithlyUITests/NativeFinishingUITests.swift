@@ -327,6 +327,26 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertGreaterThan(heights[1], heights[0])
     }
 
+    func testSavedPreviewUsesArabicJustification() {
+        var captures: [Data] = []
+        for justified in ["0", "1"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-NativeFinishingFixture"]
+            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
+                "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
+                "FINISH_SAVED_PRESET": "paper-dark", "FINISH_ARABIC_JUSTIFY": justified]
+            app.launch()
+            let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 10))
+            preview.tap()
+            let arabic = app.staticTexts["reader.arabic"]
+            XCTAssertTrue(arabic.waitForExistence(timeout: 10))
+            captures.append(arabic.screenshot().pngRepresentation)
+            app.terminate()
+        }
+        XCTAssertNotEqual(captures[0], captures[1])
+    }
+
     func testSavedPreviewUsesTranslationJustification() {
         var captures: [Data] = []
         for justified in ["0", "1"] {

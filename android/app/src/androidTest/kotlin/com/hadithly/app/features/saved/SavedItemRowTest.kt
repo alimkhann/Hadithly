@@ -97,6 +97,24 @@ class SavedItemRowTest {
         assertEquals(androidx.compose.ui.text.style.TextAlign.Justify, compose.onNodeWithText("Saved English text").textLayout().layoutInput.style.textAlign)
     }
 
+    @Test fun readerAndSavedPreviewUseJustifiedArabic() {
+        val ref = HadithRef("arabic-justify", "bukhari", "Bukhari", "1", "7", "نص محفوظ", "Translation", "Bukhari 7")
+        val item = SavedItemEntry("arabic-justify", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)
+        val typography = com.hadithly.app.core.preferences.ReaderTypography(arabicJustified = true)
+        compose.setContent {
+            HadithlyTheme {
+                Column {
+                    com.hadithly.app.features.reader.ReaderArabicText("نص القارئ", 26f, ArabicFont.SYSTEM, justified = true)
+                    SharedSavedItemRow(item, emptyList(), true, {}, { _, _, _ -> }, {}, {}, {}, {},
+                        preferences = ReaderPreferences(translationVisible = false, typography = typography))
+                }
+            }
+        }
+        compose.onNodeWithTag("saved.preview.arabic-justify").performClick()
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Justify, compose.onNodeWithText("نص القارئ").textLayout().layoutInput.style.textAlign)
+        assertEquals(androidx.compose.ui.text.style.TextAlign.Justify, compose.onNodeWithText("نص محفوظ").textLayout().layoutInput.style.textAlign)
+    }
+
     @Test fun readerAndSavedPreviewUseMatchingBoldAndSpacing() {
         val ref = HadithRef("style-fixture", "bukhari", "Bukhari", "1", "7", "نص محفوظ", "Saved English text", "Bukhari 7")
         val item = SavedItemEntry("style-fixture", 1.0, 2.0, bookmarkCreatedAt = 1.0, hadith = ref)

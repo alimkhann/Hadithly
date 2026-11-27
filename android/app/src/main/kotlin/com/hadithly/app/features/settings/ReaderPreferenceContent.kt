@@ -70,7 +70,7 @@ internal fun ReaderPreferenceContent(
     onStepVisibleTextSize: (Boolean) -> Unit = {},
     onReaderPreset: (ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (ReaderAppearance) -> Unit = {},
-    onArabicType: (ArabicFont, Float, Boolean, Int, Int) -> Unit = { font, size, _, _, _ ->
+    onArabicType: (ArabicFont, Float, Boolean, Int, Int, Boolean) -> Unit = { font, size, _, _, _, _ ->
         onArabicFont(font)
         onArabicFontSize(size)
     },
@@ -109,8 +109,9 @@ internal fun ReaderPreferenceContent(
         if (panel == "Arabic type") {
             if (edited.arabicFont != preferences.arabicFont || edited.arabicFontSize != preferences.arabicFontSize ||
                 edited.typography.arabicBold != preferences.typography.arabicBold || edited.typography.arabicSpacing != preferences.typography.arabicSpacing ||
-                edited.typography.arabicMargin != preferences.typography.arabicMargin) {
-                onArabicType(edited.arabicFont, edited.arabicFontSize, edited.typography.arabicBold, edited.typography.arabicSpacing, edited.typography.arabicMargin)
+                edited.typography.arabicMargin != preferences.typography.arabicMargin ||
+                edited.typography.arabicJustified != preferences.typography.arabicJustified) {
+                onArabicType(edited.arabicFont, edited.arabicFontSize, edited.typography.arabicBold, edited.typography.arabicSpacing, edited.typography.arabicMargin, edited.typography.arabicJustified)
             }
         } else {
             if (edited.translationFont != preferences.translationFont || edited.translationFontSize != preferences.translationFontSize ||
@@ -246,16 +247,14 @@ internal fun ReaderPreferenceContent(
                     PreferenceTextMargin(margin, "$prefix.customize.margin") { value ->
                         draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicMargin = value) else edited.typography.copy(translationMargin = value))
                     }
-                    if (!arabic) {
-                        PreferenceSwitch("Justify text", edited.typography.translationJustified, "$prefix.customize.justify") { value ->
-                            draft = edited.copy(typography = edited.typography.copy(translationJustified = value))
-                        }
+                    PreferenceSwitch("Justify text", if (arabic) edited.typography.arabicJustified else edited.typography.translationJustified, "$prefix.customize.justify") { value ->
+                        draft = edited.copy(typography = if (arabic) edited.typography.copy(arabicJustified = value) else edited.typography.copy(translationJustified = value))
                     }
                 }
                 val defaults = ReaderPreferences()
                 val preset = preferences.readerStyle?.preset ?: ReaderPreset.ORIGINAL
                 val modified = if (panel == "Arabic type") {
-                    edited.arabicFont != preset.arabic || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0
+                    edited.arabicFont != preset.arabic || edited.arabicFontSize != defaults.arabicFontSize || bold || spacing != 0 || edited.typography.arabicMargin != 0 || edited.typography.arabicJustified
                 } else {
                     edited.translationFont != preset.translation || edited.translationFontSize != defaults.translationFontSize || bold || spacing != 0 || edited.typography.translationMargin != 0 || edited.typography.translationTracking != 0 || edited.typography.translationWordSpacing != 0 || edited.typography.translationJustified
                 }
@@ -263,7 +262,7 @@ internal fun ReaderPreferenceContent(
                     onClick = {
                         draft = if (panel == "Arabic type") {
                             edited.copy(arabicFont = preset.arabic, arabicFontSize = defaults.arabicFontSize,
-                                typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0))
+                                typography = edited.typography.copy(arabicBold = false, arabicSpacing = 0, arabicMargin = 0, arabicJustified = false))
                         } else {
                             edited.copy(translationFont = preset.translation, translationFontSize = defaults.translationFontSize,
                                 typography = edited.typography.copy(translationBold = false, translationSpacing = 0, translationMargin = 0, translationTracking = 0, translationWordSpacing = 0, translationJustified = false))
@@ -486,7 +485,7 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
             fontFamily = ArabicTypefaces.forFont(preferences.arabicFont),
             fontWeight = if (preferences.typography.arabicBold) FontWeight.Bold else FontWeight.Medium,
             lineHeight = (preferences.arabicFontSize * (1f + 0.75f * (1f + preferences.typography.arabicSpacing / 100f))).sp,
-            textAlign = TextAlign.Right,
+            textAlign = if (preferences.typography.arabicJustified) TextAlign.Justify else TextAlign.Right,
             style = LocalTextStyle.current.copy(textDirection = TextDirection.Rtl),
             color = colors.textPrimary,
             maxLines = if (pinned) 3 else Int.MAX_VALUE,

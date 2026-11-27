@@ -421,7 +421,13 @@ struct ReaderPreferenceDetail: View {
     private var typePreview: some View {
         switch panel {
         case .arabic:
-            Text(verbatim: readerArabicTypePreview)
+            Group {
+                if preferences.localTypography.arabicJustified {
+                    ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(preferences.arabicFont), size: preferences.arabicFontSize, bold: preferences.localTypography.arabicBold, lineSpacing: preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100), tracking: 0, wordSpacing: 0, color: palette.textPrimary, rightToLeft: true, maxLines: pinsPreview ? 3 : 0)
+                } else {
+                    Text(verbatim: readerArabicTypePreview)
+                }
+            }
                 .font(preferences.localTypography.arabicBold ? Theme.arabic(preferences.arabicFontSize, preferences.arabicFont).bold() : Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
                 .lineSpacing(preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100))
                 .padding(.horizontal, CGFloat(preferences.localTypography.arabicMargin))
@@ -436,7 +442,7 @@ struct ReaderPreferenceDetail: View {
             let sample = LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
             Group {
                 if preferences.localTypography.translationJustified {
-                    ReaderJustifiedText(text: sample, font: preferences.translationFont, size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: pinsPreview ? 3 : 0)
+                    ReaderJustifiedText(text: sample, font: .translation(preferences.translationFont), size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, lineSpacing: 7 * (1 + Double(preferences.localTypography.translationSpacing) / 100), tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: pinsPreview ? 3 : 0)
                 } else {
                     readerTranslationText(sample, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
                 }
@@ -515,7 +521,7 @@ private struct ReaderTypeCustomizationSheet: View {
         _bold = State(initialValue: panel == .arabic ? preferences.localTypography.arabicBold : preferences.localTypography.translationBold)
         _spacing = State(initialValue: panel == .arabic ? preferences.localTypography.arabicSpacing : preferences.localTypography.translationSpacing)
         _wordSpacing = State(initialValue: preferences.localTypography.translationWordSpacing)
-        _justified = State(initialValue: preferences.localTypography.translationJustified)
+        _justified = State(initialValue: panel == .arabic ? preferences.localTypography.arabicJustified : preferences.localTypography.translationJustified)
         _tracking = State(initialValue: preferences.localTypography.translationTracking)
         _margin = State(initialValue: panel == .arabic ? preferences.localTypography.arabicMargin : preferences.localTypography.translationMargin)
     }
@@ -524,7 +530,7 @@ private struct ReaderTypeCustomizationSheet: View {
     private var defaults: ReaderPreferences { ReaderPreferences() }
     private var isDefault: Bool {
         isArabic
-            ? size == defaults.arabicFontSize && arabicFont == preset.fonts.arabic && !bold && spacing == 0 && margin == 0
+            ? size == defaults.arabicFontSize && arabicFont == preset.fonts.arabic && !bold && spacing == 0 && margin == 0 && !justified
             : size == defaults.translationFontSize && translationFont == preset.fonts.translation && !bold && spacing == 0 && margin == 0 && tracking == 0 && wordSpacing == 0 && !justified
     }
 
@@ -633,10 +639,8 @@ private struct ReaderTypeCustomizationSheet: View {
                             .accessibilityValue(Text(verbatim: localizedReaderTypeSize(Double(margin), locale: locale)))
                             .accessibilityIdentifier("reader.customize.margin")
                     }
-                    if !isArabic {
-                        Toggle("Justify text", isOn: $justified)
-                            .accessibilityIdentifier("reader.customize.justify")
-                    }
+                    Toggle("Justify text", isOn: $justified)
+                        .accessibilityIdentifier("reader.customize.justify")
                 }
                 Section {
                     Button("Reset") { reset() }
@@ -678,7 +682,13 @@ private struct ReaderTypeCustomizationSheet: View {
     private var preview: some View {
         Group {
             if isArabic {
-                Text(verbatim: readerArabicTypePreview)
+                Group {
+                    if justified {
+                        ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(arabicFont), size: size, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: 0, color: palette.textPrimary, rightToLeft: true, maxLines: dynamicTypeSize.isAccessibilitySize ? 0 : 4)
+                    } else {
+                        Text(verbatim: readerArabicTypePreview)
+                    }
+                }
                     .font(bold ? Theme.arabic(size, arabicFont).bold() : Theme.arabic(size, arabicFont))
                     .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
                     .padding(.horizontal, CGFloat(margin))
@@ -690,7 +700,7 @@ private struct ReaderTypeCustomizationSheet: View {
                 let sample = LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
                 Group {
                     if justified {
-                        ReaderJustifiedText(text: sample, font: translationFont, size: size, bold: bold, spacing: spacing, tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale), maxLines: dynamicTypeSize.isAccessibilitySize ? 0 : 4)
+                        ReaderJustifiedText(text: sample, font: .translation(translationFont), size: size, bold: bold, lineSpacing: 7 * (1 + Double(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale), maxLines: dynamicTypeSize.isAccessibilitySize ? 0 : 4)
                     } else {
                         readerTranslationText(sample, tracking: tracking, wordSpacing: wordSpacing)
                     }
@@ -743,7 +753,7 @@ private struct ReaderTypeCustomizationSheet: View {
     private func apply() {
         let store = environment.preferences
         if isArabic {
-            store.setArabicType(font: arabicFont, size: size, bold: bold, spacing: spacing, margin: margin)
+            store.setArabicType(font: arabicFont, size: size, bold: bold, spacing: spacing, margin: margin, justified: justified)
         } else {
             store.setTranslationType(font: translationFont, size: size, bold: bold, spacing: spacing, margin: margin, tracking: tracking, wordSpacing: wordSpacing, justified: justified)
         }
@@ -795,8 +805,8 @@ struct ReaderSettingsFixtureView: View {
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(values["READER_SETTINGS_LOCALE"] ?? "en")
             environment.preferences.setTranslationLocale("en")
-            environment.preferences.setArabicType(font: .system, size: 26, bold: false, spacing: 0, margin: 0)
-            environment.preferences.setTranslationType(font: .system, size: 16, bold: false, spacing: 0, margin: 0)
+            environment.preferences.setArabicType(font: .system, size: 26, bold: false, spacing: 0, margin: 0, justified: false)
+            environment.preferences.setTranslationType(font: .system, size: 16, bold: false, spacing: 0, margin: 0, justified: false)
             _ = environment.preferences.setVisibility(arabic: context != "translationOnly", translation: true)
             showingSettings = context != "global" && context != "disabled"
         }

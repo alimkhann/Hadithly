@@ -2525,9 +2525,17 @@ struct ReaderArabicText: View {
     var bold = false
     var spacing = 0
     var margin = 0
+    var justified = false
+    @ScaledMetric(relativeTo: .body) private var textScale = 1.0
 
     var body: some View {
-        Text(text)
+        Group {
+            if justified {
+                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: 0, color: color, rightToLeft: true)
+            } else {
+                Text(text)
+            }
+        }
             .font(bold ? Theme.arabic(size, font).bold() : Theme.arabic(size, font))
             .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
             .multilineTextAlignment(.leading)
@@ -2623,7 +2631,7 @@ private struct HadithBlock: View {
             }
 
             if preferences.arabicVisible {
-                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
+                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified)
             }
 
             if narratorPlacement == .belowArabic {
@@ -4748,11 +4756,19 @@ struct ContentsNavigationFixture: View {
                         if ProcessInfo.processInfo.environment["PAGING_JUSTIFY_TEST"] == "1" {
                             Button("Justify") {
                                 let preferences = environment.preferences.preferences
-                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: true)
+                                if ProcessInfo.processInfo.environment["PAGING_ARABIC_JUSTIFY"] == "1" {
+                                    environment.preferences.setArabicType(font: preferences.arabicFont, size: preferences.arabicFontSize, justified: true)
+                                } else {
+                                    environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: true)
+                                }
                             }.accessibilityIdentifier("paging.justify")
                             Button("No justification") {
                                 let preferences = environment.preferences.preferences
-                                environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: false)
+                                if ProcessInfo.processInfo.environment["PAGING_ARABIC_JUSTIFY"] == "1" {
+                                    environment.preferences.setArabicType(font: preferences.arabicFont, size: preferences.arabicFontSize, justified: false)
+                                } else {
+                                    environment.preferences.setTranslationType(font: preferences.translationFont, size: preferences.translationFontSize, justified: false)
+                                }
                             }.accessibilityIdentifier("paging.resetJustify")
                         }
                         if ProcessInfo.processInfo.environment["PAGING_FONT_TEST"] == "1" {

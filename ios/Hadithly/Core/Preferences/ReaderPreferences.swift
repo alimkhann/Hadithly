@@ -184,6 +184,7 @@ struct ReaderLocalTypography: Codable, Equatable {
     var translationTracking = 0
     var translationWordSpacing = 0
     var translationJustified = false
+    var arabicJustified = false
 
     private enum CodingKeys: String, CodingKey {
         case arabicBold, arabicSpacing, translationBold, translationSpacing

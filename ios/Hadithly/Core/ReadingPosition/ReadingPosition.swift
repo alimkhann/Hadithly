@@ -163,9 +163,10 @@ struct ReadingLayout: Equatable, Sendable {
     let translationTracking: Int
     let translationWordSpacing: Int
     let translationJustified: Bool
+    let arabicJustified: Bool
     let arabicMargin: Int
 
-    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0, translationWordSpacing: Int = 0, translationJustified: Bool = false) {
+    init(locale: String, arabicVisible: Bool, translationVisible: Bool, arabicFontId: String, arabicFontSize: Double, widthClass: ReadingWidthClass, paginationVersion: Double, translationFontSize: Double = 16, translationFontId: String = "system", arabicBold: Bool = false, arabicSpacing: Int = 0, translationBold: Bool = false, translationSpacing: Int = 0, translationMargin: Int = 0, arabicMargin: Int = 0, translationTracking: Int = 0, translationWordSpacing: Int = 0, translationJustified: Bool = false, arabicJustified: Bool = false) {
         self.locale = locale
         self.arabicVisible = arabicVisible
         self.translationVisible = translationVisible
@@ -183,6 +184,7 @@ struct ReadingLayout: Equatable, Sendable {
         self.translationTracking = translationTracking
         self.translationWordSpacing = translationWordSpacing
         self.translationJustified = translationJustified
+        self.arabicJustified = arabicJustified
         self.arabicMargin = arabicMargin
     }
 
@@ -204,6 +206,7 @@ struct ReadingLayout: Equatable, Sendable {
         if arabicBold { parts.append("arabicBold=1") }
         if arabicSpacing != 0 { parts.append("arabicSpacing=\(arabicSpacing)") }
         if arabicMargin != 0 { parts.append("arabicMargin=\(arabicMargin)") }
+        if arabicJustified { parts.append("arabicJustified=1") }
         if translationBold { parts.append("translationBold=1") }
         if translationSpacing != 0 { parts.append("translationSpacing=\(translationSpacing)") }
         if translationWordSpacing != 0 { parts.append("translationWordSpacing=\(translationWordSpacing)") }
@@ -234,7 +237,8 @@ struct ReadingLayout: Equatable, Sendable {
             arabicMargin: arabicMargin,
             translationTracking: translationTracking,
             translationWordSpacing: translationWordSpacing,
-            translationJustified: translationJustified
+            translationJustified: translationJustified,
+            arabicJustified: arabicJustified
         )
     }
 }

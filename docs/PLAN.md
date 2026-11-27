@@ -15,7 +15,7 @@ recorded in [header verification](TAB_HEADER_VERIFICATION.md).
 The reader sheet now places type, visibility and automatic translation below
 the theme cards on both apps. Focused native checks are recorded in
 [reader Settings verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md).
-Customize editors for font, size, bold, line spacing, translation character and word spacing and justification, and independent text margins, and the reference-based
+Customize editors for font, size, bold, line spacing, translation character and word spacing, independent justification and text margins, and the reference-based
 Slide surface treatment are implemented. Adaptive reader presets and appearance
 are implemented locally, with a reader-scoped brightness slider; further type
 controls, localization and selectable Curl remain unfinished. See [Slide verification](READER_SLIDE_VERIFICATION.md) and [margin verification](READER_SETTINGS_QUICK_THEMES_VERIFICATION.md#arabic-margins-november-26).

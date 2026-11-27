@@ -101,6 +101,7 @@ data class ReadingLayout(
     val translationTracking: Int = 0,
     val translationWordSpacing: Int = 0,
     val translationJustified: Boolean = false,
+    val arabicJustified: Boolean = false,
 ) {
     val signature: String
         get() {
@@ -119,6 +120,7 @@ data class ReadingLayout(
                 if (arabicBold) add("arabicBold=1")
                 if (arabicSpacing != 0) add("arabicSpacing=$arabicSpacing")
                 if (arabicMargin != 0) add("arabicMargin=$arabicMargin")
+                if (arabicJustified) add("arabicJustified=1")
                 if (translationBold) add("translationBold=1")
                 if (translationSpacing != 0) add("translationSpacing=$translationSpacing")
                 if (translationWordSpacing != 0) add("translationWordSpacing=$translationWordSpacing")

@@ -1154,12 +1154,44 @@ func readerTranslationText(_ text: String, tracking: Int, wordSpacing: Int) -> T
     return Text(result)
 }
 
+enum ReaderJustifiedFont {
+    case arabic(ArabicFont)
+    case translation(TranslationFont)
+}
+
+private final class ReaderJustifiedLabel: UILabel {
+    var alignsFinalLineRight = false
+
+    override func drawText(in rect: CGRect) {
+        guard alignsFinalLineRight, let attributedText else { super.drawText(in: rect); return }
+        // UILabel leaves the last line of a justified RTL paragraph at the left edge.
+        let storage = NSTextStorage(attributedString: attributedText)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: rect.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = numberOfLines
+        container.lineBreakMode = lineBreakMode
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        let glyphs = layout.glyphRange(for: container)
+        let source = attributedText.string as NSString
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, range, _ in
+            let characters = layout.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+            let end = NSMaxRange(characters)
+            let paragraphEnd = end == source.length || (end > 0 && Unicode.Scalar(source.character(at: end - 1)).map { CharacterSet.newlines.contains($0) } == true)
+            let finalVisibleLine = NSMaxRange(range) == NSMaxRange(glyphs)
+            let shift = paragraphEnd || finalVisibleLine ? max(0, line.maxX - used.maxX) : 0
+            layout.drawGlyphs(forGlyphRange: range, at: CGPoint(x: rect.minX + shift, y: rect.minY))
+        }
+    }
+}
+
 struct ReaderJustifiedText: UIViewRepresentable {
     let text: String
-    let font: TranslationFont
+    let font: ReaderJustifiedFont
     let size: CGFloat
     let bold: Bool
-    let spacing: Int
+    let lineSpacing: CGFloat
     let tracking: Int
     let wordSpacing: Int
     let color: Color
@@ -1167,28 +1199,36 @@ struct ReaderJustifiedText: UIViewRepresentable {
     var maxLines = 0
 
     func makeUIView(context: Context) -> UILabel {
-        let label = UILabel()
+        let label = ReaderJustifiedLabel()
         label.numberOfLines = 0
         return label
     }
 
     func updateUIView(_ label: UILabel, context: Context) {
         label.numberOfLines = maxLines
+        label.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
+        (label as? ReaderJustifiedLabel)?.alignsFinalLineRight = rightToLeft
         let face: UIFont
         switch font {
-        case .system: face = .systemFont(ofSize: size)
-        case .literata: face = UIFont(name: "Literata-Regular", size: size) ?? .systemFont(ofSize: size)
-        case .notoSans: face = UIFont(name: "NotoSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .translation(.system): face = .systemFont(ofSize: size)
+        case .translation(.literata): face = UIFont(name: "Literata-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .translation(.notoSans): face = UIFont(name: "NotoSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .arabic(.system): face = .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.amiri): face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.scheherazadeNew): face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.notoNaskhArabic): face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
         }
         let selectedFont = bold ? UIFont(descriptor: face.fontDescriptor.withSymbolicTraits(.traitBold) ?? face.fontDescriptor, size: size) : face
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .justified
         paragraph.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
-        paragraph.lineSpacing = 7 * (1 + CGFloat(spacing) / 100)
+        paragraph.lineSpacing = lineSpacing
         let attributed = NSMutableAttributedString(string: text, attributes: [
             .font: selectedFont, .foregroundColor: UIColor(color), .paragraphStyle: paragraph,
-            .kern: CGFloat(tracking) / 10,
         ])
+        if tracking != 0 {
+            attributed.addAttribute(.kern, value: CGFloat(tracking) / 10, range: NSRange(location: 0, length: attributed.length))
+        }
         if wordSpacing > 0 {
             let source = text as NSString
             for index in 0..<source.length where [0x20, 0xa0, 0x202f].contains(Int(source.character(at: index))) {
@@ -1228,7 +1268,7 @@ struct ReaderStoredTranslationView: View {
         VStack(spacing: 10) {
             Group {
                 if justified {
-                    ReaderJustifiedText(text: text, font: font, size: fontSize * textScale, bold: bold, spacing: spacing, tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)
+                    ReaderJustifiedText(text: text, font: .translation(font), size: fontSize * textScale, bold: bold, lineSpacing: 7 * (1 + CGFloat(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)
                         .opacity(ink?.requested == true && ink?.active == true && !reduceMotion && scenePhase == .active && !revealed ? 0 : 1)
                         .onAppear {
                             guard let ink else { return }

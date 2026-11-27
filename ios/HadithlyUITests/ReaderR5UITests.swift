@@ -1062,10 +1062,15 @@ final class ReaderR5UITests: XCTestCase {
         assertMarginChangePreservesRecentPosition(arabic: false, justify: true)
     }
 
+    func testArabicJustificationChangePreservesRecentPosition() {
+        assertMarginChangePreservesRecentPosition(arabic: true, justify: true)
+    }
+
     private func assertMarginChangePreservesRecentPosition(arabic: Bool, tracking: Bool = false, wordSpacing: Bool = false, justify: Bool = false) {
         let app = XCUIApplication()
         app.launchArguments = ["-A5ContentsNavigationFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_RECENT": "1", justify ? "PAGING_JUSTIFY_TEST" : "PAGING_FONT_TEST": "1"]
+        if arabic && justify { app.launchEnvironment["PAGING_ARABIC_JUSTIFY"] = "1" }
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.staticTexts["reader.arabic"].firstMatch.waitForExistence(timeout: 10))

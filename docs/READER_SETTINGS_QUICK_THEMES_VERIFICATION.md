@@ -351,8 +351,8 @@ Translation Customize now offers Justify text, off by default. Its draft
 updates the preview immediately; Cancel discards the change and Reset turns it
 off without changing Arabic settings. The local preference survives reloads
 and older preference payloads. Reader and Saved translations use it, and it is
-included in the shared layout signature for semantic reanchoring. Arabic source
-text is unchanged.
+included in the shared layout signature for semantic reanchoring. The setting
+does not change Arabic source preferences.
 
 Android uses Compose text justification. On iOS, justified text uses a native
 label because SwiftUI Text does not expose justified alignment; its short
@@ -366,9 +366,27 @@ checks passed on both; Android also passed a large-text RTL editor check and
 the justified translation reveal fixture. A matching signature vector passed
 on both platforms. Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/translation-justification-20261127/`.
-The new label needs localization. Arabic-source justification, physical-device
-rendering and performance, spoken accessibility and native-language review
-remain open.
+The new label needs localization. Physical-device rendering and performance,
+spoken accessibility and native-language review remain open.
+
+### Arabic justification, November 27
+
+Arabic Customize now offers its own Justify text switch, off by default.
+Preview, Cancel, Done and Reset use an independent local preference; resetting
+Arabic leaves translation justification untouched. Reader and Saved Arabic text
+use the selection, and the shared layout signature changes so the reader can
+re-anchor after reflow.
+
+On iOS, native justified RTL text initially placed the last line on the left.
+The renderer now positions the final line of each RTL paragraph at the right
+edge. The simulator capture and a pixel check verify the short final line;
+Android's large-text RTL capture also shows the final line at the right.
+The iPhone 18 Pro simulator and Android 16 emulator passed draft, reset,
+persistence, Saved and scrolled-return fixtures. The iOS translation editor
+regression and the cross-platform signature vector also passed. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/arabic-justification-20261127/`.
+The label still needs localization. Physical-device performance, spoken
+accessibility and native-language review remain open.
 
 ### Reset follows the selected preset, November 27
 

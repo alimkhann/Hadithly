@@ -99,6 +99,61 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["26 pt"].exists)
     }
 
+    func testArabicJustificationPreviewCancelApplyAndReset() throws {
+        let app = launch(context: "reader")
+        revealReaderSettings(app)
+        app.buttons["reader.settings.arabic"].tap()
+        let customize = app.buttons["reader.type.customize"]
+        customize.tap()
+        let preview = app.staticTexts["reader.customize.preview"]
+        let natural = preview.screenshot().pngRepresentation
+        let justify = app.switches["reader.customize.justify"]
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        if justify.value as? String != "1" {
+            app.swipeUp()
+            justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(justify.value as? String, "1")
+        XCTAssertNotEqual(natural, preview.screenshot().pngRepresentation)
+        let previewImage = preview.screenshot().image
+        let previewPixels = try XCTUnwrap(previewImage.cgImage)
+        let width = previewPixels.width
+        let height = previewPixels.height
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        try rgba.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(previewPixels, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        func brightPixels(_ xRange: Range<Int>) -> Int {
+            (height * 3 / 4..<height).reduce(0) { total, y in
+                total + xRange.filter { x in
+                    let index = (y * width + x) * 4
+                    return rgba[index] > 150 && rgba[index + 1] > 150 && rgba[index + 2] > 150
+                }.count
+            }
+        }
+        XCTAssertGreaterThan(brightPixels(width * 2 / 3..<width), brightPixels(0..<width / 3) * 2)
+        screenshot("arabic-justified-preview")
+        app.buttons["reader.customize.cancel"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        XCTAssertEqual(justify.value as? String, "0")
+        justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        app.buttons["reader.customize.done"].tap()
+        customize.tap()
+        app.swipeUp()
+        for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
+        XCTAssertEqual(justify.value as? String, "1")
+        let reset = app.buttons["reader.customize.reset"]
+        for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertEqual(justify.value as? String, "0")
+        app.buttons["reader.customize.done"].tap()
+    }
+
     func testTranslationJustificationPreviewCancelApplyAndReset() {
         let app = launch(context: "reader")
         revealReaderSettings(app)
@@ -111,6 +166,10 @@ final class ReaderSettingsUITests: XCTestCase {
         app.swipeUp()
         for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
         justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        if justify.value as? String != "1" {
+            app.swipeUp()
+            justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
         XCTAssertEqual(justify.value as? String, "1")
         XCTAssertNotEqual(natural, preview.screenshot().pngRepresentation)
         screenshot("translation-justified-preview")
@@ -120,6 +179,11 @@ final class ReaderSettingsUITests: XCTestCase {
         for _ in 0..<5 where !justify.isHittable { app.swipeUp() }
         XCTAssertEqual(justify.value as? String, "0")
         justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        if justify.value as? String != "1" {
+            app.swipeUp()
+            justify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertEqual(justify.value as? String, "1")
         app.buttons["reader.customize.done"].tap()
         customize.tap()
         app.swipeUp()

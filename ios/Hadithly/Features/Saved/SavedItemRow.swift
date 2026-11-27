@@ -215,7 +215,7 @@ private struct SavedHadithPreview: View {
         let text = translation?.translation ?? english
         VStack(alignment: .leading, spacing: 14) {
             if preferences.arabicVisible, !arabic.isEmpty {
-                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin)
+                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
                 ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
@@ -266,7 +266,7 @@ private struct SavedHadithPreview: View {
             return ReaderHadith(
                 _id: "fixture-7", provider: "sunnah_now", canonicalId: ref.hadithId,
                 providerHadithId: "7", collectionSlug: "bukhari", volumeId: "1", chapterId: nil,
-                arabicText: "نص الحديث التجريبي", englishText: ProcessInfo.processInfo.environment["FINISH_JUSTIFY"] == nil ? "A sample reading." : "A person who follows a path seeking knowledge will find the way easier. This longer sample has enough words to show several lines in the saved preview.", narrator: nil,
+                arabicText: ProcessInfo.processInfo.environment["FINISH_ARABIC_JUSTIFY"] == nil ? "نص الحديث التجريبي" : "اقرأ النص الأصلي، وافهم معناه بلغتك، وتابع القراءة بالخط الذي يناسبك. هذا نص طويل للاختبار حتى يظهر توزيع الكلمات على عدة أسطر متتابعة.", englishText: ProcessInfo.processInfo.environment["FINISH_JUSTIFY"] == nil ? "A sample reading." : "A person who follows a path seeking knowledge will find the way easier. This longer sample has enough words to show several lines in the saved preview.", narrator: nil,
                 referenceDisplay: "Bukhari 7", collectionName: "Sahih al-Bukhari", chapterName: nil,
                 authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Fixture", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture")
             )
