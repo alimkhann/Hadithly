@@ -64,6 +64,7 @@ internal fun rememberReaderCurlMesh(
     val backPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val backTexturePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 40 } }
     val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val frontPath = remember { Path() }
     val backPath = remember { Path() }
     val shadowPath = remember { Path() }
     LaunchedEffect(active, recorded) {
@@ -104,7 +105,12 @@ internal fun rememberReaderCurlMesh(
             val drag = Offset(dx, dy)
             fillCurlVertices(vertices, size.width, size.height, down, drag)
             val canvas = drawContext.canvas.nativeCanvas
-            canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
+            if (buildCurlFrontPath(frontPath, size.width, size.height, down, drag)) {
+                val saveCount = canvas.save()
+                canvas.clipPath(frontPath)
+                canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
+                canvas.restoreToCount(saveCount)
+            }
             drawCurlBack(canvas, image, backVertices, backPath, shadowPath, backPaint, shadowPaint, backTexturePaint, size.width, size.height, down, drag, background.toArgb())
             ReaderCurlPrototype.observedMeshDrawn = true
         }
@@ -129,6 +135,75 @@ internal fun curlDragMagnitude(
         if (releasedAmount < 1f) (1f - amount) / (1f - releasedAmount) else 0f
     }.coerceIn(0f, 1f)
     return (amount * width + (held - releasedAmount * width) * fraction).coerceIn(0f, width)
+}
+
+private fun curlFrontDistance(distance: Float, radius: Float): Float {
+    val front = maxOf(distance, -PI.toFloat() * radius * .5f)
+    // Keep hidden mesh cells from collapsing and reversing; the front clip hides this extension.
+    return if (front >= 0f) front else radius * sin(front / radius) + .1f * (distance - front)
+}
+
+private fun clipCurlPage(width: Float, height: Float, keepFront: Boolean, boundary: (Offset) -> Float): List<Offset> {
+    val corners = listOf(Offset.Zero, Offset(width, 0f), Offset(width, height), Offset(0f, height))
+    val clipped = ArrayList<Offset>(6)
+    var previous = corners.last()
+    var previousDistance = boundary(previous)
+    fun inside(value: Float) = if (keepFront) value >= 0f else value <= 0f
+    for (current in corners) {
+        val currentDistance = boundary(current)
+        if (inside(previousDistance) != inside(currentDistance)) {
+            val fraction = previousDistance / (previousDistance - currentDistance)
+            clipped.add(previous + (current - previous) * fraction)
+        }
+        if (inside(currentDistance)) clipped.add(current)
+        previous = current
+        previousDistance = currentDistance
+    }
+    return clipped
+}
+
+private fun traceCurlPath(path: Path, clipped: List<Offset>, project: (Offset) -> Offset): Boolean {
+    if (clipped.size < 3) return false
+    path.reset()
+    val first = project(clipped.first())
+    path.moveTo(first.x, first.y)
+    for (i in clipped.indices) {
+        val a = clipped[i]
+        val b = clipped[(i + 1) % clipped.size]
+        for (step in 1..12) {
+            val point = project(a + (b - a) * (step / 12f))
+            path.lineTo(point.x, point.y)
+        }
+    }
+    path.close()
+    return true
+}
+
+private fun buildCurlFrontPath(path: Path, width: Float, height: Float, start: Offset, drag: Offset): Boolean {
+    val distance = hypot(drag.x, drag.y)
+    if (distance < 1f) {
+        path.reset()
+        path.addRect(0f, 0f, width, height, Path.Direction.CW)
+        return true
+    }
+    val normal = drag / distance
+    val radius = curlRadius(width, distance)
+    val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
+    val target = start + drag
+    fun signed(point: Offset) = (point.x - crease.x) * normal.x + (point.y - crease.y) * normal.y
+    fun boundary(point: Offset) = signed(point) + PI.toFloat() * curlRadiusAt(radius, height, start.y, point.y) * .5f
+    fun project(point: Offset): Offset {
+        val r = curlRadiusAt(radius, height, start.y, point.y)
+        val d = signed(point)
+        val front = maxOf(d, -PI.toFloat() * r * .5f)
+        val projected = curlFrontDistance(d, r)
+        val lift = if (front < 0f) r * (1f - cos(front / r)) else 0f
+        val scale = 1f + lift / (height * 3f).coerceAtLeast(1f)
+        val displaced = point + normal * (projected - d)
+        return target + (displaced - target) * scale
+    }
+    val clipped = clipCurlPage(width, height, keepFront = true, boundary = ::boundary)
+    return traceCurlPath(path, clipped, ::project)
 }
 
 private fun drawCurlShadow(
@@ -186,35 +261,10 @@ private fun drawCurlBack(
     val crease = start + drag * .5f + normal * (PI.toFloat() * radius * .5f)
     fun signed(p: Offset) = (p.x - crease.x) * normal.x + (p.y - crease.y) * normal.y
     fun boundaryDistance(p: Offset) = signed(p) + PI.toFloat() * curlRadiusAt(radius, height, start.y, p.y) * .5f
-    val corners = listOf(Offset.Zero, Offset(width, 0f), Offset(width, height), Offset(0f, height))
-    val clipped = ArrayList<Offset>(6)
-    var previous = corners.last()
-    var previousDistance = boundaryDistance(previous)
-    for (current in corners) {
-        val currentDistance = boundaryDistance(current)
-        if ((previousDistance <= 0f) != (currentDistance <= 0f)) {
-            val fraction = previousDistance / (previousDistance - currentDistance)
-            clipped.add(previous + (current - previous) * fraction)
-        }
-        if (currentDistance <= 0f) clipped.add(current)
-        previous = current
-        previousDistance = currentDistance
-    }
-    if (clipped.size < 3) return
+    val clipped = clipCurlPage(width, height, keepFront = false, boundary = ::boundaryDistance)
     val projection = CurlBackProjection(width, height, start, drag)
-    fun project(p: Offset): Offset = projection.project(p)
-    path.reset()
-    val first = project(clipped.first())
-    path.moveTo(first.x, first.y)
-    for (i in clipped.indices) {
-        val a = clipped[i]
-        val b = clipped[(i + 1) % clipped.size]
-        for (step in 1..12) {
-            val point = project(a + (b - a) * (step / 12f))
-            path.lineTo(point.x, point.y)
-        }
-    }
-    path.close()
+    if (!traceCurlPath(path, clipped, projection::project)) return
+    fun project(point: Offset): Offset = projection.project(point)
     drawCurlShadow(canvas, shadowPaint, path, shadowPath, width, height, start, drag)
     paint.shader = null
     paint.color = background
@@ -280,7 +330,7 @@ internal fun fillCurlVertices(vertices: FloatArray, width: Float, height: Float,
             val x = width * column / MeshColumns
             val distanceFromCrease = (x - crease.x) * nx + (y - crease.y) * ny
             val frontDistance = distanceFromCrease.coerceAtLeast(-PI.toFloat() * localRadius * 0.5f)
-            val projected = if (frontDistance >= 0f) frontDistance else localRadius * sin(frontDistance / localRadius)
+            val projected = curlFrontDistance(distanceFromCrease, localRadius)
             val lift = if (frontDistance < 0f) localRadius * (1f - cos(frontDistance / localRadius)) else 0f
             val perspective = 1f + lift / (height * 3f).coerceAtLeast(1f)
             val offset = projected - distanceFromCrease

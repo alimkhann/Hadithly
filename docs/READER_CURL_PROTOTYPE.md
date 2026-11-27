@@ -206,3 +206,22 @@ assertion to fail. Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/curl-finger-tracking-20261126/`.
 This does not establish physical-device smoothness or solve the triangular fold;
 Curl remains hidden.
+
+## Android front clipping, November 27
+
+A wider geometry sweep found front mesh cells reversing for a short diagonal
+corner drag; the prior committed geometry also failed that case. Keeping a small
+nonzero slope in the hidden folded region prevents the tested inversions, but
+initially exposed compressed text beside the fold. The prototype now clips the
+front surface at its fold boundary before drawing. The held-corner captures no
+longer show that strip. The expanded geometry check covers 120 drag combinations
+across both edges and five starting heights, including drags beyond the screen.
+
+The Android 16 emulator passed held corners in LTR and RTL, scroll return, RTL
+gestures and explicit-selection interruption with animator scale 1; scale 0 was
+restored. Captures are in
+`/Users/alim/Developer/Artifacts/Hadithly/curl-frontclip-20261127/`. A separate
+curved-crease experiment still distorted text and failed the expanded orientation
+check; its source is retained at `af81799` on `codex/curl-curved-crease-probe`.
+This repair does not make the triangular fold realistic or establish physical-
+device performance. Curl remains hidden.

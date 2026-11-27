@@ -58,12 +58,14 @@ class ReaderCurlMeshTest {
     }
 
     @Test fun diagonalCornerCurlKeepsFrontMeshOriented() {
-        for ((start, drag) in listOf(
-            Offset(100f, 0f) to Offset(-40f, 25f),
-            Offset(100f, 200f) to Offset(-40f, -25f),
-            Offset(0f, 0f) to Offset(40f, 25f),
-            Offset(0f, 200f) to Offset(40f, -25f),
-        )) {
+        val gestures = buildList {
+            for (x in listOf(0f, 100f)) for (y in listOf(0f, 40f, 100f, 160f, 200f)) {
+                for (distance in listOf(5f, 20f, 40f, 90f)) for (slope in listOf(-.6f, 0f, .6f)) {
+                    add(Offset(x, y) to Offset(if (x == 0f) distance else -distance, distance * slope))
+                }
+            }
+        }
+        for ((start, drag) in gestures) {
             val vertices = FloatArray(33 * 25 * 2)
             fillCurlVertices(vertices, 100f, 200f, start, drag)
             fun point(row: Int, column: Int): Offset {
@@ -78,7 +80,7 @@ class ReaderCurlMeshTest {
                 val c = point(row + 1, column)
                 val d = point(row + 1, column + 1)
                 for (value in listOf(area(a, b, c), area(b, d, c))) {
-                    assertTrue("Front mesh must not turn inside out: $value", value >= -0.01f)
+                    assertTrue("Front mesh must not turn inside out: $value at $start $drag row=$row column=$column", value >= -0.01f)
                 }
             }
         }
