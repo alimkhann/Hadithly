@@ -87,7 +87,7 @@ The later native iOS curl experiment follows a corner and passes focused
 reader fixtures, but remains hidden while its visuals and device gates remain
 open. Android's mesh experiment now reveals the prepared neighboring page,
 and has a tapered bend, faint printed backside and clipped contact shadow. Reverse
-diagonal tracking follows the finger, but the fold remains triangular. A curved-boundary experiment was discarded after a geometry check
+diagonal tracking follows the finger, and both prototypes support edge taps, but the Android fold remains triangular. A curved-boundary experiment was discarded after a geometry check
 found inverted mesh cells. The native iOS experiment now gives page
 turns priority while releasing vertical drags to scrolling; focused diagonal,
 RTL, and cancellation simulator checks pass. See the November 26 follow-up

@@ -787,6 +787,8 @@ class ReaderPendingTurnTest {
     @Test fun fastFadeThreeVolumeGestureMatrix() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, fastFade = true)
     @Test fun fastFadeRtlAccessibilityAndGrowth() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, fastFade = true)
     @Test fun fastFadeReducedMotionAccessibility() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = true, gestures = false, fastFade = true)
+    @Test fun curlEdgeTapsLtr() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = false, curl = true, edgeTapCheck = true)
+    @Test fun curlEdgeTapsRtl() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, edgeTapCheck = true)
     @Test fun curlPrototypeGestureMatrix() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, curl = true)
     @Test fun curlPrototypeScrolledPage() = renderedThreeVolumeMatrix(rtl = false, reducedMotion = false, gestures = true, curl = true, scrollCheck = true)
     @Test fun curlPrototypeRtlGestures() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = true, curl = true)
@@ -801,7 +803,7 @@ class ReaderPendingTurnTest {
     @Test fun curlMeshDarkLongRtlCorners() = renderedThreeVolumeMatrix(rtl = true, reducedMotion = false, gestures = false, curl = true, meshCheck = true, darkCurl = true, longCorner = true)
 
     @OptIn(ExperimentalTestApi::class)
-    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false, darkCurl: Boolean = false, longCorner: Boolean = false) {
+    private fun renderedThreeVolumeMatrix(rtl: Boolean, reducedMotion: Boolean, gestures: Boolean, shortOnly: Boolean = false, fastFade: Boolean = false, curl: Boolean = false, scrollCheck: Boolean = false, meshCheck: Boolean = false, slideCapture: Boolean = false, slideReverse: Boolean = false, darkCurl: Boolean = false, longCorner: Boolean = false, edgeTapCheck: Boolean = false) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val motionScale = android.provider.Settings.Global.getFloat(app.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -897,6 +899,21 @@ class ReaderPendingTurnTest {
                 }
             }
             waitPosition("1", 0)
+            if (edgeTapCheck) {
+                compose.waitUntil(10_000) { model.preparedNeighbor(com.hadithly.app.core.preferences.ReaderPageTurn.NEXT) != null }
+                val chromeVisible = model.state.value.chromeVisible
+                compose.onRoot().performTouchInput { click(center) }
+                compose.waitUntil(5_000) { model.state.value.chromeVisible != chromeVisible }
+                val chromeAfterCenterTap = model.state.value.chromeVisible
+                ReaderCurlPrototype.observedMeshDrawn = false
+                compose.onRoot().performTouchInput { click(Offset(width * if (rtl) .05f else .95f, height * .5f)) }
+                waitPosition("1", 1)
+                assertTrue("An edge tap must render the curl", ReaderCurlPrototype.observedMeshDrawn)
+                assertEquals("An edge tap must not toggle reader controls", chromeAfterCenterTap, model.state.value.chromeVisible)
+                compose.onRoot().performTouchInput { click(Offset(width * if (rtl) .95f else .05f, height * .5f)) }
+                waitPosition("1", 0)
+                return
+            }
             if (slideCapture) {
                 if (slideReverse) accessibilityTurn(next = true, volume = "1", index = 1)
                 val neighbor = if (slideReverse) com.hadithly.app.core.preferences.ReaderPageTurn.PREVIOUS else com.hadithly.app.core.preferences.ReaderPageTurn.NEXT

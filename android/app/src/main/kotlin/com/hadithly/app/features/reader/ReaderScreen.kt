@@ -921,6 +921,7 @@ private fun ReadingView(
                     chromeAlpha = chromeAlpha,
                     chromeScale = chromeScale,
                     onFollowPill = { if (active) turnPage(it.turn) },
+                    onCurlEdgeTap = if (curl && active) { { if (!pagerState.isScrollInProgress) turnPage(it) } } else null,
                     onTap = {
                         if (active) {
                             ReaderHaptics.perform(androidView, ReaderHapticKind.TAP_TOGGLE)
@@ -1659,6 +1660,34 @@ private fun Modifier.edgeVolumeSwipe(
     }
 }
 
+private fun Modifier.curlEdgeTapGesture(direction: PageDirection, onTurn: (ReaderPageTurn) -> Unit): Modifier =
+    pointerInput(direction, onTurn) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val x = down.position.x / size.width
+            val y = down.position.y / size.height
+            val isLeft = x <= .12f
+            if ((!isLeft && x < .88f) || y < .15f || y > .85f) return@awaitEachGesture
+            val downTime = android.os.SystemClock.uptimeMillis()
+            var moved = false
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.count { it.pressed } > 1) moved = true
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                if (!change.pressed) {
+                    if (!moved && isConfirmedTap(down.position.x, down.position.y, change.position.x, change.position.y,
+                            android.os.SystemClock.uptimeMillis() - downTime, viewConfiguration.touchSlop)) {
+                        change.consume()
+                        val previous = isLeft == (direction == PageDirection.LTR)
+                        onTurn(if (previous) ReaderPageTurn.PREVIOUS else ReaderPageTurn.NEXT)
+                    }
+                    break
+                }
+            } while (true)
+        }
+    }
+
 /**
  * Round 7 tap-vs-drag disambiguation for the page-level chrome toggle.
  * Fires [onConfirmedTap] only for a confirmed tap: every pointer up,
@@ -1713,6 +1742,7 @@ private fun ReaderPage(
     chromeAlpha: State<Float>,
     chromeScale: State<Float>,
     onFollowPill: (ReaderPagePills.Pill) -> Unit,
+    onCurlEdgeTap: ((ReaderPageTurn) -> Unit)? = null,
     onTap: () -> Unit,
     onUserScroll: () -> Unit,
     onPageScrollFraction: (Int, Float) -> Unit,
@@ -1956,6 +1986,7 @@ private fun ReaderPage(
                     } while (event.changes.any { it.pressed })
                 }
             })
+            .then(if (onCurlEdgeTap != null) Modifier.curlEdgeTapGesture(pagingPolicy.pageDirection, onCurlEdgeTap) else Modifier)
             .then(if (isVisualCopy) Modifier else Modifier.confirmedTapGesture { if (isActivePage) onTap() }),
     ) {
         if (isSentinel || hadiths.isEmpty()) {

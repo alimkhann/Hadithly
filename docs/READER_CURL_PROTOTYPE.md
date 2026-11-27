@@ -315,3 +315,26 @@ existing prototype; these checks do not automatically judge fold realism. The
 emulator animator duration scale was restored to 0. The next renderer needs a
 continuous curved surface that preserves text and is measured under motion;
 Curl remains hidden.
+
+## Edge taps, November 28
+
+The native Curl fixtures previously left the reader on the same page after an
+edge tap. The debug prototypes now turn from the outer 12% of the page, within
+the central vertical area. A center tap still toggles the reader controls.
+Android uses the existing pager and turn path; iOS uses its native page-curl
+controller and commits through the existing reader model. An unprepared iOS
+neighbor uses the existing page request path. For a two-sided animated native
+turn, the controller receives the destination front and previous page's back,
+as required by [Apple's page-controller API](https://developer.apple.com/documentation/uikit/uipageviewcontroller/setviewcontrollers%28_%3Adirection%3Aanimated%3Acompletion%3A%29).
+
+On the Android 16 emulator, LTR and RTL edge taps advanced and returned, drew
+the mesh, and did not toggle controls. The scrolled-return, corner and RTL
+gesture fixtures also passed. On the iPhone 18 Pro simulator, LTR and RTL dark
+two-sided turns, light single-sided turns, an unprepared neighbor, center-tap
+controls, the ordinary reader chrome fixture, diagonal vertical scrolling, and
+canceled turns with scrolled-page return passed. The page turn's normal
+focus behavior hides controls after navigation; the test separately checks that
+an edge tap does not call the control toggle. Animator duration scale was
+restored to 0. These are debug-only fixture checks. The triangular Android fold,
+physical-device motion, loading interruption and accessibility gates remain
+open, and Curl is not yet selectable.

@@ -774,6 +774,7 @@ environment.readerExperience.pageTransition == .fastFade
                         onTurn: { turnPage(model, turn: $0) },
                         onTap: { toggleChrome(model) },
                         onShowPaywall: { showQuotaPaywall = true },
+                        edgeTapsTurnPage: true,
                         onScrollFraction: model.isCommitted(context) ? { scrollProgress.fraction = $0 } : nil
                     )
                     .background(palette.background.ignoresSafeArea())
@@ -792,6 +793,7 @@ environment.readerExperience.pageTransition == .fastFade
                 )
             },
             onTransition: { model.navigationTraceForUITest?("drag-start") },
+            onUnpreparedTurn: { turnPage(model, turn: $0) },
             commit: { destination, revision, originID in
                 guard model.navigationRevision == revision, model.renderedCurrentPage()?.id == originID else { return false }
                 return model.commitRenderedPage(destination)
@@ -1055,6 +1057,9 @@ environment.readerExperience.pageTransition == .fastFade
     /// moves, shifts, or re-lays-out. (VoiceOver uses the same path through
     /// the accessibility action, without the tap haptic.)
     private func toggleChrome(_ model: ReaderModel) {
+#if DEBUG
+        model.navigationTraceForUITest?("chrome-tap")
+#endif
         if !model.chromeVisible { showReaderMenu = false }
         model.chromeVisible.toggle()
     }
@@ -1846,6 +1851,7 @@ struct ReaderPageView: View {
     /// invoke this closure.
     let onTap: () -> Void
     let onShowPaywall: () -> Void
+    var edgeTapsTurnPage = false
     /// When set, the page reports its vertical scroll fraction (0 top, 1
     /// bottom) for the focused progress bar. Only the centered strip page
     /// passes this; neighbor slots stay silent.
@@ -2230,9 +2236,13 @@ struct ReaderPageView: View {
                 }))
 
             }
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { point in
+                let edge = point.x <= viewport.size.width * 0.12 || point.x >= viewport.size.width * 0.88
+                let verticalRange = point.y >= viewport.size.height * 0.15 && point.y <= viewport.size.height * 0.85
+                if !edgeTapsTurnPage || !edge || !verticalRange { onTap() }
+            }
         }
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
         .onAppear { chapterOpenings = ReaderChapterBoundaries.openingIndices(in: hadiths) }
         .onChange(of: hadiths) { _, updated in
             chapterOpenings = ReaderChapterBoundaries.openingIndices(in: updated)
@@ -4828,6 +4838,7 @@ struct ContentsNavigationFixture: View {
                     Text((edgeStore == nil || edgeReady) && (fixtureOfflineStore == nil || offlineReady) && model.verticalLanding == nil ? "ready" : "landing").accessibilityIdentifier("paging.ready")
                     if edgeStore != nil || fixtureOfflineStore != nil {
                         Text("\(model.selectedVolumeId ?? "-"):\(model.pageIndex)").accessibilityIdentifier("paging.location")
+                        Text(model.chromeVisible ? "visible" : "hidden").accessibilityIdentifier("paging.chromeState")
                     }
                     Text(requests).accessibilityIdentifier("a5.requests")
                     if ProcessInfo.processInfo.environment["A5_CORE_SAVED"] == "1" {

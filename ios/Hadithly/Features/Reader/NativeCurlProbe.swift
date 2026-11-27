@@ -147,6 +147,7 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
     let backside: Color?
     let content: (ReaderModel.RenderedPageContext) -> AnyView
     let onTransition: () -> Void
+    let onUnpreparedTurn: (ReaderPageTurn) -> Void
     let commit: (ReaderModel.RenderedPageContext, Int, String) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -175,6 +176,8 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         private var axisObserver: CurlAxisObserver?
         private var verticalTouch = false
         private var pagePans: [UIPanGestureRecognizer] = []
+        private weak var controller: UIPageViewController?
+        private var edgeTap: UITapGestureRecognizer?
 
         private func prioritizePageTurns(in view: UIView) {
             if let scroll = view as? UIScrollView {
@@ -185,8 +188,49 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === edgeTap, let view = controller?.view else { return true }
+            let point = touch.location(in: view)
+            return parent?.enabled == true && !transitioning && point.y >= view.bounds.height * 0.15 && point.y <= view.bounds.height * 0.85 &&
+                (point.x <= view.bounds.width * 0.12 || point.x >= view.bounds.width * 0.88)
+        }
+
+        @objc private func edgeTapped(_ gesture: UITapGestureRecognizer) {
+            guard let parent, parent.enabled, let controller, !transitioning else { return }
+            let isLeft = gesture.location(in: controller.view).x < controller.view.bounds.midX
+            let turn: ReaderPageTurn = (isLeft == (parent.direction == .ltr)) ? .previous : .next
+            guard let destination = turn == .previous ? parent.previous : parent.next else {
+                parent.onUnpreparedTurn(turn)
+                return
+            }
+            let revision = parent.navigationRevision
+            let origin = parent.current.id
+            let animationDirection: UIPageViewController.NavigationDirection = isLeft ? .reverse : .forward
+            transitioning = true
+            parent.onTransition()
+            let pages: [UIViewController] = if let color = parent.backside {
+                [host(for: destination), backHost(for: parent.current, color: color)]
+            } else {
+                [host(for: destination)]
+            }
+            controller.setViewControllers(pages, direction: animationDirection, animated: true) { [weak self, weak controller] finished in
+                guard let self, let controller else { return }
+                self.transitioning = false
+                if finished, self.parent?.commit(destination, revision, origin) == true { return }
+                guard let current = self.parent?.current else { return }
+                controller.setViewControllers([self.host(for: current)], direction: .forward, animated: false)
+            }
+        }
         func update(_ parent: NativeReaderCurl, controller: UIPageViewController) {
             self.parent = parent
+            self.controller = controller
+            if edgeTap == nil {
+                let gesture = UITapGestureRecognizer(target: self, action: #selector(edgeTapped(_:)))
+                gesture.delegate = self
+                controller.view.addGestureRecognizer(gesture)
+                edgeTap = gesture
+            }
             controller.gestureRecognizers.forEach { $0.isEnabled = parent.enabled && !verticalTouch }
             guard !transitioning else { return }
             let pages = [parent.previous, parent.current, parent.next].compactMap { $0 }

@@ -328,6 +328,35 @@ final class ReaderR5UITests: XCTestCase {
         }
     }
 
+    func testNativeCurlEdgeTapsBothDirections() {
+        for rtl in [false, true] {
+            let app = edgeFixture(rtl: rtl, nativeCurl: true, darkDoubleCurl: true)
+            edgeLocation(app, "2:1")
+            let chrome = app.staticTexts["paging.chromeState"]
+            let initialChrome = chrome.label
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertNotEqual(chrome.label, initialChrome, "Center tap toggles the controls")
+            let trace = app.staticTexts["a5.requests"]
+            let tapsAfterCenter = trace.label.components(separatedBy: "chrome-tap").count
+            app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.08 : 0.92, dy: 0.5)).tap()
+            edgeLocation(app, "3:0")
+            XCTAssertEqual(trace.label.components(separatedBy: "chrome-tap").count, tapsAfterCenter, "Edge tap must not toggle the controls")
+            app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.92 : 0.08, dy: 0.5)).tap()
+            edgeLocation(app, "2:1")
+            app.terminate()
+        }
+    }
+
+    func testNativeLightCurlEdgeTaps() {
+        let app = edgeFixture(nativeCurl: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        edgeLocation(app, "3:0")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        edgeLocation(app, "2:1")
+    }
+
     func testNativeCurlRealReaderAcrossVolumes() {
         let app = edgeFixture(nativeCurl: true)
         defer { app.terminate() }
@@ -397,6 +426,15 @@ final class ReaderR5UITests: XCTestCase {
             XCTAssertEqual(text.frame.minY, before, accuracy: 3)
             app.terminate()
         }
+    }
+
+    func testNativeCurlEdgeTapRequestsUnpreparedNeighbor() {
+        let app = edgeFixture(nativeCurl: true, missingNativeNeighbor: true)
+        defer { app.terminate() }
+        edgeLocation(app, "2:1")
+        XCTAssertEqual(app.staticTexts["paging.nativeNext"].label, "missing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        edgeLocation(app, "3:0")
     }
 
     func testNativeCurlRequestsUnpreparedNeighborAfterRelease() {
