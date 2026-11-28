@@ -321,7 +321,9 @@ databases and a synthetic provider using the measured first-volume counts.
 The Mishkat replay cached 2,203 records in 23 volume requests and later
 resolved hadith 2199 on page 220 from cache. Backend type checking and 12
 tests passed. The production dry run showed no index additions or deletions.
-The candidate remains local.
+The runtime heading in the preview came from comparing a deployed `null`
+Node.js override with the candidate's omitted override. Neither sets a
+runtime version. The candidate remains local.
 
 Seeding the outline snapshots would avoid an estimated 666 provider requests
 for rebuilding outlines from the live book endpoints. Warming the six
