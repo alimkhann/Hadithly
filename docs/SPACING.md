@@ -33,8 +33,10 @@ spacing do not both add to it.
   a 44-by-44-point target. Leave room for the heading and keep the target
   tappable as content scrolls or text grows.
 - Keep the heading and its top inset in the scroll content. The root bar stays
-  hidden. Child screens keep their native title and Back controls. Check
-  Settings by releasing a short scroll and returning from a scrolled subpage.
+  hidden. At rest the heading starts below the status bar, and during a scroll
+  content extends behind the status bar and the native tab bar. Child screens
+  keep their native title and Back controls. Check Settings by releasing a
+  short scroll and returning from a scrolled subpage.
 
 See [Apple's layout guidance](https://developer.apple.com/design/human-interface-guidelines/layout)
 for safe areas, alignment, and Dynamic Type.

@@ -122,9 +122,9 @@ struct SettingsView: View {
         // Keep the navigation owner stable while replacing that native list.
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
-        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
+        // The inset-grouped title row adds four points before its content.
+        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .clipped()
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
         .navigationDestination(for: SettingsDestination.self) { destination in

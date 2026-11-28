@@ -97,7 +97,6 @@ struct SavedView: View {
                 .listStyle(.plain)
                 .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
                 .scrollContentBackground(.hidden)
-                .clipped()
             }
         }
         .safeAreaInset(edge: .bottom) {

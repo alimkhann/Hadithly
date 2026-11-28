@@ -84,8 +84,6 @@ struct MainTabsView: View {
             .tag(3)
         }
         .tint(palette.interactive)
-        .toolbarBackground(palette.surface, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace)
         .task {
             environment.library.refresh()
