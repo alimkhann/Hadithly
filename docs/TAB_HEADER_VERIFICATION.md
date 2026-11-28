@@ -108,11 +108,21 @@ Recordings and test results are under
 `/Users/alim/Developer/Artifacts/Hadithly/HAD-23/`. The Android journey is
 `android-settings.mp4`. The two light-mode iOS recordings are
 `settings-before.mp4` and `settings-after.mp4`. The dark-mode Settings tab
-replay is `settings-after-tab.mp4`. A signed Debug build with both title
-changes was installed on the iPhone 16 Pro running iOS 27.2.
+replay with the four-tab changes is `settings-after-all-tabs.mp4`.
 
-## Today title while scrolling
+## Scroll-away titles on all tabs
 
-Today uses the native large title at the top and keeps the compact title
-visible when scrolled. The iPhone 18 Pro light-mode fixture verified the
-title remained visible after scrolling.
+Today, Library, Saved, and Settings use large headings in their root content,
+including at accessibility text sizes. Each heading scrolls with its content.
+Empty Saved keeps its heading visible. Library's layout toggle and Saved's
+folder action stay at the top and remain tappable while scrolled. Settings
+destinations keep their native title and Back button.
+
+The iPhone 18 Pro simulator passed the four-tab light-mode check and the
+Settings Back journey in English and Arabic at accessibility XXXL. Populated
+Arabic Saved at XXXL passed scrolling and the New folder action. At that size,
+Library gives its layout button space beside the list so the scrolled content
+cannot cover the tap target. The Arabic layout action and English and Arabic
+collection-title checks passed after that change. Physical gestures remain
+open. The signed Debug app is in `iphone-scroll-away/Hadithly.app` under
+the recordings directory.

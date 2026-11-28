@@ -110,14 +110,23 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                if library.continueReading != nil { continueReadingSection }
-                dailySection
-                libraryShelf
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Today")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 28) {
+                    header
+                    if library.continueReading != nil { continueReadingSection }
+                    dailySection
+                    libraryShelf
+                }
+                .padding(16)
             }
-            .padding(16)
         }
+        .clipped()
         .safeAreaInset(edge: .bottom) {
             if let notice = undoNotice {
                 SavedUndoBanner(notice: notice, onExpire: { if undoNotice?.id == notice.id { undoNotice = nil } })
@@ -127,8 +136,7 @@ struct TodayView: View {
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
         .background(Theme.background)
-        .appNavigationTitle("Today")
-        .navigationBarTitleDisplayMode(.large)
+        .appTabTitle("Today")
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             library.refresh()
 #if DEBUG

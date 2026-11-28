@@ -7,7 +7,6 @@ struct SavedView: View {
     private typealias Filter = SavedContentFilter
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppEnvironment.self) private var environment
     @State private var filter: Filter = .all
     @State private var folderId: String?
@@ -46,7 +45,7 @@ struct SavedView: View {
     var body: some View {
         VStack(spacing: 12) {
             if items.isEmpty {
-                if !dynamicTypeSize.isAccessibilitySize { savedTitle }
+                savedTitle
                 if !library.folders.isEmpty { folders }
                 if library.savedItems.isEmpty && currentLoadState == .loading {
                     ContentSkeleton(kind: .rows, label: "Loading saved items")
@@ -63,9 +62,7 @@ struct SavedView: View {
                 }
             } else {
                 List {
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        savedTitle.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
-                    }
+                    savedTitle.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                     if !library.folders.isEmpty {
                         folders.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                     }
@@ -91,7 +88,10 @@ struct SavedView: View {
                             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                         }
                     }
-                }.listStyle(.plain).scrollContentBackground(.hidden)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .clipped()
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -107,19 +107,14 @@ struct SavedView: View {
             library.refresh()
         }
         .padding(.horizontal).appTabTitle("Saved")
-        .toolbar(dynamicTypeSize.isAccessibilitySize ? .visible : .hidden, for: .navigationBar)
         .background(Theme.background.ignoresSafeArea())
         .onChange(of: library.actionScope) { _, _ in
             pendingRemoval = nil; pendingRemovalScope = nil; undoNotice = nil
             showNewFolder = false; newFolderName = ""; newFolderScope = nil; folderId = nil
         }
-        .toolbar {
-            if dynamicTypeSize.isAccessibilitySize {
-                ToolbarItem(placement: .topBarTrailing) { newFolderButton(inToolbar: true) }
-            }
-        }
         .overlay(alignment: .topTrailing) {
-            if !dynamicTypeSize.isAccessibilitySize { newFolderButton(inToolbar: false).padding(.trailing, 16) }
+            newFolderButton
+                .padding(.trailing, 16)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = undoNotice {
@@ -152,15 +147,17 @@ struct SavedView: View {
             .padding(.trailing, 60).padding(.bottom, 8)
     }
 
-    private func newFolderButton(inToolbar: Bool) -> some View {
+    private var newFolderButton: some View {
         Button {
             newFolderScope = library.actionScope
             showNewFolder = true
         } label: {
-            let icon = Image(systemName: "folder.badge.plus")
-                .font(.system(size: 18, weight: .medium)).dynamicTypeSize(.large)
-            if inToolbar { icon }
-            else { icon.frame(width: 44, height: 44).readerControlSurface(in: Circle()).contentShape(Rectangle()) }
+            Image(systemName: "folder.badge.plus")
+                .font(.system(size: 18, weight: .medium))
+                .dynamicTypeSize(.large)
+                .frame(width: 44, height: 44)
+                .readerControlSurface(in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create saved folder")

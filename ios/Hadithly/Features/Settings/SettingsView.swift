@@ -141,9 +141,7 @@ struct SettingsView: View {
             case .aboutAndLegal: AboutLegalView()
             }
         }
-        .appNavigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .navigationBar)
+        .appTabTitle("Settings")
         .task {
             library.refresh()
             await loadSubscriptionTier()
