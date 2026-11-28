@@ -743,21 +743,24 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testReaderOrientationLockWithCurl() throws {
-        try assertReaderOrientationLock(pageTurn: "curl")
+        try assertReaderOrientationLock(pageTurn: "curl", lockBeforeClosing: true)
     }
 
-    private func assertReaderOrientationLock(pageTurn: String) throws {
+    private func assertReaderOrientationLock(pageTurn: String, lockBeforeClosing: Bool = false) throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", pageTurn]
+        app.launchArguments = ["-A5ContentsNavigationFixture", "-IsolatedReaderFixture", "-reader.pageTransition", pageTurn]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1"]
         app.launch()
         defer { device.orientation = .portrait; app.terminate() }
 
-        func expectLandscape(_ landscape: Bool) {
+        func expectLandscape(_ landscape: Bool, after step: String, line: UInt = #line) {
             let predicate = NSPredicate { _, _ in (app.frame.width > app.frame.height) == landscape }
-            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: app)], timeout: 5), .completed)
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: app)], timeout: 5),
+                .completed, "Expected \(landscape ? "landscape" : "portrait") after \(step)", line: line
+            )
         }
         func revealControls() {
             if !app.buttons["reader.close"].isHittable {
@@ -766,7 +769,8 @@ final class ReaderR5UITests: XCTestCase {
         }
         let viewport = app.staticTexts["paging.continueViewport"]
         XCTAssertTrue(viewport.waitForExistence(timeout: 10))
-        expectLandscape(false)
+        XCTAssertEqual(app.staticTexts["paging.fixtureTransition"].label, pageTurn)
+        expectLandscape(false, after: "opening the reader")
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
@@ -778,9 +782,9 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(corner.waitForExistence(timeout: 4))
         corner.tap()
         XCTAssertEqual(corner.label, "Unlock orientation")
-        expectLandscape(true)
+        expectLandscape(true, after: "locking while in landscape")
         device.orientation = .portrait
-        expectLandscape(true)
+        expectLandscape(true, after: "holding the device in portrait with the lock on")
         XCTAssertEqual(viewport.label.split(separator: "|").first.map(String.init), hadith)
         XCTAssertTrue(corner.waitForNonExistence(timeout: 5))
 
@@ -793,17 +797,31 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertEqual(menuLock.label, "Unlock orientation")
         menuLock.tap()
         device.orientation = .landscapeRight
-        expectLandscape(true)
+        expectLandscape(true, after: "unlocking and rotating to landscape")
         device.orientation = .portrait
-        expectLandscape(false)
+        expectLandscape(false, after: "rotating to portrait with the lock off")
         XCTAssertEqual(viewport.label.split(separator: "|").first.map(String.init), hadith)
 
         device.orientation = .landscapeLeft
-        expectLandscape(true)
+        expectLandscape(true, after: "rotating to landscape before closing")
+        if lockBeforeClosing {
+            revealControls()
+            if !menuLock.exists { app.buttons["reader.menu"].tap() }
+            XCTAssertTrue(menuLock.waitForExistence(timeout: 3))
+            if !menuLock.isHittable { app.descendants(matching: .any)["reader.menuStack"].firstMatch.swipeUp() }
+            XCTAssertEqual(menuLock.label, "Lock orientation")
+            menuLock.tap()
+            XCTAssertEqual(menuLock.label, "Unlock orientation")
+        }
         revealControls()
-        app.buttons["reader.close"].tap()
-        XCTAssertTrue(app.buttons["paging.continue"].waitForExistence(timeout: 5))
-        expectLandscape(false)
+        let menu = app.buttons["reader.menu"]
+        if menu.isHittable, menu.label == "Close reader menu" { menu.tap() }
+        let close = app.buttons["reader.close"]
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+        XCTAssertTrue(viewport.waitForNonExistence(timeout: 5), "Close must dismiss the reader")
+        XCTAssertTrue(app.buttons["paging.continue"].isHittable)
+        expectLandscape(false, after: "closing the reader while the device is still in landscape")
     }
 
     func testFooterControlsNavigateCachedEdgesAndChromeKeepsGeometry() {

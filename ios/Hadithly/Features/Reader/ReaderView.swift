@@ -218,6 +218,11 @@ environment.readerExperience.pageTransition == .fastFade
         }
 #if DEBUG
         .overlay(alignment: .topLeading) {
+            if AutomationContext.allows("-IsolatedReaderFixture") {
+                Text(environment.readerExperience.pageTransition.rawValue)
+                    .accessibilityIdentifier("paging.fixtureTransition")
+                    .allowsHitTesting(false)
+            }
             if ProcessInfo.processInfo.environment["PAGING_DEVICE_SCHEME"] == "1" {
                 Text(deviceScheme == .dark ? "dark" : "light")
                     .accessibilityIdentifier("reader.deviceScheme")

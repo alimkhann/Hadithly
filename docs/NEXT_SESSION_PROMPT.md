@@ -10,16 +10,14 @@ verification rules. Keep the work practical, clean, and focused on the reader.
 
 Start with the [phone feedback verification](READER_PHONE_POLISH_VERIFICATION.md).
 The spacing, settings, typography, Contents, and Android Curl lighting changes
-are in the workspace. The checklist below preserves the original request.
+are committed. The checklist below preserves the original request.
 
-- Continue the iOS dark Curl lighting work. A black backside and an explicit dark
-  appearance left the pale band in place. The verification record names the
-  baseline and candidate captures.
-- Reproduce the phone orientation-lock report on the owner's device and recorded
-  OS. The existing rotation journey passed on both test targets.
-- Check the Android fold and Curl smoothness on phones. Complete spoken
-  accessibility checks and localize and review the new settings and Contents
-  labels. Offline work remains deferred.
+- Continue the Settings and Contents work. Localize the new labels and
+  check the pickers and volume disclosures at large text and in RTL.
+  Capture any spoken accessibility checks separately from fixture results.
+- The owner accepted Curl for this pass and reported that rotation lock
+  seemed to work. The visual prototype and phone test evidence remain in
+  the verification record. Offline work remains deferred.
 
 ## Goal: polish the reader from phone feedback
 

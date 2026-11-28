@@ -77,7 +77,7 @@ final class AppEnvironment {
     let purchases: PurchaseManager
     let preferences: PreferencesStore
     let analytics: UsageStatistics
-    let readerExperience = ReaderExperiencePreferences()
+    let readerExperience: ReaderExperiencePreferences
     let savedSafety: SavedSafetyPreferences
     let offline: OfflineStore
     let widgetProgress = LibraryModel()
@@ -92,6 +92,11 @@ final class AppEnvironment {
     private var authStateCancellable: AnyCancellable?
 
     init(config: AppConfig = AppConfig(), guestData: GuestDataStore? = nil) {
+        // A rotation fixture may run in the installed app's container on a paired phone.
+        let isolatedReaderFixture = AutomationContext.allows("-IsolatedReaderFixture")
+        let fixtureNamespace = "com.hadithly.app.reader-fixture"
+        let defaults = isolatedReaderFixture ? UserDefaults(suiteName: fixtureNamespace)! : .standard
+        let dataURL = isolatedReaderFixture ? "https://example.invalid" : config.convexURL
         #if DEBUG
         if AutomationContext.allows("-FreshInstallForUITest"), let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)
@@ -115,7 +120,7 @@ final class AppEnvironment {
         #endif
         let evidenceDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "EvidenceDrafts", directoryHint: .isDirectory)
-        if let files = try? FileManager.default.contentsOfDirectory(at: evidenceDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) {
+        if !isolatedReaderFixture, let files = try? FileManager.default.contentsOfDirectory(at: evidenceDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) {
             for file in files {
                 if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                    Date().timeIntervalSince(modified) > 7 * 24 * 60 * 60 {
@@ -124,19 +129,23 @@ final class AppEnvironment {
             }
         }
         self.config = config
-        self.analytics = UsageStatistics(cloudURL: config.convexURL)
-        self.guestData = guestData ?? GuestDataStore()
-        Clerk.configure(publishableKey: config.clerkPublishableKey)
-        self.purchases = PurchaseManager(apiKey: config.revenueCatAPIKey)
+        self.analytics = UsageStatistics(cloudURL: dataURL, defaults: defaults)
+        self.guestData = guestData ?? GuestDataStore(inMemory: isolatedReaderFixture)
+        Clerk.configure(publishableKey: config.clerkPublishableKey, options: isolatedReaderFixture
+            ? .init(telemetryEnabled: false, keychainConfig: .init(service: fixtureNamespace), proxyUrl: dataURL)
+            : .init())
+        self.purchases = PurchaseManager(apiKey: isolatedReaderFixture ? "" : config.revenueCatAPIKey,
+                                         pendingStore: PendingPurchaseStore(defaults: defaults))
         self.purchases.analytics = self.analytics
-        let store = PreferencesStore()
+        let store = PreferencesStore(userDefaults: defaults)
         self.preferences = store
-        WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale)
-        self.savedSafety = SavedSafetyPreferences()
+        self.readerExperience = ReaderExperiencePreferences(defaults: defaults)
+        if !isolatedReaderFixture { WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale) }
+        self.savedSafety = SavedSafetyPreferences(defaults: defaults)
         let provider = ClerkConvexAuthProvider()
         self.authProvider = provider
         self.convex = ConvexClientWithAuth(
-            deploymentUrl: config.convexURL,
+            deploymentUrl: dataURL,
             authProvider: provider
         )
         self.readerPages = ReaderPageContentStore(convex: self.convex)
@@ -144,7 +153,7 @@ final class AppEnvironment {
         let purchaseClient = self.convex
         purchases.verifyBackendAccess = { try await purchaseClient.action("actions/subscriptions:refresh", with: [:]) }
         let libraryClient = self.convex
-        self.librarySync = LibrarySync(store: self.guestData, transport: .init(namespace: config.convexURL, open: {
+        self.librarySync = LibrarySync(store: self.guestData, transport: .init(namespace: dataURL, open: {
             let _: String? = try await libraryClient.mutation("users:ensureCurrentUser", with: [:])
             return try await libraryClient.mutation("librarySync:openManifestBinding", with: [:])
         }, acknowledge: { capability, acknowledgement in
@@ -177,11 +186,14 @@ final class AppEnvironment {
         let privateLibrary = self.library
         self.librarySync.onOwnerChange = { [weak privateLibrary] _ in privateLibrary?.refresh() }
         self.librarySync.onPartitionChange = { [weak privateLibrary] owner in privateLibrary?.partitionChanged(owner) }
-        SettingsExport.clearTemporaryFiles()
+        if !isolatedReaderFixture { SettingsExport.clearTemporaryFiles() }
         try? self.guestData.clearAbandonedOutcomeExports()
         let client = convex
-        let probeURL = URL(string: config.convexURL)
-        self.offline = OfflineStore(manifestProvider: { locale in
+        let probeURL = URL(string: dataURL)
+        let fixtureOfflineRoot = isolatedReaderFixture
+            ? FileManager.default.temporaryDirectory.appendingPathComponent(fixtureNamespace, isDirectory: true)
+            : nil
+        self.offline = OfflineStore(rootURL: fixtureOfflineRoot, manifestProvider: { locale in
             var args: [String: ConvexEncodable?] = [:]
             if let locale {
                 args["translationLocale"] = locale as ConvexEncodable?
@@ -204,9 +216,9 @@ final class AppEnvironment {
             }
         }
         self.push = PushNotificationManager.shared
-        self.widgetProgress.start(convex: convex)
+        if !isolatedReaderFixture { self.widgetProgress.start(convex: convex) }
         self.push.uploadHandler = { [weak self] token in
-            guard let self, Clerk.shared.session != nil else { return }
+            guard !isolatedReaderFixture, let self, Clerk.shared.session != nil else { return }
             let prefs = self.preferences.preferences
             let tzOffsetMinutes = Double(-TimeZone.current.secondsFromGMT() / 60)
             try? await self.convex.mutation(
@@ -228,7 +240,7 @@ final class AppEnvironment {
         // Explicit preference changes sync to Convex while signed in; while
         // signed out they stay device-local and merge on the next sign-in.
         store.onPreferencesChanged = { [weak self] updated in
-            guard let self else { return }
+            guard !isolatedReaderFixture, let self else { return }
             WidgetSnapshotStore.saveUILocale(updated.uiLocale)
 #if DEBUG
             if AutomationContext.allows("-NativePolishFixture") || AutomationContext.allows("-NativeFinishingFixture") { return }

@@ -53,6 +53,34 @@ Artifacts and test results are in
   captures use `reader-paper-dark.png` and `contents-expanded.png` with
   platform prefixes.
 
+### Dark Curl prototype
+
+The iPhone 18 Pro simulator ran three lighting approaches. The existing
+UIKit Curl kept the pale band with a black backside and forced dark
+appearance. Core Image's shadowed curl also kept a pale rim. A custom
+shading image removed that rim but left a flat gray fold. The Metal
+prototype maps the outgoing page to a cylinder using the drag direction
+and shades the front and back separately. The live-reader recordings show
+the fold staying dark in both reading directions.
+
+The prototype runs with `PAGING_CYLINDRICAL_CURL=1` in a Debug build on
+`codex/ios-cylindrical-curl-probe` at `b834282`. Recordings, contact
+sheets, and focused test logs are in
+`/Users/alim/Developer/Artifacts/Hadithly/ios-curl-lighting-20261128/`.
+Start with `integrated-cylindrical-ltr.mp4` and
+`integrated-cylindrical-rtl.mp4`. The recorded build verified short-drag
+cancellation, diagonal turns across a volume boundary, and return to
+the scrolled page. Capturing the displayed frame first cut the measured
+simulator texture capture range from roughly 65–151 ms to 53–85 ms across
+six turns. Before enabling the renderer, measure capture and frame pacing
+on a phone, check theme changes and child-sheet return, and inspect both
+directions in motion.
+The final simulator tests also check that a short drag at the page edge
+cancels and a genuine edge tap can request an unprepared page.
+
+The Android dark Curl corner cases passed again in LTR and RTL. The mesh
+shape and phone frame pacing are still open.
+
 ## Fixture checks
 
 - Android ran 29 Settings, Contents, and Saved cases, followed by a
@@ -70,14 +98,27 @@ Artifacts and test results are in
   acceptance run also confirms that quick size keeps a scrolled reading
   position and that Customize can cancel, apply, and reset either layer.
 
+## Physical iPhone orientation
+
+On an iPhone 16 Pro on iOS 27.2, the landscape lock held while XCTest
+requested portrait. The menu unlocked rotation, and the reading anchor
+survived in Slide and Curl. The first Close check timed out waiting for
+portrait. The device recording showed the reader still on screen while
+XCTest matched the return button behind it. That run did not verify the
+orientation after exit. The revised test waits for the reader to disappear
+and checks that Continue can receive a tap. Slide and Curl passed the
+revised journey on the iPhone 18 Pro simulator. The physical fixture isolates
+preferences, local reading data, and sign-in from the installed app's
+normal data. The owner reported that rotation lock seemed to work and
+asked to move on. The revised physical run was stopped at that checkpoint.
+
 ## Remaining device checks
 
-- iOS Curl lighting still needs a renderer that can control the fold
-  lighting. The Android fold shape remains approximate. Smoothness and
-  appearance on physical phones are open on both platforms.
-- Slide and Curl passed the rotation journey on both targets. The
-  reported phone failure remains open. Record the phone OS, page turn
-  style, and lock state when reproducing it.
+- The owner accepted Curl as good enough for this pass. The native iOS
+  lighting and Android fold observations remain available above for
+  future work. Physical Curl smoothness remains unmeasured.
+- The Android rotation fixture passed again in Slide and Curl on the
+  emulator. A physical Android rotation run remains open.
 - Spoken VoiceOver and TalkBack, the new English fallback labels in other
   UI languages, and native-language review remain open. Offline work is
   deferred.

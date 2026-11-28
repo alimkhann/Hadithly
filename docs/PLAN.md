@@ -13,8 +13,12 @@ ordering; offline remains deferred.
 November 28 phone feedback checkpoint: reader spacing, Android progress
 insets and Curl lighting, type controls, and Contents were updated.
 [Verification](READER_PHONE_POLISH_VERIFICATION.md) records the paired captures
-and remaining work. The pale native iOS Curl band persists. The rotation lock
-passed the simulator and emulator journey, with the phone report still open.
+and remaining work. A separate iOS Curl prototype rendered dark folds in
+LTR and RTL on the simulator. The owner accepted Curl for this pass. On
+the iPhone 16 Pro, lock, unlock, and reading position worked in Slide and
+Curl. The physical exit check was inconclusive. Android passed both
+rotation fixtures on the emulator. At the owner's direction, continue with
+the remaining Settings and Contents checks. Offline remains deferred.
 
 November 21: the owner's new phone findings and requested reader Settings,
 theme, type, and Curl work are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
