@@ -6,7 +6,7 @@
  */
 
 import { v } from "convex/values";
-import { action } from "../_generated/server";
+import { action, internalAction } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import {
   buildCollectionOutline,
@@ -66,23 +66,19 @@ export const listBooks = action({
   },
 });
 
-/**
- * Public: volume outline for a collection, cached for a week.
- * The first call per collection paginates the provider (slow); later calls
- * read from the cache (fast).
- */
 export const getCollectionOutline = action({
   args: { collectionSlug: v.string(), refresh: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<OutlineDoc> => {
     const cached = await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
-    if (
-      cached &&
-      !args.refresh &&
-      Date.now() - cached.indexedAt < OUTLINE_TTL_MS &&
-      cached.volumes.length > 0
-    ) {
+    if (!args.refresh && cached?.volumes.length) {
+      if (Date.now() - cached.indexedAt >= OUTLINE_TTL_MS) {
+        await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
+          collectionSlug: args.collectionSlug,
+          previousIndexedAt: cached.indexedAt,
+        });
+      }
       return cached;
     }
 
@@ -94,6 +90,21 @@ export const getCollectionOutline = action({
     return await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
+  },
+});
+
+export const refreshCachedOutline = internalAction({
+  args: { collectionSlug: v.string(), previousIndexedAt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const cached = await ctx.runQuery(api.collections.getOutline, {
+      collectionSlug: args.collectionSlug,
+    });
+    if (cached?.indexedAt !== args.previousIndexedAt) return;
+
+    const volumes = await buildCollectionOutline(args.collectionSlug);
+    if (volumes.length > 0) {
+      await ctx.runMutation(internal.collections.upsertOutline, { ...args, volumes });
+    }
   },
 });
 

@@ -67,6 +67,12 @@ export default defineSchema({
     indexedAt: v.number(),
   }).index("by_collection_slug", ["collectionSlug"]),
 
+  collectionOutlineRefreshes: defineTable({
+    collectionSlug: v.string(),
+    jobId: v.id("_scheduled_functions"),
+    retryAfter: v.number(),
+  }).index("by_collection", ["collectionSlug"]),
+
   hadiths: defineTable({
     provider,
     providerHadithId: v.string(),
