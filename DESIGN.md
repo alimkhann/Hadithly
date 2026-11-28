@@ -20,6 +20,12 @@ for state ownership.
   own space when useful. Preserve selection, open sheets, and the semantic
   reading position across resize, rotation, and fold/unfold.
 
+## Spacing
+
+- Use the [spacing guide](docs/SPACING.md) for shared tokens and tab heading layout.
+  Align headings and content to a common leading edge. Use space to show which
+  items belong together.
+
 ## Type, color, and feedback
 
 - Use native text styles for chrome. Let accessibility text sizes reflow

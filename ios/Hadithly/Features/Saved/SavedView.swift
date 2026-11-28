@@ -43,9 +43,10 @@ struct SavedView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: TabHeading.contentGap) {
             if items.isEmpty {
                 savedTitle
+                    .padding(.top, TabHeading.topInset)
                 if !library.folders.isEmpty { folders }
                 if library.savedItems.isEmpty && currentLoadState == .loading {
                     ContentSkeleton(kind: .rows, label: "Loading saved items")
@@ -62,7 +63,11 @@ struct SavedView: View {
                 }
             } else {
                 List {
-                    savedTitle.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    savedTitle
+                        .padding(.bottom, TabHeading.contentGap)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     if !library.folders.isEmpty {
                         folders.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                     }
@@ -90,6 +95,7 @@ struct SavedView: View {
                     }
                 }
                 .listStyle(.plain)
+                .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
                 .scrollContentBackground(.hidden)
                 .clipped()
             }
@@ -114,7 +120,8 @@ struct SavedView: View {
         }
         .overlay(alignment: .topTrailing) {
             newFolderButton
-                .padding(.trailing, 16)
+                .padding(.top, TabHeading.topInset)
+                .padding(.trailing, Theme.Spacing.lg)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = undoNotice {
@@ -142,9 +149,8 @@ struct SavedView: View {
     }
 
     private var savedTitle: some View {
-        Text("Saved").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(.trailing, 60).padding(.bottom, 8)
+        TabHeading("Saved")
+            .padding(.trailing, 60)
     }
 
     private var newFolderButton: some View {

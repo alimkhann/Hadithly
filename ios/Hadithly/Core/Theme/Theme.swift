@@ -79,6 +79,24 @@ enum Theme {
     }
 }
 
+struct TabHeading: View {
+    static let topInset = Theme.Spacing.lg
+    static let contentGap = Theme.Spacing.lg
+
+    let title: LocalizedStringKey
+
+    init(_ title: LocalizedStringKey) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.largeTitle.bold())
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+}
+
 extension Color {
     init(hex: String) {
         var value: UInt64 = 0

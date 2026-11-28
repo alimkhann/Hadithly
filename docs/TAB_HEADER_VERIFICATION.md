@@ -126,3 +126,19 @@ cannot cover the tap target. The Arabic layout action and English and Arabic
 collection-title checks passed after that change. Physical gestures remain
 open. The signed Debug app is in `iphone-scroll-away/Hadithly.app` under
 the recordings directory.
+
+## Root tab spacing
+
+November 29, 2026. The four headings use the spacing in [the spacing guide](SPACING.md).
+The shared top inset gives Today, Library, and Saved more room below the status
+bar. Settings uses a smaller gap between its heading and account card. The
+heading still moves with the list.
+
+The iPhone 18 Pro simulator passed six focused UI tests on iOS 27.0, including
+all four root tabs, the Settings edge swipe and repeat with system Reduce Motion,
+and the Arabic XXXL Settings, Library, and populated Saved journeys. Android 16
+on emulator-5554 passed the Settings language-switch check. Light-mode
+before-and-after captures are in `before-after.jpg` under
+`/Users/alim/Developer/Artifacts/Hadithly/HAD-23-spacing/`. The signed Debug
+build was installed on the paired iPhone 16 Pro running iOS 27.2. Physical
+gesture acceptance remains open.
