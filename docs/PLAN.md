@@ -19,12 +19,13 @@ native clients. Development execution logs identify whole-volume reads
 as the largest measured data cost in the sample. The Android SDK probe
 found one wire registration for Library and widget progress summaries.
 [Warm-link verification](READER_ENTRY_VERIFICATION.md#warm-canonical-links)
-records both native routing repairs, the installed iPhone result, and the
+records both native routing repairs, the passing iPhone 16 Pro retest, and the
 Android Release outline readback. Release App Links still need Play App
 Signing and publication.
 The shared Reader action now keeps a usable cached outline when an automatic
-provider refresh fails. The production catalog and provider still need
-release readback.
+provider refresh fails. [Production readback](READER_ENTRY_VERIFICATION.md#production-readback)
+confirmed that the canonical resolver is absent. The sampled logs contained
+no completions for the deployed Reader outline or page actions.
 
 ## Apple Books UI checkpoint, November 6
 

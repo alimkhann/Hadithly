@@ -80,6 +80,14 @@ The owner selected **Open in Hadithly** from Notes on the installed iPhone
 hadith 57. The warm-navigation check below uses synthetic content and
 tests routing after link delivery.
 
+After approval, Xcode built commit `450482b` from a clean checkout for
+the same iPhone. The signed app contained the expected application
+identifier and `applinks:hadithly.app` entitlement. CoreDevice confirmed
+the in-place installation of Hadithly 0.1.0, build 1. This Debug build
+uses the development backend. The owner left Reader at a different
+passage before choosing **Open in Hadithly** from Notes. The updated
+app opened hadith 57 on the physical iPhone.
+
 `/.well-known/assetlinks.json` returned HTTP 404. The signed-in Play
 Console opened its developer registration page, so the Play App Signing
 SHA-256 fingerprint remains unavailable. Release App Links require that
@@ -104,8 +112,9 @@ to Library.
 Both tests used the normal app screens and seeded local Convex. The iOS
 probe passed a URL to LinkRouter from the mounted Reader. The Android
 probe called MainActivity's new-intent handler. The native Reader entry
-flow passed again on both test targets. The installed-build iPhone
-warm retest and Android domain verification remain open.
+flow passed again on both test targets. The updated physical iPhone
+also passed the Notes warm-link check. Android domain verification
+remains open.
 
 The iOS Library header test also passed with a cached Reader page.
 It accepts the opening Close button or reveals Close on the rendered
@@ -127,6 +136,18 @@ a provider refresh for a missing outline or a cached outline without
 chapters. Public readback confirms the release cache state. The release
 resolver also returned errors on public lookups for Bukhari 1 and Muslim 1.
 The action failure and a physical Android run remain open.
+
+### Production readback
+
+The approved read-only capture on November 28 covered retained completions
+from November 24 at 23:26 UTC to November 28 at 09:26 UTC. It contained
+seven successful public outline queries and three failed canonical resolver
+requests. The deployed function list confirms that production lacks
+`hadiths:resolveCanonicalLink`. It includes both Reader actions and
+`hadiths:listByVolume`, but none of those functions had a completion in
+this sample. This identifies the release resolver mismatch. Confirming
+the collection-opening failure needs a trace from a failing Android
+attempt that reaches its configured deployment.
 
 ### Recovering from an outline refresh failure
 
