@@ -10,6 +10,12 @@ November 28: the owner's latest phone findings and priorities are in
 [Next session](NEXT_SESSION_PROMPT.md). They supersede older reader follow-up
 ordering; offline remains deferred.
 
+November 28 phone feedback checkpoint: reader spacing, Android progress
+insets and Curl lighting, type controls, and Contents were updated.
+[Verification](READER_PHONE_POLISH_VERIFICATION.md) records the paired captures
+and remaining work. The pale native iOS Curl band persists. The rotation lock
+passed the simulator and emulator journey, with the phone report still open.
+
 November 21: the owner's new phone findings and requested reader Settings,
 theme, type, and Curl work are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
 The first iOS chrome fixes remove the nested close surface, use glass for the

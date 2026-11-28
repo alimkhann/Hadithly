@@ -16,7 +16,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
@@ -69,9 +68,6 @@ internal fun rememberReaderCurlMesh(
     val frontPath = remember { Path() }
     val backPath = remember { Path() }
     val shadowPath = remember { Path() }
-    val backColor = remember(background) {
-        if (background.luminance() < 0.3f) lerp(background, Color.White, 0.1f) else background
-    }
     LaunchedEffect(active, recorded) {
         if (active && recorded) {
             bitmap = layer.toImageBitmap().asAndroidBitmap()
@@ -113,7 +109,7 @@ internal fun rememberReaderCurlMesh(
                 canvas.drawBitmapMesh(image, MeshColumns, MeshRows, vertices, 0, null, 0, paint)
                 canvas.restoreToCount(saveCount)
             }
-            drawCurlBack(canvas, image, backVertices, backPath, shadowPath, backPaint, shadowPaint, backTexturePaint, size.width, size.height, down, drag, backColor.toArgb())
+            drawCurlBack(canvas, image, backVertices, backPath, shadowPath, backPaint, shadowPaint, backTexturePaint, size.width, size.height, down, drag, background.toArgb())
             ReaderCurlPrototype.observedMeshDrawn = true
         }
     }

@@ -20,6 +20,7 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.quickTheme.paper"].tap()
         revealReaderSettings(app)
         app.buttons["reader.settings.arabic"].tap()
+        expandPicker("reader.fonts", in: app)
         let system = app.buttons["reader.font.system"]
         for _ in 0..<4 where !system.isHittable { app.swipeUp() }
         system.tap()
@@ -49,6 +50,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.customize.reset"].isEnabled)
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
+        expandPicker("reader.fonts", in: app)
         for _ in 0..<4 where !app.buttons["reader.font.amiri"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["reader.font.amiri"].isSelected)
         app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
@@ -60,6 +62,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.customize.reset"].isEnabled)
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
+        expandPicker("reader.translationFonts", in: app)
         for _ in 0..<4 where !app.buttons["reader.translationFont.literata"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
     }
@@ -81,7 +84,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertNotEqual(originalPreview, preview.screenshot().pngRepresentation)
         screenshot("customize-arabic-preview")
         app.buttons["reader.customize.cancel"].tap()
-        XCTAssertTrue(app.buttons["reader.font.system"].isSelected)
+        XCTAssertTrue(app.buttons["reader.fonts"].label.contains("System"))
         XCTAssertTrue(app.staticTexts["26 pt"].exists)
 
         customize.tap()
@@ -89,8 +92,7 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.customize.font.amiri"].tap()
         app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
         app.buttons["reader.customize.done"].tap()
-        for _ in 0..<4 where !app.buttons["reader.font.amiri"].isHittable { app.swipeUp() }
-        XCTAssertTrue(app.buttons["reader.font.amiri"].isSelected)
+        XCTAssertTrue(app.buttons["reader.fonts"].label.contains("Amiri"))
         XCTAssertTrue(app.staticTexts["30 pt"].exists)
 
         app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
@@ -100,14 +102,14 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.customize.font.literata"].tap()
         app.steppers["reader.customize.size"].buttons["reader.customize.size-Increment"].tap()
         app.buttons["reader.customize.done"].tap()
-        XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
+        XCTAssertTrue(app.buttons["reader.translationFonts"].label.contains("Literata"))
         XCTAssertTrue(app.staticTexts["18 pt"].exists)
 
         customize.tap()
         for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
-        XCTAssertTrue(app.buttons["reader.translationFont.system"].isSelected)
+        XCTAssertTrue(app.buttons["reader.translationFonts"].label.contains("System"))
         XCTAssertTrue(app.staticTexts["16 pt"].exists)
         app.navigationBars["Translation"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["Amiri · 30 pt"].exists, "Resetting translation must preserve Arabic settings")
@@ -117,7 +119,7 @@ final class ReaderSettingsUITests: XCTestCase {
         for _ in 0..<4 where !app.buttons["reader.customize.reset"].isHittable { app.swipeUp() }
         app.buttons["reader.customize.reset"].tap()
         app.buttons["reader.customize.done"].tap()
-        XCTAssertTrue(app.buttons["reader.font.system"].isSelected)
+        XCTAssertTrue(app.buttons["reader.fonts"].label.contains("System"))
         XCTAssertTrue(app.staticTexts["26 pt"].exists)
     }
 
@@ -261,11 +263,9 @@ final class ReaderSettingsUITests: XCTestCase {
         let spacing = app.sliders["reader.customize.spacing"]
         let margin = app.sliders["reader.customize.margin"]
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
-        XCTAssertEqual(bold.value as? String, "0")
+        XCTAssertFalse(bold.exists)
         let preview = app.staticTexts["reader.customize.preview"]
         let originalPreview = preview.screenshot().pngRepresentation
-        bold.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(bold.value as? String, "1")
         spacing.adjust(toNormalizedSliderPosition: 0.67)
         XCTAssertNotEqual(spacing.value as? String, "0%")
         XCTAssertNotEqual(originalPreview, preview.screenshot().pngRepresentation)
@@ -274,17 +274,15 @@ final class ReaderSettingsUITests: XCTestCase {
         margin.adjust(toNormalizedSliderPosition: 1)
         XCTAssertNotEqual(beforeArabicMargin, preview.screenshot().pngRepresentation)
         screenshot("customize-arabic-margins")
-        screenshot("customize-bold-spacing")
+        screenshot("customize-line-spacing")
         app.buttons["reader.customize.cancel"].tap()
 
         customize.tap()
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
-        XCTAssertEqual(bold.value as? String, "0")
+        XCTAssertFalse(bold.exists)
         XCTAssertEqual(spacing.value as? String, "0%")
         for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         XCTAssertTrue((margin.value as? String)?.contains("0") == true)
-        bold.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertEqual(bold.value as? String, "1")
         spacing.adjust(toNormalizedSliderPosition: 0.67)
         let changedSpacing = spacing.value as? String
         margin.adjust(toNormalizedSliderPosition: 0.5)
@@ -345,7 +343,7 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["reader.settings.arabic"].tap()
         customize.tap()
         for _ in 0..<4 where !spacing.isHittable { app.swipeUp() }
-        XCTAssertEqual(bold.value as? String, "1")
+        XCTAssertFalse(bold.exists)
         XCTAssertEqual(spacing.value as? String, changedSpacing)
         for _ in 0..<4 where !margin.isHittable { app.swipeUp() }
         XCTAssertTrue((margin.value as? String)?.contains("12") == true)
@@ -560,15 +558,25 @@ final class ReaderSettingsUITests: XCTestCase {
         app.buttons["Light"].tap()
         let light = app.screenshot().pngRepresentation
         app.buttons["reader.appearance"].tap()
-        XCTAssertTrue(app.buttons["Match Surroundings unavailable on iOS"].exists)
+        XCTAssertFalse(app.buttons["Match Surroundings unavailable on iOS"].exists)
         app.buttons["Dark"].tap()
         XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
         XCTAssertEqual(app.buttons["reader.appearance"].value as? String, "Dark")
         XCTAssertNotEqual(light, app.screenshot().pngRepresentation)
+        screenshot("reader-paper-dark")
         revealReaderSettings(app)
         XCTAssertTrue(app.staticTexts["Amiri · 26 pt"].exists)
         app.buttons["reader.settings.translation"].tap()
+        let fontPicker = app.buttons["reader.translationFonts"]
+        XCTAssertTrue(fontPicker.waitForExistence(timeout: 5))
+        XCTAssertEqual(fontPicker.value as? String, "Collapsed")
+        screenshot("translation-collapsed")
+        expandPicker("reader.translationFonts", in: app)
         XCTAssertTrue(app.buttons["reader.translationFont.literata"].isSelected)
+        let monospace = app.buttons["reader.translationFont.monospace"]
+        for _ in 0..<5 where !monospace.isHittable { app.swipeUp() }
+        XCTAssertTrue(monospace.isHittable)
+        screenshot("translation-fonts-expanded")
     }
 
     func testReaderTypePreviewAtAccessibilitySize() {
@@ -578,6 +586,7 @@ final class ReaderSettingsUITests: XCTestCase {
         for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
         translation.tap()
         XCTAssertTrue(app.staticTexts["reader.translationPreview"].waitForExistence(timeout: 5))
+        expandPicker("reader.translationLanguages", in: app)
         let language = app.buttons["reader.language.ru"]
         for _ in 0..<5 where !language.isHittable { app.swipeUp() }
         language.tap()
@@ -600,23 +609,37 @@ final class ReaderSettingsUITests: XCTestCase {
             app.buttons[theme.capitalized].tap()
             revealReaderSettings(app)
             app.buttons["reader.settings.arabic"].tap()
+            expandPicker("reader.fonts", in: app)
             let row = app.buttons["reader.font.system"]
-            XCTAssertTrue(row.exists)
+            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
             screenshot("theme-cycle-\(theme)-before-reentry")
-            XCTAssertLessThan(warmPixelsNearDivider(app, row: row), 0.02,
+            XCTAssertLessThan(warmPixelsNearDivider(row), 0.02,
                               "Paper's tan separator must not survive a theme change")
             app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
             app.buttons["reader.settings.arabic"].tap()
+            expandPicker("reader.fonts", in: app)
+            for _ in 0..<5 where !row.isHittable { app.swipeUp() }
             screenshot("theme-cycle-\(theme)-after-reentry")
-            XCTAssertLessThan(warmPixelsNearDivider(app, row: app.buttons["reader.font.system"]), 0.02)
+            XCTAssertLessThan(warmPixelsNearDivider(row), 0.02)
         }
     }
 
-    private func warmPixelsNearDivider(_ app: XCUIApplication, row: XCUIElement) -> Double {
-        let image = app.screenshot().image.cgImage!
-        let scale = CGFloat(image.width) / app.frame.width
-        let rect = CGRect(x: row.frame.midX, y: row.frame.maxY - 2, width: row.frame.width * 0.2, height: 5)
-        let crop = image.cropping(to: CGRect(x: rect.minX * scale, y: rect.minY * scale, width: rect.width * scale, height: rect.height * scale))!
+    private func expandPicker(_ identifier: String, in app: XCUIApplication) {
+        let picker = app.buttons[identifier]
+        for _ in 0..<5 where !picker.isHittable { app.swipeUp() }
+        if picker.value as? String != "Expanded" { picker.tap() }
+    }
+
+    private func warmPixelsNearDivider(_ row: XCUIElement) -> Double {
+        let image = row.screenshot().image.cgImage!
+        let scale = CGFloat(image.width) / row.frame.width
+        let band = max(1, Int(4 * scale))
+        let rect = CGRect(x: image.width / 2, y: max(0, image.height - band), width: image.width / 5, height: band)
+        guard let crop = image.cropping(to: rect) else {
+            XCTFail("The font row must be visible in the screenshot")
+            return 1
+        }
         let width = crop.width, height = crop.height
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         let context = CGContext(data: &rgba, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,

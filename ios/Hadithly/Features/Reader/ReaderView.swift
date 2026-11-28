@@ -164,6 +164,7 @@ environment.readerExperience.pageTransition == .fastFade
     // Status-bar changes can alter the live window insets while the page
     // is still in the same orientation. Reserve the same space in both modes.
     private var windowSafeAreaInsets: UIEdgeInsets { readerSafeInsets ?? liveWindowSafeInsets ?? .zero }
+    private var pageTopInset: CGFloat { windowSafeAreaInsets.top + 8 + progressPillsHeight + 12 }
 
     private var horizontalSafeInset: CGFloat {
         let insets = windowSafeAreaInsets
@@ -769,7 +770,7 @@ environment.readerExperience.pageTransition == .fastFade
                         model: model, context: context,
                         arabicFontSize: readingPreferences.arabicFontSize,
                         preferences: readingPreferences,
-                        topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
+                        topContentInset: pageTopInset,
                         horizontalSafeInset: horizontalSafeInset,
                         viewportIsResizing: { orientation.isResizing || showSettings },
                         palette: palette,
@@ -842,7 +843,7 @@ environment.readerExperience.pageTransition == .fastFade
                             model: model, context: context,
                             arabicFontSize: readingPreferences.arabicFontSize,
                             preferences: readingPreferences,
-                            topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
+                            topContentInset: pageTopInset,
                             horizontalSafeInset: horizontalSafeInset,
                             viewportIsResizing: { orientation.isResizing || showSettings },
                             palette: palette,
@@ -886,7 +887,7 @@ environment.readerExperience.pageTransition == .fastFade
                             model: model, context: context,
                             arabicFontSize: readingPreferences.arabicFontSize,
                             preferences: readingPreferences,
-                            topContentInset: windowSafeAreaInsets.top + 8 + progressPillsHeight + 24,
+                            topContentInset: pageTopInset,
                             horizontalSafeInset: horizontalSafeInset,
                             viewportIsResizing: { orientation.isResizing || showSettings }, palette: palette,
                             onTurn: { _ in }, onTap: {}, onShowPaywall: {},
@@ -1913,18 +1914,14 @@ struct ReaderPageView: View {
                     palette: palette,
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
-                    volumeNumber: context.volumeNumber
+                    volumeNumber: context.volumeNumber,
+                    typeScale: preferences.headingTypeScale
                 )
             } else {
-                ReaderVolumeHeaderPlaceholder(palette: palette)
+                ReaderVolumeHeaderPlaceholder(typeScale: preferences.headingTypeScale)
             }
-        } else if let corner = volumeCornerText {
-            ReaderVolumeCornerLabel(text: corner, palette: palette)
         } else {
-            Text(verbatim: " ")
-                .font(.caption2.weight(.medium))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityHidden(true)
+            ReaderVolumeCornerLabel(text: volumeCornerText, palette: palette, typeScale: preferences.headingTypeScale)
         }
     }
 
@@ -2157,7 +2154,9 @@ struct ReaderPageView: View {
                                                 volumeId: context.volume.volumeId
                                             ),
                                             arabicVisible: preferences.arabicVisible,
-                                            palette: palette
+                                            palette: palette,
+                                            typeScale: preferences.headingTypeScale,
+                                            arabicTypeScale: preferences.arabicTypeScale
                                         )
                                         hadithRow(hadith)
                                     }
@@ -2266,22 +2265,31 @@ struct ReaderPageView: View {
     }
 }
 
+private extension ReaderPreferences {
+    var arabicTypeScale: Double { arabicFontSize / ReaderPreferences().arabicFontSize }
+    var translationTypeScale: Double { translationFontSize / ReaderPreferences().translationFontSize }
+    var headingTypeScale: Double { translationVisible ? translationTypeScale : arabicTypeScale }
+}
+
 /// Page-top corner label (R6 slice A): the localized volume title at the
 /// leading top corner, quiet secondary style, with the `: first–last`
 /// hadith-number range appended only when the volume is fully cached and
 /// the range is computable (`ReaderVolumeRange`).
 private struct ReaderVolumeCornerLabel: View {
-    let text: String
+    @ScaledMetric(relativeTo: .caption2) private var captionSize = 11.0
+    let text: String?
     let palette: ReaderPalette
+    var typeScale = 1.0
 
     var body: some View {
-        Text(text)
-            .font(.caption2.weight(.medium))
+        Text(text ?? " ")
+            .font(.system(size: captionSize * typeScale, weight: .medium))
             // Single line always: appending the `: first–last` range once
             // the volume is fully cached must not change the slot height.
             .lineLimit(1)
             .foregroundStyle(palette.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(text == nil)
             .accessibilityIdentifier("reader.volumeCorner")
     }
 }
@@ -2295,12 +2303,16 @@ private struct ReaderVolumeCornerLabel: View {
 /// "<title>, <count> hadiths" shape.
 private struct ReaderVolumeHeaderView: View {
     @Environment(\.locale) private var locale
+    @ScaledMetric(relativeTo: .caption2) private var eyebrowSize = 11.0
+    @ScaledMetric(relativeTo: .title2) private var titleSize = 22.0
+    @ScaledMetric(relativeTo: .footnote) private var countSize = 13.0
     let volume: OutlineVolume
     let palette: ReaderPalette
     var arabicVisible: Bool = true
     var translationVisible: Bool = true
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
+    var typeScale = 1.0
 
     private var prefs: ReaderPreferences {
         var preferences = ReaderPreferences()
@@ -2324,16 +2336,16 @@ private struct ReaderVolumeHeaderView: View {
         VStack(spacing: 6) {
             if let volumeNumber {
                 Text(AppLocalization.format("Volume %lld", locale: locale, volumeNumber))
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
                     .foregroundStyle(palette.textSecondary.opacity(0.8))
                     .accessibilityHidden(true)
             }
             Text(title)
-                .font(.title2.weight(.semibold))
+                .font(.system(size: titleSize * typeScale, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
             Text(AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount))
-                .font(.footnote)
+                .font(.system(size: countSize * typeScale))
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
@@ -2348,16 +2360,19 @@ private struct ReaderVolumeHeaderView: View {
 /// ReaderVolumeHeaderView, so the first-page slot keeps its height before
 /// the volume arrives. Hidden from assistive tech and element queries.
 private struct ReaderVolumeHeaderPlaceholder: View {
-    let palette: ReaderPalette
+    @ScaledMetric(relativeTo: .caption2) private var eyebrowSize = 11.0
+    @ScaledMetric(relativeTo: .title2) private var titleSize = 22.0
+    @ScaledMetric(relativeTo: .footnote) private var countSize = 13.0
+    let typeScale: Double
 
     var body: some View {
         VStack(spacing: 6) {
             Text(verbatim: " ")
-                .font(.caption2.weight(.semibold))
+                .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
             Text(verbatim: " ")
-                .font(.title2.weight(.semibold))
+                .font(.system(size: titleSize * typeScale, weight: .semibold))
             Text(verbatim: " ")
-                .font(.footnote)
+                .font(.system(size: countSize * typeScale))
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
@@ -2392,15 +2407,19 @@ func localizedVolumeCornerTitle(_ title: String, preferences: ReaderPreferences,
 /// Generous space above (from the page spacing plus its own top padding),
 /// tight gap to the first hadith below (from the chapter group's spacing).
 private struct ReaderChapterHeader: View {
+    @ScaledMetric(relativeTo: .callout) private var titleSize = 16.0
+    @ScaledMetric(relativeTo: .caption) private var subtitleSize = 12.0
     let title: String
     let arabicTitle: String?
     let arabicVisible: Bool
     let palette: ReaderPalette
+    var typeScale = 1.0
+    var arabicTypeScale = 1.0
 
     var body: some View {
         VStack(spacing: 4) {
             Text(title)
-                .font(.callout.weight(.semibold))
+                .font(.system(size: titleSize * typeScale, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2410,7 +2429,7 @@ private struct ReaderChapterHeader: View {
                 arabicVisible: arabicVisible
             ) {
                 Text(subtitle)
-                    .font(.caption)
+                    .font(.system(size: subtitleSize * arabicTypeScale))
                     .foregroundStyle(palette.textSecondary.opacity(0.8))
                     .multilineTextAlignment(.center)
                     .environment(\.layoutDirection, .rightToLeft)
@@ -2537,7 +2556,6 @@ struct ReaderArabicText: View {
     let size: Double
     let font: ArabicFont
     let color: Color
-    var bold = false
     var spacing = 0
     var margin = 0
     var justified = false
@@ -2547,12 +2565,12 @@ struct ReaderArabicText: View {
     var body: some View {
         Group {
             if justified {
-                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: color, rightToLeft: true)
+                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: false, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: color, rightToLeft: true)
             } else {
                 readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
             }
         }
-            .font(bold ? Theme.arabic(size, font).bold() : Theme.arabic(size, font))
+            .font(Theme.arabic(size, font))
             .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
             .multilineTextAlignment(.leading)
             .foregroundStyle(color)
@@ -2577,6 +2595,7 @@ private struct HadithBlock: View {
     var isActivePage = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceFeedbackMotion
+    @ScaledMetric(relativeTo: .caption) private var narratorSize = 12.0
     @State private var pendingInk = false
     @State private var expiredRetryAt: Double?
     @State private var isEditingNote = false
@@ -2613,7 +2632,7 @@ private struct HadithBlock: View {
             translationVisible: preferences.translationVisible
         ) {
             Text(line)
-                .font(.caption)
+                .font(.system(size: narratorSize * (arabicAligned ? preferences.arabicTypeScale : preferences.translationTypeScale)))
                 .foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(arabicAligned ? .trailing : .leading)
                 .frame(
@@ -2647,7 +2666,7 @@ private struct HadithBlock: View {
             }
 
             if preferences.arabicVisible {
-                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, bold: preferences.localTypography.arabicBold, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
+                ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
             if narratorPlacement == .belowArabic {
@@ -4696,8 +4715,8 @@ struct ContentsNavigationFixture: View {
             pageKey: "pg1:edge-\(volume)-\(index)")
     }
 
-    static func page(_ number: String, more: Bool = false) -> ReaderPageResult {
-        let hadith = ReaderHadith(_id: "fixture-" + number, provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:" + number, providerHadithId: number, collectionSlug: "bukhari", volumeId: "1", chapterId: nil, arabicText: "نص تجريبي %@", englishText: "Controlled original %@ text " + number, narrator: nil, referenceDisplay: "Original %@ " + number, collectionName: "Original %@ مصدر", chapterName: nil, authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Original %@", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture"))
+    static func page(_ number: String, more: Bool = false, narrator: String? = nil) -> ReaderPageResult {
+        let hadith = ReaderHadith(_id: "fixture-" + number, provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:" + number, providerHadithId: number, collectionSlug: "bukhari", volumeId: "1", chapterId: nil, arabicText: "نص تجريبي %@", englishText: "Controlled original %@ text " + number, narrator: narrator, referenceDisplay: "Original %@ " + number, collectionName: "Original %@ مصدر", chapterName: nil, authenticity: ReaderAuthenticity(kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Original %@", sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture"))
         return ReaderPageResult(items: [hadith], page: number == "57" ? 3 : number == "2" ? 2 : 1, pageSize: 1, totalPages: 3, hasMore: more, contentVersion: "cv1:contents-\(number)", paginationVersion: 1, pageKey: "pg1:contents-\(number)")
     }
 
@@ -4961,7 +4980,14 @@ struct ReaderTypeSizingFixture: View {
     }
     var body: some View {
         VStack {
-            HadithBlock(model: model, hadith: ContentsNavigationFixture.page("57").items[0], translationState: nil, language: "en", arabicFontSize: 26, preferences: preferences, palette: .dark, onRetry: {}, onShowPaywall: {})
+            ReaderVolumeHeaderView(volume: OutlineVolume(volumeId: "1", title: "Fixture volume", hadithCount: 1),
+                                   palette: .dark, volumeNumber: 1, typeScale: preferences.headingTypeScale)
+            ReaderVolumeCornerLabel(text: "Fixture volume", palette: .dark, typeScale: preferences.headingTypeScale)
+            ReaderChapterHeader(title: "Fixture chapter", arabicTitle: nil, arabicVisible: false, palette: .dark,
+                                typeScale: preferences.headingTypeScale)
+            HadithBlock(model: model, hadith: ContentsNavigationFixture.page("57", narrator: "Narrated by the fixture").items[0],
+                        translationState: nil, language: "en", arabicFontSize: 26, preferences: preferences,
+                        palette: .dark, onRetry: {}, onShowPaywall: {})
             HStack {
                 Button("14") { preferences.translationFontSize = 14 }.accessibilityIdentifier("a5.type.small")
                 Button("22") { preferences.translationFontSize = 22 }.accessibilityIdentifier("a5.type.large")

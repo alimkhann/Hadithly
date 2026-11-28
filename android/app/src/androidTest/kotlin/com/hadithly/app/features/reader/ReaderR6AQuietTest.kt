@@ -47,6 +47,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.ReaderHadith
@@ -241,10 +242,18 @@ class ReaderR6AQuietTest {
         val opaque = "Controlled original %@ text 57"
         compose.setContent { block(hadith = hadith().copy(englishText = opaque), preferences = ReaderPreferences(arabicVisible = false, translationFontSize = size.value)) }
         val text = compose.onNodeWithText(opaque, useUnmergedTree = true)
+        val narrator = compose.onNodeWithTag("reader.narrator", useUnmergedTree = true)
+        fun narratorFontSize(): Float {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            narrator.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single().layoutInput.style.fontSize.value
+        }
         val small = text.fetchSemanticsNode().boundsInRoot.height
+        val smallNarrator = narratorFontSize()
         compose.runOnIdle { size.value = 22f }
         compose.waitForIdle()
         assertTrue("Actual reader translation ignores selected type size: $small / ${text.fetchSemanticsNode().boundsInRoot.height}", text.fetchSemanticsNode().boundsInRoot.height > small + 2f)
+        assertTrue(narratorFontSize() > smallNarrator)
         text.assertTextEquals(opaque)
     }
 

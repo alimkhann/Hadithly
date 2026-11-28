@@ -73,6 +73,8 @@ enum Theme {
         case .system: .system(size: size)
         case .literata: .custom("Literata-Regular", fixedSize: size)
         case .notoSans: .custom("NotoSans-Regular", fixedSize: size)
+        case .systemSerif: .system(size: size, design: .serif)
+        case .monospace: .system(size: size, design: .monospaced)
         }
     }
 }

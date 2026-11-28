@@ -16,7 +16,7 @@ struct ReaderQuickSettings: View {
     @Environment(\.readerBrightnessSession) private var brightness
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
-    @State private var sizeFeedback: Bool?
+    @State private var showsSizeFeedback = false
     @State private var sizeFeedbackRevision = 0
 
     private var store: PreferencesStore { environment.preferences }
@@ -31,6 +31,9 @@ struct ReaderQuickSettings: View {
                         sizeButton(larger: true)
                     }
                     .background(palette.surface, in: Capsule())
+                    .overlay(alignment: .bottom) {
+                        if showsSizeFeedback { sizeFeedback.offset(y: 10) }
+                    }
                     Menu {
                         Picker("Page turn", selection: Binding(
                             get: { environment.readerExperience.pageTransition },
@@ -54,11 +57,10 @@ struct ReaderQuickSettings: View {
                             set: { store.setReaderAppearance($0) }
                         )) {
                             ForEach(ReaderAppearance.allCases, id: \.self) { appearance in
-                                Text(LocalizedStringKey(appearance.title)).tag(appearance)
+                                Label(LocalizedStringKey(appearance.title), systemImage: appearanceSymbol(appearance))
+                                    .tag(appearance)
                             }
                         }
-                        Divider()
-                        Button("Match Surroundings unavailable on iOS") {}.disabled(true)
                     } label: {
                         Image(systemName: "circle.lefthalf.filled")
                             .frame(width: 48, height: 48)
@@ -122,7 +124,15 @@ struct ReaderQuickSettings: View {
         .task(id: sizeFeedbackRevision) {
             guard sizeFeedbackRevision > 0 else { return }
             try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { sizeFeedback = nil }
+            if !Task.isCancelled { showsSizeFeedback = false }
+        }
+    }
+
+    private func appearanceSymbol(_ appearance: ReaderAppearance) -> String {
+        switch appearance {
+        case .light: "sun.max"
+        case .dark: "moon"
+        case .device: "iphone"
         }
     }
 
@@ -132,6 +142,20 @@ struct ReaderQuickSettings: View {
 
     private var selectedPreset: ReaderPreset {
         store.preferences.localAppearance?.preset ?? (store.preferences.theme == .paper ? .paper : .original)
+    }
+
+    private var sizeFeedback: some View {
+        let preferences = store.preferences
+        let steps = preferences.arabicVisible ? ArabicTypeSize.steps : [14.0, 16, 18, 20, 22]
+        let size = preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize
+        let selected = steps.indices.min(by: { abs(steps[$0] - size) < abs(steps[$1] - size) }) ?? 0
+        return HStack(spacing: 3) {
+            ForEach(steps.indices, id: \.self) { index in
+                Circle().fill(palette.interactive.opacity(index <= selected ? 0.8 : 0.2)).frame(width: 4, height: 4)
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     private func sizeButton(larger: Bool) -> some View {
@@ -145,30 +169,16 @@ struct ReaderQuickSettings: View {
             : preferences.arabicVisible ? arabicSize : translationSize
         return Button {
             store.stepVisibleTextSize(larger: larger)
-            sizeFeedback = larger
+            showsSizeFeedback = true
             sizeFeedbackRevision += 1
         } label: {
             Image(systemName: larger ? "textformat.size.larger" : "textformat.size.smaller")
+                .fontWeight(.bold)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!canChangeArabic && !canChangeTranslation)
-        .overlay(alignment: .bottom) {
-            if sizeFeedback == larger {
-                let steps = preferences.arabicVisible ? ArabicTypeSize.steps : [14.0, 16, 18, 20, 22]
-                let size = preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize
-                let selected = steps.indices.min(by: { abs(steps[$0] - size) < abs(steps[$1] - size) }) ?? 0
-                HStack(spacing: 3) {
-                    ForEach(steps.indices, id: \.self) { index in
-                        Circle().fill(palette.textPrimary.opacity(index <= selected ? 0.8 : 0.2)).frame(width: 4, height: 4)
-                    }
-                }
-                .offset(y: 10)
-                .accessibilityHidden(true)
-                .accessibilityIdentifier("reader.quickSize.feedback")
-            }
-        }
         .accessibilityLabel(Text(LocalizedStringKey(larger ? "Larger type" : "Smaller type")))
         .accessibilityValue(Text(verbatim: sizeValue))
         .accessibilityIdentifier("reader.quickSize.\(larger ? "larger" : "smaller")")
@@ -295,15 +305,22 @@ struct ReaderPreferenceDetail: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
     @State private var showingCustomization = false
+    @State private var fontsExpanded = false
+    @State private var languagesExpanded = false
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
-    private var pinsPreview: Bool { prefix == "reader" && panel != .appearance && !dynamicTypeSize.isAccessibilitySize }
+    private var pinsPreview: Bool {
+        prefix == "reader" && panel != .appearance &&
+        !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact &&
+        (panel != .arabic || preferences.arabicFontSize <= 34)
+    }
 
     var body: some View {
-        SettingsList(panel.rawValue) {
+        SettingsList(panel.rawValue, usesReaderSeparators: prefix == "reader") {
             switch panel {
             case .appearance:
                 Section("Reader appearance") {
@@ -319,7 +336,7 @@ struct ReaderPreferenceDetail: View {
             case .arabic:
                 customizeButton
                 Section {
-                    if !pinsPreview { typePreview }
+                    if !pinsPreview { previewWithEdge }
                     Stepper(onIncrement: preferences.arabicFontSize < ReaderPreferences.maxArabicFontSize ? {
                         store.setArabicFontSize(ArabicTypeSize.stepUp(from: preferences.arabicFontSize))
                     } : nil, onDecrement: preferences.arabicFontSize > ReaderPreferences.minArabicFontSize ? {
@@ -333,19 +350,23 @@ struct ReaderPreferenceDetail: View {
                     if !pinsPreview { Text("Preview") }
                 }
                 .listRowBackground(palette.surface)
-                Section("Arabic font") {
-                    ForEach(ArabicFont.allCases, id: \.self) { font in
-                        choice(font.displayName, selected: preferences.arabicFont == font,
-                               font: Theme.arabic(fontChoiceSize, font), sample: "الحديث",
-                               sampleFont: Theme.arabic(fontChoiceSize * 1.3, font),
-                               identifier: "\(prefix).font.\(font.rawValue)") { store.setArabicFont(font) }
+                Section {
+                    pickerHeader("Arabic font", value: preferences.arabicFont.displayName,
+                                 expanded: $fontsExpanded, identifier: "\(prefix).fonts")
+                    if fontsExpanded {
+                        ForEach(ArabicFont.allCases, id: \.self) { font in
+                            choice(font.displayName, selected: preferences.arabicFont == font,
+                                   font: Theme.arabic(fontChoiceSize, font), sample: "الحديث",
+                                   sampleFont: Theme.arabic(fontChoiceSize * 1.3, font),
+                                   identifier: "\(prefix).font.\(font.rawValue)") { store.setArabicFont(font) }
+                        }
                     }
                 }
                 .listRowBackground(palette.surface)
             case .translation:
                 customizeButton
                 Section {
-                    if !pinsPreview { typePreview }
+                    if !pinsPreview { previewWithEdge }
                     Stepper(value: Binding(
                         get: { preferences.translationFontSize },
                         set: { store.setTranslationFontSize($0) }
@@ -358,25 +379,31 @@ struct ReaderPreferenceDetail: View {
                     if !pinsPreview { Text("Preview") }
                 }
                 .listRowBackground(palette.surface)
-                Section("Translation") {
-                    ForEach(TranslationFont.allCases, id: \.self) { font in
-                        choice(font.displayName, selected: preferences.translationFont == font,
-                               font: Theme.translation(fontChoiceSize, font), sample: "Aa",
-                               sampleFont: Theme.translation(fontChoiceSize * 1.3, font),
-                               identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
+                Section {
+                    pickerHeader("Translation Font", value: preferences.translationFont.displayName,
+                                 expanded: $fontsExpanded, identifier: "\(prefix).translationFonts")
+                    if fontsExpanded {
+                        ForEach(TranslationFont.allCases, id: \.self) { font in
+                            choice(font.displayName, selected: preferences.translationFont == font,
+                                   font: Theme.translation(fontChoiceSize, font),
+                                   identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
+                        }
                     }
                 }
                 .listRowBackground(palette.surface)
                 Section {
-                    ForEach(SupportedLanguages.all) { language in
-                        choice(language.name, flag: language.flag, selected: preferences.translationLocale == language.code,
-                               identifier: "\(prefix).language.\(language.code)") {
-                            store.setTranslationLocale(language.code)
-                            onLanguage(language.code)
+                    let currentLanguage = SupportedLanguages.all.first { $0.code == preferences.translationLocale }
+                    pickerHeader("Translation Language", value: currentLanguage?.name ?? preferences.translationLocale,
+                                 expanded: $languagesExpanded, identifier: "\(prefix).translationLanguages")
+                    if languagesExpanded {
+                        ForEach(SupportedLanguages.all) { language in
+                            choice(language.name, flag: language.flag, selected: preferences.translationLocale == language.code,
+                                   identifier: "\(prefix).language.\(language.code)") {
+                                store.setTranslationLocale(language.code)
+                                onLanguage(language.code)
+                            }
                         }
                     }
-                } header: {
-                    Text("Language")
                 } footer: {
                     Text("AI translations are labeled and may contain errors. Source details appear when available.")
                 }
@@ -385,11 +412,7 @@ struct ReaderPreferenceDetail: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if pinsPreview {
-                typePreview
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(palette.background)
+                previewWithEdge
             }
         }
         .foregroundStyle(palette.textPrimary)
@@ -399,6 +422,32 @@ struct ReaderPreferenceDetail: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private var previewWithEdge: some View {
+        ReaderTypePreviewFrame(pinned: pinsPreview) {
+            typePreview
+        }
+    }
+
+    private func pickerHeader(_ title: LocalizedStringKey, value: String, expanded: Binding<Bool>, identifier: String) -> some View {
+        Button { expanded.wrappedValue.toggle() } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.body.weight(.medium)).foregroundStyle(palette.textPrimary)
+                    Text(LocalizedStringKey(value)).font(.subheadline).foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(Text(LocalizedStringKey(expanded.wrappedValue ? "Expanded" : "Collapsed")))
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder
@@ -425,26 +474,25 @@ struct ReaderPreferenceDetail: View {
         case .arabic:
             Group {
                 if preferences.localTypography.arabicJustified {
-                    ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(preferences.arabicFont), size: preferences.arabicFontSize, bold: preferences.localTypography.arabicBold, lineSpacing: preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100), tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing, color: palette.textPrimary, rightToLeft: true, maxLines: pinsPreview ? 3 : 0)
+                    ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(preferences.arabicFont), size: preferences.arabicFontSize, bold: false, lineSpacing: preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100), tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing, color: palette.textPrimary, rightToLeft: true, maxLines: 0)
                 } else {
                     readerWordSpacedText(readerArabicTypePreview, tracking: 0, wordSpacing: preferences.localTypography.arabicWordSpacing)
                 }
             }
-                .font(preferences.localTypography.arabicBold ? Theme.arabic(preferences.arabicFontSize, preferences.arabicFont).bold() : Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
+                .font(Theme.arabic(preferences.arabicFontSize, preferences.arabicFont))
                 .lineSpacing(preferences.arabicFontSize * 0.75 * (1 + Double(preferences.localTypography.arabicSpacing) / 100))
                 .padding(.horizontal, CGFloat(preferences.localTypography.arabicMargin))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.layoutDirection, .rightToLeft)
-                .lineLimit(pinsPreview ? 3 : nil)
-                .padding(.vertical, pinsPreview ? 0 : 12)
                 .accessibilityLabel("Arabic type preview")
+                .accessibilityValue(Text(verbatim: readerArabicTypePreview))
                 .accessibilityIdentifier("\(prefix).typePreview")
         case .translation:
             let sample = LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
             Group {
                 if preferences.localTypography.translationJustified {
-                    ReaderJustifiedText(text: sample, font: .translation(preferences.translationFont), size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, lineSpacing: 7 * (1 + Double(preferences.localTypography.translationSpacing) / 100), tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: pinsPreview ? 3 : 0)
+                    ReaderJustifiedText(text: sample, font: .translation(preferences.translationFont), size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, lineSpacing: 7 * (1 + Double(preferences.localTypography.translationSpacing) / 100), tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: 0)
                 } else {
                     readerWordSpacedText(sample, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
                 }
@@ -454,10 +502,8 @@ struct ReaderPreferenceDetail: View {
                 .lineSpacing(7 * (1 + Double(preferences.localTypography.translationSpacing) / 100))
                 .tracking(Double(preferences.localTypography.translationTracking) / 10)
                 .padding(.horizontal, CGFloat(preferences.localTypography.translationMargin))
-                .lineLimit(pinsPreview ? 3 : nil)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, pinsPreview ? 0 : 8)
                 .environment(\.layoutDirection, LocaleFallback.isRTL(preferences.translationLocale) ? .rightToLeft : .leftToRight)
         case .appearance:
             EmptyView()
@@ -496,6 +542,26 @@ struct ReaderPreferenceDetail: View {
     }
 }
 
+private struct ReaderTypePreviewFrame<Content: View>: View {
+    @Environment(\.readerPalette) private var palette
+    let pinned: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            content()
+                .padding(.horizontal, pinned ? 20 : 0)
+                .padding(.vertical, 12)
+                .fixedSize(horizontal: false, vertical: true)
+            Divider().overlay(palette.divider)
+            LinearGradient(colors: [.black.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom)
+                .frame(height: 5)
+                .accessibilityHidden(true)
+        }
+        .background(pinned ? palette.background : palette.surface)
+    }
+}
+
 private struct ReaderTypeCustomizationSheet: View {
     let panel: ReaderPreferencePanel
     let translationLocale: String
@@ -505,6 +571,7 @@ private struct ReaderTypeCustomizationSheet: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ScaledMetric(relativeTo: .body) private var fontChoiceSize: CGFloat = 17
     @State private var size: Double
     @State private var arabicFont: ArabicFont
@@ -524,7 +591,7 @@ private struct ReaderTypeCustomizationSheet: View {
         _size = State(initialValue: panel == .arabic ? preferences.arabicFontSize : preferences.translationFontSize)
         _arabicFont = State(initialValue: preferences.arabicFont)
         _translationFont = State(initialValue: preferences.translationFont)
-        _bold = State(initialValue: panel == .arabic ? preferences.localTypography.arabicBold : preferences.localTypography.translationBold)
+        _bold = State(initialValue: panel == .translation && preferences.localTypography.translationBold)
         _spacing = State(initialValue: panel == .arabic ? preferences.localTypography.arabicSpacing : preferences.localTypography.translationSpacing)
         _wordSpacing = State(initialValue: panel == .arabic ? preferences.localTypography.arabicWordSpacing : preferences.localTypography.translationWordSpacing)
         _justified = State(initialValue: panel == .arabic ? preferences.localTypography.arabicJustified : preferences.localTypography.translationJustified)
@@ -533,6 +600,9 @@ private struct ReaderTypeCustomizationSheet: View {
     }
 
     private var isArabic: Bool { panel == .arabic }
+    private var pinsPreview: Bool {
+        !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact && (!isArabic || size <= 34)
+    }
     private var defaults: ReaderPreferences { ReaderPreferences() }
     private var isDefault: Bool {
         isArabic
@@ -542,9 +612,9 @@ private struct ReaderTypeCustomizationSheet: View {
 
     var body: some View {
         NavigationStack {
-            SettingsList("Customize") {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Section { preview.padding(.vertical, 12) }
+            SettingsList("Customize", usesReaderSeparators: true) {
+                if !pinsPreview {
+                    Section { ReaderTypePreviewFrame(pinned: false) { preview } }
                 }
                 Section("Text") {
                     Stepper(onIncrement: size < (isArabic ? ReaderPreferences.maxArabicFontSize : 22) ? increaseSize : nil,
@@ -591,8 +661,10 @@ private struct ReaderTypeCustomizationSheet: View {
                             }
                         }
                     }
-                    Toggle("Bold Text", isOn: $bold)
-                        .accessibilityIdentifier("reader.customize.bold")
+                    if !isArabic {
+                        Toggle("Bold Text", isOn: $bold)
+                            .accessibilityIdentifier("reader.customize.bold")
+                    }
                 }
                 Section("Layout") {
                     if !isArabic {
@@ -649,27 +721,19 @@ private struct ReaderTypeCustomizationSheet: View {
                         .accessibilityIdentifier("reader.customize.justify")
                 }
                 Section {
-                    Button("Reset") { reset() }
-                        .disabled(isDefault)
-                        .accessibilityIdentifier("reader.customize.reset")
+                    Button(action: reset) {
+                        Label("Reset", systemImage: "arrow.counterclockwise")
+                            .font(.body.weight(.medium))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(isDefault)
+                    .accessibilityIdentifier("reader.customize.reset")
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    VStack(spacing: 0) {
-                        preview
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 18)
-                            .frame(maxWidth: .infinity, minHeight: 150)
-                            .background(palette.background)
-                            .overlay(alignment: .bottom) {
-                                LinearGradient(colors: [palette.background.opacity(0), palette.background.opacity(0.88)], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 24)
-                                    .allowsHitTesting(false)
-                            }
-                        Divider().overlay(palette.divider)
-                    }
-                    .background(palette.background)
+                if pinsPreview {
+                    ReaderTypePreviewFrame(pinned: true) { preview }
                 }
             }
             .toolbar {
@@ -690,23 +754,24 @@ private struct ReaderTypeCustomizationSheet: View {
             if isArabic {
                 Group {
                     if justified {
-                        ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(arabicFont), size: size, bold: bold, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: true, maxLines: dynamicTypeSize.isAccessibilitySize ? 0 : 4)
+                        ReaderJustifiedText(text: readerArabicTypePreview, font: .arabic(arabicFont), size: size, bold: false, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: true)
                     } else {
                         readerWordSpacedText(readerArabicTypePreview, tracking: 0, wordSpacing: wordSpacing)
                     }
                 }
-                    .font(bold ? Theme.arabic(size, arabicFont).bold() : Theme.arabic(size, arabicFont))
+                    .font(Theme.arabic(size, arabicFont))
                     .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
                     .padding(.horizontal, CGFloat(margin))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .environment(\.layoutDirection, .rightToLeft)
                     .accessibilityLabel("Arabic type preview")
+                    .accessibilityValue(Text(verbatim: readerArabicTypePreview))
             } else {
                 let sample = LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
                 Group {
                     if justified {
-                        ReaderJustifiedText(text: sample, font: .translation(translationFont), size: size, bold: bold, lineSpacing: 7 * (1 + Double(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale), maxLines: dynamicTypeSize.isAccessibilitySize ? 0 : 4)
+                        ReaderJustifiedText(text: sample, font: .translation(translationFont), size: size, bold: bold, lineSpacing: 7 * (1 + Double(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale))
                     } else {
                         readerWordSpacedText(sample, tracking: tracking, wordSpacing: wordSpacing)
                     }
@@ -720,7 +785,6 @@ private struct ReaderTypeCustomizationSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 4)
         .accessibilityIdentifier("reader.customize.preview")
     }
 

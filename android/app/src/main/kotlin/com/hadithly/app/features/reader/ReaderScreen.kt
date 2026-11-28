@@ -59,6 +59,8 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -100,6 +102,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Note
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.CircularProgressIndicator
@@ -169,6 +172,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
@@ -349,7 +355,10 @@ fun ReaderScreen(
                 selectedVolumeId = state.selectedVolumeId,
                 collectionName = collectionName,
                 arabicVisible = preferences.arabicVisible,
-                onSelect = { viewModel.selectVolume(it) },
+                onSelect = {
+                    viewModel.selectVolume(it)
+                    showContents = false
+                },
                 onSelectChapter = { volumeId, chapter ->
                     viewModel.selectChapter(volumeId, chapter)
                     showContents = false
@@ -1012,7 +1021,7 @@ private fun ReadingView(
         }
 
         ReaderProgressHUD(pageScroll, state.pageIndex, totalPages, unfocusedVolumeNumber, volumeFraction,
-            state.chromeVisible, reduceMotion, onHeaderHeight = { progressHeaderHeight = maxOf(progressHeaderHeight, it + 12.dp) },
+            state.chromeVisible, reduceMotion, onHeaderHeight = { progressHeaderHeight = maxOf(progressHeaderHeight, it + 8.dp) },
             onOpenJump = if (currentPage != null) onOpenPageJump else null)
 
         AnimatedVisibility(
@@ -1235,6 +1244,8 @@ internal fun ReaderProgressHUD(
         volumePillFillFraction(pageIndex, totalPages, intraPageFraction)
             ?: volumeFraction ?: 0.0
         )
+    val topSafeInsets = WindowInsets.statusBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Top)
     Box(Modifier.fillMaxSize()) {
         // Round 7, focused: ONE 4dp narrow dynamic PAGE bar, ~1/4 width,
         // centered near the top safe area. ALWAYS rendered
@@ -1249,7 +1260,7 @@ internal fun ReaderProgressHUD(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().statusBarsPadding(),
+                modifier = Modifier.fillMaxWidth().windowInsetsPadding(topSafeInsets),
             ) {
                 ReaderProgressCapsule(
                     fraction = dynamicPageFraction ?: 0.0,
@@ -1278,7 +1289,7 @@ internal fun ReaderProgressHUD(
                 maxItemsInEachRow = 2,
                 modifier = Modifier.fillMaxWidth()
                     .onSizeChanged { onHeaderHeight(with(density) { it.height.toDp() }) }
-                    .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(topSafeInsets)
                     .padding(start = 20.dp, end = 20.dp, top = 6.dp),
             ) {
                 ReaderProgressPill(
@@ -2031,9 +2042,10 @@ private fun ReaderPage(
                                 title = volumeTitle,
                                 eyebrow = volumeStartEyebrow,
                                 hadithCount = volume.hadithCount.toInt(),
+                                typeScale = preferences.headingTypeScale,
                             )
                         } else {
-                            VolumeStartHeaderPlaceholder()
+                            VolumeStartHeaderPlaceholder(preferences.headingTypeScale)
                         }
                     }
                 } else {
@@ -2042,6 +2054,7 @@ private fun ReaderPage(
                             title = cornerTitle ?: " ",
                             range = cornerRange,
                             placeholder = cornerTitle == null,
+                            typeScale = preferences.headingTypeScale,
                             modifier = Modifier.graphicsLayer {
                                 alpha = chromeAlpha.value
                                 scaleX = chromeScale.value
@@ -2063,6 +2076,8 @@ private fun ReaderPage(
                             )
                             ReaderChapterHeader(
                                 title = chapterTitleForDisplay(chapterName, arabicTitleFor, arabicOnly),
+                                typeScale = preferences.headingTypeScale,
+                                arabicTypeScale = preferences.arabicTypeScale,
                                 arabicTitle = if (arabicOnly) {
                                     null
                                 } else {
@@ -2583,12 +2598,20 @@ internal fun volumeCornerText(
  * range can never shift content. [placeholder] renders the blank slot
  * transparently until the title resolves.
  */
+private val ReaderPreferences.arabicTypeScale: Float
+    get() = arabicFontSize / ReaderPreferences.DEFAULT_ARABIC_FONT_SIZE
+private val ReaderPreferences.translationTypeScale: Float
+    get() = translationFontSize / ReaderPreferences.DEFAULT_TRANSLATION_FONT_SIZE
+private val ReaderPreferences.headingTypeScale: Float
+    get() = if (translationVisible) translationTypeScale else arabicTypeScale
+
 @Composable
 internal fun VolumeCornerLabel(
     title: String,
     range: Pair<Int, Int>?,
     modifier: Modifier = Modifier,
     placeholder: Boolean = false,
+    typeScale: Float = 1f,
 ) {
     val colors = LocalHadithlyColors.current
     // Round 8: the placeholder is an invisible same-font single space —
@@ -2597,7 +2620,7 @@ internal fun VolumeCornerLabel(
     if (placeholder) {
         Text(
             text = " ",
-            fontSize = 12.sp,
+            fontSize = (12 * typeScale).sp,
             color = colors.textSecondary.copy(alpha = 0f),
             textAlign = TextAlign.Start,
             minLines = 1,
@@ -2609,7 +2632,7 @@ internal fun VolumeCornerLabel(
     }
     Text(
         text = if (range != null && title.isNotBlank()) "$title: ${range.first}–${range.second}" else title,
-        fontSize = 12.sp,
+        fontSize = (12 * typeScale).sp,
         color = colors.textSecondary,
         textAlign = TextAlign.Start,
         minLines = 1,
@@ -2633,18 +2656,18 @@ internal fun VolumeCornerLabel(
  * tags; invisible slots carry none.
  */
 @Composable
-internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCount: Int) {
+internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCount: Int, typeScale: Float = 1f) {
     val colors = LocalHadithlyColors.current
     val invisible = colors.textSecondary.copy(alpha = 0f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 24.dp),
+            .padding(top = 6.dp, bottom = 16.dp),
     ) {
         Text(
             text = eyebrow ?: " ",
-            fontSize = 12.sp,
+            fontSize = (12 * typeScale).sp,
             fontWeight = FontWeight.Medium,
             color = if (eyebrow != null) colors.textSecondary else invisible,
             textAlign = TextAlign.Center,
@@ -2654,7 +2677,7 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
         )
         Text(
             text = title,
-            fontSize = 20.sp,
+            fontSize = (20 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             textAlign = TextAlign.Center,
@@ -2665,7 +2688,7 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
             } else {
                 " "
             },
-            fontSize = 13.sp,
+            fontSize = (13 * typeScale).sp,
             color = if (hadithCount > 0) colors.textSecondary else invisible,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -2682,19 +2705,19 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
  * queries (mirrors iOS ReaderVolumeHeaderPlaceholder).
  */
 @Composable
-internal fun VolumeStartHeaderPlaceholder() {
+internal fun VolumeStartHeaderPlaceholder(typeScale: Float = 1f) {
     val colors = LocalHadithlyColors.current
     val invisible = colors.textSecondary.copy(alpha = 0f)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 24.dp)
+            .padding(top = 6.dp, bottom = 16.dp)
             .clearAndSetSemantics {},
     ) {
         Text(
             text = " ",
-            fontSize = 12.sp,
+            fontSize = (12 * typeScale).sp,
             fontWeight = FontWeight.Medium,
             color = invisible,
             textAlign = TextAlign.Center,
@@ -2703,14 +2726,14 @@ internal fun VolumeStartHeaderPlaceholder() {
         )
         Text(
             text = " ",
-            fontSize = 20.sp,
+            fontSize = (20 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = invisible,
             textAlign = TextAlign.Center,
         )
         Text(
             text = " ",
-            fontSize = 13.sp,
+            fontSize = (13 * typeScale).sp,
             color = invisible,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -2728,7 +2751,7 @@ internal fun VolumeStartHeaderPlaceholder() {
  * provider data carries a chapter name.
  */
 @Composable
-internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null) {
+internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null, typeScale: Float = 1f, arabicTypeScale: Float = 1f) {
     val colors = LocalHadithlyColors.current
     Column(
         modifier = Modifier
@@ -2739,7 +2762,7 @@ internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null) {
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
+            fontSize = (16 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             textAlign = TextAlign.Start,
@@ -2748,7 +2771,7 @@ internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null) {
         if (!arabicTitle.isNullOrEmpty()) {
             Text(
                 text = arabicTitle,
-                fontSize = 13.sp,
+                fontSize = (13 * arabicTypeScale).sp,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Start,
                 modifier = Modifier
@@ -2989,7 +3012,7 @@ internal fun HadithBlock(
         }
 
         if (preferences.arabicVisible) {
-            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
+            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
         }
 
         // Translation-only and mixed modes retain the narrator at the
@@ -3055,9 +3078,10 @@ private fun NarratorLine(narrator: String?, preferences: ReaderPreferences, arab
         LayoutDirection.Ltr
     }
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        val typeScale = if (arabicAligned) preferences.arabicTypeScale else preferences.translationTypeScale
         Text(
             text = narrator.orEmpty(),
-            fontSize = 12.sp,
+            fontSize = (12 * typeScale).sp,
             color = colors.textSecondary,
             textAlign = if (arabicAligned) TextAlign.End else TextAlign.Start,
             modifier = Modifier
@@ -3550,7 +3574,6 @@ internal fun ReaderArabicText(
     text: String,
     fontSize: Float,
     font: com.hadithly.app.core.preferences.ArabicFont,
-    bold: Boolean = false,
     spacing: Int = 0,
     margin: Int = 0,
     justified: Boolean = false,
@@ -3565,7 +3588,7 @@ internal fun ReaderArabicText(
             text = spacedText,
             fontSize = fontSize.sp,
             fontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(font),
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = FontWeight.Medium,
             color = LocalHadithlyColors.current.textPrimary,
             lineHeight = (fontSize + fontSize * 0.75f * (1f + spacing / 100f)).sp,
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
@@ -3726,8 +3749,6 @@ internal fun ContentsSheet(
         }
     }
 
-    // Sajda `contents from menu` density: plain rows, a VOLUMES section
-    // label, minimal dividers — no heavy cards.
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp,
@@ -3736,10 +3757,14 @@ internal fun ContentsSheet(
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
         item(key = "contents-jump") {
+            val shape = RoundedCornerShape(24.dp)
             Column(modifier = Modifier.padding(top = 4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().clip(shape)
+                        .background(Brush.verticalGradient(listOf(colors.surfaceElevated, colors.surface)))
+                        .border(1.dp, colors.divider, shape)
+                        .padding(end = 6.dp),
                 ) {
                     androidx.compose.material3.TextField(
                         value = jumpInput,
@@ -3748,20 +3773,22 @@ internal fun ContentsSheet(
                             jumpError = null
                         },
                         placeholder = { Text(nativeText("Hadith number"), color = colors.textSecondary) },
-                        shape = RoundedCornerShape(20.dp),
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary) },
+                        shape = shape,
                         singleLine = true,
                         isError = jumpError != null,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submitJump() }),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { submitJump() }),
                         colors = androidx.compose.material3.TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
                             focusedTextColor = colors.textPrimary,
                             unfocusedTextColor = colors.textPrimary,
                             cursorColor = colors.interactive,
-                            focusedContainerColor = colors.surfaceElevated,
-                            unfocusedContainerColor = colors.surfaceElevated,
-                            errorIndicatorColor = colors.destructive,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            errorContainerColor = Color.Transparent,
+                            errorIndicatorColor = Color.Transparent,
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -3783,8 +3810,8 @@ internal fun ContentsSheet(
                 Text(
                     text = nativeText(jumpError ?: "Jump to a hadith number, e.g. 57."),
                     fontSize = 12.sp,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(top = 4.dp),
+                    color = if (jumpError == null) colors.textSecondary else colors.destructive,
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
@@ -3800,6 +3827,8 @@ internal fun ContentsSheet(
         items(volumes, key = { it.volumeId }) { volume ->
             val selected = volume.volumeId == selectedVolumeId
             val expanded = expandedVolumeId == volume.volumeId
+            val hasChapters = volume.chapters.isNotEmpty()
+            val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     val name = volumeHeaderTitle(volume)
@@ -3818,30 +3847,41 @@ internal fun ContentsSheet(
                             )
                         },
                         trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(volume.hadithCount.toInt().toString(), color = colors.textSecondary)
-                                if (volume.chapters.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { expandedVolumeId = if (expanded) null else volume.volumeId },
-                                        modifier = Modifier.size(48.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                                            contentDescription = nativeText(if (expanded) "Collapse chapters in %@" else "Expand chapters in %@", volume.title),
-                                            tint = colors.textSecondary,
-                                        )
-                                    }
-                                } else {
-                                    Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(java.text.NumberFormat.getIntegerInstance(locale).format(volume.hadithCount.toInt()), color = colors.textSecondary)
+                                val icon = when {
+                                    !hasChapters -> Icons.AutoMirrored.Filled.NavigateNext
+                                    expanded -> Icons.Filled.ExpandLess
+                                    else -> Icons.Filled.ExpandMore
                                 }
+                                Icon(icon, contentDescription = null, tint = colors.textSecondary)
                             }
                         },
                         colors = ListItemDefaults.colors(
                             containerColor = if (selected) colors.interactiveSoft else Color.Transparent,
                         ),
-                        modifier = Modifier.fillMaxWidth().testTag("reader.contents.volume.${volume.volumeId}").clickable { onSelect(volume.volumeId) },
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("reader.contents.volume.${volume.volumeId}")
+                            .semantics {
+                                this.selected = selected
+                                if (hasChapters) stateDescription = expansionState
+                            }
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) {
+                                if (hasChapters) expandedVolumeId = if (expanded) null else volume.volumeId
+                                else onSelect(volume.volumeId)
+                            },
                     )
-                    if (expanded) {
+                    if (expanded && hasChapters) {
+                        ListItem(
+                            headlineContent = { Text(nativeText("Start of volume"), color = colors.textSecondary) },
+                            leadingContent = { Icon(Icons.Filled.VerticalAlignTop, contentDescription = null, tint = colors.textSecondary) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(start = 16.dp)
+                                .testTag("reader.contents.volumeStart.${volume.volumeId}")
+                                .clickable(role = Role.Button) { onSelect(volume.volumeId) },
+                        )
                         for (chapter in volume.chapters) {
                             HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
                             val arabic = visibleArabicChapterTitle(

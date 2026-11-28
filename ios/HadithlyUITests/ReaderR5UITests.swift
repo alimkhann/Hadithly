@@ -739,10 +739,18 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testReaderOrientationLockPreservesHadithAndRestoresPortrait() throws {
+        try assertReaderOrientationLock(pageTurn: "slide")
+    }
+
+    func testReaderOrientationLockWithCurl() throws {
+        try assertReaderOrientationLock(pageTurn: "curl")
+    }
+
+    private func assertReaderOrientationLock(pageTurn: String) throws {
         let device = XCUIDevice.shared
         device.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-A5ContentsNavigationFixture"]
+        app.launchArguments = ["-A5ContentsNavigationFixture", "-reader.pageTransition", pageTurn]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "PAGING_CONTINUE": "1"]
         app.launch()
         defer { device.orientation = .portrait; app.terminate() }
@@ -1262,12 +1270,18 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         app.buttons["a5.type.small"].tap()
         let small = text.frame.height
+        let metadata = ["reader.volumeHeader", "reader.volumeCorner", "reader.chapterHeader", "reader.narrator"].map { element($0, in: app) }
+        XCTAssertTrue(metadata.allSatisfy(\.exists))
+        let smallMetadata = metadata.map { $0.frame.height }
         let smallCapture = XCTAttachment(screenshot: app.screenshot()); smallCapture.name = "a5-type-14"; smallCapture.lifetime = .keepAlways; add(smallCapture)
         app.buttons["a5.type.large"].tap()
         XCTAssertEqual(app.staticTexts["a5.type.value"].label, "22.0")
         let largeCapture = XCTAttachment(screenshot: app.screenshot()); largeCapture.name = "a5-type-22"; largeCapture.lifetime = .keepAlways; add(largeCapture)
         let grows = NSPredicate { _, _ in text.frame.height > small + 2 }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grows, object: nil)], timeout: 5), .completed, "Actual reader translation ignores selected type size: 14=\(small), 22=\(text.frame)")
+        for (element, height) in zip(metadata, smallMetadata) {
+            XCTAssertGreaterThan(element.frame.height, height, element.identifier)
+        }
         XCTAssertEqual(text.label, "Controlled original %@ text 57")
     }
 
@@ -1454,11 +1468,21 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertTrue(element("r5.dismissed", in: app).waitForExistence(timeout: timeout))
     }
 
-    func testContentsVolumeNameOpensWithoutExtraStartRow() {
+    func testContentsVolumeNameTogglesChaptersAndKeepsVolumeStartReachable() {
         let app = launchContentsFixture()
         let volume = app.buttons.matching(identifier: "reader.volume.1").firstMatch
         XCTAssertTrue(volume.waitForExistence(timeout: timeout))
+        let start = app.buttons["reader.contents.volumeStart.1"]
+        XCTAssertTrue(start.exists)
         volume.tap()
+        XCTAssertFalse(start.exists)
+        volume.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: timeout))
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "contents-expanded"
+        capture.lifetime = .keepAlways
+        add(capture)
+        start.tap()
         XCTAssertTrue(element("r5.dismissed", in: app).waitForExistence(timeout: timeout))
     }
 

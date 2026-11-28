@@ -27,8 +27,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.theme.HadithlyTheme
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.ReaderSurroundings
+import com.hadithly.app.core.theme.LocalReaderSurroundings
+import com.hadithly.app.core.theme.nativeColorScheme
 import com.hadithly.app.core.theme.paletteSwitchColors
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -77,7 +81,11 @@ class ReaderPreferenceContentTest {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag("reader.quickSize.larger").performClick()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag("reader.quickSize.feedback").assertExists()
+        val feedback = compose.onNodeWithTag("reader.quickSize.feedback")
+        val center = feedback.fetchSemanticsNode().boundsInWindow.center
+        compose.onNodeWithTag("reader.quickSize.smaller").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        org.junit.Assert.assertEquals(center, feedback.fetchSemanticsNode().boundsInWindow.center)
         compose.runOnIdle {
             org.junit.Assert.assertEquals(30f, preferences.arabicFontSize)
             org.junit.Assert.assertEquals(18f, preferences.translationFontSize)
@@ -175,6 +183,7 @@ class ReaderPreferenceContentTest {
             }
             compose.onNodeWithTag("reader.quickTheme.paper").performClick()
             compose.onNodeWithTag("reader.settings.arabic").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.fonts").performScrollTo().performClick()
             compose.onNodeWithTag("reader.font.system").performScrollTo().performClick()
             compose.onNodeWithTag("reader.settings.back").performClick()
             compose.onNodeWithTag("reader.quickTheme.paper").performScrollTo().performClick()
@@ -186,22 +195,34 @@ class ReaderPreferenceContentTest {
 
     @Test fun readerAppearanceMenuAndPresetCards() {
         var preferences by mutableStateOf(ReaderPreferences())
+        val surroundings = ReaderSurroundings(available = false)
         compose.setContent {
             HadithlyTheme {
-                CompositionLocalProvider(com.hadithly.app.core.theme.LocalReaderSurroundings provides com.hadithly.app.core.theme.ReaderSurroundings(available = false)) {
-                    ReaderPreferenceContent(
-                        preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
-                        onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
-                        onReaderPreset = { preset -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(preset, com.hadithly.app.core.preferences.ReaderAppearance.DARK, preset.legacyTheme)) },
-                        onReaderAppearance = { appearance -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(com.hadithly.app.core.preferences.ReaderPreset.PAPER, appearance, ReaderTheme.PAPER)) },
-                    )
+                val palette = ReaderPalettes.resolved(preferences.readerStyle, preferences.readerTheme, false, surroundings)
+                CompositionLocalProvider(LocalReaderSurroundings provides surroundings, LocalHadithlyColors provides palette) {
+                    androidx.compose.material3.MaterialTheme(colorScheme = nativeColorScheme(palette, preferences.readerStyle != null)) {
+                        Surface(color = palette.background, modifier = Modifier.fillMaxSize()) {
+                            ReaderPreferenceContent(
+                                preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
+                                onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
+                                onReaderPreset = { preset -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(preset, com.hadithly.app.core.preferences.ReaderAppearance.DARK, preset.legacyTheme)) },
+                                onReaderAppearance = { appearance -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(com.hadithly.app.core.preferences.ReaderPreset.PAPER, appearance, ReaderTheme.PAPER)) },
+                            )
+                        }
+                    }
                 }
             }
         }
         compose.onNodeWithTag("reader.appearance").performClick()
-        compose.onNodeWithText("Light sensor unavailable. Using device appearance.").assertExists()
+        compose.onNodeWithText("Light sensor unavailable. Using device appearance.").assertDoesNotExist()
+        compose.onNodeWithTag("reader.appearance.surroundings").assertExists()
         compose.onNodeWithTag("reader.appearance.dark").performClick()
         compose.onNodeWithTag("reader.quickTheme.paper").assertIsSelected()
+        val darkPaper = ReaderPalettes.resolved(preferences.readerStyle, ReaderTheme.PAPER, false, surroundings)
+        val paperPixels = pixels(compose.onNodeWithTag("reader.quickTheme.paper"))
+        assertTrue(darkPaper.background.toArgb() in paperPixels)
+        assertTrue(darkPaper.interactive.toArgb() in paperPixels)
+        capture("reader-paper-dark")
         compose.onNodeWithTag("reader.quickTheme.serene").performScrollTo().performClick().assertIsSelected()
     }
 
@@ -286,9 +307,9 @@ class ReaderPreferenceContentTest {
         compose.onNodeWithTag("reader.customize.fonts").performClick()
         compose.onNodeWithTag("reader.customize.font.system").performScrollTo().performClick()
         val beforeStyle = pixels(compose.onNodeWithTag("reader.typePreview"))
-        compose.onNodeWithTag("reader.customize.bold").performScrollTo().performClick()
+        compose.onNodeWithTag("reader.customize.bold").assertDoesNotExist()
         compose.onNodeWithTag("reader.customize.spacing").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(20f) }
-        assertTrue("Bold and spacing update the live preview", !beforeStyle.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
+        assertTrue("Line spacing updates the live preview", !beforeStyle.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
         val beforeMargin = pixels(compose.onNodeWithTag("reader.typePreview"))
         compose.onNodeWithTag("reader.customize.margin").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(16f) }
         assertTrue("Arabic margins update the live preview", !beforeMargin.contentEquals(pixels(compose.onNodeWithTag("reader.typePreview"))))
@@ -546,6 +567,11 @@ class ReaderPreferenceContentTest {
         org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.LITERATA, reloaded.preferences.value.translationFont)
         store.adoptServer(remote.copy(translationFont = com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, updatedAt = remote.updatedAt + 1))
         org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.NOTO_SANS, store.preferences.value.translationFont)
+        store.setTranslationFont(com.hadithly.app.core.preferences.TranslationFont.MONOSPACE)
+        store.adoptServer(remote.copy(updatedAt = remote.updatedAt + 2))
+        val deviceFont = com.hadithly.app.core.preferences.PreferencesStore(shared, preferredLanguages = listOf("en")).preferences.value
+        org.junit.Assert.assertEquals(com.hadithly.app.core.preferences.TranslationFont.MONOSPACE, deviceFont.translationFont)
+        org.junit.Assert.assertFalse(deviceFont.toWireMap(includeTranslationFont = true).containsKey("translationFont"))
         shared.edit().clear().commit()
     }
 
@@ -714,22 +740,28 @@ class ReaderPreferenceContentTest {
         capture("$prefix-root")
         compose.onNodeWithTag("$prefix.settings.arabic").performScrollTo().performClick()
         compose.onNodeWithTag("$prefix.settings.back").assertIsDisplayed()
-        compose.onNodeWithTag("$prefix.arabicSize.larger").performClick()
+        compose.onNodeWithTag("$prefix.arabicSize.larger").performScrollTo().performClick()
         capture("$prefix-arabic")
         compose.onNodeWithText("30", substring = true).assertIsDisplayed()
-        compose.onNodeWithTag("$prefix.font.amiri").performClick().assertIsSelected()
+        compose.onNodeWithTag("$prefix.font.amiri").assertDoesNotExist()
+        compose.onNodeWithTag("$prefix.fonts").performScrollTo().performClick()
+        compose.onNodeWithTag("$prefix.font.amiri").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("$prefix.settings.back").performClick()
         compose.onNodeWithText("Amiri · 30 pt").assertIsDisplayed()
         compose.onNodeWithTag("$prefix.settings.translation").performClick()
         capture("$prefix-languages")
-        compose.onNodeWithTag("$prefix.translationSize.larger").performClick()
+        compose.onNodeWithTag("$prefix.translationSize.larger").performScrollTo().performClick()
         compose.onNodeWithText("18", substring = true).assertIsDisplayed()
         val beforeFont = if (prefix == "reader" && fontScale < 1.3f) compose.onNodeWithTag("$prefix.translationPreview").captureToImage().asAndroidBitmap() else null
+        compose.onNodeWithTag("$prefix.translationFont.literata").assertDoesNotExist()
+        compose.onNodeWithTag("$prefix.translationFonts").performScrollTo().performClick()
         compose.onNodeWithTag("$prefix.translationFont.literata").performScrollTo().performClick().assertIsSelected()
         if (beforeFont != null) {
             val afterFont = compose.onNodeWithTag("$prefix.translationPreview").captureToImage().asAndroidBitmap()
             assertTrue("The translation preview changes with its font", !beforeFont.sameAs(afterFont))
         }
+        compose.onNodeWithTag("$prefix.language.ar").assertDoesNotExist()
+        compose.onNodeWithTag("$prefix.translationLanguages").performScrollTo().performClick()
         compose.onNodeWithTag("$prefix.language.ar").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("$prefix.translationPreview").assertTextEquals(com.hadithly.app.features.onboarding.PreparedTranslationExample.translations.getValue("ar"))
         if (prefix == "reader" && fontScale < 1.3f) capture("reader-arabic-translation")

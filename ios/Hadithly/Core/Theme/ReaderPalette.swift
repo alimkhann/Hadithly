@@ -216,7 +216,6 @@ extension ReaderPreferences {
             translationFont.rawValue,
         ]
         let typography = localTypography
-        if typography.arabicBold { parts.append("arabicBold=1") }
         if typography.arabicSpacing != 0 { parts.append("arabicSpacing=\(typography.arabicSpacing)") }
         if typography.arabicMargin != 0 { parts.append("arabicMargin=\(typography.arabicMargin)") }
         if typography.arabicJustified { parts.append("arabicJustified=1") }

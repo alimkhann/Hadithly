@@ -4,6 +4,8 @@ import com.hadithly.app.core.preferences.nativeText
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,15 +62,17 @@ class ReaderR5SheetTest {
         onDismiss: () -> Unit = {},
     ) {
         HadithlyTheme {
-            ContentsSheet(
-                volumes = outline,
-                selectedVolumeId = "1",
-                arabicVisible = true,
-                onSelect = onSelect,
-                onSelectChapter = onSelectChapter,
-                onJumpToReference = onJumpToReference,
-                onDismiss = onDismiss,
-            )
+            Box(Modifier.statusBarsPadding().navigationBarsPadding()) {
+                ContentsSheet(
+                    volumes = outline,
+                    selectedVolumeId = "1",
+                    arabicVisible = true,
+                    onSelect = onSelect,
+                    onSelectChapter = onSelectChapter,
+                    onJumpToReference = onJumpToReference,
+                    onDismiss = onDismiss,
+                )
+            }
         }
     }
 
@@ -88,10 +92,25 @@ class ReaderR5SheetTest {
         compose.onNodeWithTag("reader.contents.chapter.1.8").assertIsDisplayed()
     }
 
-    @Test fun volumeNameSelectsItsVolumeDirectly() {
+    @Test fun volumeNameTogglesChaptersAndKeepsVolumeStartReachable() {
         var selected: String? = null
         compose.setContent { sheet(onSelect = { selected = it }) }
-        compose.onNodeWithTag("reader.contents.volume.1").performClick()
+        val volume = compose.onNodeWithTag("reader.contents.volume.1")
+        val start = compose.onNodeWithTag("reader.contents.volumeStart.1")
+        start.assertIsDisplayed()
+        volume.performClick()
+        start.assertDoesNotExist()
+        volume.performClick()
+        start.assertIsDisplayed()
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val screenshot = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "contents-expanded.png")
+        screenshot.outputStream().use {
+            instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("cp ${screenshot.absolutePath} /sdcard/Pictures/Hadithly-contents-expanded.png"),
+        ).use { it.readBytes() }
+        start.performClick()
         assertEquals("1", selected)
     }
 

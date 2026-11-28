@@ -163,6 +163,8 @@ struct DirectionMetadata: Equatable {
 enum TranslationFont: String, CaseIterable, Codable {
     case system, literata
     case notoSans = "noto-sans"
+    case systemSerif = "system-serif"
+    case monospace
 
     init(decoding raw: String?) { self = raw.flatMap(Self.init(rawValue:)) ?? .system }
 
@@ -171,8 +173,12 @@ enum TranslationFont: String, CaseIterable, Codable {
         case .system: "System"
         case .literata: "Literata"
         case .notoSans: "Noto Sans"
+        case .systemSerif: "System Serif"
+        case .monospace: "Monospace"
         }
     }
+
+    var isDeviceOnly: Bool { self == .systemSerif || self == .monospace }
 }
 
 struct ReaderLocalTypography: Codable, Equatable {

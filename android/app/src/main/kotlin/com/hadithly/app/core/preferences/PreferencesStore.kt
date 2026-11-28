@@ -235,7 +235,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
      */
     fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
         val merged = incoming.copy(
-            translationFont = if (preserveTranslationFont) _preferences.value.translationFont else incoming.translationFont,
+            translationFont = if (preserveTranslationFont || _preferences.value.translationFont.isDeviceOnly) _preferences.value.translationFont else incoming.translationFont,
             typography = _preferences.value.typography,
             readerStyle = _preferences.value.readerStyle?.takeIf {
                 it.projectedTheme == if (incoming.usesSeparateReaderTheme) incoming.readerTheme else incoming.appTheme

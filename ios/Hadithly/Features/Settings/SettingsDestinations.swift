@@ -24,15 +24,19 @@ private struct SubscriptionStatus: Decodable {
 struct SettingsList<Content: View>: View {
     @Environment(\.readerPalette) private var palette
     let title: String
+    var usesReaderSeparators = false
     let content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, usesReaderSeparators: Bool = false, @ViewBuilder content: () -> Content) {
         self.title = title
+        self.usesReaderSeparators = usesReaderSeparators
         self.content = content()
     }
     var body: some View {
         List {
             content
                 .listRowBackground(palette.surface)
+                .listRowSeparatorTint(usesReaderSeparators ? palette.divider : nil)
+                .listSectionSeparatorTint(usesReaderSeparators ? palette.divider : nil)
         }
         .listStyle(.insetGrouped)
         .toggleStyle(SettingsToggleStyle())

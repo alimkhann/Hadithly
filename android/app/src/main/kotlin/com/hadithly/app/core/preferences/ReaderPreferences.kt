@@ -90,7 +90,10 @@ object ArabicFontSerializer : KSerializer<ArabicFont> {
 }
 
 enum class TranslationFont(val wire: String, val displayName: String) {
-    SYSTEM("system", "System"), LITERATA("literata", "Literata"), NOTO_SANS("noto-sans", "Noto Sans");
+    SYSTEM("system", "System"), LITERATA("literata", "Literata"), NOTO_SANS("noto-sans", "Noto Sans"),
+    SYSTEM_SERIF("system-serif", "System Serif"), MONOSPACE("monospace", "Monospace");
+
+    val isDeviceOnly: Boolean get() = this == SYSTEM_SERIF || this == MONOSPACE
 
     companion object {
         fun fromWire(raw: String?): TranslationFont = entries.firstOrNull { it.wire == raw } ?: SYSTEM
@@ -212,7 +215,7 @@ data class ReaderPreferences(
     @Serializable(with = ArabicFontSerializer::class)
     val arabicFont: ArabicFont = ArabicFont.SYSTEM,
     val arabicFontSize: Float = 26f,
-    val translationFontSize: Float = 16f,
+    val translationFontSize: Float = DEFAULT_TRANSLATION_FONT_SIZE,
     @Serializable(with = TranslationFontSerializer::class)
     val translationFont: TranslationFont = TranslationFont.SYSTEM,
     val arabicVisible: Boolean = true,
@@ -226,6 +229,7 @@ data class ReaderPreferences(
         const val MIN_ARABIC_FONT_SIZE = 18f
         const val MAX_ARABIC_FONT_SIZE = 40f
         const val DEFAULT_ARABIC_FONT_SIZE = 26f
+        const val DEFAULT_TRANSLATION_FONT_SIZE = 16f
 
         /** The accessible Arabic type ladder behind the A−/A+ stepper. */
         val ARABIC_FONT_SIZE_STEPS = listOf(18f, 22f, 26f, 30f, 34f, 40f)
@@ -245,7 +249,7 @@ data class ReaderPreferences(
             (arabicFontSize * 1000).toInt().toString(),
             (translationFontSize * 1000).toInt().toString(),
             translationFont.wire,
-            typography.arabicBold.toString(), typography.arabicSpacing.toString(),
+            typography.arabicSpacing.toString(),
             typography.arabicMargin.toString(),
             typography.translationBold.toString(), typography.translationSpacing.toString(),
             typography.translationMargin.toString(), typography.translationTracking.toString(), typography.translationWordSpacing.toString(), typography.translationJustified.toString(), typography.arabicJustified.toString(), typography.arabicWordSpacing.toString(),
@@ -328,4 +332,4 @@ fun ReaderPreferences.toWireMap(includeTranslationFont: Boolean = false): Map<St
     "arabicVisible" to arabicVisible,
     "translationVisible" to translationVisible,
     "updatedAt" to updatedAt,
-) + if (includeTranslationFont) mapOf("translationFont" to translationFont.wire) else emptyMap()
+) + if (includeTranslationFont && !translationFont.isDeviceOnly) mapOf("translationFont" to translationFont.wire) else emptyMap()

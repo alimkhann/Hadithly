@@ -1,9 +1,16 @@
 package com.hadithly.app.features.reader
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.unit.dp
@@ -17,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import androidx.test.filters.SdkSuppress
 import java.util.concurrent.atomic.AtomicInteger
 
 class ReaderProgressObservationTest {
@@ -63,6 +71,38 @@ class ReaderProgressObservationTest {
         compose.onNodeWithTag("reader.focusedPageBar").assertIsDisplayed().assertHeightIsEqualTo(4.dp)
         compose.runOnIdle { chrome.value = true }
         compose.onNodeWithTag("reader.focusedPageBar").assertDoesNotExist()
+    }
+
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    @SdkSuppress(minSdkVersion = 30)
+    @Test fun focusedProgressStaysBelowHiddenStatusBarAndCutout() {
+        var safeTop = 0
+        var hostView: android.view.View? = null
+        compose.setContent {
+            val view = LocalView.current
+            val density = LocalDensity.current
+            val top = maxOf(
+                WindowInsets.statusBarsIgnoringVisibility.getTop(density),
+                WindowInsets.displayCutout.getTop(density),
+            )
+            SideEffect {
+                safeTop = top
+                hostView = view
+            }
+            DisposableEffect(view) {
+                view.windowInsetsController?.hide(android.view.WindowInsets.Type.statusBars())
+                onDispose { view.windowInsetsController?.show(android.view.WindowInsets.Type.statusBars()) }
+            }
+            HadithlyTheme(ReaderTheme.PAPER) {
+                ReaderProgressHUD(remember { mutableStateOf(0 to 0f) }, 0, 1, 1, 1.0, false, true)
+            }
+        }
+        compose.waitUntil(5_000) {
+            safeTop > 0 && hostView?.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.statusBars()) == false
+        }
+        val top = compose.onNodeWithTag("reader.focusedPageBar")
+            .fetchSemanticsNode().boundsInWindow.top
+        assertTrue("Focused progress must clear the top system inset", top >= safeTop)
     }
 
     @Test fun scrollUpdatesTheRenderedHudWithoutRecomposingItsHost() {

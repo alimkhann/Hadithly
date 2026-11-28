@@ -31,6 +31,7 @@ import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.preferences.ReaderPageTransition
 import com.hadithly.app.core.theme.LocalizedPreview
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,10 +47,15 @@ import org.junit.Test
 class ReaderOrientationTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun readerRotationLockAndExitRetainHadith() {
+    @Test fun readerRotationLockAndExitRetainHadith() = assertReaderRotationLock(ReaderPageTransition.SLIDE)
+
+    @Test fun readerRotationLockWorksWithCurl() = assertReaderRotationLock(ReaderPageTransition.CURL)
+
+    private fun assertReaderRotationLock(pageTurn: ReaderPageTransition) {
         val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
         val activity = compose.activity
         val app = activity.application as HadithlyApplication
+        val originalPageTurn = app.readerExperience.pageTransition.value
         assertNull(com.clerk.api.Clerk.user)
         val directory = kotlin.io.path.createTempDirectory(app.cacheDir.toPath(), "reader-orientation").toFile()
         val context = object : ContextWrapper(app) { override fun getFilesDir() = directory }
@@ -77,10 +83,11 @@ class ReaderOrientationTest {
                 assertSame(activity, compose.activity)
                 assertEquals("58", model.positionedHadith()?.providerHadithId)
             }
-            compose.onNodeWithText("الحديث المقصود", substring = true, useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("الحديث المقصود", substring = true).assertIsDisplayed()
         }
 
         try {
+            compose.runOnIdle { app.readerExperience.setPageTransition(pageTurn) }
             rotate(UiAutomation.ROTATION_FREEZE_0, Configuration.ORIENTATION_PORTRAIT)
             compose.runOnUiThread {
                 model = ReaderViewModel(app, "bukhari", null, "58", null, ReaderTargetSource.CANONICAL_LINK,
@@ -136,7 +143,11 @@ class ReaderOrientationTest {
         } finally {
             ui.setRotation(userRotation)
             if (autoRotate) ui.setRotation(UiAutomation.ROTATION_UNFREEZE)
-            compose.runOnUiThread { owner.viewModelStore.clear(); scope.cancel() }
+            compose.runOnUiThread {
+                app.readerExperience.setPageTransition(originalPageTurn)
+                owner.viewModelStore.clear()
+                scope.cancel()
+            }
             directory.deleteRecursively()
         }
     }

@@ -145,7 +145,7 @@ fun SharedSavedItemRow(
             CompositionLocalProvider(LocalHadithlyColors provides previewColors) {
                 Column(previewModifier) {
                     if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {
-                        ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicBold, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
+                        ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
                     }
                     val translationText = translationResult?.getOrNull()?.translation
                         ?: preview.englishText?.takeIf { language == "en" && it.isNotBlank() }

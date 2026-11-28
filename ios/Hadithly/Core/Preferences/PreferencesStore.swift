@@ -250,7 +250,9 @@ final class PreferencesStore {
     /// onPreferencesChanged (no sync loop).
     func adoptServer(_ incoming: ReaderPreferences, preserveTranslationFont: Bool = false) {
         var incoming = incoming
-        if preserveTranslationFont { incoming.translationFont = preferences.translationFont }
+        if preserveTranslationFont || preferences.translationFont.isDeviceOnly {
+            incoming.translationFont = preferences.translationFont
+        }
         incoming.localTypography = preferences.localTypography
         incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme
             ? preferences.localAppearance : nil

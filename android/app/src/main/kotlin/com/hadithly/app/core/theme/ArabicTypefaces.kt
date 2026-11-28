@@ -39,6 +39,8 @@ object TranslationTypefaces {
         TranslationFont.SYSTEM -> FontFamily.Default
         TranslationFont.LITERATA -> literata
         TranslationFont.NOTO_SANS -> notoSans
+        TranslationFont.SYSTEM_SERIF -> FontFamily.Serif
+        TranslationFont.MONOSPACE -> FontFamily.Monospace
     }
 }
 

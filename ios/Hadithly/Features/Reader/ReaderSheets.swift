@@ -371,7 +371,9 @@ struct CollectionOutlineSheet: View {
                 } else {
                     List {
                         Section {
-                            jumpField.listRowBackground(palette.surface)
+                            jumpField
+                                .listRowBackground(Color.clear)
+                                .listRowInsets(EdgeInsets())
                         } footer: {
                             Text(LocalizedStringKey(jumpError ?? "Jump to a hadith number, e.g. 57."))
                                 .accessibilityIdentifier(jumpError == nil ? "reader.contents.jumpHint" : "reader.contents.jumpError")
@@ -404,19 +406,34 @@ struct CollectionOutlineSheet: View {
     /// Jump-to-reference: a well-formed hadith number dismisses and
     /// navigates through the same path as canonical links (stale numbers
     /// land on the first volume's start); malformed input shows a quiet
-    /// inline error and keeps the sheet open. Plain row, no card.
+    /// inline error and keeps the sheet open.
     private var jumpField: some View {
-        HStack {
-            TextField("Hadith number", text: $jumpText)
+        let canSubmit = !jumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityHidden(true)
+            TextField("Hadith number", text: $jumpText,
+                      prompt: Text("Hadith number").foregroundStyle(palette.textSecondary))
                 .keyboardType(.numbersAndPunctuation)
+                .submitLabel(.go)
                 .accessibilityIdentifier("reader.contents.jump")
                 .accessibilityLabel("Jump to hadith number")
                 .onSubmit { submitJump() }
                 .onChange(of: jumpText) { _, _ in jumpError = nil }
             Button("Go", action: submitJump)
-                .buttonStyle(.borderless).disabled(jumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("reader.contents.jumpGo")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(canSubmit ? palette.interactive : palette.textSecondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .buttonStyle(.borderless)
+                .disabled(!canSubmit)
+                .accessibilityIdentifier("reader.contents.jumpGo")
         }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .foregroundStyle(palette.textPrimary)
+        .tint(palette.interactive)
+        .readerControlSurface(in: RoundedRectangle(cornerRadius: 22))
     }
 
     private func submitJump() {
@@ -446,24 +463,43 @@ struct CollectionOutlineSheet: View {
         )
     }
 
-    /// A volume with source-provided chapters: plain rows (Sajda contents
-    /// density) — the volume row carries title, first-chapter subtitle,
-    /// count, and a rotating chevron; the expanded chapters are plain rows
-    /// with hadith counts and minimal dividers. Chapters render only when
-    /// the source provided them — Hadithly never synthesizes one.
+    @ViewBuilder
     private func volumeDisclosure(_ volume: OutlineVolume, chapters: [OutlineChapter]) -> some View {
-        DisclosureGroup(isExpanded: expansionBinding(for: volume.volumeId)) {
-            ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
-        } label: {
-            Button {
-                model.selectVolume(volume.volumeId); dismiss()
-            } label: {
+        let expansion = expansionBinding(for: volume.volumeId)
+        Button { expansion.wrappedValue.toggle() } label: {
+            HStack(spacing: 10) {
                 volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
+                Image(systemName: expansion.wrappedValue ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .tint(palette.interactive)
+        .buttonStyle(.plain)
+        .accessibilityValue(Text(expansion.wrappedValue ? "Expanded" : "Collapsed"))
+        .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
+        if expansion.wrappedValue {
+            volumeStartRow(volume)
+            ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
+        }
+    }
+
+    private func volumeStartRow(_ volume: OutlineVolume) -> some View {
+        Button {
+            model.selectVolume(volume.volumeId)
+            dismiss()
+        } label: {
+            Label("Start of volume", systemImage: "arrow.up.to.line")
+                .font(.subheadline)
+                .foregroundStyle(palette.textSecondary)
+                .padding(.leading, 16)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reader.contents.volumeStart.\(volume.volumeId)")
     }
 
     private func chapterRow(volume: OutlineVolume, chapter: OutlineChapter) -> some View {
@@ -1213,6 +1249,10 @@ struct ReaderJustifiedText: UIViewRepresentable {
         case .translation(.system): face = .systemFont(ofSize: size)
         case .translation(.literata): face = UIFont(name: "Literata-Regular", size: size) ?? .systemFont(ofSize: size)
         case .translation(.notoSans): face = UIFont(name: "NotoSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .translation(.systemSerif):
+            let system = UIFont.systemFont(ofSize: size)
+            face = UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
+        case .translation(.monospace): face = .monospacedSystemFont(ofSize: size, weight: .regular)
         case .arabic(.system): face = .systemFont(ofSize: size, weight: .medium)
         case .arabic(.amiri): face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
         case .arabic(.scheherazadeNew): face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)

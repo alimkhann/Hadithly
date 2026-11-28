@@ -429,7 +429,9 @@ final class AppEnvironment {
             "translationVisible": prefs.translationVisible as ConvexEncodable?,
             "updatedAt": prefs.updatedAt as ConvexEncodable?,
         ]
-        if includeTranslationFont { result["translationFont"] = prefs.translationFont.rawValue }
+        if includeTranslationFont && !prefs.translationFont.isDeviceOnly {
+            result["translationFont"] = prefs.translationFont.rawValue
+        }
         return result
     }
 
