@@ -39,8 +39,9 @@ rendered on both native test targets. The approved
 deployed `0100fb9`, passed the Ibn Majah canary, and confirmed the first
 open of the other five collections on both native test targets. The release
 preserves Daily Hadith's existing one-request sample. [Main's paginated cold-volume path](READER_ENTRY_VERIFICATION.md#cold-volume-fetch-on-main)
-also preserves the complete first-volume load. The [canonical resolver candidate](READER_ENTRY_VERIFICATION.md#production-canonical-resolver-candidate)
-passed local browser checks. The public fallback still points at development.
+also preserves the complete first-volume load. The [canonical resolver](READER_ENTRY_VERIFICATION.md#live-production-resolver-readback)
+is live on production. The public fallback still points at development
+pending publication of the staged website.
 The [site cutover candidate](READER_ENTRY_VERIFICATION.md#web-fallback-during-resolver-failure)
 preserves the app action when the resolver fails or the reference has no
 web preview.

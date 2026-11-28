@@ -430,18 +430,31 @@ existing provider index. A successful lookup returns the reference, source,
 and authenticity scope. The release schema lacks verified public display
 rights, so the candidate withholds all passage text and translations.
 
-Current candidate `4fc3151` includes the Daily Hadith correction. Backend
+Release `4fc3151` includes the Daily Hadith correction. Backend
 type checking and all 15 tests passed. The browser showed the reference,
 source, authenticity scope, and app link for a synthetic Bukhari 57 at
 `pos=v12`. It also rendered the unavailable and invalid states for an
-uncached ID and a malformed link. The resolver and website configuration
-are pending release. After the catalog canary, deploy the resolver, verify
-the response from production, then point the website at production and
-recheck all three public states.
+uncached ID and a malformed link.
 
 After the catalog rollout, an indexed read confirmed that production has
 Bukhari 57 in volume 2. A dry run of `4fc3151` against the deployed
 backend reported no index additions or deletions.
+
+### Live production resolver readback
+
+The approved rollout of `4fc3151` completed on November 28 with no index
+changes. The live query resolved Bukhari 57 to volume 2, returned position
+version 12, and reported the source and collection authenticity scope. The
+response withheld passage text and translation because public display
+rights remain unverified in this deployment. Bukhari 344 returned an
+uncached reference. A malformed reference returned an empty route.
+
+The staged website at `860d2e0` passed a Chromium replay against the live
+production resolver. It rendered metadata for Bukhari 57, kept the app
+action for Bukhari 344, and rejected a malformed link without a resolver
+request. The two valid links preserved `locale` and `pos`, and their pages
+kept `noindex`. The public cutover awaits Vercel sign-in. Play Console and
+Play App Signing are outside the owner's current release scope.
 
 ### Web fallback during resolver failure
 
