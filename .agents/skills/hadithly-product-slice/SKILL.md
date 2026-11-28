@@ -3,8 +3,8 @@ name: hadithly-product-slice
 description: Load this when a Hadithly request needs to be narrowed to one verifiable unit.
 ---
 
-Read the current checkpoint required by AGENTS.md. Use docs/PRODUCT_PROGRAM.md
-to retain the broader objective and current owner deferrals.
+Read the Linear issue and linked evidence using [the tracker workflow](../../../docs/agents/issue-tracker.md).
+Use [the release gate audit](https://linear.app/hadithly/issue/HAD-5) when the task intersects launch acceptance.
 
 Turn the request into a short task contract:
 

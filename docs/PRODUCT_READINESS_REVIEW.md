@@ -1,5 +1,9 @@
 # Product readiness review
 
+> This review records the product policy at the time. The November 28
+> owner decision allows private reading goals and personal streaks.
+> See [the product boundaries](../CONTEXT.md#product-boundaries).
+
 October 17, 2026. This review uses the current checkout, local audits, and the
 owner's reported defects. It is not a fresh production or store-console audit.
 No release gate is closed by this review.

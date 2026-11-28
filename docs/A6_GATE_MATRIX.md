@@ -1,5 +1,8 @@
 # A6 retained gate matrix
 
+> This matrix is the historical evidence baseline. Use [HAD-5](https://linear.app/hadithly/issue/HAD-5)
+> for current issue ownership and release-gate updates.
+
 October 31, 2026. Local reconciliation only. Every gate below remains open.
 Evidence dates describe the underlying record, not a fresh external readback.
 Coverage keys in `verification/a6-readiness/gates.json` refer to baseline line numbers.

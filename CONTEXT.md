@@ -110,3 +110,35 @@ _Avoid_: Monthly quota, remaining cached translations
 One pending new generation holding a prospective allowance slot for its initiating
 account. Failure or expiry releases the slot without creating usage.
 _Avoid_: Successful charge, purchased credit
+
+## Product boundaries
+
+- Keep core reading available signed out. Accounts add private sync and
+  account-specific services. Reading time, optional goals, and personal streaks
+  are private. Exclude rankings, contributor scores, and public Saved items.
+- Convex is the mobile API and control plane. Verify Clerk credentials before
+  resolving identity. Broker provider calls and secrets in Convex. Clients may
+  fetch immutable licensed bytes through a Convex-authorized artifact manifest.
+- Prefer permitted, attributed published translations. Label AI text and ground
+  it in permitted source material. Authenticity claims keep the actual source
+  and scope. Daily Hadith uses documented collection-level sahih scope or a
+  source-verified sahih or hasan grade, with a persisted local-date selection.
+- Keep language choice explicit. Store BCP 47 locales. Interface fallback is
+  exact, base, then English. Label a reading-language fallback. Arabic and
+  translation visibility are independent, with at least one layer visible.
+  Use a semantic anchor when a reading position's layout or content changes.
+- Preserve canonical provider identity across links, Saved, and offline packs.
+  The public route is `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
+  Display passage text publicly only with affirmative rights. Verify artifact
+  schema and checksums before atomic activation and retain a working rollback.
+- New AI generation takes an explicit user action. Cached or approved text
+  consumes no new-generation allowance. Keep upgrade paths explicit and core
+  reading available. Read the backend and storefront configuration for current
+  allowances, prices, ownership, and entitlement state.
+- Keep user evidence private until it passes policy. Deterministic controls own
+  file safety, provenance, rights, and thresholds. Automated review handles
+  routine submissions, reports and rechecks. Leave operator intervention for
+  exceptional correction, appeal, or takedown. Preserve the exact thresholds
+  in [evidence policy](backend/convex/lib/evidenceReviewPolicy.ts).
+- Keep clients at behavioral parity using native conventions. See the
+  [architecture map](docs/ARCHITECTURE.md) for current implementation ownership.

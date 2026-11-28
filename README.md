@@ -16,11 +16,13 @@ Most hadith apps are cluttered or mix weak sources with strong ones. I wanted on
 
 ## How it works
 
-Input: you pick a collection, volume, and language. The backend pulls the Arabic source text plus existing translations from Sunnah.now, then asks Gemini for a grounded draft translation only when no approved human translation exists.
+Hadithly obtains hadiths through its shared Convex backend. It shows
+source attribution and labels AI translations. Routine translation evidence is
+checked by automated policy and review. Operators handle exceptions.
 
-Human control: AI drafts never publish on their own. They sit in a review queue until an admin approves them. The app labels every AI translation as AI.
-
-Risk I designed around: an AI translation presented as authoritative. The guardrails are grounding in the source text, citation parsing, no public voting or ranking, and private reading progress. Paywalls only gate AI quota (20 free per month, 500 pro), never the source texts.
+Core reading works signed out. Accounts add private sync. Upgrade applies to
+AI allowances, while approved and cached text remains available when eligible.
+See [the product boundaries](CONTEXT.md#product-boundaries).
 
 ## Quickstart
 
@@ -43,10 +45,9 @@ Copy `.env.local.example` to `.env.local` and fill in your own keys. Secrets liv
 
 ## Product principles
 
-1. A reading app, not a social network. No leaderboards, votes, ratings, or streaks.
-2. Reading works signed out. Accounts only add sync.
-3. AI translations are always labeled and grounded in real sources.
-4. Paywalls only appear when you hit the free AI quota.
+1. Keep reading and private progress at the center.
+2. Use attributed sources and label AI translations.
+3. Allow personal reading goals and streaks without competition or public progress.
 
 ## Built with
 
@@ -55,16 +56,15 @@ Copy `.env.local.example` to `.env.local` and fill in your own keys. Secrets liv
 - Convex for the backend, Clerk for auth, Gemini for grounded translation drafts
 - Sunnah.now as the source-text provider
 
-## Roadmap
+## Development
 
-- Finish the reader experience on iOS, then bring Android to parity
-- Daily push and quota reset crons
-- Subscriptions through RevenueCat once the reading flow feels right
+[AGENTS.md](AGENTS.md) describes the Codex workflow. The active roadmap and
+work queue live in the private Hadithly Linear workspace.
+See [the code guide](docs/CODE_GUIDE.md), [design contract](DESIGN.md), and
+[backend setup](backend/README.md).
 
 ## Contact
 
 Alimkhan Yergebayev — alimkhan.yergebayev@gmail.com
 
 Project link: [https://github.com/alimkhann/Hadithly](https://github.com/alimkhann/Hadithly). The archived Expo monorepo lives on the `archive/legacy` branch.
-
-See `AGENTS.md` for the dev guide and `backend/README.md` for backend setup.

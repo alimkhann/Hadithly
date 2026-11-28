@@ -59,3 +59,21 @@ while the Play signing fingerprint is pending. Run
 `bash scripts/check-launch-site.sh` to require the release association file.
 
 See the [architecture map](ARCHITECTURE.md) for the current owners.
+
+## Integration pitfalls
+
+- Supply `Double` for Convex `v.number()` arguments in Swift and Kotlin.
+  Android wire numbers decode as `Double`. Name reified return types and run
+  Convex calls and subscription collection on `Dispatchers.IO`.
+- Reopen private subscriptions on authentication transitions. Match Clerk's
+  verified Convex audience and frontend issuer. Put `"use node"` in each
+  Convex file that depends on the Node runtime.
+- Use the same pagination boundaries for Reader target lookup and page
+  serving. Preserve exact targets when Android supplies a synthetic initial
+  pager page. Verify native gesture ownership when changing page turns.
+- Inspect development devices with the
+  [guarded native review procedure](../.agents/skills/hadithly-native-review/SKILL.md).
+  See the [Android targeting incident](ANDROID_UI_TARGET_INCIDENT.md).
+- Install and verify a credential replacement before revocation. Use stdin
+  for secret values and keep secret output away from logs. Listing Convex
+  environment variables and cutting on `=` can leak multiline values.

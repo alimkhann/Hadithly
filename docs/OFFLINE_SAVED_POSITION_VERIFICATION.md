@@ -31,4 +31,4 @@ xcodebuild -project Hadithly.xcodeproj -scheme Hadithly \
 These checks use fixtures and forced reader fetch failures. They do not close
 the cold airplane-mode Library and Continue journeys, stalled connection,
 missing or corrupt download recovery, iOS cross-volume, physical-device, or
-selected-language gates in the [offline session](SESSION_PROMPTS.md#5-verify-offline-base-collections).
+selected-language gates in the [cold-offline Reader issue](https://linear.app/hadithly/issue/HAD-19/restore-cold-offline-reader-opens-from-library-and-continue).
