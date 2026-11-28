@@ -73,3 +73,46 @@ the Library content fixture passed LTR and RTL title-layout, grid/list, and
 collection-selection checks. Captures are in
 `/Users/alim/Developer/Artifacts/Hadithly/library-type-20261112/`. Spoken
 screen-reader, physical-device, and native-language checks remain open.
+
+## Settings title and Back navigation (HAD-23)
+
+November 28, 2026. Settings uses a single visible heading in the list. It
+scrolls away like Library's heading, leaving the space available for content.
+The list clips at its bounds. The hidden root navigation bar uses inline
+layout, and child screens keep native Back navigation.
+
+The iPhone 18 Pro simulator ran iOS 27.0. The English light-mode baseline
+showed the heading and list content entering the status-bar area on an upward
+drag. The recording also captured button Back from Appearance and interactive
+Back from Reading & type. The settled row position returned within 2 points.
+A trial with a visible native large title and compact title moved the row by
+35 points after Back in English. The owner also asked for the collapsed title
+to disappear, as in Library.
+
+The Settings tab passed in English dark mode at standard text size. The
+light-mode fixture passed in Arabic at accessibility XXXL and in English with
+the system Reduce Motion switch on. The standard English fixture passed on
+retry after an XCTest gesture synthesis timeout. The short edge swipe kept
+the subpage open. The long swipe restored the row within 2 points and kept
+the title scrolled away. The live language test passed the return from Arabic to
+English and the relaunch. Some Arabic rows still wrap mid-word at XXXL.
+
+Android 16 on emulator-5554 ran the signed-out Settings journey in English,
+light mode, at font scales 1.0 and 2.0 with system animations disabled. The
+title scrolled out and the leading-edge gesture returned from Appearance.
+The list reset to the top at both sizes. At font scale 1.0, the Appearance
+label's top moved from 467 to 790 physical pixels. The guarded language test
+passed the Arabic and English switch and activity recreation.
+
+Recordings and test results are under
+`/Users/alim/Developer/Artifacts/Hadithly/HAD-23/`. The Android journey is
+`android-settings.mp4`. The two light-mode iOS recordings are
+`settings-before.mp4` and `settings-after.mp4`. The dark-mode Settings tab
+replay is `settings-after-tab.mp4`. A signed Debug build with both title
+changes was installed on the iPhone 16 Pro running iOS 27.2.
+
+## Today title while scrolling
+
+Today uses the native large title at the top and keeps the compact title
+visible when scrolled. The iPhone 18 Pro light-mode fixture verified the
+title remained visible after scrolling.
