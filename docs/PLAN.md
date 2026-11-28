@@ -38,7 +38,9 @@ rendered on both native test targets. The other six collections still lack
 cached production outlines. The
 [cold catalog candidate](READER_ENTRY_VERIFICATION.md#cold-catalog-candidate)
 opened all six locally with complete first volumes and prepares a seed from
-fresh indexed metadata. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
+fresh indexed metadata. The [canonical resolver candidate](READER_ENTRY_VERIFICATION.md#production-canonical-resolver-candidate)
+passed local browser checks. The public fallback still points at development.
+[November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 is concentrated on the development deployment. Offline reading remains a
 separate product decision.
 

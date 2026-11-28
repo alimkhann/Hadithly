@@ -330,3 +330,25 @@ returns full pages. Start with Ibn Majah, whose normal path is eight
 requests. Confirm its actual provider behavior and exact landing on both
 native test targets before continuing. Live account allowance and broader
 catalog coverage remain unverified.
+
+### Production canonical resolver candidate
+
+The public fallback's configuration on November 28 still pointed to
+development. Development resolved Bukhari 57. The same request to the
+production Convex deployment failed because the public resolver was absent.
+The website calls this resolver. Each mobile app parses the link locally
+and opens its Reader through the native data path.
+
+Candidate `893763e` adds the missing resolver to the isolated release
+branch on top of `77686a9`. It looks up cached references through the
+existing provider index. A successful lookup returns the reference, source,
+and authenticity scope. The release schema lacks verified public display
+rights, so the candidate withholds all passage text and translations.
+
+Backend type checking and 14 tests passed. The browser showed the reference,
+source, authenticity scope, and app link for a synthetic Bukhari 57 at
+`pos=v12`. It also rendered the unavailable and invalid states for an
+uncached ID and a malformed link. The resolver and website configuration
+are pending release. After the catalog canary, deploy the resolver, verify
+the response from production, then point the website at production and
+recheck all three public states.
