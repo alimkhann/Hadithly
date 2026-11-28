@@ -17,6 +17,7 @@ import {
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
 import type { HadithRecord } from "../lib/sunnahNow";
+import { legacyReaderAuthenticity } from "../lib/legacyReaderAuthenticity";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const VOLUME_UPSERT_BATCH_SIZE = 100;
@@ -244,13 +245,6 @@ function serveVolumeChunk(
 }
 
 function toReaderHadith(hadith: HadithRecord & { _id: string }) {
-  const isKnownCollectionClaim =
-    hadith.authenticityGrade === "sahih" &&
-    hadith.authenticityAppliesTo === "collection" &&
-    hadith.authenticitySource === "Collection-level mapping" &&
-    hadith.authenticityConfidence === "manual_mapping" &&
-    (hadith.collectionSlug === "bukhari" || hadith.collectionSlug === "muslim");
-
   return {
     ...hadith,
     canonicalId: createInternalHadithId(
@@ -258,23 +252,6 @@ function toReaderHadith(hadith: HadithRecord & { _id: string }) {
       hadith.collectionSlug,
       hadith.providerHadithId,
     ),
-    authenticity: {
-      sourceName: "Sunnah.now",
-      sourceUrl: "https://sunnah.now",
-      ...(isKnownCollectionClaim
-        ? {
-            kind: "collection_scope",
-            claimScope: "collection",
-            normalizedGrade: "sahih",
-            sourceLabel: "Documented Sahih collection",
-            verificationMethod: "manual_collection_mapping",
-          } as const
-        : {
-            kind: "unverified",
-            claimScope: "none",
-            sourceLabel: "Authenticity not verified",
-            verificationMethod: "unavailable",
-          } as const),
-    },
+    authenticity: legacyReaderAuthenticity(hadith),
   };
 }

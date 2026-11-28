@@ -1,5 +1,7 @@
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import { v } from "convex/values";
+import { legacyReaderAuthenticity } from "./lib/legacyReaderAuthenticity";
+import { createInternalHadithId } from "./lib/sunnahNow";
 
 const provider = v.union(
   v.literal("sunnah_now"),
@@ -214,5 +216,64 @@ export const search = query({
       }
     }
     return [...sourceResults, ...translatedHadiths].slice(0, limit);
+  },
+});
+
+const CANONICAL_PROVIDERS = ["sunnah_now", "sunnah_com", "local_dump"] as const;
+const COLLECTION_SLUG = /^[a-z][a-z0-9-]{1,31}$/;
+const PROVIDER_HADITH_ID = /^[1-9][0-9]{0,11}(\.[0-9]{1,12})*$/;
+const POSITION_VERSION = /^v[0-9]{1,12}$/;
+const LANGUAGE_TAG = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
+export const resolveCanonicalLink = query({
+  args: {
+    collectionSlug: v.string(),
+    providerHadithId: v.string(),
+    locale: v.optional(v.string()),
+    pos: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { collectionSlug, providerHadithId } = args;
+    if (!COLLECTION_SLUG.test(collectionSlug) || !PROVIDER_HADITH_ID.test(providerHadithId)) {
+      return { status: "not_found", route: null } as const;
+    }
+
+    for (const provider of CANONICAL_PROVIDERS) {
+      const hadith = await ctx.db
+        .query("hadiths")
+        .withIndex("by_provider_ref", q => q
+          .eq("provider", provider)
+          .eq("collectionSlug", collectionSlug)
+          .eq("providerHadithId", providerHadithId))
+        .unique();
+      if (!hadith) continue;
+
+      const authenticity = legacyReaderAuthenticity(hadith);
+      const locale = args.locale?.trim().replaceAll("_", "-") ?? "";
+      const position = args.pos ?? "";
+      return {
+        status: "resolved",
+        canonicalId: createInternalHadithId(provider, collectionSlug, providerHadithId),
+        collectionSlug,
+        collectionName: hadith.collectionName,
+        providerHadithId,
+        referenceDisplay: hadith.referenceDisplay,
+        volumeId: hadith.volumeId,
+        chapterId: hadith.chapterId,
+        sourceName: authenticity.sourceName,
+        sourceUrl: authenticity.sourceUrl,
+        authenticity,
+        license: { kind: "unverified" },
+        contentVersion: hadith.sourceUpdatedAt ?? hadith.createdAt,
+        positionVersion: POSITION_VERSION.test(position) ? Number(position.slice(1)) : undefined,
+        text: {
+          visible: false,
+          translationRequested: locale.length <= 35 &&
+            locale.split("-").length <= 8 && LANGUAGE_TAG.test(locale),
+        },
+      } as const;
+    }
+
+    return { status: "not_found", route: { collectionSlug, providerHadithId } } as const;
   },
 });
