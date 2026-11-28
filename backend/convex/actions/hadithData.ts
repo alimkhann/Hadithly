@@ -1,10 +1,5 @@
 "use node";
 
-/**
- * Hadith data actions — the only place Sunnah.now is ever called.
- * Secrets stay in Convex env vars; clients see only cached/normalized docs.
- */
-
 import { v } from "convex/values";
 import { createHash } from "node:crypto";
 import { action, internalAction } from "../_generated/server";
@@ -13,7 +8,6 @@ import {
   buildCollectionOutline,
   chunkReaderHadiths,
   fetchBooks,
-  fetchCollectionVolumeHadiths,
   fetchReaderPage,
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
@@ -21,6 +15,7 @@ import type { HadithRecord } from "../lib/sunnahNow";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const VOLUME_UPSERT_BATCH_SIZE = 100;
 
 type CollectionDoc = {
   _id: string;
@@ -126,22 +121,13 @@ export const refreshCachedOutline = internalAction({
   },
 });
 
-/**
- * Public: one reader page of hadiths for a collection (optionally scoped to
- * a volume). Volume reads are cache-first: once a volume is fully cached
- * (cached count matches the outline's hadith count), pages are served from
- * the `hadiths` table with no provider call. Provider responses are
- * normalized and cached in the `hadiths` table, which also powers search and
- * AI translation grounding.
- */
 export const getReaderPage = action({
   args: {
     collectionSlug: v.string(),
     volumeId: v.optional(v.string()),
     page: v.optional(v.number()),
     pageSize: v.optional(v.number()),
-    // When set (continue-reading, saved items, daily hadith), the volume
-    // path serves the page containing this hadith number instead of `page`.
+    // A matching hadith's volume page takes precedence over `page`.
     targetHadithNumber: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<ReaderPageResult> => {
@@ -173,25 +159,20 @@ export const getReaderPage = action({
         }
       }
 
-      // First visit to the volume: pull it once, cache it in full, then
-      // serve every later page turn from the `hadiths` table.
-      let volumeItems = await fetchVolumeHadiths({
+      const volumeItems = await fetchVolumeHadiths({
         collectionSlug: args.collectionSlug,
         volumeId: args.volumeId,
+        expectedHadithCount: volume?.hadithCount,
       });
-      if (volume && volumeItems.length < volume.hadithCount) {
-        volumeItems = await fetchCollectionVolumeHadiths({
-          collectionSlug: args.collectionSlug,
-          volumeId: args.volumeId,
-        });
+      const withIds: Array<ReaderHadithRecord & { _id: string }> = [];
+      for (let offset = 0; offset < volumeItems.length; offset += VOLUME_UPSERT_BATCH_SIZE) {
+        const items = volumeItems.slice(offset, offset + VOLUME_UPSERT_BATCH_SIZE);
+        const ids = await ctx.runMutation(internal.hadiths.upsertPage, { items });
+        withIds.push(...items.map((item, index) => ({
+          _id: ids[index],
+          ...readerHadith(item),
+        })));
       }
-      const upsertIds = await ctx.runMutation(internal.hadiths.upsertPage, {
-        items: volumeItems,
-      });
-      const withIds = volumeItems.map((item, index) => ({
-        _id: upsertIds[index],
-        ...readerHadith(item),
-      }));
       return serveVolumeChunk(
         withIds,
         page,
@@ -203,7 +184,6 @@ export const getReaderPage = action({
 
     const providerPage = await fetchReaderPage({
       collectionSlug: args.collectionSlug,
-      volumeId: args.volumeId,
       page,
       pageSize,
     });

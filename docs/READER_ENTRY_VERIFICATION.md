@@ -333,6 +333,31 @@ requests. Confirm its actual provider behavior and exact landing on both
 native test targets before continuing. Live account allowance and broader
 catalog coverage remain unverified.
 
+### Cold volume fetch on main
+
+The main-branch backend previously asked the volume endpoint for its default
+page and then scanned the collection if that response was short. The provider's
+published implementation allows up to 100 records per page for both endpoints.
+[Provider pagination source](https://github.com/sunnah-now/api/blob/9e08bdaea3862d4c37f66c8ca33b8d2eb100e8a9/src/lib/utils.ts)
+
+An 800-record cold exact-open fixture made 18 provider requests before the
+fix and eight after it. The next open for the same hadith used the cache with
+no provider request. The fallback fixture reached an exact target with one
+volume request and eight book requests. When both endpoints were short,
+the action now fails before writing any of those records. Daily selection
+still takes its original single provider sample when it lacks cached content.
+
+The iPhone 18 Pro simulator and Android 16 emulator both rendered the six
+first openings and returned to Library. Each ran against its own local
+Convex database and synthetic provider. Reader made 74 volume requests on
+each target. A separate 144 book requests refreshed legacy outlines seeded
+without chapter lists. The cached Mishkat volume then resolved hadith 2199
+on page 220 in both databases. The backend suite passed all 599 tests, plus
+type checking and lint on the changed TypeScript files.
+
+The isolated deployment candidate is still `77686a9`. It uses a 50-record
+book fallback. Main uses the documented 100-record cap for both paths.
+
 ### Production canonical resolver candidate
 
 The public fallback's configuration on November 28 still pointed to

@@ -235,38 +235,12 @@ export function chunkReaderHadiths<T extends ChunkableHadith>(
 
 export async function fetchReaderPage(params: {
   collectionSlug: string;
-  volumeId?: string;
   page?: number;
   pageSize?: number;
 }): Promise<ReaderPage> {
   const page = params.page ?? 1;
   const pageSize = params.pageSize ?? 10;
-  const path = listPath(params);
-
-  if (params.volumeId) {
-    // Volume reads return the whole volume; chunk into reader pages locally.
-    const response = parseSunnahNowHadiths(await request(path));
-    const normalized = response.map((hadith) =>
-      normalizeHadith(params.collectionSlug, hadith),
-    );
-    const pages = chunkReaderHadiths(normalized, pageSize);
-    const pageIndex = Math.max(0, page - 1);
-    return {
-      items: pages[pageIndex] ?? [],
-      page,
-      pageSize,
-      totalPages: pages.length,
-      hasMore: pageIndex < pages.length - 1,
-    };
-  }
-
-  const search = new URLSearchParams({
-    page: String(page),
-    pageSize: String(pageSize),
-  });
-  const response = parseSunnahNowHadiths(
-    await request(`${path}?${search.toString()}`),
-  );
+  const response = await fetchProviderPage(listPath(params), page, pageSize);
 
   return {
     items: response.map((hadith) =>
@@ -279,44 +253,68 @@ export async function fetchReaderPage(params: {
   };
 }
 
-/**
- * Fetches every hadith of one volume in a single provider call, normalized.
- * The reader action caches the full volume so later page turns never touch
- * the provider again.
- */
-export async function fetchVolumeHadiths(params: {
+export async function fetchVolumeSample(params: {
   collectionSlug: string;
   volumeId: string;
 }): Promise<HadithRecord[]> {
-  const path = listPath(params);
-  const response = parseSunnahNowHadiths(await request(path));
+  const response = parseSunnahNowHadiths(await request(listPath(params)));
   return response.map((hadith) => normalizeHadith(params.collectionSlug, hadith));
 }
 
-/**
- * Some provider volume endpoints return only an introductory record even
- * though the collection outline assigns hundreds of hadiths to that volume.
- * The reader must prefer complete, targetable content over that partial
- * response. This bounded collection scan is the correctness fallback.
- */
-export async function fetchCollectionVolumeHadiths(params: {
+const MAX_PROVIDER_PAGES = 500;
+const VOLUME_PAGE_SIZE = 100;
+
+type VolumeRequest = {
   collectionSlug: string;
   volumeId: string;
-}): Promise<HadithRecord[]> {
-  const items: HadithRecord[] = [];
-  let page = 1;
-  let hasMore = true;
-  while (hasMore && page <= 500) {
-    const response = await fetchReaderPage({
-      collectionSlug: params.collectionSlug,
-      page,
-      pageSize: 50,
-    });
-    items.push(...response.items);
-    hasMore = response.hasMore && response.items.length > 0;
-    page += 1;
+  expectedHadithCount?: number;
+};
+
+export async function fetchVolumeHadiths(params: VolumeRequest): Promise<HadithRecord[]> {
+  const volume = await readVolumePages(params, listPath(params));
+  if (!params.expectedHadithCount || volume.length >= params.expectedHadithCount) {
+    return volume;
   }
-  return items.filter((item) => item.volumeId === params.volumeId);
+
+  const fallback = await readVolumePages(params, listPath({ collectionSlug: params.collectionSlug }));
+  if (fallback.length < params.expectedHadithCount) {
+    throw new Error("Incomplete provider volume");
+  }
+  return fallback;
+}
+
+async function readVolumePages(params: VolumeRequest, path: string): Promise<HadithRecord[]> {
+  const records = new Map<string, HadithRecord>();
+  let previousPageIds: string | undefined;
+
+  for (let page = 1; page <= MAX_PROVIDER_PAGES; page++) {
+    const response = await fetchProviderPage(path, page, VOLUME_PAGE_SIZE);
+    const pageIds = JSON.stringify(response.map((hadith) => hadith.id));
+    if (pageIds === previousPageIds) break;
+    previousPageIds = pageIds;
+
+    for (const hadith of response) {
+      if (optionalString(hadith.metadata?.volume?.id) !== params.volumeId) continue;
+      const record = normalizeHadith(params.collectionSlug, hadith);
+      records.set(record.providerHadithId, record);
+    }
+    if (
+      response.length < VOLUME_PAGE_SIZE ||
+      (params.expectedHadithCount && records.size >= params.expectedHadithCount)
+    ) {
+      return [...records.values()].sort(
+        (left, right) => Number(left.providerHadithId) - Number(right.providerHadithId),
+      );
+    }
+  }
+
+  if (!params.expectedHadithCount) throw new Error("Incomplete provider volume");
+  return [];
+}
+
+async function fetchProviderPage(path: string, page: number, pageSize: number): Promise<SunnahNowHadith[]> {
+  const search = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+  return parseSunnahNowHadiths(await request(`${path}?${search}`));
 }
 
 function parseBooks(value: unknown): SunnahNowBook[] {
@@ -480,10 +478,6 @@ export function aggregateVolumeOutline(
   );
 }
 
-/**
- * Builds a volume outline for a collection by paginating the provider.
- * Cached in the collectionOutlines table by the caller action.
- */
 export async function buildCollectionOutline(
   collectionSlug: string,
 ): Promise<VolumeOutlineEntry[]> {
@@ -491,7 +485,7 @@ export async function buildCollectionOutline(
   let page = 1;
   let hasMore = true;
 
-  while (hasMore && page <= 500) {
+  while (hasMore && page <= MAX_PROVIDER_PAGES) {
     const nextPage = await fetchReaderPage({
       collectionSlug,
       page,

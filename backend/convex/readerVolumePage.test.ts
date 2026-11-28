@@ -15,7 +15,10 @@ const volumes = [
   { volumeId: "2", title: "Volume 2", hadithCount: 12 },
 ];
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 function report(metrics: object) {
   const path = process.env.HADITHLY_READER_VOLUME_REPORT;
@@ -91,17 +94,17 @@ test("a warm exact open and subsequent page turns keep the public page identity"
   }
 });
 
-test("an incomplete provider volume still falls back to the full collection and warms the cache", async () => {
+test("a short volume response falls back to book pages and warms the cache", async () => {
   const t = convexTest(schema, modules);
-  const items = volumeItems("2", 801, 12);
   await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes });
-  const fetchVolume = vi.spyOn(provider, "fetchVolumeHadiths").mockResolvedValue(items.slice(0, 2));
-  const fetchCollection = vi.spyOn(provider, "fetchCollectionVolumeHadiths").mockResolvedValue(items);
-  const request = { collectionSlug, volumeId: "2", page: 1, pageSize: 10, targetHadithNumber: "812" };
+  const requests = mockProviderVolume(1, 1_201);
+  const request = { collectionSlug, volumeId: "1", page: 1, pageSize: 10, targetHadithNumber: "798" };
   const cold = await t.action(api.actions.hadithData.getReaderPage, request);
-  expect(cold.items.map((item) => item.canonicalId)).toContain("sunnah_now:bukhari:812");
-  expect(fetchVolume).toHaveBeenCalledOnce();
-  expect(fetchCollection).toHaveBeenCalledOnce();
+  expect(cold.items.map((item) => item.canonicalId)).toContain("sunnah_now:bukhari:798");
+  expect(requests).toEqual([
+    "volume/1:1:100",
+    ...Array.from({ length: 8 }, (_, index) => `hadith:${index + 1}:100`),
+  ]);
   const warm = await t.action(api.actions.hadithData.getReaderPage, request);
   expect(warm).toMatchObject({
     items: cold.items,
@@ -115,6 +118,55 @@ test("an incomplete provider volume still falls back to the full collection and 
     providerContentVersion: cold.contentVersion, providerPageKey: cold.pageKey,
     warmContentVersion: warm.contentVersion, warmPageKey: warm.pageKey,
   });
-  expect(fetchVolume).toHaveBeenCalledOnce();
-  expect(fetchCollection).toHaveBeenCalledOnce();
+  expect(requests).toHaveLength(9);
 });
+
+test("a cold exact open reads volume pages and reopens from the completed cache", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes });
+  const requests = mockProviderVolume(800, 800);
+  const request = { collectionSlug, volumeId: "1", targetHadithNumber: "793" };
+
+  const cold = await t.action(api.actions.hadithData.getReaderPage, request);
+  expect(cold.items.map((item) => item.canonicalId)).toContain("sunnah_now:bukhari:793");
+  expect(requests).toEqual(Array.from({ length: 8 }, (_, index) => `volume/1:${index + 1}:100`));
+
+  const warm = await t.action(api.actions.hadithData.getReaderPage, request);
+  expect(warm.items).toEqual(cold.items);
+  expect(warm.page).toBe(cold.page);
+  expect(requests).toHaveLength(8);
+});
+
+test("an incomplete volume and collection response leave the cache unwritten", async () => {
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes });
+  const requests = mockProviderVolume(1, 12);
+
+  await expect(t.action(api.actions.hadithData.getReaderPage, { collectionSlug, volumeId: "1" }))
+    .rejects.toThrow("Incomplete provider volume");
+  expect(requests).toEqual(["volume/1:1:100", "hadith:1:100"]);
+  await expect(t.query(internal.hadiths.listByVolume, { provider: "sunnah_now", collectionSlug, volumeId: "1" }))
+    .resolves.toEqual([]);
+});
+
+function mockProviderVolume(volumeCount: number, collectionCount: number) {
+  vi.stubEnv("SUNNAH_NOW_API_KEY", "provider-fixture");
+  vi.stubEnv("SUNNAH_NOW_BASE_URL", "https://provider.example.invalid");
+  const requests: string[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    const route = url.pathname.split(`/book/${collectionSlug}/`)[1];
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const size = Number(url.searchParams.get("pageSize") ?? 50);
+    requests.push(`${route}:${page}:${size}`);
+    const total = route === "volume/1" ? volumeCount : collectionCount;
+    const start = (page - 1) * size;
+    const count = Math.max(0, Math.min(size, total - start));
+    return Response.json(Array.from({ length: count }, (_, index) => ({
+      id: start + index + 1,
+      metadata: { volume: { id: start + index < 800 ? 1 : 2 } },
+      language: { ar: { text: "نص تجريبي" } },
+    })));
+  });
+  return requests;
+}

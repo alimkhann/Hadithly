@@ -13,7 +13,7 @@ import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import {
   DEFAULT_COLLECTION_ORDER,
-  fetchVolumeHadiths,
+  fetchVolumeSample,
 } from "../lib/sunnahNow";
 import type { HadithProviderName } from "../lib/sunnahNow";
 import type { AuthenticityClaim } from "../lib/contentPolicy";
@@ -96,10 +96,6 @@ type CachedHadith = {
 
 type DailyIo = Pick<ActionCtx, "runQuery" | "runMutation">;
 
-/**
- * Resolves today's hadith from the cache, seeding the cache from the
- * provider when nothing is stored yet.
- */
 async function pickDailyHadith(
   io: DailyIo,
   timezone: string,
@@ -132,9 +128,8 @@ async function pickDailyHadith(
     }
   }
 
-  // No eligible cached material: fetch a documented Sahih collection once.
   try {
-    const volumeItems = await fetchVolumeHadiths({
+    const volumeItems = await fetchVolumeSample({
       collectionSlug: "bukhari",
       volumeId: "1",
     });
