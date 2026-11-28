@@ -11,6 +11,7 @@ import { api, internal } from "../_generated/api";
 import {
   buildCollectionOutline,
   chunkReaderHadiths,
+  createInternalHadithId,
   fetchBooks,
   fetchReaderPage,
   fetchVolumeHadiths,
@@ -41,9 +42,7 @@ type OutlineDoc = {
 } | null;
 
 type ReaderPageResult = {
-  items: Array<
-    import("../lib/sunnahNow").HadithRecord & { _id: string }
-  >;
+  items: Array<ReturnType<typeof toReaderHadith>>;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -184,10 +183,9 @@ export const getReaderPage = action({
       items: providerPage.items,
     });
 
-    const items = providerPage.items.map((item, index) => ({
-      _id: upsertIds[index] as string,
-      ...item,
-    }));
+    const items = providerPage.items.map((item, index) =>
+      toReaderHadith({ _id: upsertIds[index] as string, ...item }),
+    );
 
     return {
       items,
@@ -236,15 +234,48 @@ function serveVolumeChunk(
 ): ReaderPageResult {
   const pages = chunkReaderHadiths(cached, pageSize);
   const pageIndex = Math.max(0, page - 1);
-  const items = (pages[pageIndex] ?? []).map((item) => {
-    const { _id: cachedId, ...record } = item;
-    return { _id: cachedId, ...record };
-  });
+  const items = (pages[pageIndex] ?? []).map(toReaderHadith);
   return {
     items,
     page,
     pageSize,
     totalPages: pages.length,
     hasMore: pageIndex < pages.length - 1,
+  };
+}
+
+function toReaderHadith(hadith: HadithRecord & { _id: string }) {
+  const isKnownCollectionClaim =
+    hadith.authenticityGrade === "sahih" &&
+    hadith.authenticityAppliesTo === "collection" &&
+    hadith.authenticitySource === "Collection-level mapping" &&
+    hadith.authenticityConfidence === "manual_mapping" &&
+    (hadith.collectionSlug === "bukhari" || hadith.collectionSlug === "muslim");
+
+  return {
+    ...hadith,
+    canonicalId: createInternalHadithId(
+      hadith.provider,
+      hadith.collectionSlug,
+      hadith.providerHadithId,
+    ),
+    authenticity: {
+      sourceName: "Sunnah.now",
+      sourceUrl: "https://sunnah.now",
+      ...(isKnownCollectionClaim
+        ? {
+            kind: "collection_scope",
+            claimScope: "collection",
+            normalizedGrade: "sahih",
+            sourceLabel: "Documented Sahih collection",
+            verificationMethod: "manual_collection_mapping",
+          } as const
+        : {
+            kind: "unverified",
+            claimScope: "none",
+            sourceLabel: "Authenticity not verified",
+            verificationMethod: "unavailable",
+          } as const),
+    },
   };
 }
