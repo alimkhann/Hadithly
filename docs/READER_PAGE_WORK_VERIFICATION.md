@@ -39,12 +39,12 @@ Backend type checking and all 594 backend tests passed.
 
 The apps used the normal Library and Reader screens with the seeded
 800-record volume on a local Convex server. Both started a guest journey
-in English with automatic translation off. iOS used Slide and ten
-horizontal swipes. Android used the Reader's Next page accessibility
-action ten times. Both opened hadith 25 through Contents and rendered
-Volume 1, pages 4 through 14, in order. The eleven rendered stops
-matched on iPhone 18 Pro on iOS 27 and on the Android 16 emulator, with
-both the old and new backend implementations.
+in English with automatic translation off. Both opened hadith 25
+through Contents and swiped ten times. The eleven rendered stops
+matched on iPhone 18 Pro on iOS 27 and on the Android 16 emulator,
+with both the old and new backend implementations. Each run rendered
+Volume 1, pages 4 through 14, in order. The Android replay also passed
+with the Reader's Next page accessibility action.
 
 The deterministic table above counts direct page requests. The native
 replay also runs each app's normal prefetch. It verifies the rendered

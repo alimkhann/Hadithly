@@ -104,6 +104,11 @@ probe called MainActivity's new-intent handler. The native Reader entry
 flow passed again on both test targets. The installed-build iPhone
 warm retest and Android domain verification remain open.
 
+The iOS Library header test also passed with a cached Reader page.
+It accepts the opening Close button or reveals Close on the rendered
+page, then checks that the Library layout button is hittable again.
+The separate first-page failure fixture passed Retry and Close.
+
 ## Android Release collection opening
 
 The owner reported collection opening failures on a phone and emulator.

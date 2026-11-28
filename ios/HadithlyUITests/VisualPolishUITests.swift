@@ -25,10 +25,23 @@ final class VisualPolishUITests: XCTestCase {
         let collection = app.buttons["library.collection.bukhari"]
         XCTAssertTrue(collection.waitForExistence(timeout: 10))
         collection.tap()
-        let close = app.buttons["reader.opening.close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
-        XCTAssertTrue(app.buttons["library.layoutToggle"].waitForExistence(timeout: 5))
+        let openingClose = app.buttons["reader.opening.close"]
+        let page = app.descendants(matching: .any)["reader.page"].firstMatch
+        if openingClose.waitForExistence(timeout: 2), openingClose.isHittable {
+            openingClose.tap()
+        } else {
+            XCTAssertTrue(page.waitForExistence(timeout: 8))
+            let close = app.buttons["reader.close"]
+            if !close.isHittable {
+                page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+            }
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
+        }
+        XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+        let layoutToggle = app.buttons["library.layoutToggle"]
+        XCTAssertTrue(layoutToggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(layoutToggle.isHittable)
     }
     func testTabHeaderArabicLargeText() {
         let app = XCUIApplication()
