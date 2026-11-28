@@ -10,8 +10,10 @@ The build and quality-check session is recorded in
 [cleanup verification](CODEBASE_CLEANUP_SESSION_1.md). Use the
 [code guide](CODE_GUIDE.md) for the local checks and
 [architecture map](ARCHITECTURE.md) to trace the current Reader and data flows.
-The next cleanup session owns Reader entry and fixture placement. Measure the
-exact-open and paging journeys before changing data reads.
+[Reader entry verification](READER_ENTRY_VERIFICATION.md) records the shared
+open rules on both platforms and the iOS debug fixture extraction.
+[Reader pagination work](READER_PAGE_WORK_VERIFICATION.md) records the measured
+layout improvement and the remaining full-volume and Saved compatibility reads.
 
 ## Apple Books UI checkpoint, November 6
 

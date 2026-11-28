@@ -158,9 +158,10 @@ export const getReaderPage = action({
         if (cached.length >= volume.hadithCount) {
           return serveVolumeChunk(
             cached,
-            resolvePageNumber(cached, args, page, pageSize),
+            page,
             pageSize,
             args.volumeId,
+            args.targetHadithNumber,
           );
         }
       }
@@ -186,9 +187,10 @@ export const getReaderPage = action({
       }));
       return serveVolumeChunk(
         withIds,
-        resolvePageNumber(withIds, args, page, pageSize),
+        page,
         pageSize,
         args.volumeId,
+        args.targetHadithNumber,
       );
     }
 
@@ -219,39 +221,18 @@ export const getReaderPage = action({
   },
 });
 
-/**
- * With a target hadith number, computes the page that contains it; without,
- * falls back to the requested page.
- */
-function resolvePageNumber(
-  volumeHadiths: ReaderHadithRecord[],
-  args: { targetHadithNumber?: string },
-  fallbackPage: number,
-  pageSize: number,
-): number {
-  if (!args.targetHadithNumber) return fallbackPage;
-  const pageIndex = chunkReaderHadiths(volumeHadiths, pageSize).findIndex(
-    (items) =>
-      items.some(
-        (item) => item.providerHadithId === args.targetHadithNumber,
-      ),
-  );
-  if (pageIndex < 0) return fallbackPage;
-  return pageIndex + 1;
-}
-
-/**
- * Slices the cached volume into content-sized reader pages using the same
- * chunking as the provider path, so page boundaries are identical whether a
- * page comes from the cache or the provider.
- */
 function serveVolumeChunk(
-  cached: Array<ReaderHadithRecord & { _id: string }>,
-  page: number,
+  volumeHadiths: Array<ReaderHadithRecord & { _id: string }>,
+  requestedPage: number,
   pageSize: number,
   volumeId: string,
+  targetHadithNumber?: string,
 ): ReaderPageResult {
-  const pages = chunkReaderHadiths(cached, pageSize);
+  const pages = chunkReaderHadiths(volumeHadiths, pageSize);
+  const targetIndex = targetHadithNumber
+    ? pages.findIndex((items) => items.some((item) => item.providerHadithId === targetHadithNumber))
+    : -1;
+  const page = targetIndex < 0 ? requestedPage : targetIndex + 1;
   const pageIndex = Math.max(0, page - 1);
   const items = (pages[pageIndex] ?? []).map((item) => {
     const { _id: cachedId, ...record } = item;
@@ -263,7 +244,7 @@ function serveVolumeChunk(
     pageSize,
     totalPages: pages.length,
     hasMore: pageIndex < pages.length - 1,
-    ...pageIdentity(cached, items, volumeId),
+    ...pageIdentity(volumeHadiths, items, volumeId),
   };
 }
 
