@@ -1,0 +1,18 @@
+#if DEBUG
+enum ReaderFixturePage {
+    static func contents(_ number: String, more: Bool = false, narrator: String? = nil) -> ReaderPageResult {
+        let hadith = ReaderHadith(
+            _id: "fixture-" + number, provider: "sunnah_now", canonicalId: "sunnah_now:bukhari:" + number,
+            providerHadithId: number, collectionSlug: "bukhari", volumeId: "1", chapterId: nil,
+            arabicText: "نص تجريبي %@", englishText: "Controlled original %@ text " + number, narrator: narrator,
+            referenceDisplay: "Original %@ " + number, collectionName: "Original %@ مصدر", chapterName: nil,
+            authenticity: ReaderAuthenticity(
+                kind: "unknown", normalizedGrade: "unknown", claimScope: "hadith", sourceLabel: "Original %@",
+                sourceName: "Fixture", sourceUrl: "", verificationMethod: "fixture"))
+        return ReaderPageResult(
+            items: [hadith], page: number == "57" ? 3 : number == "2" ? 2 : 1, pageSize: 1, totalPages: 3,
+            hasMore: more, contentVersion: "cv1:contents-\(number)", paginationVersion: 1,
+            pageKey: "pg1:contents-\(number)")
+    }
+}
+#endif

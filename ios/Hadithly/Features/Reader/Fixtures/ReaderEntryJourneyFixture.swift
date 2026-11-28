@@ -85,7 +85,7 @@ private struct EntryDestination: View {
             reader.outlineFetchForUITest = {
                 CollectionOutlineResult(volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }
-            reader.pageFetchForUITest = { _, _, number in ContentsNavigationFixture.page(number ?? "1") }
+            reader.pageFetchForUITest = { _, _, number in ReaderFixturePage.contents(number ?? "1") }
             model = reader
             reader.start()
         }

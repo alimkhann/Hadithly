@@ -14,22 +14,6 @@ struct RootView: View {
     @State private var showSignIn = false
     @State private var hasSyncedLaunchSession = false
 
-    private var isR3PagingFixture: Bool {
-        AutomationContext.allows("-R3PagingFixture")
-    }
-
-    private var isR5ContentsFixture: Bool {
-        AutomationContext.allows("-R5ContentsFixture")
-    }
-
-    private var isR6AReaderFixture: Bool {
-        AutomationContext.allows("-R6AReaderFixture")
-    }
-
-    private var isR6Round3Fixture: Bool {
-        AutomationContext.allows("-R6Round3Fixture")
-    }
-
     @ViewBuilder
     var body: some View {
         if AutomationContext.allows("-NativeCurlProbe") {
@@ -50,7 +34,7 @@ struct RootView: View {
 #endif
         } else if AutomationContext.allows("-A5ContentsNavigationFixture") {
 #if DEBUG
-            ContentsNavigationFixture()
+            ReaderContentsNavigationFixture()
 #endif
         } else if AutomationContext.allows("-NativeFinishingFixture") {
 #if DEBUG
@@ -72,21 +56,21 @@ struct RootView: View {
 #if DEBUG
             EvidenceSubmissionFixture()
 #endif
-        } else if isR3PagingFixture {
+        } else if AutomationContext.allows("-R3PagingFixture") {
 #if DEBUG
-            ReaderPagingTestFixtureView()
+            ReaderPagingFixture()
 #endif
-        } else if isR6Round3Fixture {
+        } else if AutomationContext.allows("-R6Round3Fixture") {
 #if DEBUG
-            ReaderR6Round3FixtureView()
+            ReaderMenuAndSavedFixture()
 #endif
-        } else if isR6AReaderFixture {
+        } else if AutomationContext.allows("-R6AReaderFixture") {
 #if DEBUG
-            ReaderR6ATestFixtureView()
+            ReaderPageRenderingFixture()
 #endif
-        } else if isR5ContentsFixture {
+        } else if AutomationContext.allows("-R5ContentsFixture") {
 #if DEBUG
-            ReaderContentsTestFixtureView()
+            ReaderContentsSheetFixture()
 #endif
         } else {
             productionRoot

@@ -1329,7 +1329,12 @@ final class ReaderR5UITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.buttons["a5.release"].waitForExistence(timeout: 10))
-        app.buttons["reader.menu"].tap()
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable {
+            element("reader.page", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).tap()
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
         app.buttons["reader.menu.contents"].tap()
         let jump = app.textFields["reader.contents.jump"]
         XCTAssertTrue(jump.waitForExistence(timeout: 10))

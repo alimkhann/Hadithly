@@ -37,7 +37,7 @@ final class TranslationQ1Tests: XCTestCase {
     private func reusePage(
         _ index: Int, version: String = "cv1:fixture", pagination: Double = 1, volume: String = "2", totalPages: Int = 5
     ) -> ReaderPageResult {
-        let source = ReaderR6Round3FixtureHadith.hadith57
+        let source = ReaderSavedFixtureHadith.hadith57
         let number = String(index + 1)
         let hadith = ReaderHadith(
             _id: "reuse-" + number, provider: source.provider, canonicalId: "sunnah_now:bukhari:" + number,

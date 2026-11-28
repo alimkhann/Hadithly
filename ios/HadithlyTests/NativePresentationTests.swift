@@ -46,7 +46,7 @@ final class NativePresentationTests: XCTestCase {
         model.automaticTranslationEnabled = { enabled }
         var requests: [String] = []
         model.automaticRequestForUITest = { requests.append($0.internalId) }
-        let hadith = ReaderR6Round3FixtureHadith.hadith57
+        let hadith = ReaderSavedFixtureHadith.hadith57
         let frame = [hadith.internalId: ReaderAnchorFrame(minY: 20, height: 300)]
         model.observeVisibleContent(hadiths: [hadith], frames: frame, viewport: 800)
         try await Task.sleep(for: .milliseconds(550))

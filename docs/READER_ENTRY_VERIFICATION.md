@@ -1,7 +1,7 @@
 # Reader entry verification
 
 November 28, 2026. Tests use iPhone 18 Pro on iOS 27 and `emulator-5554`
-on Android 16, with synthetic content and no live deployment credentials.
+on Android 16. Reader entry fixtures use synthetic page transports.
 The [architecture map](ARCHITECTURE.md) links the production callers.
 
 - Each platform resolves a fresh collection or a saved reading position in
@@ -34,3 +34,32 @@ Android passed semantic Continue and first-page failure with Retry and Close.
   Continue widget unit tests also passed.
 - The lint runner now requests fixed Git diff prefixes. The local Git setting
   previously labelled working paths with `w/`, skipping edited tracked lines.
+
+## Fixture extraction
+
+The eight standalone iOS debug views formerly inside ReaderView now have
+files named for their journeys. ReaderView keeps production rendering and
+the swipe recognizer. ReaderFixturePage supplies the shared synthetic page
+to the entry, opening, Contents navigation, and type sizing fixtures.
+
+The source comparison preserves 55 literal accessibility selectors and
+59 environment keys from the moved views. All 14 guarded root launch
+arguments still match. The existing automation guard and the per-file
+`DEBUG` compilation checks both remain. The comment review removed stale
+fixture notes and one never-written diagnostic state. The diagnostic's
+accessibility identifier remains available to the Continue check.
+
+Both native app routes use the same page model and backend method after the
+move. The first post-move iOS run passed entry, opening recovery, vertical
+paging, Contents expansion, cross-volume gestures, and the Reader chrome
+audit across all 15 supported locales. The Contents return test now
+reveals idle controls. The menu fixture sets layout direction from the
+locale it uses for text.
+
+The iOS rerun passed Contents Go and Close, menu order, short and tall
+semantic Continue, and translation sizing. It also passed the four native
+presentation unit tests and the warmed-volume reuse test. The iOS Release
+simulator build passed. Android passed Debug and Release builds, 240 unit
+tests, and both targeted emulator runs. The second run covered Reader entry,
+Contents under prefetch, guest Saved and return, semantic Continue, and a
+three-volume gesture. Android Lint reported zero errors.

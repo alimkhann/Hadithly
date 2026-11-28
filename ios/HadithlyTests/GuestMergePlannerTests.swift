@@ -514,7 +514,7 @@ final class GuestMergePlannerTests: XCTestCase {
     @MainActor private func scrollingReader(library: UserLibraryModel) -> ReaderModel {
         let reader = ReaderModel(convex: ConvexClientWithAuth(deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
             collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { true }, library: library)
-        let hadith = ReaderR6Round3FixtureHadith.hadith57
+        let hadith = ReaderSavedFixtureHadith.hadith57
         reader.seedForUITest(volumes: [], selectedVolumeId: hadith.volumeId ?? "1")
         reader.seedPagesForUITest([ReaderPageResult(items: [hadith], page: 1, pageSize: 1, totalPages: 1, hasMore: false,
             contentVersion: "cv1:scroll-content", paginationVersion: 1, pageKey: "pg1:scroll-page")])

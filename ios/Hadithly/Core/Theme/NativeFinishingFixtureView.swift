@@ -28,13 +28,13 @@ struct NativeFinishingFixtureView: View {
                     case "paywall": FinishingPaywallOptions()
                     case "settings-auth": MainTabsView(showSignIn: $showingSignIn)
                     case "contents":
-                        FinishingSheet { ReaderContentsTestFixtureView() }
+                        FinishingSheet { ReaderContentsSheetFixture() }
                     case "search", "saved":
-                        FinishingSheet { ReaderR6Round3FixtureView(screen: screen) }
+                        FinishingSheet { ReaderMenuAndSavedFixture(screen: screen) }
                     case "saved-main": FinishingSavedTabs()
                     case "saved-preview": FinishingSavedPreview()
-                    case "bookmark": ReaderR6Round3FixtureView(screen: "placement")
-                    default: ReaderR6ATestFixtureView()
+                    case "bookmark": ReaderMenuAndSavedFixture(screen: "placement")
+                    default: ReaderPageRenderingFixture()
                     }
                 }
             } else { palette.background }
@@ -124,7 +124,7 @@ private struct FinishingSheet<Content: View>: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var theme
     var body: some View {
-        ReaderR6ATestFixtureView()
+        ReaderPageRenderingFixture()
             .sheet(isPresented: $presented) {
                 content().environment(\.readerPalette, palette).environment(\.readerTheme, theme)
                     .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))

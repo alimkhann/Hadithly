@@ -27,7 +27,7 @@ struct NativePolishFixtureView: View {
                     case "auth-failure-audit": AuthFailureCopyAuditFixture()
                     case "authenticity-copy-audit": AuthenticityCopyAuditFixture()
                     case "final-wrapper-audit": FinalWrapperCopyAuditFixture()
-                    case "chrome-copy-audit": ChromeCopyAuditFixture()
+                    case "chrome-copy-audit": ReaderChromeAccessibilityFixture()
                     case "edge-copy-audit": EdgeCopyAuditFixture()
                     case "runtime-notice-audit": RuntimeNoticeCopyAuditFixture()
                     case "offline-notice-audit": OfflineNoticeCopyAuditFixture()
@@ -53,7 +53,7 @@ struct NativePolishFixtureView: View {
                     case "onboarding":
                         if onboardingDone { Text("Reading is ready").accessibilityIdentifier("polish.onboardingDone") }
                         else { OnboardingFlowView { onboardingDone = true } }
-                    case "reader", "reader-loading": ReaderR6ATestFixtureView()
+                    case "reader", "reader-loading": ReaderPageRenderingFixture()
                     default: OnboardingTranslationView(locale: "en")
                     }
                 }
