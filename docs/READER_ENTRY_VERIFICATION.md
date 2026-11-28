@@ -304,7 +304,7 @@ collections. Four of the six already had at least one cached hadith.
 Development returned fresh outlines for all six. Their first-volume
 counts ranged from 793 to 2,203.
 
-The deployed volume fetch uses a single provider response. The old code
+Before `0100fb9`, the deployed volume fetch used a single provider response. The old code
 cached 50 records from a synthetic 2,203-record Mishkat volume and missed
 an exact open at hadith 2199. The provider documents a paginated volume
 endpoint. [Sunnah.now volume endpoint](https://docs.sunnah.now/api/volume-hadiths.html)
@@ -323,7 +323,7 @@ resolved hadith 2199 on page 220 from cache. Backend type checking and 12
 tests passed. The production dry run showed no index additions or deletions.
 The runtime heading in the preview came from comparing a deployed `null`
 Node.js override with the candidate's omitted override. Neither sets a
-runtime version. The candidate remains local.
+runtime version. This first candidate stayed local.
 
 The first candidate also changed the empty-cache Daily Hadith path because
 it shared Reader's volume fetch. In a fixed-date fixture, deployed code
@@ -360,6 +360,37 @@ count before opening either native app. This gives both native checks
 the same warm volume and avoids two simultaneous cold fetches. Verify
 the provider traffic and native landing before preparing another collection.
 
+### Production first-volume rollout
+
+The approved deploy of `0100fb9` completed on November 28 with no index
+additions or deletions. Production accepted the fresh Ibn Majah outline
+and returned all five volumes with the original timestamp. Volume 1 went
+from zero to 793 cached records. The guest native checks both opened hadith
+10 and returned to Library. The Android 16 emulator took 2.10 seconds to
+render the reference. The iPhone 18 Pro simulator took 3.72 seconds.
+
+The same rollout then seeded the remaining five outlines and warmed one
+first volume at a time. Both native guest builds ran in English with
+automatic translation off. Each opened the reference verified on the
+backend and returned to Library.
+
+| Collection | First reference | First-volume records | Android | iOS |
+| --- | ---: | ---: | ---: | ---: |
+| Ibn Majah | 10 | 793 | 2.10 s | 3.72 s |
+| Muslim | 0 | 837 | 1.41 s | 2.65 s |
+| Nasa'i | 1 | 876 | 2.71 s | 2.40 s |
+| Abu Dawood | 9 | 1,241 | 2.77 s | 2.25 s |
+| Tirmidhi | 15 | 1,131 | 1.12 s | 2.33 s |
+| Mishkat | 20 | 2,203 | 1.62 s | 2.25 s |
+
+The production logs for the Ibn Majah warm recorded one successful page
+action and eight cache mutations writing 793 documents and 1,702,501
+database bytes. The retained log window for the later five collections
+starts after the rollout began. Their database counts come from direct index
+readback. Live upstream request totals remain unavailable. These smoke
+checks cover first-volume starts on the emulator and simulator. The
+canonical web cutover and Play-signed domain verification remain open.
+
 ### Cold volume fetch on main
 
 The main-branch backend previously asked the volume endpoint for its default
@@ -382,7 +413,7 @@ without chapter lists. The cached Mishkat volume then resolved hadith 2199
 on page 220 in both databases. The backend suite passed all 599 tests, plus
 type checking and lint on the changed TypeScript files.
 
-The isolated deployment candidate is `0100fb9`. It uses a 50-record
+The isolated production deployment is `0100fb9`. It uses a 50-record
 book fallback. Main uses the documented 100-record cap for both paths.
 
 ### Production canonical resolver candidate

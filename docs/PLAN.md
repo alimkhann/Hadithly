@@ -34,12 +34,11 @@ found 141 pending indexes across 65 tables. The deployed code matches the
 September 4 backend and its exact bundle has been archived privately. A
 Reader-only release based on that revision added one index. The approved
 [production Bukhari retests](READER_ENTRY_VERIFICATION.md#production-bukhari-retest)
-rendered on both native test targets. The other six collections still lack
-cached production outlines. The
-[cold catalog candidate](READER_ENTRY_VERIFICATION.md#cold-catalog-candidate)
-opened all six locally with complete first volumes and prepares a seed from
-fresh indexed metadata. Candidate `0100fb9` preserves Daily Hadith's
-existing one-request sample. [Main's paginated cold-volume path](READER_ENTRY_VERIFICATION.md#cold-volume-fetch-on-main)
+rendered on both native test targets. The approved
+[production catalog rollout](READER_ENTRY_VERIFICATION.md#production-first-volume-rollout)
+deployed `0100fb9`, passed the Ibn Majah canary, and confirmed the first
+open of the other five collections on both native test targets. The release
+preserves Daily Hadith's existing one-request sample. [Main's paginated cold-volume path](READER_ENTRY_VERIFICATION.md#cold-volume-fetch-on-main)
 also preserves the complete first-volume load. The [canonical resolver candidate](READER_ENTRY_VERIFICATION.md#production-canonical-resolver-candidate)
 passed local browser checks. The public fallback still points at development.
 The [site cutover candidate](READER_ENTRY_VERIFICATION.md#web-fallback-during-resolver-failure)
