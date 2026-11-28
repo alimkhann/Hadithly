@@ -253,11 +253,10 @@ export async function fetchReaderPage(params: {
   const path = listPath(params);
 
   if (params.volumeId) {
-    // Volume reads return the whole volume; chunk into reader pages locally.
-    const response = await request<SunnahNowHadith[]>(path);
-    const normalized = response.map((hadith) =>
-      normalizeHadith(params.collectionSlug, hadith),
-    );
+    const normalized = await fetchVolumeHadiths({
+      collectionSlug: params.collectionSlug,
+      volumeId: params.volumeId,
+    });
     const pages = chunkReaderHadiths(normalized, pageSize);
     const pageIndex = Math.max(0, page - 1);
     return {
@@ -288,18 +287,63 @@ export async function fetchReaderPage(params: {
   };
 }
 
-/**
- * Fetches every hadith of one volume in a single provider call, normalized.
- * The reader action caches the full volume so later page turns never touch
- * the provider again.
- */
+const MAX_PROVIDER_PAGES = 500;
+const VOLUME_PROVIDER_PAGE_SIZE = 100;
+const COLLECTION_PROVIDER_PAGE_SIZE = 50;
+
 export async function fetchVolumeHadiths(params: {
   collectionSlug: string;
   volumeId: string;
+  expectedHadithCount?: number;
 }): Promise<HadithRecord[]> {
-  const path = listPath(params);
-  const response = await request<SunnahNowHadith[]>(path);
-  return response.map((hadith) => normalizeHadith(params.collectionSlug, hadith));
+  const volume = await readMatchingVolume({
+    ...params,
+    path: listPath(params),
+    pageSize: VOLUME_PROVIDER_PAGE_SIZE,
+  });
+  if (!params.expectedHadithCount || volume.length >= params.expectedHadithCount) {
+    return volume;
+  }
+
+  const fallback = await readMatchingVolume({
+    ...params,
+    path: listPath({ collectionSlug: params.collectionSlug }),
+    pageSize: COLLECTION_PROVIDER_PAGE_SIZE,
+  });
+  if (fallback.length < params.expectedHadithCount) {
+    throw new Error("Incomplete provider volume");
+  }
+  return fallback;
+}
+
+async function readMatchingVolume(params: {
+  collectionSlug: string;
+  volumeId: string;
+  expectedHadithCount?: number;
+  path: string;
+  pageSize: number;
+}): Promise<HadithRecord[]> {
+  const records = new Map<string, HadithRecord>();
+  let previousPageIds: string | undefined;
+  for (let page = 1; page <= MAX_PROVIDER_PAGES; page++) {
+    const search = new URLSearchParams({ page: String(page), pageSize: String(params.pageSize) });
+    const response = await request<SunnahNowHadith[]>(`${params.path}?${search.toString()}`);
+    const pageIds = JSON.stringify(response.map(hadith => hadith.id));
+    if (pageIds === previousPageIds) break;
+    previousPageIds = pageIds;
+
+    for (const hadith of response) {
+      if (optionalString(hadith.metadata?.volume?.id) === params.volumeId) {
+        const record = normalizeHadith(params.collectionSlug, hadith);
+        records.set(record.providerHadithId, record);
+      }
+    }
+    if (params.expectedHadithCount && records.size >= params.expectedHadithCount) break;
+    if (response.length < params.pageSize) break;
+  }
+  return Array.from(records.values()).sort(
+    (left, right) => Number(left.providerHadithId) - Number(right.providerHadithId),
+  );
 }
 
 export type VolumeOutlineEntry = {
@@ -321,11 +365,11 @@ export async function buildCollectionOutline(
   let page = 1;
   let hasMore = true;
 
-  while (hasMore && page <= 500) {
+  while (hasMore && page <= MAX_PROVIDER_PAGES) {
     const nextPage = await fetchReaderPage({
       collectionSlug,
       page,
-      pageSize: 50,
+      pageSize: COLLECTION_PROVIDER_PAGE_SIZE,
     });
 
     for (const hadith of nextPage.items) {

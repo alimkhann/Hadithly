@@ -56,6 +56,7 @@ export const upsertOutline = internalMutation({
       }),
     ),
     previousIndexedAt: v.optional(v.number()),
+    seedIndexedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
@@ -65,6 +66,23 @@ export const upsertOutline = internalMutation({
         q.eq("collectionSlug", args.collectionSlug),
       )
       .unique();
+    if (args.seedIndexedAt !== undefined) {
+      if (existing) return existing._id;
+      const volumesValid = args.volumes.length > 0 &&
+        new Set(args.volumes.map(volume => volume.volumeId)).size === args.volumes.length &&
+        args.volumes.every(volume =>
+          volume.volumeId.length > 0 && Number.isSafeInteger(volume.hadithCount) && volume.hadithCount > 0
+        );
+      if (
+        args.previousIndexedAt !== undefined ||
+        !DEFAULT_COLLECTION_ORDER.some(slug => slug === args.collectionSlug) ||
+        !Number.isSafeInteger(args.seedIndexedAt) ||
+        args.seedIndexedAt <= 0 || args.seedIndexedAt > now ||
+        !volumesValid
+      ) {
+        throw new Error("Invalid cached outline seed");
+      }
+    }
     if (args.previousIndexedAt !== undefined && existing?.indexedAt !== args.previousIndexedAt) {
       return existing?._id ?? null;
     }
@@ -78,7 +96,7 @@ export const upsertOutline = internalMutation({
     return await ctx.db.insert("collectionOutlines", {
       collectionSlug: args.collectionSlug,
       volumes: args.volumes,
-      indexedAt: now,
+      indexedAt: args.seedIndexedAt ?? now,
     });
   },
 });

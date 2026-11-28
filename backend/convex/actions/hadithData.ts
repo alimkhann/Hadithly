@@ -19,6 +19,7 @@ import {
 import type { HadithRecord } from "../lib/sunnahNow";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const VOLUME_UPSERT_BATCH_SIZE = 100;
 
 type CollectionDoc = {
   _id: string;
@@ -152,19 +153,17 @@ export const getReaderPage = action({
         }
       }
 
-      // First visit to the volume: pull it once, cache it in full, then
-      // serve every later page turn from the `hadiths` table.
       const volumeItems = await fetchVolumeHadiths({
         collectionSlug: args.collectionSlug,
         volumeId: args.volumeId,
+        expectedHadithCount: volume?.hadithCount,
       });
-      const upsertIds = await ctx.runMutation(internal.hadiths.upsertPage, {
-        items: volumeItems,
-      });
-      const withIds = volumeItems.map((item, index) => ({
-        _id: upsertIds[index] as string,
-        ...item,
-      }));
+      const withIds: Array<HadithRecord & { _id: string }> = [];
+      for (let offset = 0; offset < volumeItems.length; offset += VOLUME_UPSERT_BATCH_SIZE) {
+        const items = volumeItems.slice(offset, offset + VOLUME_UPSERT_BATCH_SIZE);
+        const ids = await ctx.runMutation(internal.hadiths.upsertPage, { items });
+        withIds.push(...items.map((item, index) => ({ _id: ids[index], ...item })));
+      }
       return serveVolumeChunk(
         withIds,
         resolvePageNumber(withIds, args, page, pageSize),
