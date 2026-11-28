@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">পৃষ্ঠা উল্টানো</string>
     <string name="native_6bb4c1177681" formatted="false">স্লাইড</string>
     <string name="native_827deb019d72" formatted="false">দ্রুত বিবর্ণ</string>
+    <string name="native_897e039baa99" formatted="false">অনুবাদের ফন্ট</string>
+    <string name="native_1e72c162a87d" formatted="false">অনুবাদের ভাষা</string>
+    <string name="native_c4e9f951bb4c" formatted="false">খণ্ডের শুরু</string>
+    <string name="native_e72d5d8d0b16" formatted="false">প্রসারিত</string>
+    <string name="native_b322b65227bc" formatted="false">গুটানো</string>
+    <string name="native_ddde261f3959" formatted="false">সিস্টেম সেরিফ ফন্ট</string>
+    <string name="native_64c223c2036f" formatted="false">সমান প্রস্থের ফন্ট</string>
+    <string name="native_daee7606b339" formatted="false">রিসেট করুন</string>
+    <string name="native_235024e00fcf" formatted="false">মোটা অক্ষর</string>
+    <string name="native_5e4aca65d4a4" formatted="false">ডিভাইসের সেটিং অনুযায়ী</string>
+    <string name="native_a81a9c171186" formatted="false">চারপাশের আলোর ভিত্তিতে</string>
+    <string name="native_c5276e27afba" formatted="false">কাস্টমাইজ করুন</string>
 </resources>

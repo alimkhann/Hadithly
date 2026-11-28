@@ -2,6 +2,7 @@ package com.hadithly.app.features.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
@@ -615,16 +616,17 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 private fun PreferenceDisclosure(title: String, value: String, expanded: Boolean, tag: String, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
     val state = nativeText(if (expanded) "Expanded" else "Collapsed")
-    Surface(onClick = onClick, color = colors.surface, modifier = Modifier.testTag(tag).semantics { stateDescription = state }) {
-        ListItem(
-            headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium) },
-            supportingContent = { Text(value, color = colors.textSecondary) },
-            trailingContent = {
-                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
-            },
-            colors = ListItemDefaults.colors(containerColor = colors.surface),
-        )
-    }
+    ListItem(
+        headlineContent = { Text(nativeText(title), color = colors.textPrimary, fontWeight = FontWeight.Medium) },
+        supportingContent = { Text(value, color = colors.textSecondary) },
+        trailingContent = {
+            Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
+        },
+        colors = ListItemDefaults.colors(containerColor = colors.surface),
+        modifier = Modifier.testTag(tag)
+            .semantics { stateDescription = state }
+            .clickable(role = Role.Button, onClick = onClick),
+    )
 }
 
 @Composable

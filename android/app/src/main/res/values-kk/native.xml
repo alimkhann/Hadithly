@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Бетті ауыстыру</string>
     <string name="native_6bb4c1177681" formatted="false">Сырғыту</string>
     <string name="native_827deb019d72" formatted="false">Жылдам өшу</string>
+    <string name="native_897e039baa99" formatted="false">Аударма қарпі</string>
+    <string name="native_1e72c162a87d" formatted="false">Аударма тілі</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Томның басы</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Жайылған</string>
+    <string name="native_b322b65227bc" formatted="false">Жиналған</string>
+    <string name="native_ddde261f3959" formatted="false">Кертпелі жүйелік қаріп</string>
+    <string name="native_64c223c2036f" formatted="false">Біркелкі енді қаріп</string>
+    <string name="native_daee7606b339" formatted="false">Қалпына келтіру</string>
+    <string name="native_235024e00fcf" formatted="false">Қалың мәтін</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Құрылғыға сай</string>
+    <string name="native_a81a9c171186" formatted="false">Орта жарығына сай</string>
+    <string name="native_c5276e27afba" formatted="false">Баптау</string>
 </resources>

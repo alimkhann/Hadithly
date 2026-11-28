@@ -442,4 +442,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Page turn</string>
     <string name="native_6bb4c1177681" formatted="false">Slide</string>
     <string name="native_827deb019d72" formatted="false">Fast Fade</string>
+    <string name="native_897e039baa99" formatted="false">Translation Font</string>
+    <string name="native_1e72c162a87d" formatted="false">Translation Language</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Start of volume</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Expanded</string>
+    <string name="native_b322b65227bc" formatted="false">Collapsed</string>
+    <string name="native_ddde261f3959" formatted="false">System Serif</string>
+    <string name="native_64c223c2036f" formatted="false">Monospace</string>
+    <string name="native_daee7606b339" formatted="false">Reset</string>
+    <string name="native_235024e00fcf" formatted="false">Bold text</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Match device</string>
+    <string name="native_a81a9c171186" formatted="false">Match surroundings</string>
+    <string name="native_c5276e27afba" formatted="false">Customize</string>
 </resources>

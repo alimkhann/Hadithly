@@ -553,6 +553,18 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Page turn" -> R.string.native_aa05517ef9d1
     "Slide" -> R.string.native_6bb4c1177681
     "Fast Fade" -> R.string.native_827deb019d72
+    "Translation Font" -> R.string.native_897e039baa99
+    "Translation Language" -> R.string.native_1e72c162a87d
+    "Start of volume" -> R.string.native_c4e9f951bb4c
+    "Expanded" -> R.string.native_e72d5d8d0b16
+    "Collapsed" -> R.string.native_b322b65227bc
+    "System Serif" -> R.string.native_ddde261f3959
+    "Monospace" -> R.string.native_64c223c2036f
+    "Reset" -> R.string.native_daee7606b339
+    "Bold text" -> R.string.native_235024e00fcf
+    "Match device" -> R.string.native_5e4aca65d4a4
+    "Match surroundings" -> R.string.native_a81a9c171186
+    "Customize" -> R.string.native_c5276e27afba
     else -> null
 }
 

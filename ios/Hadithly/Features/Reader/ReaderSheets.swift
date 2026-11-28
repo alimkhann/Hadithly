@@ -478,7 +478,7 @@ struct CollectionOutlineSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(Text(expansion.wrappedValue ? "Expanded" : "Collapsed"))
+        .accessibilityValue(Text(LocalizedStringKey(expansion.wrappedValue ? "Expanded" : "Collapsed")))
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
             volumeStartRow(volume)

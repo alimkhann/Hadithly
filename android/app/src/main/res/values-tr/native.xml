@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Sayfa geçişi</string>
     <string name="native_6bb4c1177681" formatted="false">Kaydırma</string>
     <string name="native_827deb019d72" formatted="false">Hızlı solma</string>
+    <string name="native_897e039baa99" formatted="false">Çeviri yazı tipi</string>
+    <string name="native_1e72c162a87d" formatted="false">Çeviri dili</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Cildin başı</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Genişletildi</string>
+    <string name="native_b322b65227bc" formatted="false">Daraltıldı</string>
+    <string name="native_ddde261f3959" formatted="false">Tırnaklı sistem yazı tipi</string>
+    <string name="native_64c223c2036f" formatted="false">Eş aralıklı</string>
+    <string name="native_daee7606b339" formatted="false">Sıfırla</string>
+    <string name="native_235024e00fcf" formatted="false">Kalın metin</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Cihaz ayarına göre</string>
+    <string name="native_a81a9c171186" formatted="false">Ortam ışığına göre</string>
+    <string name="native_c5276e27afba" formatted="false">Özelleştir</string>
 </resources>

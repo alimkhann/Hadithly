@@ -111,6 +111,33 @@ class ReaderPreferenceContentTest {
         })
     }
 
+    @Test fun translationDisclosuresUseArabicAtLargeText() {
+        compose.setContent {
+            com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "ar") {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    ReaderPreferenceContent(
+                        preferences = ReaderPreferences(uiLocale = "ar"), prefix = "reader", onLanguage = {},
+                        onArabicFontSize = {}, onTranslationFontSize = {}, onTheme = {}, onArabicFont = {},
+                        onVisibility = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
+        compose.onNodeWithText("تخصيص").assertExists()
+        val collapsed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "مطويّ")
+        val expanded = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "موسّع")
+        val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        val font = compose.onNodeWithTag("reader.translationFonts")
+        font.performScrollTo().assert(button).assertTextContains("خط الترجمة").assert(collapsed).performClick().assert(expanded)
+        compose.onNodeWithTag("reader.translationFont.monospace").performScrollTo()
+            .assertIsDisplayed().assertTextContains("خط أحادي المسافة")
+        val language = compose.onNodeWithTag("reader.translationLanguages")
+        language.performScrollTo().assert(button).assertTextContains("لغة الترجمة").assert(collapsed).performClick().assert(expanded)
+        capture("reader-translation-disclosures-arabic")
+    }
+
     @Test fun readerStyleSelectionPreservesLegacyAndFollowsServerChanges() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val shared = context.getSharedPreferences("reader-style-test", android.content.Context.MODE_PRIVATE)

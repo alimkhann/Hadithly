@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Transição de página</string>
     <string name="native_6bb4c1177681" formatted="false">Deslizar</string>
     <string name="native_827deb019d72" formatted="false">Dissolver rápido</string>
+    <string name="native_897e039baa99" formatted="false">Fonte da tradução</string>
+    <string name="native_1e72c162a87d" formatted="false">Idioma da tradução</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Início do volume</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Expandido</string>
+    <string name="native_b322b65227bc" formatted="false">Recolhido</string>
+    <string name="native_ddde261f3959" formatted="false">Fonte serifada do sistema</string>
+    <string name="native_64c223c2036f" formatted="false">Monoespaçada</string>
+    <string name="native_daee7606b339" formatted="false">Redefinir</string>
+    <string name="native_235024e00fcf" formatted="false">Texto em negrito</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Seguir o dispositivo</string>
+    <string name="native_a81a9c171186" formatted="false">Conforme a luz ambiente</string>
+    <string name="native_c5276e27afba" formatted="false">Personalizar</string>
 </resources>

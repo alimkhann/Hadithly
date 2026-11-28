@@ -313,6 +313,7 @@ struct ReaderPreferenceDetail: View {
 
     private var store: PreferencesStore { environment.preferences }
     private var preferences: ReaderPreferences { store.preferences }
+    private var usesRTLLabels: Bool { LocaleFallback.isRTL(locale.identifier) }
     private var pinsPreview: Bool {
         prefix == "reader" && panel != .appearance &&
         !dynamicTypeSize.isAccessibilitySize && verticalSizeClass != .compact &&
@@ -385,7 +386,7 @@ struct ReaderPreferenceDetail: View {
                     if fontsExpanded {
                         ForEach(TranslationFont.allCases, id: \.self) { font in
                             choice(font.displayName, selected: preferences.translationFont == font,
-                                   font: Theme.translation(fontChoiceSize, font),
+                                   font: usesRTLLabels ? nil : Theme.translation(fontChoiceSize, font),
                                    identifier: "\(prefix).translationFont.\(font.rawValue)") { store.setTranslationFont(font) }
                         }
                     }
@@ -417,6 +418,7 @@ struct ReaderPreferenceDetail: View {
         }
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
+        .environment(\.layoutDirection, usesRTLLabels ? .rightToLeft : .leftToRight)
         .sheet(isPresented: $showingCustomization) {
             ReaderTypeCustomizationSheet(panel: panel, preferences: preferences)
                 .presentationDetents([.large])

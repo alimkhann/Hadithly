@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Sahifa almashinuvi</string>
     <string name="native_6bb4c1177681" formatted="false">Surish</string>
     <string name="native_827deb019d72" formatted="false">Tez so‘nish</string>
+    <string name="native_897e039baa99" formatted="false">Tarjima shrifti</string>
+    <string name="native_1e72c162a87d" formatted="false">Tarjima tili</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Jild boshi</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Yoyilgan</string>
+    <string name="native_b322b65227bc" formatted="false">Yig‘ilgan</string>
+    <string name="native_ddde261f3959" formatted="false">Kertikli tizim shrifti</string>
+    <string name="native_64c223c2036f" formatted="false">Bir xil kenglikdagi shrift</string>
+    <string name="native_daee7606b339" formatted="false">Tiklash</string>
+    <string name="native_235024e00fcf" formatted="false">Qalin matn</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Qurilmaga mos</string>
+    <string name="native_a81a9c171186" formatted="false">Atrof yorug‘ligiga mos</string>
+    <string name="native_c5276e27afba" formatted="false">Moslashtirish</string>
 </resources>

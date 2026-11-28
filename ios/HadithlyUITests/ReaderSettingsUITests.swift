@@ -597,6 +597,71 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["reader.settings.close"].isHittable)
     }
 
+    func testTranslationDisclosuresUseArabicAtAccessibilitySize() {
+        let app = launch(context: "reader", locale: "ar", largeText: true)
+        let translation = app.buttons["reader.settings.translation"]
+        for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
+        translation.tap()
+        XCTAssertEqual(app.buttons["reader.type.customize"].label, "تخصيص")
+
+        let font = app.buttons["reader.translationFonts"]
+        for _ in 0..<5 where !font.isHittable { app.swipeUp() }
+        XCTAssertTrue(font.label.contains("خط الترجمة"))
+        XCTAssertEqual(font.value as? String, "مطويّ")
+        font.tap()
+        XCTAssertEqual(font.value as? String, "موسّع")
+        let monospace = app.buttons["reader.translationFont.monospace"]
+        for _ in 0..<5 where !monospace.isHittable { app.swipeUp() }
+        XCTAssertTrue(monospace.isHittable)
+        XCTAssertTrue(monospace.label.contains("خط أحادي المسافة"))
+
+        let language = app.buttons["reader.translationLanguages"]
+        for _ in 0..<5 where !language.isHittable { app.swipeUp() }
+        XCTAssertTrue(language.label.contains("لغة الترجمة"))
+        XCTAssertEqual(language.value as? String, "مطويّ")
+        language.tap()
+        XCTAssertEqual(language.value as? String, "موسّع")
+        screenshot("reader-translation-disclosures-arabic")
+    }
+
+    @MainActor
+    func testVoiceOverAnnouncesTranslationDisclosures() throws {
+        guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver automation requires iOS 27") }
+        #if targetEnvironment(simulator)
+        let voiceOver = XCUIDevice.shared.voiceOverService
+        guard !voiceOver.isEnabled else { throw XCTSkip("The fixture starts with VoiceOver off") }
+        let app = launch(context: "reader", locale: "ar")
+        let translation = app.buttons["reader.settings.translation"]
+        for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
+        translation.tap()
+        let font = app.buttons["reader.translationFonts"]
+        for _ in 0..<5 where !font.isHittable { app.swipeUp() }
+        XCTAssertTrue(font.isHittable)
+
+        try voiceOver.enable()
+        defer { if voiceOver.isEnabled { try? voiceOver.disable() } }
+
+        var announcements = [try voiceOver.currentSpeech().utterance]
+        let titles = ["خط الترجمة", "لغة الترجمة"]
+        let collapsed = "مطويّ"
+        for _ in 0..<18 {
+            if titles.allSatisfy({ title in announcements.contains { $0.contains(title) && $0.contains(collapsed) } }) { break }
+            announcements.append(try voiceOver.moveForward().utterance)
+        }
+        try voiceOver.disable()
+        for announcement in announcements { print("VoiceOver: \(announcement)") }
+        let evidence = XCTAttachment(string: announcements.joined(separator: "\n"))
+        evidence.name = "voiceover-translation-disclosures-arabic"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        for title in titles {
+            XCTAssertTrue(announcements.contains { $0.contains(title) && $0.contains(collapsed) }, "VoiceOver must announce \(title) and its collapsed state")
+        }
+        #else
+        throw XCTSkip("This fixture controls VoiceOver on the simulator")
+        #endif
+    }
+
     func testThemeCycleDoesNotRetainPaperDividers() {
         let app = launch(context: "reader", theme: "paper")
         revealReaderSettings(app)

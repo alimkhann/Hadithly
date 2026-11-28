@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">Kubadilisha ukurasa</string>
     <string name="native_6bb4c1177681" formatted="false">Telezesha</string>
     <string name="native_827deb019d72" formatted="false">Kufifia haraka</string>
+    <string name="native_897e039baa99" formatted="false">Fonti ya tafsiri</string>
+    <string name="native_1e72c162a87d" formatted="false">Lugha ya tafsiri</string>
+    <string name="native_c4e9f951bb4c" formatted="false">Mwanzo wa juzuu</string>
+    <string name="native_e72d5d8d0b16" formatted="false">Imepanuliwa</string>
+    <string name="native_b322b65227bc" formatted="false">Imekunjwa</string>
+    <string name="native_ddde261f3959" formatted="false">Fonti ya mfumo yenye serif</string>
+    <string name="native_64c223c2036f" formatted="false">Fonti yenye upana sawa</string>
+    <string name="native_daee7606b339" formatted="false">Weka upya</string>
+    <string name="native_235024e00fcf" formatted="false">Maandishi mazito</string>
+    <string name="native_5e4aca65d4a4" formatted="false">Fuata mipangilio ya kifaa</string>
+    <string name="native_a81a9c171186" formatted="false">Kulingana na mwangaza wa mazingira</string>
+    <string name="native_c5276e27afba" formatted="false">Geuza kukufaa</string>
 </resources>

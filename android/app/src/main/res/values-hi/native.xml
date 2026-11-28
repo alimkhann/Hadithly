@@ -444,4 +444,16 @@
     <string name="native_aa05517ef9d1" formatted="false">पृष्ठ बदलना</string>
     <string name="native_6bb4c1177681" formatted="false">सरकाना</string>
     <string name="native_827deb019d72" formatted="false">तेज़ धुंधलापन</string>
+    <string name="native_897e039baa99" formatted="false">अनुवाद का फ़ॉन्ट</string>
+    <string name="native_1e72c162a87d" formatted="false">अनुवाद की भाषा</string>
+    <string name="native_c4e9f951bb4c" formatted="false">खंड की शुरुआत</string>
+    <string name="native_e72d5d8d0b16" formatted="false">खोला गया</string>
+    <string name="native_b322b65227bc" formatted="false">समेटा गया</string>
+    <string name="native_ddde261f3959" formatted="false">सिस्टम सेरिफ़ फ़ॉन्ट</string>
+    <string name="native_64c223c2036f" formatted="false">समान चौड़ाई वाला फ़ॉन्ट</string>
+    <string name="native_daee7606b339" formatted="false">रीसेट करें</string>
+    <string name="native_235024e00fcf" formatted="false">बोल्ड टेक्स्ट</string>
+    <string name="native_5e4aca65d4a4" formatted="false">डिवाइस के अनुसार</string>
+    <string name="native_a81a9c171186" formatted="false">आसपास की रोशनी के अनुसार</string>
+    <string name="native_c5276e27afba" formatted="false">कस्टमाइज़ करें</string>
 </resources>

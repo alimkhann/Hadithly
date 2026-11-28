@@ -12,9 +12,11 @@ Start with the [phone feedback verification](READER_PHONE_POLISH_VERIFICATION.md
 The spacing, settings, typography, Contents, and Android Curl lighting changes
 are committed. The checklist below preserves the original request.
 
-- Continue the Settings and Contents work. Localize the new labels and
-  check the pickers and volume disclosures at large text and in RTL.
-  Capture any spoken accessibility checks separately from fixture results.
+- Settings and Contents now have the new localized labels, and the Arabic
+  pickers and volume disclosures passed the targeted checks. The verification
+  record includes VoiceOver and TalkBack picker evidence from the test
+  targets. Native-language review and physical screen-reader checks remain
+  open.
 - The owner accepted Curl for this pass and reported that rotation lock
   seemed to work. The visual prototype and phone test evidence remain in
   the verification record. Offline work remains deferred.

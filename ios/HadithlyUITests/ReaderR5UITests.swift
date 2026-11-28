@@ -289,6 +289,14 @@ final class ReaderR5UITests: XCTestCase {
         XCTAssertGreaterThan(volume.frame.height, 22)
         XCTAssertGreaterThan(chapter.frame.height, 22)
         attachScreenshot(app, named: "contents-mixed-arabic")
+
+        let disclosure = app.buttons["reader.volume.1"]
+        let start = app.buttons["reader.contents.volumeStart.1"]
+        XCTAssertEqual(disclosure.value as? String, "موسّع")
+        XCTAssertEqual(start.label, "بداية المجلد")
+        disclosure.tap()
+        XCTAssertEqual(disclosure.value as? String, "مطويّ")
+        XCTAssertFalse(start.exists)
     }
 
     private func attachScreenshot(_ app: XCUIApplication, named name: String) {

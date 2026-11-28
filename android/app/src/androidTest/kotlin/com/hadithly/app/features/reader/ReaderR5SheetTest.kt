@@ -15,7 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +29,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.HadithlyTheme
+import com.hadithly.app.core.theme.LocalizedPreview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -112,6 +118,17 @@ class ReaderR5SheetTest {
         ).use { it.readBytes() }
         start.performClick()
         assertEquals("1", selected)
+    }
+
+    @Test fun volumeDisclosureUsesArabicLabelsAndState() {
+        compose.setContent { LocalizedPreview(ReaderTheme.DARK, "ar") { sheet() } }
+        val volume = compose.onNodeWithTag("reader.contents.volume.1")
+        val start = compose.onNodeWithTag("reader.contents.volumeStart.1")
+        volume.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "موسّع"))
+        start.assertTextContains("بداية المجلد")
+        volume.performClick()
+        volume.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "مطويّ"))
+        start.assertDoesNotExist()
     }
 
     @Test fun contentsKeepsNoncontiguousSourceVolumeNumbers() {

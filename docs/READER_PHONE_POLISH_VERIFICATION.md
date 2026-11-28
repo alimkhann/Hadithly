@@ -98,6 +98,33 @@ shape and phone frame pacing are still open.
   acceptance run also confirms that quick size keeps a scrolled reading
   position and that Customize can cancel, apply, and reset either layer.
 
+## Settings and Contents localization
+
+- Both apps have draft UI translations for the new picker names, font
+  choices, Customize and Reset, appearance options, and Contents volume
+  states across the 15 supported locales. Sensor-based Match Surroundings
+  remains available on Android with its existing fallback.
+- The Arabic Settings checks cover both picker names and disclosure states,
+  the Monospace choice, and the Customize action at accessibility text sizes.
+  The iOS Settings detail follows the UI language direction. Its RTL font
+  rows use the system text face for the labels while the preview uses the
+  selected translation font. The Android pickers expose the label,
+  selected value, state, and action together as one button.
+- The Contents checks cover Arabic disclosure states and Start of volume.
+  The whole volume row opens and closes its chapters. The iOS large-text
+  Go to Hadith journey also passed in RTL and in the long-label locales.
+- VoiceOver on the iPhone simulator announced each Arabic picker name,
+  current choice, and collapsed state. On the Android emulator, TalkBack's
+  speech display showed the two English picker names and selections,
+  announced Collapsed for each, and announced Expanded after opening the
+  font list. These checks cover the Settings pickers on test targets.
+- The Arabic picker screenshots and Contents screenshot are in the main
+  artifact directory above. See `ios-translation-disclosures-arabic-final.png`,
+  `android-translation-disclosures-arabic.png`, and
+  `ios-contents-disclosure-arabic.png`. The Android TalkBack recording is
+  `android-talkback-disclosures.mp4`. The VoiceOver transcript is in
+  `ios-disclosures-final.log`.
+
 ## Physical iPhone orientation
 
 On an iPhone 16 Pro on iOS 27.2, the landscape lock held while XCTest
@@ -119,6 +146,6 @@ asked to move on. The revised physical run was stopped at that checkpoint.
   future work. Physical Curl smoothness remains unmeasured.
 - The Android rotation fixture passed again in Slide and Curl on the
   emulator. A physical Android rotation run remains open.
-- Spoken VoiceOver and TalkBack, the new English fallback labels in other
-  UI languages, and native-language review remain open. Offline work is
-  deferred.
+- Physical screen-reader checks beyond the simulator and emulator picker
+  runs, and native-language review of the new drafts, remain open. Offline
+  work is deferred.
