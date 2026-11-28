@@ -296,3 +296,37 @@ successful page actions. No Reader action failed in either window.
 The release evidence covers Bukhari. The six cold collections still need
 provider-backed catalog preparation and native verification. The canonical
 resolver and verified Android App Links remain separate release checks.
+
+### Cold catalog candidate
+
+A November 28 read-only check found no production outline for six
+collections. Four of the six already had at least one cached hadith.
+Development returned fresh outlines for all six. Their first-volume
+counts ranged from 793 to 2,203.
+
+The deployed volume fetch uses a single provider response. The old code
+cached 50 records from a synthetic 2,203-record Mishkat volume and missed
+an exact open at hadith 2199. The provider documents a paginated volume
+endpoint. [Sunnah.now volume endpoint](https://docs.sunnah.now/api/volume-hadiths.html)
+
+Candidate `77686a9` follows the provider pages, caches complete volumes in
+100-record batches, and uses the book endpoint if the volume response is
+short. If the fallback is still short, Reader receives a retryable failure
+before any partial volume is cached. The candidate also supports seeding an
+absent outline from the fresh development snapshot. It preserves the source
+timestamp and leaves an existing production outline intact.
+
+Both native test targets opened all six collections with separate cold
+databases and a synthetic provider using the measured first-volume counts.
+The Mishkat replay cached 2,203 records in 23 volume requests and later
+resolved hadith 2199 on page 220 from cache. Backend type checking and 12
+tests passed. The production dry run showed no index additions or deletions.
+The candidate remains local.
+
+Seeding the outline snapshots would avoid an estimated 666 provider requests
+for rebuilding outlines from the live book endpoints. Warming the six
+first volumes would take about 74 provider requests if the volume endpoint
+returns full pages. Start with Ibn Majah, whose normal path is eight
+requests. Confirm its actual provider behavior and exact landing on both
+native test targets before continuing. Live account allowance and broader
+catalog coverage remain unverified.

@@ -35,7 +35,10 @@ September 4 backend and its exact bundle has been archived privately. A
 Reader-only release based on that revision added one index. The approved
 [production Bukhari retests](READER_ENTRY_VERIFICATION.md#production-bukhari-retest)
 rendered on both native test targets. The other six collections still lack
-cached production outlines. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
+cached production outlines. The
+[cold catalog candidate](READER_ENTRY_VERIFICATION.md#cold-catalog-candidate)
+opened all six locally with complete first volumes and prepares a seed from
+fresh indexed metadata. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 is concentrated on the development deployment. Offline reading remains a
 separate product decision.
 
