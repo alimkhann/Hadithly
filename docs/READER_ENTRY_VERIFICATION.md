@@ -169,9 +169,15 @@ A separate local emulator run against a seeded legacy outline passed
 three inputs to the existing Android activity. The Continue widget input
 opened the saved position at hadith 25, the notification input opened
 hadith 57, and the canonical URL opened hadith 86. All three returned to
-Library. The test started at the activity's intent handler. Home screen
-widget delivery, system notification delivery, and verified Android App
-Links require their own checks.
+Library. That test started at the activity's intent handler.
+
+On a separate Android 16 emulator run, the launcher pinned the actual
+Continue Reading widget. Tapping it opened saved Bukhari 25. Tapping a
+synthetic notification in the Android notification shade opened Bukhari
+57. These checks used seeded local Convex. Android also resolved and
+delivered a package-scoped HTTPS intent for Bukhari 86 to the app. Verified
+domain association on a Play-signed build and external push delivery still
+require their own checks.
 
 ### Recovering from an outline refresh failure
 
@@ -265,8 +271,28 @@ leave the runtime version unset. A fresh read matched all 38 active
 production module hashes after the previews.
 
 A fresh public outline read returned Bukhari with 97 volumes and no
-cached outline for the other six supported collections. Catalog preparation
-and production rollout require authorization. The November
+cached outline for the other six supported collections. The November
 [usage readback](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 places almost all of the database I/O on development. The production
 canonical resolver remains a separate release dependency.
+
+### Production Bukhari retest
+
+The approved production deploy of `534217c` completed on November 28.
+Convex validated the schema, added `collectionOutlineRefreshes.by_collection`,
+and reported no index deletions. Function readback found the public outline
+and page actions and the two internal refresh functions.
+
+Both guests opened Bukhari once from Library with automatic translation off.
+The Android 16 emulator rendered at 2.94 seconds. The iPhone 18 Pro simulator
+rendered at 3.63 seconds. The iOS test video shows Bukhari 1. The automated
+suffix assertion failed because the accessibility label ends in the
+localized grade. The saved video established the exact number without
+another production open.
+The matching Android window recorded a successful outline and two successful
+page actions. The iOS window recorded a successful outline and three
+successful page actions. No Reader action failed in either window.
+
+The release evidence covers Bukhari. The six cold collections still need
+provider-backed catalog preparation and native verification. The canonical
+resolver and verified Android App Links remain separate release checks.

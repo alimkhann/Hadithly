@@ -32,9 +32,10 @@ deadline. Development and the local Android intent-handler checks passed.
 A [production dry run](READER_ENTRY_VERIFICATION.md#production-deployment-preview)
 found 141 pending indexes across 65 tables. The deployed code matches the
 September 4 backend and its exact bundle has been archived privately. A
-Reader-only candidate based on that revision previews one new index. Release
-catalog coverage, rollout authorization, and a fresh production retest remain
-open. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
+Reader-only release based on that revision added one index. The approved
+[production Bukhari retests](READER_ENTRY_VERIFICATION.md#production-bukhari-retest)
+rendered on both native test targets. The other six collections still lack
+cached production outlines. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 is concentrated on the development deployment. Offline reading remains a
 separate product decision.
 
