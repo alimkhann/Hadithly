@@ -4,20 +4,21 @@ import SwiftUI
 /// Progress receives a deliberately empty visual slot until H2 supplies an
 /// authoritative collection summary.
 struct LibraryView: View {
+    let readerEntry: ReaderEntryPresentation
+
     @Environment(AppEnvironment.self) private var environment
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @Namespace private var readerEntry
-    @State private var openTarget: ReaderOpenTarget?
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
 
 #if DEBUG
     private var isPreview = false
-    init(previewLoading: Bool? = nil, progressExamples: Bool = false) {
+    init(readerEntry: ReaderEntryPresentation, previewLoading: Bool? = nil, progressExamples: Bool = false) {
+        self.readerEntry = readerEntry
         isPreview = previewLoading != nil
         let preview = LibraryModel()
         if let previewLoading { preview.seedPreview(loading: previewLoading, progressExamples: progressExamples) }
@@ -90,7 +91,6 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
-        .readerEntryCover(item: $openTarget, in: readerEntry)
     }
 
     private func layoutToggle(inToolbar: Bool) -> some View {
@@ -112,12 +112,12 @@ struct LibraryView: View {
 
     private func collectionGridItem(slug: String, name: String, position: Int) -> some View {
         Button {
-            openTarget = .collection(slug: slug, name: name, progress: library.progress(for: slug))
+            openCollection(slug: slug, name: name)
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 CollectionCover(position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
-                    .readerEntrySource(.collection(slug), in: readerEntry)
+                    .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
                 CollectionTitle(number: position, name: name)
                 progressSlot(summary(for: slug))
@@ -130,12 +130,12 @@ struct LibraryView: View {
 
     private func collectionListItem(slug: String, name: String, position: Int) -> some View {
         Button {
-            openTarget = .collection(slug: slug, name: name, progress: library.progress(for: slug))
+            openCollection(slug: slug, name: name)
         } label: {
             HStack(spacing: 14) {
                 CollectionCover(position: position)
                     .frame(width: 56, height: 82)
-                    .readerEntrySource(.collection(slug), in: readerEntry)
+                    .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: 7) {
                     CollectionTitle(number: position, name: name, font: .body)
                     progressSlot(summary(for: slug))
@@ -149,6 +149,12 @@ struct LibraryView: View {
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
         .accessibilityIdentifier("library.collection.\(slug)")
+    }
+
+    private func openCollection(slug: String, name: String) {
+        readerEntry.open(
+            .collection(slug: slug, name: name, progress: library.progress(for: slug), origin: .libraryCollection(slug))
+        )
     }
 
     private func progressSlot(_ summary: LibraryModel.ProgressSummary?) -> some View {

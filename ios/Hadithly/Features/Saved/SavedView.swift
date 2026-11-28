@@ -2,6 +2,8 @@ import SwiftUI
 
 /// One private Saved list. A row may carry every saved meaning without being repeated.
 struct SavedView: View {
+    let readerEntry: ReaderEntryPresentation
+
     private typealias Filter = SavedContentFilter
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -9,8 +11,6 @@ struct SavedView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var filter: Filter = .all
     @State private var folderId: String?
-    @Namespace private var readerEntry
-    @State private var openTarget: ReaderOpenTarget?
     @State private var newFolderName = ""
     @State private var showNewFolder = false
     @State private var newFolderScope: UUID?
@@ -20,7 +20,10 @@ struct SavedView: View {
 
 #if DEBUG
     private var previewState: UserLibraryModel.LoadState?
-    init(previewState: UserLibraryModel.LoadState? = nil) { self.previewState = previewState }
+    init(readerEntry: ReaderEntryPresentation, previewState: UserLibraryModel.LoadState? = nil) {
+        self.readerEntry = readerEntry
+        self.previewState = previewState
+    }
 #endif
 
     private var currentLoadState: UserLibraryModel.LoadState {
@@ -67,22 +70,26 @@ struct SavedView: View {
                         folders.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
                     }
                     ForEach(items) { item in
-                    if item.hadith != nil {
-                        SharedSavedItemRow(
-                            item: item,
-                            folders: library.folders,
-                            folderName: library.folders.first(where: { $0.id == item.folderId })?.name,
-                            showsFolder: folderId == nil,
-                            onOpen: { open($0, entrySource: .saved(item.hadithId)) },
-                            onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
-                            onMove: { [scope = library.actionScope] in if library.isActionCurrent(scope) { library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope) } },
-                            onSuggestTranslation: { open($0, entrySource: nil) }
-                        )
-                        .readerEntrySource(.saved(item.hadithId), in: readerEntry)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
-                    }
+                        if item.hadith != nil {
+                            SharedSavedItemRow(
+                                item: item,
+                                folders: library.folders,
+                                folderName: library.folders.first(where: { $0.id == item.folderId })?.name,
+                                showsFolder: folderId == nil,
+                                onOpen: { open($0, entrySource: .saved(item.hadithId)) },
+                                onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
+                                onMove: { [scope = library.actionScope] in
+                                    if library.isActionCurrent(scope) {
+                                        library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope)
+                                    }
+                                },
+                                onSuggestTranslation: { open($0, entrySource: nil) }
+                            )
+                            .readerEntrySource(.saved(item.hadithId), in: readerEntry.namespace)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        }
                     }
                 }.listStyle(.plain).scrollContentBackground(.hidden)
             }
@@ -137,7 +144,6 @@ struct SavedView: View {
             Button("Cancel", role: .cancel) { newFolderName = "" }
             Button("Create") { if let scope = newFolderScope { library.createFolder(name: newFolderName, scope: scope) }; newFolderName = "" }
         } message: { Text("Folders are private and can contain saved hadiths.") }
-        .readerEntryCover(item: $openTarget, in: readerEntry)
     }
 
     private var savedTitle: some View {
@@ -190,7 +196,7 @@ struct SavedView: View {
     }
 
     private func open(_ ref: HadithRef, entrySource: ReaderEntrySource?) {
-        openTarget = .saved(ref, origin: entrySource)
+        readerEntry.open(.saved(ref, origin: entrySource))
     }
 
     private func requestRemoval(_ removal: SavedFacetRemoval, scope: UUID) {

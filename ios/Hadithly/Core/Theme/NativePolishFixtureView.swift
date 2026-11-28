@@ -11,17 +11,18 @@ struct NativePolishFixtureView: View {
     private var palette: ReaderPalette { ReaderPalette.resolved(theme, systemDark: true) }
 
     var body: some View {
-        Group {
+        ReaderEntryPreview { readerEntry in
             if configured {
                 NavigationStack {
                     switch screen {
-                    case "today-loading": TodayView(previewState: "loading")
-                    case "today-ready": TodayView(previewState: "ready")
-                    case "today-empty": TodayView(previewState: "empty")
-                    case "today-failure": TodayView(previewState: "failure")
-                    case "library-loading": LibraryView(previewLoading: true)
-                    case "library-ready": LibraryView(previewLoading: false)
-                    case "library-progress": LibraryView(previewLoading: false, progressExamples: true)
+                    case "today-loading": TodayView(readerEntry: readerEntry, previewState: "loading")
+                    case "today-ready": TodayView(readerEntry: readerEntry, previewState: "ready")
+                    case "today-empty": TodayView(readerEntry: readerEntry, previewState: "empty")
+                    case "today-failure": TodayView(readerEntry: readerEntry, previewState: "failure")
+                    case "library-loading": LibraryView(readerEntry: readerEntry, previewLoading: true)
+                    case "library-ready": LibraryView(readerEntry: readerEntry, previewLoading: false)
+                    case "library-progress":
+                        LibraryView(readerEntry: readerEntry, previewLoading: false, progressExamples: true)
                     case "help-audit": HelpSupportView()
                     case "auth-audit": AuthCopyAuditFixture()
                     case "auth-failure-audit": AuthFailureCopyAuditFixture()
@@ -46,9 +47,9 @@ struct NativePolishFixtureView: View {
                             SavedUndoBanner(notice: SavedUndoNotice(message: "Bookmark removed", undo: {}, deadline: .distantFuture))
                             SavedUndoBanner(notice: SavedUndoNotice(message: "Folder \("My folder") deleted", undo: {}, deadline: .distantFuture))
                         }
-                    case "saved-loading": SavedView(previewState: .loading)
-                    case "saved-failure": SavedView(previewState: .failed)
-                    case "saved-ready": SavedView(previewState: .ready)
+                    case "saved-loading": SavedView(readerEntry: readerEntry, previewState: .loading)
+                    case "saved-failure": SavedView(readerEntry: readerEntry, previewState: .failed)
+                    case "saved-ready": SavedView(readerEntry: readerEntry, previewState: .ready)
                     case "settings": SettingsView(showSignIn: .constant(false))
                     case "onboarding":
                         if onboardingDone { Text("Reading is ready").accessibilityIdentifier("polish.onboardingDone") }

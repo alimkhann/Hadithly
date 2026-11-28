@@ -25,8 +25,10 @@ struct ReaderEntryJourneyFixture: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            source("Collection", "collection", .collection("bukhari")) {
-                .collection(slug: "bukhari", name: "Bukhari", progress: collectionHasProgress ? progress : nil)
+            source("Collection", "collection", .libraryCollection("bukhari")) {
+                .collection(
+                    slug: "bukhari", name: "Bukhari", progress: collectionHasProgress ? progress : nil,
+                    origin: .libraryCollection("bukhari"))
             }
             Button("Set collection progress") { collectionHasProgress = true }
                 .accessibilityIdentifier("reader.entry.seed")

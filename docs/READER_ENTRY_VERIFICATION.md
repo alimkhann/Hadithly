@@ -63,3 +63,58 @@ simulator build passed. Android passed Debug and Release builds, 240 unit
 tests, and both targeted emulator runs. The second run covered Reader entry,
 Contents under prefetch, guest Saved and return, semantic Continue, and a
 three-volume gesture. Android Lint reported zero errors.
+
+## Public links and installed devices
+
+The origin and Apple's associated-domains CDN both served the same app ID
+and `/hadith/*` rule on November 28. The public fallback served the
+`noindex` page for a valid, a stale, and a malformed URL. The site's public
+resolver returned Sahih al-Bukhari, hadith 57 for the valid URL and
+`not_found` for the stale one.
+
+The owner selected **Open in Hadithly** from Notes on the installed iPhone
+16 Pro. A warm open kept the previous passage. A cold open landed on
+hadith 57. The warm-navigation check below uses synthetic content and
+tests routing after link delivery.
+
+`/.well-known/assetlinks.json` returned HTTP 404. The signed-in Play
+Console opened its developer registration page, so the Play App Signing
+SHA-256 fingerprint remains unavailable. Release App Links require that
+fingerprint, publication of the association file, and a verified open on
+a Play-signed Android installation.
+
+## Warm canonical links
+
+On the iPhone 18 Pro simulator, an incoming link could not replace the
+open Library Reader in the baseline. iOS now uses one Reader cover for
+the tabs. The cover keeps its presentation while a new entry ID replaces
+its Reader content. Today and Library retain distinct animation origins.
+The same test then opened the exact linked hadith, swiped away, opened
+the same link again, and closed to Library.
+
+On the Android 16 emulator, intent delivery to the existing activity
+opened the target once. Sending the same URL again after moving a page
+timed out in the baseline. MainActivity now makes a new Reader target
+for each accepted intent. The retest passed both opens and the return
+to Library.
+
+Both tests used the normal app screens and seeded local Convex. The iOS
+probe passed a URL to LinkRouter from the mounted Reader. The Android
+probe called MainActivity's new-intent handler. The native Reader entry
+flow passed again on both test targets. The installed-build iPhone
+warm retest and Android domain verification remain open.
+
+## Android Release collection opening
+
+The owner reported collection opening failures on a phone and emulator.
+The Android 16 emulator opened all seven Library collections and
+returned from their Readers against seeded local Convex. The local run
+used the production Reader UI and Android Convex SDK.
+
+The development deployment returned chapter-aware public outlines for
+all seven collections. The endpoint configured in the Android Release
+build returned no public outline for six collections. Bukhari returned
+97 volumes with no `chapters` fields. The current outline action attempts
+a provider refresh for a missing outline or a cached outline without
+chapters. Public readback confirms the release cache state. The release
+action failure and a physical Android run remain open.

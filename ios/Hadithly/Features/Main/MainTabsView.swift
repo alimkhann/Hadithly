@@ -18,9 +18,6 @@ enum ContinueWidgetRoute {
     }
 }
 
-/// Four tabs: Today / Library / Saved / Settings.
-/// There is no Community tab by design — translation contributions happen
-/// contextually in the reader (Phase 4), not through social features.
 struct MainTabsView: View {
     @Binding var showSignIn: Bool
 
@@ -29,23 +26,33 @@ struct MainTabsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
 
-    @State private var linkTarget: ReaderOpenTarget?
+    @Namespace private var readerEntryNamespace
+    @State private var readerTarget: ReaderOpenTarget?
     @State private var selection = 0
     @State private var continueRequestPending = false
     @State private var todayAppeared = false
 
+    private var readerEntry: ReaderEntryPresentation {
+        ReaderEntryPresentation(namespace: readerEntryNamespace, open: { readerTarget = $0 })
+    }
+
     private var notificationPromptReady: Bool {
-        OnboardingNotificationPrompt.shouldRequest(
+        let todayVisible =
+            scenePhase == .active && todayAppeared && selection == 0 && !showSignIn && readerTarget == nil
+        let routePending =
+            environment.links.pendingLink != nil || environment.links.pendingContinueRequest != nil
+            || continueRequestPending
+        return OnboardingNotificationPrompt.shouldRequest(
             pending: notificationPromptPending,
-            todayVisible: scenePhase == .active && todayAppeared && selection == 0 && !showSignIn && linkTarget == nil,
-            routePending: environment.links.pendingLink != nil || environment.links.pendingContinueRequest != nil || continueRequestPending
+            todayVisible: todayVisible,
+            routePending: routePending
         )
     }
 
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack {
-                TodayView()
+                TodayView(readerEntry: readerEntry)
                     .onAppear { todayAppeared = true }
                     .onDisappear { todayAppeared = false }
             }
@@ -53,13 +60,13 @@ struct MainTabsView: View {
             .tag(0)
 
             NavigationStack {
-                LibraryView()
+                LibraryView(readerEntry: readerEntry)
             }
             .tabItem { Label("Library", systemImage: "books.vertical") }
             .tag(1)
 
             NavigationStack {
-                SavedView()
+                SavedView(readerEntry: readerEntry)
             }
             .tabItem { Label("Saved", systemImage: "bookmark") }
             .tag(2)
@@ -79,7 +86,7 @@ struct MainTabsView: View {
         .tint(palette.interactive)
         .toolbarBackground(palette.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .readerEntryCover(item: $linkTarget)
+        .readerEntryCover(item: $readerTarget, in: readerEntryNamespace)
         .task {
             environment.library.refresh()
             writeContinueWidget()
@@ -99,8 +106,6 @@ struct MainTabsView: View {
             }
         }
         .onChange(of: environment.links.pendingLink) { _, newValue in
-            // consumePending clears the queue, so the nil transition must
-            // not re-trigger a consume that would close the reader cover.
             guard newValue != nil else { return }
             consumePendingLink()
         }
@@ -125,11 +130,9 @@ struct MainTabsView: View {
         }
     }
 
-    /// A canonical link queued before (or while) the tabs appear lands in
-    /// the reader exactly once; signed-out readers keep full access.
     private func consumePendingLink() {
         guard let link = environment.links.consumePending() else { return }
-        linkTarget = .link(link)
+        readerTarget = .link(link)
     }
 
     private func consumeContinueWidget() {
@@ -143,7 +146,7 @@ struct MainTabsView: View {
         guard continueRequestPending,
               let target = ContinueWidgetRoute.target(from: environment.library.progress)
         else { return }
-        linkTarget = target
+        readerTarget = target
         continueRequestPending = false
     }
 

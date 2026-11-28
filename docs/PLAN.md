@@ -14,6 +14,14 @@ The build and quality-check session is recorded in
 open rules on both platforms and the iOS debug fixture extraction.
 [Reader pagination work](READER_PAGE_WORK_VERIFICATION.md) records the measured
 layout improvement and the remaining full-volume and Saved compatibility reads.
+The follow-up replay confirmed the same eleven rendered pages on both
+native clients. Development execution logs identify whole-volume reads
+as the largest measured data cost in the sample. The Android SDK probe
+found one wire registration for Library and widget progress summaries.
+[Warm-link verification](READER_ENTRY_VERIFICATION.md#warm-canonical-links)
+records both native routing repairs, the installed iPhone result, and the
+Android Release outline readback. Release App Links still need Play App
+Signing and publication.
 
 ## Apple Books UI checkpoint, November 6
 

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReaderOpenTarget: Identifiable, Equatable {
+    let id = UUID()
     let slug: String
     let name: String
     var volumeId: String?
@@ -9,10 +10,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var position: ReadingPosition?
     var entrySource: ReaderEntrySource?
 
-    var id: String { "\(slug)-\(volumeId ?? "-")-\(hadithNumber ?? "-")" }
-
-    static func collection(slug: String, name: String, progress: ProgressEntry?) -> Self {
-        let origin = ReaderEntrySource.collection(slug)
+    static func collection(slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource) -> Self {
         guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
         else {
             return Self(slug: slug, name: name, entrySource: origin)
@@ -50,11 +48,17 @@ struct ReaderOpenTarget: Identifiable, Equatable {
 }
 
 enum ReaderEntrySource: Hashable {
-    case collection(String)
+    case todayCollection(String)
+    case libraryCollection(String)
     case daily
     case continueReading(String)
     case saved(String)
     case onboarding
+}
+
+struct ReaderEntryPresentation {
+    let namespace: Namespace.ID
+    let open: (ReaderOpenTarget) -> Void
 }
 
 extension View {
@@ -86,15 +90,35 @@ extension View {
     }
 }
 
+#if DEBUG
+struct ReaderEntryPreview<Content: View>: View {
+    @Namespace private var namespace
+    @State private var target: ReaderOpenTarget?
+    @ViewBuilder let content: (ReaderEntryPresentation) -> Content
+
+    var body: some View {
+        content(ReaderEntryPresentation(namespace: namespace, open: { target = $0 }))
+            .readerEntryCover(item: $target, in: namespace)
+    }
+}
+#endif
+
 private struct ReaderEntryCover<Destination: View>: ViewModifier {
     @Binding var item: ReaderOpenTarget?
     let namespace: Namespace.ID?
     let reader: (ReaderOpenTarget) -> Destination
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { item != nil },
+            set: { if !$0 { item = nil } })
+    }
+
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: $item) { target in
-            destination(target)
+        content.fullScreenCover(isPresented: isPresented) {
+            PresentedReader(item: $item, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
+                .interactiveDismissDisabled()
         }
         .transaction(value: item?.id) { transaction in
             if reduceMotion {
@@ -108,10 +132,23 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
             }
         }
     }
+}
+
+private struct PresentedReader<Destination: View>: View {
+    @Binding var item: ReaderOpenTarget?
+    let namespace: Namespace.ID?
+    let reduceMotion: Bool
+    let reader: (ReaderOpenTarget) -> Destination
+
+    var body: some View {
+        if let target = item {
+            destination(target).id(target.id)
+        }
+    }
 
     @ViewBuilder
     private func destination(_ target: ReaderOpenTarget) -> some View {
-        let reader = reader(target).interactiveDismissDisabled()
+        let reader = reader(target)
         if reduceMotion {
             reader
         } else if #available(iOS 18, *), let source = target.entrySource, let namespace {

@@ -141,9 +141,12 @@ private struct FinishingSavedPreview: View {
     @State private var library: UserLibraryModel?
 
     var body: some View {
-        Group {
-            if let library { NavigationStack { SavedView() }.environment(library) }
-            else { Color.clear }
+        ReaderEntryPreview { readerEntry in
+            if let library {
+                NavigationStack { SavedView(readerEntry: readerEntry) }.environment(library)
+            } else {
+                Color.clear
+            }
         }
         .task {
             let url = FileManager.default.temporaryDirectory.appending(path: "saved-preview-\(UUID()).store")
@@ -176,12 +179,18 @@ private struct FinishingSavedPreview: View {
 private struct FinishingSavedTabs: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
-        TabView(selection: .constant(2)) {
-            Color.clear.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
-            Color.clear.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
-            NavigationStack { SavedView(previewState: .ready) }.tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
-            Color.clear.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
-        }.tint(palette.interactive).toolbarBackground(palette.surface, for: .tabBar).toolbarBackground(.visible, for: .tabBar)
+        ReaderEntryPreview { readerEntry in
+            TabView(selection: .constant(2)) {
+                Color.clear.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
+                Color.clear.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
+                NavigationStack { SavedView(readerEntry: readerEntry, previewState: .ready) }
+                    .tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
+                Color.clear.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
+            }
+            .tint(palette.interactive)
+            .toolbarBackground(palette.surface, for: .tabBar)
+            .toolbarBackground(.visible, for: .tabBar)
+        }
     }
 }
 private struct FinishingPaywallOptions: View {

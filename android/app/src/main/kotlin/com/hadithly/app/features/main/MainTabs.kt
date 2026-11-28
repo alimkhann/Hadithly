@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import com.hadithly.app.HadithlyApplication
-import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.reader.ReaderEntry
@@ -59,18 +58,11 @@ internal fun shouldRequestOnboardingNotifications(pending: Boolean, todayVisible
 fun rememberApp(): HadithlyApplication =
     LocalContext.current.applicationContext as HadithlyApplication
 
-/**
- * Four quiet destinations matching iOS: Today, Library, Saved, Settings.
- * Reader opens full screen over
- * the tab bar; its close control — or system back — returns here.
- * A pending canonical link (F3 App Link) opens the reader exactly once;
- * while onboarding is unfinished it waits here and lands after completion.
- */
 @Composable
 fun MainTabs(
     onShowSignIn: () -> Unit,
     signInVisible: Boolean = false,
-    pendingLink: CanonicalHadithLink? = null,
+    canonicalTarget: ReaderOpenTarget? = null,
     notificationTarget: ReaderOpenTarget? = null,
     continueWidgetRequest: Long? = null,
 ) {
@@ -80,7 +72,7 @@ fun MainTabs(
     val colors = LocalHadithlyColors.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
-    var consumedLink by remember { mutableStateOf<CanonicalHadithLink?>(null) }
+    var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
     var consumedContinueRequest by remember { mutableStateOf<Long?>(null) }
     var consumedNotificationTarget by remember { mutableStateOf<Long?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -94,10 +86,10 @@ fun MainTabs(
         if (granted) app.session.acceptOnboardingNotificationGrant() else app.settings.clearOnboardingPromptOwner()
     }
 
-    LaunchedEffect(pendingLink) {
-        if (pendingLink != null && pendingLink != consumedLink) {
-            consumedLink = pendingLink
-            readerTarget = ReaderOpenTarget.link(pendingLink)
+    LaunchedEffect(canonicalTarget?.instanceKey) {
+        if (canonicalTarget != null) {
+            consumedCanonicalTarget = canonicalTarget.instanceKey
+            readerTarget = canonicalTarget
         }
     }
 
@@ -123,16 +115,32 @@ fun MainTabs(
         }
     }
 
-    val routePending = (pendingLink != null && pendingLink != consumedLink) ||
-        (notificationTarget != null && notificationTarget.instanceKey != consumedNotificationTarget) ||
-        (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest)
-    val promptReady = shouldRequestOnboardingNotifications(promptPending, resumed && tab == 0 && readerTarget == null && !signInVisible, routePending)
+    fun hasPendingReaderRoute(): Boolean {
+        val linkKey = canonicalTarget?.instanceKey
+        val notificationKey = notificationTarget?.instanceKey
+        return (linkKey != null && linkKey != consumedCanonicalTarget) ||
+            (notificationKey != null && notificationKey != consumedNotificationTarget) ||
+            (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest)
+    }
+
+    val todayVisible = resumed && tab == 0 && readerTarget == null && !signInVisible
+    val promptReady = shouldRequestOnboardingNotifications(
+        promptPending,
+        todayVisible,
+        hasPendingReaderRoute()
+    )
     LaunchedEffect(promptReady) {
         if (!promptReady) return@LaunchedEffect
         withFrameNanos { }
-        if (!shouldRequestOnboardingNotifications(app.settings.onboardingNotificationPromptPending.value, resumed && tab == 0 && readerTarget == null && !signInVisible,
-                (pendingLink != null && pendingLink != consumedLink) || (notificationTarget != null && notificationTarget.instanceKey != consumedNotificationTarget) ||
-                    (continueWidgetRequest != null && continueWidgetRequest != consumedContinueRequest))) return@LaunchedEffect
+        val stillVisible = resumed && tab == 0 && readerTarget == null && !signInVisible
+        if (!shouldRequestOnboardingNotifications(
+                app.settings.onboardingNotificationPromptPending.value,
+                stillVisible,
+                hasPendingReaderRoute()
+            )
+        ) {
+            return@LaunchedEffect
+        }
         app.settings.consumeOnboardingNotificationPrompt(currentLibrarySession()?.subject)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

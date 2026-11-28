@@ -79,6 +79,7 @@ struct TodayGreetingText: View {
 }
 
 struct TodayView: View {
+    let readerEntry: ReaderEntryPresentation
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk
@@ -90,15 +91,16 @@ struct TodayView: View {
     @State private var isLoadingDaily = true
     @State private var loadFailed = false
     @State private var isOffline = false
-    @Namespace private var readerEntry
-    @State private var openTarget: ReaderOpenTarget?
     @State private var noteTarget: DailyHadith?
     @State private var showingDailySource = false
 
 #if DEBUG
     private var previewState: String?
     @State private var previewRequests = 0
-    init(previewState: String? = nil) { self.previewState = previewState }
+    init(readerEntry: ReaderEntryPresentation, previewState: String? = nil) {
+        self.readerEntry = readerEntry
+        self.previewState = previewState
+    }
 #endif
 
     private var preferences: ReaderPreferences { environment.preferences.preferences }
@@ -153,7 +155,6 @@ struct TodayView: View {
             writeContinueWidget()
         }
         .refreshable { await loadDailyHadith() }
-        .readerEntryCover(item: $openTarget, in: readerEntry)
         .sheet(item: $noteTarget) { hadith in
             TodayNoteEditor(
                 initialContent: library.notes.first(where: { $0.hadith?.hadithId == hadith._id })?.noteContent,
@@ -183,8 +184,10 @@ struct TodayView: View {
     }
 
     private var continueReadingSection: some View {
-        ContinueReadingRail(entries: Array(library.progress.prefix(3)), showsTitle: true, readerEntry: readerEntry) { entry, hadith in
-            openTarget = .resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug))
+        ContinueReadingRail(
+            entries: Array(library.progress.prefix(3)), showsTitle: true, readerEntry: readerEntry.namespace
+        ) { entry, hadith in
+            readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
         }
     }
 
@@ -192,15 +195,22 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Daily hadith")
             if let hadith = dailyHadith {
-                DailyHadithCard(hadith: hadith, preferences: preferences, palette: readerPalette,
-                                offline: isOffline, isBookmarked: library.isBookmarked(hadithId: hadith._id),
-                                isFavorited: library.isFavorite(hadithId: hadith._id),
-                                hasNote: library.notes.contains(where: { $0.hadith?.hadithId == hadith._id }),
-                                onOpen: { openDaily(hadith) }, onBookmark: { library.toggleBookmark(hadith.ref) },
-                                onFavorite: { library.toggleFavorite(hadith.ref) }, onNote: { noteTarget = hadith }, onCopy: { copy(hadith) }, onSuggest: { openDaily(hadith, entrySource: nil) }, onSource: { showingDailySource = true })
-                    .readerEntrySource(.daily, in: readerEntry)
-                    .accessibilityIdentifier("today.dailyCard")
-                    .transition(.opacity)
+                DailyHadithCard(
+                    hadith: hadith, preferences: preferences, palette: readerPalette, offline: isOffline,
+                    isBookmarked: library.isBookmarked(hadithId: hadith._id),
+                    isFavorited: library.isFavorite(hadithId: hadith._id),
+                    hasNote: library.notes.contains(where: { $0.hadith?.hadithId == hadith._id }),
+                    onOpen: { openDaily(hadith) },
+                    onBookmark: { library.toggleBookmark(hadith.ref) },
+                    onFavorite: { library.toggleFavorite(hadith.ref) },
+                    onNote: { noteTarget = hadith },
+                    onCopy: { copy(hadith) },
+                    onSuggest: { openDaily(hadith, entrySource: nil) },
+                    onSource: { showingDailySource = true }
+                )
+                .readerEntrySource(.daily, in: readerEntry.namespace)
+                .accessibilityIdentifier("today.dailyCard")
+                .transition(.opacity)
             } else if isLoadingDaily {
                 homeShell { ContentSkeleton(kind: .daily, label: "Bringing today's hadith…").accessibilityIdentifier("today.dailyLoading") }
             } else if loadFailed {
@@ -220,15 +230,16 @@ struct TodayView: View {
                 HStack(spacing: 12) {
                     ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
                         Button {
-                            openTarget = .collection(
-                                slug: collection.slug,
-                                name: collection.name,
-                                progress: library.progress(for: collection.slug)
-                            )
+                            readerEntry.open(
+                                .collection(
+                                    slug: collection.slug,
+                                    name: collection.name,
+                                    progress: library.progress(for: collection.slug),
+                                    origin: .todayCollection(collection.slug)))
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 CollectionCover(position: index + 1).frame(width: 126, height: 164)
-                                    .readerEntrySource(.collection(collection.slug), in: readerEntry)
+                                    .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
                                 CollectionTitle(number: index + 1, name: collection.name)
                                 homeProgress(for: collection.slug)
                             }
@@ -276,8 +287,10 @@ struct TodayView: View {
         content().frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 16))
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
-        openTarget = ReaderOpenTarget(slug: hadith.collectionSlug, name: hadith.collectionName,
-                                      volumeId: hadith.volumeId, hadithNumber: hadith.providerHadithId, source: .today, entrySource: entrySource)
+        readerEntry.open(
+            ReaderOpenTarget(
+                slug: hadith.collectionSlug, name: hadith.collectionName, volumeId: hadith.volumeId,
+                hadithNumber: hadith.providerHadithId, source: .today, entrySource: entrySource))
     }
 
     private func copy(_ hadith: DailyHadith) {

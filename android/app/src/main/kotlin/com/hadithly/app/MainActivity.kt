@@ -1,36 +1,37 @@
 package com.hadithly.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import com.hadithly.app.core.theme.HadithlyTheme
-import com.hadithly.app.core.preferences.LocaleFallback
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
+import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.push.notificationHadithTarget
+import com.hadithly.app.core.theme.HadithlyTheme
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.MainTabs
-import com.hadithly.app.features.reader.ReaderOpenTarget
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.features.onboarding.OnboardingFlow
-import kotlinx.coroutines.launch
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Top-level routing: onboarding (welcome → language → straight in) or the
@@ -41,7 +42,7 @@ import java.util.Locale
  * links are ignored and the app opens wherever it normally would.
  */
 class MainActivity : ComponentActivity() {
-    private var canonicalLink by mutableStateOf<CanonicalHadithLink?>(null)
+    private var canonicalTarget by mutableStateOf<ReaderOpenTarget?>(null)
     override fun onStop() {
         (application as HadithlyApplication).analytics.flush()
         super.onStop()
@@ -59,8 +60,7 @@ class MainActivity : ComponentActivity() {
             com.hadithly.app.core.diagnostics.CrashReporting.setConsent(false)
         }
         enableEdgeToEdge()
-        canonicalLink = intent?.data
-            ?.let { CanonicalHadithLink.parse(it.scheme, it.host, it.path, it.encodedPath) }
+        canonicalTarget = canonicalTargetFrom(intent)
         notificationTarget = notificationTarget(intent)
         continueWidgetRequest = widgetContinueRequest(intent)
         val fixtureExtras = if (BuildConfig.AUTOMATION && intent?.getStringExtra("fixture") == "r4") intent.extras else null
@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 LocalizedRootApp(
-                    pendingLink = canonicalLink,
+                    canonicalTarget = canonicalTarget,
                     notificationTarget = notificationTarget,
                     continueWidgetRequest = continueWidgetRequest,
                 )
@@ -79,12 +79,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let { CanonicalHadithLink.parse(it.scheme, it.host, it.path, it.encodedPath) }?.let { canonicalLink = it }
+        canonicalTargetFrom(intent)?.let { canonicalTarget = it }
         notificationTarget(intent)?.let { notificationTarget = it }
         widgetContinueRequest(intent)?.let { continueWidgetRequest = it }
+    }
+
+    private fun canonicalTargetFrom(intent: Intent?): ReaderOpenTarget? {
+        val uri = intent?.data ?: return null
+        val link = CanonicalHadithLink.parse(uri.scheme, uri.host, uri.path, uri.encodedPath)
+        return link?.let { ReaderOpenTarget.link(it) }
     }
 
     private fun notificationTarget(intent: android.content.Intent?): ReaderOpenTarget? {
@@ -114,7 +120,7 @@ class MainActivity : ComponentActivity() {
 /** Applies the synced UI locale to resources and directional Compose layout. */
 @Composable
 private fun LocalizedRootApp(
-    pendingLink: CanonicalHadithLink?,
+    canonicalTarget: ReaderOpenTarget?,
     notificationTarget: ReaderOpenTarget?,
     continueWidgetRequest: Long?,
 ) {
@@ -143,7 +149,7 @@ private fun LocalizedRootApp(
     ) {
         HadithlyTheme(theme = preferences.appTheme) {
             RootApp(
-                pendingLink = pendingLink,
+                canonicalTarget = canonicalTarget,
                 notificationTarget = notificationTarget,
                 continueWidgetRequest = continueWidgetRequest,
             )
@@ -153,7 +159,7 @@ private fun LocalizedRootApp(
 
 @Composable
 fun RootApp(
-    pendingLink: CanonicalHadithLink? = null,
+    canonicalTarget: ReaderOpenTarget? = null,
     notificationTarget: ReaderOpenTarget? = null,
     continueWidgetRequest: Long? = null,
 ) {
@@ -165,13 +171,13 @@ fun RootApp(
 
     if (onboardingCompleted) {
         Box(Modifier.fillMaxSize().then(if (showSignIn) Modifier.clearAndSetSemantics {} else Modifier)) {
-        MainTabs(
-            onShowSignIn = { showSignIn = true },
-            signInVisible = showSignIn,
-            pendingLink = pendingLink,
-            notificationTarget = notificationTarget,
-            continueWidgetRequest = continueWidgetRequest,
-        )
+            MainTabs(
+                onShowSignIn = { showSignIn = true },
+                signInVisible = showSignIn,
+                canonicalTarget = canonicalTarget,
+                notificationTarget = notificationTarget,
+                continueWidgetRequest = continueWidgetRequest
+            )
         }
     } else {
         OnboardingFlow(
