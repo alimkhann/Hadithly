@@ -58,6 +58,30 @@ The Android compiler still reports pre-existing deprecated icons and SDK
 properties, redundant null checks, and a data-class copy visibility warning.
 The final iPhone simulator builds emitted no Xcode build warnings.
 
+### Rerun after the three cleanup sessions
+
+On November 28, the quality command was rerun in an isolated checkout
+of `24a8ff1` with the widget formatting fix. Android passed its Debug and
+Release builds and all 240 unit tests. Android Lint reported zero errors.
+The changed-line ktlint gate passed after formatting one call in
+`ContinueReadingWidget`. The iPhone simulator passed 450 unit tests with
+nine opt-in tests skipped. The three brightness and rotation UI tests and
+the Release build also passed. The swift-format gate reported zero
+blocking findings.
+
+The shared job passed with Node 22 and dependencies installed from the
+lockfile. It ran all 599 backend tests, type checking, the existing
+site and resource checks, and every shared lint gate. Two tests exceeded
+the five-second limit during the earlier run alongside native builds.
+Both passed in the isolated shared run.
+
+The latest hosted run was for remote commit `6e2c361`. GitHub reported a
+billing-related block before any of its three jobs ran a step. The
+workflow uses the documented hosted `xcode-27` image, which includes
+Xcode `27A266a` and the iPhone 18 Pro simulator on iOS 27.0. Hosted
+execution of the new workflow remains open.
+[GitHub runner image specification](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md#xcode)
+
 ## Architecture audit
 
 The [architecture map](ARCHITECTURE.md) records current ownership and code

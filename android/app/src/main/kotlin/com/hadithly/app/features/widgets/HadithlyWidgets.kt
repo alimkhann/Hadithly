@@ -126,7 +126,14 @@ class ContinueReadingWidget : GlanceAppWidget() {
             val cached by updates.collectAsState(initial)
             val fallbackLocale by locales.collectAsState(initialLocale)
             val snapshot = if (locked) null else cached
-            val copy = ContinueWidgetPresentation("", null, null, null, cached?.locale ?: fallbackLocale)
+            val copy =
+                ContinueWidgetPresentation(
+                    reference = "",
+                    progressFraction = null,
+                    progressOrdinal = null,
+                    progressTotal = null,
+                    locale = cached?.locale ?: fallbackLocale
+                )
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             Column(
                 modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp),
