@@ -1,12 +1,3 @@
-/**
- * Canonical hadith link fallback (F3).
- *
- * Renders `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`
- * with licensed text, source identity, authenticity scope, and app actions.
- * The route is parsed and validated in the browser (the same contract as
- * backend/convex/lib/canonicalLinks.ts), then one public Convex query fills
- * the page. Nothing here generates AI content or reads private positions.
- */
 (function () {
   "use strict";
 
@@ -35,25 +26,6 @@
     return { collectionSlug: segments[0], providerHadithId: segments[1] };
   }
 
-  function parseLink(href) {
-    var parsed = null;
-    try {
-      parsed = new URL(href);
-    } catch (err) {
-      return null;
-    }
-    // This page is only ever served from its own origin, so the path is the
-    // trust boundary here; full host+scheme validation belongs to the native
-    // link routers (backend/convex/lib/canonicalLinks.ts owns the contract).
-    return parsePath(parsed.pathname);
-  }
-
-  function escapeHTML(value) {
-    var div = document.createElement("div");
-    div.textContent = value;
-    return div.innerHTML;
-  }
-
   function setElementText(id, text) {
     document.getElementById(id).textContent = text;
   }
@@ -66,16 +38,14 @@
   function showNotFound() {
     status.setAttribute("hidden", "");
     show(notFoundEl);
-    setElementText(
-      "canonical-reference",
-      "That hadith is not available."
-    );
   }
 
-  function renderResolved(result, request) {
-    status.setAttribute("hidden", "");
-    show(resolvedEl);
+  function showAppActions(href) {
+    document.getElementById("canonical-open-app").setAttribute("href", href);
+    show(appActionsEl);
+  }
 
+  function renderResolved(result) {
     setElementText("canonical-reference", result.referenceDisplay);
     var meta = result.collectionName;
     if (result.narrator) meta += " · Narrated by " + result.narrator;
@@ -89,9 +59,6 @@
     var text = result.text;
     var textSection = document.getElementById("canonical-text");
     var unlicensed = document.getElementById("canonical-unlicensed");
-    var openApp = document.getElementById("canonical-open-app");
-    openApp.setAttribute("href", request.href);
-
     if (text.visible) {
       setElementText("canonical-arabic", text.arabicText);
       var translationBlock = document.getElementById("canonical-translation-block");
@@ -125,7 +92,8 @@
       show(unlicensed);
     }
 
-    show(appActionsEl);
+    status.setAttribute("hidden", "");
+    show(resolvedEl);
   }
 
   function fetchResult(route, params) {
@@ -152,11 +120,8 @@
   }
 
   function run() {
-    var request = { href: null };
     var href = window.location.href;
-    request.href = href;
-
-    var route = parseLink(href);
+    var route = parsePath(window.location.pathname);
     if (!route) {
       showInvalid();
       return;
@@ -168,13 +133,14 @@
       if (!result) throw new Error("empty resolver result");
       if (result.status === "not_found") {
         showNotFound();
-      } else {
-        renderResolved(result, request);
+        return;
       }
+      renderResolved(result);
+      showAppActions(href);
     }).catch(function () {
+      status.textContent = "This hadith could not load on the web.";
+      showAppActions(href);
       if (window.HadithlyDiagnostics) window.HadithlyDiagnostics.failure();
-      status.textContent =
-        "This page could not load the hadith. Try again, or open the app.";
     });
   }
 

@@ -379,3 +379,25 @@ uncached ID and a malformed link. The resolver and website configuration
 are pending release. After the catalog canary, deploy the resolver, verify
 the response from production, then point the website at production and
 recheck all three public states.
+
+### Web fallback during resolver failure
+
+A local browser replay used the same response shape as the missing production
+resolver. For a valid link, the old page showed an error that suggested
+opening the app while its app and support links were hidden. The updated page
+shows both links. The app link preserves the hadith URL, including `pos` and
+`locale` when present. The resolved, unavailable, and malformed browser states
+also passed. The malformed link made no resolver request. This check verifies
+the rendered links and their destinations.
+
+Live readback matched the checkout for the canonical, support, and diagnostics
+configuration scripts and the corresponding site pages. The isolated site
+branch `codex/site-canonical-production-20261128` switches only the canonical
+destination on top of the fallback fix. Source checks passed. The release
+check still requires `assetlinks.json` from the Play signing certificate.
+
+The live development resolver currently exposes text for Bukhari 57. With the
+isolated production resolver, the same URL would show reference, source, and
+authenticity metadata until public display rights are established there.
+Verify the production resolver before publishing the site branch and check
+the resulting public content against that release scope.
