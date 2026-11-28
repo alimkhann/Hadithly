@@ -325,6 +325,15 @@ The runtime heading in the preview came from comparing a deployed `null`
 Node.js override with the candidate's omitted override. Neither sets a
 runtime version. The candidate remains local.
 
+The first candidate also changed the empty-cache Daily Hadith path because
+it shared Reader's volume fetch. In a fixed-date fixture, deployed code
+`534217c` used one request, cached 50 records, and selected hadith 21.
+Candidate `77686a9` used three requests, cached 205, and selected hadith 86.
+The current canary candidate `0100fb9` restores the original one-request
+sample and selection. Reader still paginates the full volume. All 13 tests
+and type checking passed on the release branch. The updated production
+dry run passed without index additions or deletions.
+
 Seeding the outline snapshots would avoid an estimated 666 provider requests
 for rebuilding outlines from the live book endpoints. Warming the six
 first volumes would take about 74 provider requests if the volume endpoint
@@ -355,7 +364,7 @@ without chapter lists. The cached Mishkat volume then resolved hadith 2199
 on page 220 in both databases. The backend suite passed all 599 tests, plus
 type checking and lint on the changed TypeScript files.
 
-The isolated deployment candidate is still `77686a9`. It uses a 50-record
+The isolated deployment candidate is `0100fb9`. It uses a 50-record
 book fallback. Main uses the documented 100-record cap for both paths.
 
 ### Production canonical resolver candidate
@@ -366,13 +375,14 @@ production Convex deployment failed because the public resolver was absent.
 The website calls this resolver. Each mobile app parses the link locally
 and opens its Reader through the native data path.
 
-Candidate `893763e` adds the missing resolver to the isolated release
+Commit `893763e` adds the missing resolver to the isolated release
 branch on top of `77686a9`. It looks up cached references through the
 existing provider index. A successful lookup returns the reference, source,
 and authenticity scope. The release schema lacks verified public display
 rights, so the candidate withholds all passage text and translations.
 
-Backend type checking and 14 tests passed. The browser showed the reference,
+Current candidate `4fc3151` includes the Daily Hadith correction. Backend
+type checking and all 15 tests passed. The browser showed the reference,
 source, authenticity scope, and app link for a synthetic Bukhari 57 at
 `pos=v12`. It also rendered the unavailable and invalid states for an
 uncached ID and a malformed link. The resolver and website configuration
