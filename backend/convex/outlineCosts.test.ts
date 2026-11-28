@@ -1,11 +1,12 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { convexToJson, getConvexSize, getDocumentSize } from "convex/values";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { gzipSync, strToU8 } from "fflate";
 import { packVolumes, prepareOutline, unpackVolumes } from "./lib/outlineStorage";
+import * as provider from "./lib/sunnahNow";
 
 const modules = import.meta.glob("./**/*.ts");
 const volumes = Array.from({ length: 8 }, (_, i) => ({
@@ -22,6 +23,32 @@ const volumes = Array.from({ length: 8 }, (_, i) => ({
     firstProviderHadithId: `${i}-${j}-opaque`,
   })),
 }));
+
+test("ordinary Reader entry can use a legacy outline when its provider refresh fails", async () => {
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  const legacyVolumes = [{ volumeId: "1", title: "Volume 1", hadithCount: 1 }];
+  await t.run((ctx) =>
+    ctx.db.insert("collectionOutlines", { ...args, volumes: legacyVolumes, indexedAt: 123 }),
+  );
+  const cached = await t.query(api.collections.getOutline, args);
+  expect(cached?.volumes).toEqual(legacyVolumes);
+  const providerFailure = new Error("Test outline provider unavailable");
+  const refresh = vi.spyOn(provider, "buildCollectionOutline").mockRejectedValue(providerFailure);
+  try {
+    await expect(t.action(api.actions.hadithData.getCollectionOutline, args)).resolves.toEqual(cached);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith("bukhari");
+    expect(await t.query(api.collections.getOutline, args)).toEqual(cached);
+    await expect(
+      t.action(api.actions.hadithData.getCollectionOutline, { ...args, refresh: true }),
+    ).rejects.toThrow(providerFailure.message);
+    await expect(
+      t.action(api.actions.hadithData.getCollectionOutline, { collectionSlug: "muslim" }),
+    ).rejects.toThrow(providerFailure.message);
+  } finally {
+    refresh.mockRestore();
+  }
+});
 
 describe("outline storage cost", () => {
   test("stores fewer bytes while returning every original chapter and identifier", async () => {

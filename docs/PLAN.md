@@ -22,6 +22,9 @@ found one wire registration for Library and widget progress summaries.
 records both native routing repairs, the installed iPhone result, and the
 Android Release outline readback. Release App Links still need Play App
 Signing and publication.
+The shared Reader action now keeps a usable cached outline when an automatic
+provider refresh fails. The production catalog and provider still need
+release readback.
 
 ## Apple Books UI checkpoint, November 6
 

@@ -122,4 +122,25 @@ build returned no public outline for six collections. Bukhari returned
 97 volumes with no `chapters` fields. The current outline action attempts
 a provider refresh for a missing outline or a cached outline without
 chapters. Public readback confirms the release cache state. The release
-action failure and a physical Android run remain open.
+resolver also returned errors on public lookups for Bukhari 1 and Muslim 1.
+The action failure and a physical Android run remain open.
+
+### Recovering from an outline refresh failure
+
+A local Convex instance with a legacy Bukhari outline and no provider
+credential reproduced the failure. The ordinary outline action failed
+even though volumes of 800 and 12 hadiths were present. The revised
+action returns the existing nonempty outline if the automatic provider
+refresh throws. It preserves the outline's original freshness timestamp.
+An explicit refresh or an open without a usable cached outline still
+surfaces the error. The regression test failed before the change and
+passed afterward. Backend type checking and all 595 tests passed.
+
+Both native apps opened the cached collection against that local
+backend, jumped to hadith 25, and completed ten swipes through page 14.
+The old outline supplied the same volume IDs and counts on both apps.
+
+The fallback is local. Its usefulness in release depends on the
+requested page content already being cached. Collections without an
+outline still need production diagnosis and a working provider or an
+authorized source for the missing data.

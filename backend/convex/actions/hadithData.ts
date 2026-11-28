@@ -17,7 +17,7 @@ import {
   fetchReaderPage,
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
-import type { HadithRecord } from "../lib/sunnahNow";
+import type { HadithRecord, VolumeOutlineEntry } from "../lib/sunnahNow";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -81,34 +81,28 @@ export const listBooks = action({
   },
 });
 
-/**
- * Public: volume outline for a collection, cached for a week.
- * The first call per collection paginates the provider (slow); later calls
- * read from the cache (fast).
- */
 export const getCollectionOutline = action({
   args: { collectionSlug: v.string(), refresh: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<OutlineDoc> => {
     const cached = await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
-    // Outlines cached before R5 carry no chapter entries. Rebuild once so
-    // contents navigation has source-provided chapters; fresh writes always
-    // include the (possibly empty) chapters array.
-    const chaptersMissing =
-      cached?.volumes.some((volume) => volume.chapters === undefined) ??
-      false;
+    const fallback = !args.refresh && cached?.volumes.length ? cached : null;
     if (
-      cached &&
-      !args.refresh &&
-      !chaptersMissing &&
-      Date.now() - cached.indexedAt < OUTLINE_TTL_MS &&
-      cached.volumes.length > 0
+      fallback &&
+      Date.now() - fallback.indexedAt < OUTLINE_TTL_MS &&
+      fallback.volumes.every((volume) => volume.chapters !== undefined)
     ) {
-      return cached;
+      return fallback;
     }
 
-    const volumes = await buildCollectionOutline(args.collectionSlug);
+    let volumes: VolumeOutlineEntry[];
+    try {
+      volumes = await buildCollectionOutline(args.collectionSlug);
+    } catch (error) {
+      if (fallback) return fallback;
+      throw error;
+    }
     await ctx.runMutation(internal.collections.upsertOutline, {
       collectionSlug: args.collectionSlug,
       volumes,
