@@ -135,7 +135,7 @@ build returned no public outline for six collections. Bukhari returned
 a provider refresh for a missing outline or a cached outline without
 chapters. Public readback confirms the release cache state. The release
 resolver also returned errors on public lookups for Bukhari 1 and Muslim 1.
-The action failure and a physical Android run remain open.
+A physical Android run remains open.
 
 ### Production readback
 
@@ -145,9 +145,33 @@ seven successful public outline queries and three failed canonical resolver
 requests. The deployed function list confirms that production lacks
 `hadiths:resolveCanonicalLink`. It includes both Reader actions and
 `hadiths:listByVolume`, but none of those functions had a completion in
-this sample. This identifies the release resolver mismatch. Confirming
-the collection-opening failure needs a trace from a failing Android
-attempt that reaches its configured deployment.
+this sample. The later emulator test captured the collection-opening failure.
+
+### Android emulator reproduction
+
+On November 28, a guest opened Bukhari from Library in English with
+automatic translation off on the Android 16 emulator. The development
+build rendered a hadith in 2.02 seconds. The nearby development log window
+contained one successful outline action and three successful page actions.
+
+The one approved production test used the same Android Reader with the
+Release backend. The Library tap at 10:03:08 UTC ended 10.20 seconds later
+with “Couldn't load the collection contents.” The Reader's outline
+deadline is 10 seconds. The matching production log window contains one
+successful outline action with 8.92 seconds of server execution and one
+successful outline upsert. Public readback shows the outline timestamp
+advanced to 10:03:21 UTC, after the client showed the error. It still had
+97 volumes with no `chapters` fields. The client timed out waiting for the
+refresh and never reached the first page request. The log window has no
+Reader page completion.
+
+A separate local emulator run against a seeded legacy outline passed
+three inputs to the existing Android activity. The Continue widget input
+opened the saved position at hadith 25, the notification input opened
+hadith 57, and the canonical URL opened hadith 86. All three returned to
+Library. The test started at the activity's intent handler. Home screen
+widget delivery, system notification delivery, and verified Android App
+Links require their own checks.
 
 ### Recovering from an outline refresh failure
 
@@ -164,7 +188,8 @@ Both native apps opened the cached collection against that local
 backend, jumped to hadith 25, and completed ten swipes through page 14.
 The old outline supplied the same volume IDs and counts on both apps.
 
-The fallback is local. Its usefulness in release depends on the
-requested page content already being cached. Collections without an
-outline still need production diagnosis and a working provider or an
-authorized source for the missing data.
+The fallback is local and handles thrown refresh errors. A successful
+refresh can still exceed the client deadline. A release fix needs a
+bounded opening path, usable outlines and page content for the release
+catalog, and fresh verification after an approved rollout. Collections
+without a cached outline need a working provider or an authorized source.

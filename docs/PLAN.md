@@ -24,8 +24,11 @@ Android Release outline readback. Release App Links still need Play App
 Signing and publication.
 The shared Reader action now keeps a usable cached outline when an automatic
 provider refresh fails. [Production readback](READER_ENTRY_VERIFICATION.md#production-readback)
-confirmed that the canonical resolver is absent. The sampled logs contained
-no completions for the deployed Reader outline or page actions.
+confirmed that the canonical resolver is absent. The approved
+[Android reproduction](READER_ENTRY_VERIFICATION.md#android-emulator-reproduction)
+found that the production Bukhari refresh finished after Android's opening
+deadline. Development and the local Android intent-handler checks passed.
+Release remediation and a fresh production retest remain open.
 
 ## Apple Books UI checkpoint, November 6
 
