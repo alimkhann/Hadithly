@@ -35,6 +35,21 @@ cross-volume paging run through the checks in
 
 Backend type checking and all 594 backend tests passed.
 
+### Native replay against local Convex
+
+The apps used the normal Library and Reader screens with the seeded
+800-record volume on a local Convex server. Both started a guest journey
+in English with automatic translation off. iOS used Slide and ten
+horizontal swipes. Android used the Reader's Next page accessibility
+action ten times. Both opened hadith 25 through Contents and rendered
+Volume 1, pages 4 through 14, in order. The eleven rendered stops
+matched on iPhone 18 Pro on iOS 27 and on the Android 16 emulator, with
+both the old and new backend implementations.
+
+The deterministic table above counts direct page requests. The native
+replay also runs each app's normal prefetch. It verifies the rendered
+destinations and does not provide a controlled latency comparison.
+
 ## Remaining reads
 
 The warm action still reads the whole cached volume before returning one page.
@@ -50,6 +65,33 @@ while preserving its inputs and output. Whole-volume reads recur on
 every warm page turn, and Saved lookup count grows with the number of
 items. Changing either read needs a caller and traffic audit. Live
 frequency, billed reads and end-to-end latency are open.
+
+### Development readback, November 28
+
+A read-only sample of retained development executions covered 07:05 to
+08:50 UTC. It recorded 32 page actions and 32 volume-query completions.
+Eighteen volume queries returned cached results. The volume queries
+recorded 3,964 document reads and 9,208,986 database read bytes. The page
+actions recorded 237,696 bytes of network egress. Five progress-summary
+query completions read 35 documents and 4,580 database bytes. The sample
+contained no Saved compatibility snapshot completion. The interval
+contains ambient development activity and cannot attribute calls to a
+specific reader, client, or build.
+
+Android's pinned Convex Mobile 0.8.0 client also ran two collectors for the
+same progress-summary function against a local test socket. Both received
+the value. The socket saw one query registration. Cancelling the first
+collector left that registration active, and cancelling the second removed
+it. Treat Library and widget collectors as two local consumers of one
+wire subscription on the same client. The test did not measure decode time
+or Compose work.
+
+The live read sample puts whole-volume reads first for future data work.
+The compatibility snapshot still has an N+1 lookup shape and needs its
+own representative signed-in observation. The same-client Android
+collectors have no demonstrated duplicate query on the wire. The layout
+pass change remains local, so the sample does not measure its effect on
+live action time or billing.
 
 ## Repeat the local test
 
