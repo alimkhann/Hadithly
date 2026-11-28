@@ -145,6 +145,11 @@ export default defineSchema({
 
   // Legacy rows remain valid when packing does not reduce their complete stored size.
   collectionOutlines: defineTable(collectionOutlineStorage).index("by_collection_slug", ["collectionSlug"]),
+  collectionOutlineRefreshes: defineTable({
+    collectionSlug: v.string(),
+    jobId: v.id("_scheduled_functions"),
+    retryAfter: v.number(),
+  }).index("by_collection", ["collectionSlug"]),
 
   licenseRecords: defineTable({
     sourceKey: v.string(),

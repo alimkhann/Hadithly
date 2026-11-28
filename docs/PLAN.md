@@ -22,13 +22,17 @@ found one wire registration for Library and widget progress summaries.
 records both native routing repairs, the passing iPhone 16 Pro retest, and the
 Android Release outline readback. Release App Links still need Play App
 Signing and publication.
-The shared Reader action now keeps a usable cached outline when an automatic
-provider refresh fails. [Production readback](READER_ENTRY_VERIFICATION.md#production-readback)
+The shared Reader action now opens from usable cached outlines while a
+deduplicated refresh runs in the background.
+[Production readback](READER_ENTRY_VERIFICATION.md#production-readback)
 confirmed that the canonical resolver is absent. The approved
 [Android reproduction](READER_ENTRY_VERIFICATION.md#android-emulator-reproduction)
 found that the production Bukhari refresh finished after Android's opening
 deadline. Development and the local Android intent-handler checks passed.
-Release remediation and a fresh production retest remain open.
+A [production dry run](READER_ENTRY_VERIFICATION.md#production-deployment-preview)
+found 141 pending indexes across 65 tables. Identify the deployed backend
+source and verify a rollback bundle before a Reader-only rollout. Release
+catalog coverage and a fresh production retest remain open.
 
 ## Apple Books UI checkpoint, November 6
 

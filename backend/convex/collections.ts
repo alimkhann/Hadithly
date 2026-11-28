@@ -1,8 +1,11 @@
 import { convexToJson } from "convex/values";
+import { internal } from "./_generated/api";
 import { outlineVolume, prepareOutline, unpackVolumes, volumeMetadata } from "./lib/outlineStorage";
 import { internalMutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { DEFAULT_COLLECTION_ORDER } from "./lib/sunnahNow";
+
+const OUTLINE_REFRESH_COOLDOWN_MS = 60 * 60 * 1000;
 
 export const upsertCollection = internalMutation({
   args: {
@@ -46,25 +49,52 @@ export const upsertOutline = internalMutation({
   args: {
     collectionSlug: v.string(),
     volumes: v.array(outlineVolume),
+    previousIndexedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const now = Date.now();
-    const count = await ctx.db.query("collectionCounts").withIndex("by_collection", q => q.eq("collectionSlug", args.collectionSlug)).unique();
-    const summary = { collectionSlug: args.collectionSlug, totalHadiths: args.volumes.reduce((sum, volume) => sum + volume.hadithCount, 0), indexedAt: now };
-    if (count) await ctx.db.patch(count._id, summary);
-    else await ctx.db.insert("collectionCounts", summary);
+    const { collectionSlug, volumes, previousIndexedAt } = args;
     const existing = await ctx.db
       .query("collectionOutlines")
-      .withIndex("by_collection_slug", (q) =>
-        q.eq("collectionSlug", args.collectionSlug),
-      )
+      .withIndex("by_collection_slug", (q) => q.eq("collectionSlug", collectionSlug))
       .unique();
-    const fields = await prepareOutline({ ...args, indexedAt: now });
+    if (previousIndexedAt !== undefined && existing?.indexedAt !== previousIndexedAt) {
+      return existing?._id ?? null;
+    }
+
+    const now = Date.now();
+    const count = await ctx.db.query("collectionCounts").withIndex("by_collection", q => q.eq("collectionSlug", collectionSlug)).unique();
+    const summary = { collectionSlug, totalHadiths: volumes.reduce((sum, volume) => sum + volume.hadithCount, 0), indexedAt: now };
+    if (count) await ctx.db.patch(count._id, summary);
+    else await ctx.db.insert("collectionCounts", summary);
+    const fields = await prepareOutline({ collectionSlug, volumes, indexedAt: now });
     if (existing) {
       await ctx.db.replace(existing._id, fields);
       return existing._id;
     }
     return await ctx.db.insert("collectionOutlines", fields);
+  },
+});
+
+export const scheduleOutlineRefresh = internalMutation({
+  args: { collectionSlug: v.string(), previousIndexedAt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const { collectionSlug } = args;
+    if (!DEFAULT_COLLECTION_ORDER.some((slug) => slug === collectionSlug)) return;
+
+    const previous = await ctx.db.query("collectionOutlineRefreshes")
+      .withIndex("by_collection", (q) => q.eq("collectionSlug", collectionSlug))
+      .unique();
+    const now = Date.now();
+    if (previous) {
+      if (now < previous.retryAfter) return;
+      const job = await ctx.db.system.get(previous.jobId);
+      if (job?.state.kind === "pending" || job?.state.kind === "inProgress") return;
+    }
+
+    const jobId = await ctx.scheduler.runAfter(0, internal.actions.hadithData.refreshCachedOutline, args);
+    const fields = { collectionSlug, jobId, retryAfter: now + OUTLINE_REFRESH_COOLDOWN_MS };
+    if (previous) await ctx.db.replace(previous._id, fields);
+    else await ctx.db.insert("collectionOutlineRefreshes", fields);
   },
 });
 

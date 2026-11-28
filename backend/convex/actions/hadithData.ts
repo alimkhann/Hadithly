@@ -7,7 +7,7 @@
 
 import { v } from "convex/values";
 import { createHash } from "node:crypto";
-import { action } from "../_generated/server";
+import { action, internalAction } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import {
   buildCollectionOutline,
@@ -17,7 +17,7 @@ import {
   fetchReaderPage,
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
-import type { HadithRecord, VolumeOutlineEntry } from "../lib/sunnahNow";
+import type { HadithRecord } from "../lib/sunnahNow";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,22 +87,20 @@ export const getCollectionOutline = action({
     const cached = await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
-    const fallback = !args.refresh && cached?.volumes.length ? cached : null;
-    if (
-      fallback &&
-      Date.now() - fallback.indexedAt < OUTLINE_TTL_MS &&
-      fallback.volumes.every((volume) => volume.chapters !== undefined)
-    ) {
-      return fallback;
+    if (!args.refresh && cached?.volumes.length) {
+      if (
+        Date.now() - cached.indexedAt >= OUTLINE_TTL_MS ||
+        cached.volumes.some((volume) => volume.chapters === undefined)
+      ) {
+        await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
+          collectionSlug: args.collectionSlug,
+          previousIndexedAt: cached.indexedAt,
+        });
+      }
+      return cached;
     }
 
-    let volumes: VolumeOutlineEntry[];
-    try {
-      volumes = await buildCollectionOutline(args.collectionSlug);
-    } catch (error) {
-      if (fallback) return fallback;
-      throw error;
-    }
+    const volumes = await buildCollectionOutline(args.collectionSlug);
     await ctx.runMutation(internal.collections.upsertOutline, {
       collectionSlug: args.collectionSlug,
       volumes,
@@ -110,6 +108,21 @@ export const getCollectionOutline = action({
     return await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
+  },
+});
+
+export const refreshCachedOutline = internalAction({
+  args: { collectionSlug: v.string(), previousIndexedAt: v.number() },
+  handler: async (ctx, args): Promise<void> => {
+    const cached = await ctx.runQuery(api.collections.getOutline, {
+      collectionSlug: args.collectionSlug,
+    });
+    if (cached?.indexedAt !== args.previousIndexedAt) return;
+
+    const volumes = await buildCollectionOutline(args.collectionSlug);
+    if (volumes.length > 0) {
+      await ctx.runMutation(internal.collections.upsertOutline, { ...args, volumes });
+    }
   },
 });
 

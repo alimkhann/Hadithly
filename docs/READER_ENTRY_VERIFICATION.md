@@ -188,8 +188,54 @@ Both native apps opened the cached collection against that local
 backend, jumped to hadith 25, and completed ten swipes through page 14.
 The old outline supplied the same volume IDs and counts on both apps.
 
-The fallback is local and handles thrown refresh errors. A successful
-refresh can still exceed the client deadline. A release fix needs a
-bounded opening path, usable outlines and page content for the release
-catalog, and fresh verification after an approved rollout. Collections
-without a cached outline need a working provider or an authorized source.
+### Opening while a cached outline refreshes
+
+Both apps call the same outline action. Ordinary opens return a nonempty
+cached outline while Convex refreshes stale or legacy data in the
+background. Fresh chapter-aware outlines require no refresh. A failed or
+empty background result preserves the cached outline and its timestamp.
+A later open can pick up the refreshed chapters.
+
+Convex schedules at most one active background job per supported collection
+and waits at least one hour between scheduling attempts for that collection.
+The mutable job state lives in a small indexed table. A late job result
+cannot replace an outline updated since the job started. Checks held the
+provider response open while concurrent opens received the same cached
+outline and shared one refresh. Separate checks covered refresh failure
+and a write that races with an updated outline.
+
+The same guest Library journey ran before and after the backend change.
+The local Convex fixture held the first provider response for 16 seconds
+and kept the same legacy outline, 800- and 12-record cached volumes,
+English settings, and disabled automatic translation in both runs.
+
+| Test device | Before | After |
+| --- | --- | --- |
+| Android 16 emulator | Opening error at 10.24 s | First hadith rendered at 0.69 s |
+| iPhone 18 Pro, iOS 27 simulator | First hadith absent at the 20.86 s test cutoff | First hadith rendered at 1.65 s |
+
+Each retest rendered while the provider request was pending. The readback
+after the final refresh found chapters for both original volumes with the
+same counts. The shared quality checks passed from a clean copy of the
+patch, including 597 backend tests. The working iOS localization catalog
+has separate draft changes and was preserved.
+
+Cold opens and explicit refreshes still fetch inline. Production rollout
+needs a reviewed deployment diff and approval. Confirm a usable outline
+and first Reader page for each supported collection before the production
+retest, including the six collections missing from the earlier readback.
+The production canonical resolver and Play-signed App Links still need
+their separate release checks.
+
+### Production deployment preview
+
+On November 28, the approved Convex dry run evaluated the staged backend
+against production. It proposed 141 new indexes across 65 tables, no
+index deletions, and a Node.js runtime change. The additions span several
+unreleased areas, including Saved sync, evidence, translation and
+account deletion. Convex also reported Free plan usage above its limits.
+The dry run completed and no deployment was made.
+
+Identify the deployed backend source and verify a rollback bundle before
+preparing a Reader-only preview. Review the plan-limit receipt and request
+approval separately for rollout and provider-backed catalog preparation.

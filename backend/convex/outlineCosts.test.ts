@@ -24,7 +24,55 @@ const volumes = Array.from({ length: 8 }, (_, i) => ({
   })),
 }));
 
-test("ordinary Reader entry can use a legacy outline when its provider refresh fails", async () => {
+test("concurrent Reader opens use the cached outline while one provider refresh is pending", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-28T10:03:08Z"));
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  const legacyVolumes = [{ volumeId: "1", title: "Volume 1", hadithCount: 1 }];
+  await t.run((ctx) =>
+    ctx.db.insert("collectionOutlines", { ...args, volumes: legacyVolumes, indexedAt: 123 }),
+  );
+  const cached = await t.query(api.collections.getOutline, args);
+  let releaseProvider = () => {};
+  const providerResponse = new Promise<typeof volumes>((resolve) => {
+    releaseProvider = () => resolve(volumes);
+  });
+  let providerStarted = () => {};
+  const providerStart = new Promise<"provider">((resolve) => {
+    providerStarted = () => resolve("provider");
+  });
+  const refresh = vi.spyOn(provider, "buildCollectionOutline").mockImplementation(() => {
+    providerStarted();
+    return providerResponse;
+  });
+  const openings = Promise.all([
+    t.action(api.actions.hadithData.getCollectionOutline, args),
+    t.action(api.actions.hadithData.getCollectionOutline, args),
+  ]);
+  try {
+    expect(await Promise.race([openings, providerStart])).toEqual([cached, cached]);
+    expect(await t.query(api.collections.getOutline, args)).toEqual(cached);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await providerStart).toBe("provider");
+    await expect(t.action(api.actions.hadithData.getCollectionOutline, args)).resolves.toEqual(cached);
+    releaseProvider();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith("bukhari");
+    expect((await t.action(api.actions.hadithData.getCollectionOutline, args))?.volumes).toEqual(volumes);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  } finally {
+    releaseProvider();
+    await openings;
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    refresh.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
+test("a failed background refresh preserves the cache while explicit and cold opens report the error", async () => {
+  vi.useFakeTimers();
   const t = convexTest(schema, modules);
   const args = { collectionSlug: "bukhari" };
   const legacyVolumes = [{ volumeId: "1", title: "Volume 1", hadithCount: 1 }];
@@ -37,8 +85,16 @@ test("ordinary Reader entry can use a legacy outline when its provider refresh f
   const refresh = vi.spyOn(provider, "buildCollectionOutline").mockRejectedValue(providerFailure);
   try {
     await expect(t.action(api.actions.hadithData.getCollectionOutline, args)).resolves.toEqual(cached);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(refresh).toHaveBeenCalledExactlyOnceWith("bukhari");
     expect(await t.query(api.collections.getOutline, args)).toEqual(cached);
+    await expect(t.action(api.actions.hadithData.getCollectionOutline, args)).resolves.toEqual(cached);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    await expect(t.action(api.actions.hadithData.getCollectionOutline, args)).resolves.toEqual(cached);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledTimes(2);
     await expect(
       t.action(api.actions.hadithData.getCollectionOutline, { ...args, refresh: true }),
     ).rejects.toThrow(providerFailure.message);
@@ -47,7 +103,24 @@ test("ordinary Reader entry can use a legacy outline when its provider refresh f
     ).rejects.toThrow(providerFailure.message);
   } finally {
     refresh.mockRestore();
+    vi.useRealTimers();
   }
+});
+
+test("a background result cannot replace a newer outline or its progress count", async () => {
+  const t = convexTest(schema, modules);
+  const args = { collectionSlug: "bukhari" };
+  await t.mutation(internal.collections.upsertOutline, { ...args, volumes });
+  const current = await t.query(api.collections.getOutline, args);
+  if (!current) throw new Error("Missing outline");
+  await t.mutation(internal.collections.upsertOutline, {
+    ...args,
+    previousIndexedAt: current.indexedAt - 1,
+    volumes: [{ volumeId: "1", title: "Older volume", hadithCount: 1 }],
+  });
+  expect(await t.query(api.collections.getOutline, args)).toEqual(current);
+  const summaries = await t.query(api.library.listCollectionProgressSummaries, {});
+  expect(summaries.find((summary) => summary.collectionSlug === "bukhari")?.totalHadiths).toBe(320);
 });
 
 describe("outline storage cost", () => {
