@@ -1,11 +1,19 @@
 ---
 name: hadithly-native-review
-description: Review one Hadithly native journey for platform fit, accessibility and cross-platform meaning.
+description: Load this when changing, building, or verifying a Hadithly native app.
 ---
 
 Choose one journey and record device/OS, build, locale, theme and text size.
-Use the existing native harness and the explicit Android target runner from
-AGENTS.md. Inspect the rendered app and interactions before proposing changes.
+Inspect the rendered app and interactions before proposing changes.
+
+- Regenerate the Xcode project with XcodeGen after adding sources or changing
+  the project configuration. Treat that configuration as the source of truth.
+  Select the retained iPhone 18 Pro simulator explicitly and reuse its runtime.
+- Run connected Android UI checks from the repo root through
+  `python3 scripts/run-android-ui-tests.py --serial emulator-5554 --class package.Class#method`.
+  For physical checks, follow the session's device gate and select one device
+  explicitly. Avoid implicit all-device runs.
+- When theme tokens change, keep their meaning and behavior aligned in both apps.
 
 Review each platform against its own conventions. Consult installed Apple HIG
 for iOS and one Material/Android guideline skill for Android. Parity means the

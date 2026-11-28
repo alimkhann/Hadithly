@@ -20,10 +20,8 @@ authorization, exact-locale/provenance identity, freshness, revocation, offline
 behavior and quotas before changing query shape or cache lifetime.
 
 Rank opportunities by measured cost, reader impact and correctness risk. Propose
-one bounded change and compare the same journey before and after. Preserve Convex
-as the only mobile API and control plane. Cloud configuration, deployments,
-migrations, entitlement changes and paid generation require their existing
-action-time approvals. Do not add a second backend or a hidden quota bypass.
+one bounded change and compare the same journey before and after. Check that the
+change preserves quota enforcement.
 
 Report the measured reduction and uncertainty. Estimate users supported only
 from explicit workload and current plan assumptions; do not promise unlimited

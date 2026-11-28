@@ -1,6 +1,6 @@
 ---
 name: hadithly-product-slice
-description: Scope a Hadithly product request into one verifiable session before implementation.
+description: Load this when a Hadithly request needs to be narrowed to one verifiable unit.
 ---
 
 Read the current checkpoint required by AGENTS.md. Use docs/PRODUCT_PROGRAM.md
@@ -15,6 +15,10 @@ Turn the request into a short task contract:
 - Smallest useful verification on each native platform, or the named parity-only
   exception. Separate fixture, live-service, physical-device and language approval.
 - Dependencies, approval-sensitive actions, and the checkpoint at which to hand off.
+
+Aim for a 30–45 minute implementation unit. If it grows, finish the running
+check and checkpoint at the next safe boundary. Record what remains so the
+next unit preserves the broader goal.
 
 For broad requests such as "fix Android" or "reduce Convex usage", propose the
 first diagnostic unit and its measurement before implementation. Planning does

@@ -3444,7 +3444,8 @@ Collect these only when the matching session reaches the final action:
 ## Mistakes that still matter
 
 - Connected Android tasks can install/remove packages on newly attached phones.
-  Use the guarded runner in AGENTS; see `ANDROID_UI_TARGET_INCIDENT.md`.
+  Follow the [native skill's guarded runner instructions](../.agents/skills/hadithly-native-review/SKILL.md).
+  See [the device targeting incident](ANDROID_UI_TARGET_INCIDENT.md).
 
 - Swift and Kotlin numeric Convex arguments must use `Double` for `v.number()`.
 - Android Convex calls, including subscription collection, run on

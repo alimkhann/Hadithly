@@ -63,28 +63,35 @@ issues, publication or device work. GPT-only and no-Relay remain repo rules.
 
 | Situation | Default | Escalate when |
 | --- | --- | --- |
-| Small bug | Reproduce, diagnose, focused repair, real check | Root cause spans multiple owners or remains uncertain |
+| Small bug | Reproduce, repair, and verify the original symptom | Use `diagnosing-bugs` for a hard reproduction or uncertain cause |
 | Broad product request | `hadithly-product-slice` | Multiple independent units need a short destination/spec |
 | Native design problem | `hadithly-native-review`, platform guidelines | A novel interaction merits a few cheap prototypes |
 | Reader lag or paging | Existing diagnosis skill and native traces | One isolated question benefits from a separate investigator |
+| Backend code or integration | `hadithly-backend` | Use `hadithly-convex-cost` when the question is measured usage |
 | Convex usage | `hadithly-convex-cost` | Measured evidence identifies a justified architecture change |
 | Substantial change review | Requirements plus standards | Independent fresh-context review can disprove a specific risk |
 
-The three project skills live in `.agents/skills`. Claude has relative aliases
+The project skills live in `.agents/skills`. Claude has relative aliases
 under `.claude/skills`, and `CLAUDE.md` imports `AGENTS.md`. Their descriptions
 permit normal automatic discovery. A skill's existence does not authorize its
 backlog item. The existing native test harness remains the verification system.
 
-Matt's diagnosis, module design, prototypes and review are useful small tools.
-Pstack's real-artifact proof, root-cause discipline and small diffs are useful
-habits. Its full poteto router, model panels and Cursor-specific dependencies
-remain optional source material. Superpowers and Osmani overlap this workflow;
-adding either full stack would create another coordinator rather than solve a gap.
+The November 28 global cleanup moved optional procedures to explicit
+invocation. Codex's local prompt renderer showed 119 → 66 non-namespaced
+skills across all scopes. Its app server still listed Poteto, Ask Matt, and
+the specialist reference skills as enabled. Claude's personal settings moved
+six overlapping skills to slash-only. That visibility was checked in settings.
+
+Use Poteto on request for working style and verification. If the task needs a
+specific engineering procedure, choose one Matt Pocock skill for that phase.
+For native design, start with the native review and consult the guidance for the
+platform being changed. Use the Taste frontend skill for Hadithly web work or
+visual prototypes. Apply the relevant specialist only when the task calls for it.
 
 For product discovery, [phuryn/pm-skills](https://github.com/phuryn/pm-skills)
 offers interview, assumptions and prioritization procedures. It is a credible
 candidate to inspect for a specific need, not a reason to install another entire
-catalog. The three project skills cover the immediate gaps without bringing
+catalog. The project skills cover the immediate gaps without bringing
 generic growth/gamification or external-account workflows into Hadithly.
 
 ## Product order and later backlog
