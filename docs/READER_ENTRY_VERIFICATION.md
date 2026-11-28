@@ -230,12 +230,43 @@ their separate release checks.
 ### Production deployment preview
 
 On November 28, the approved Convex dry run evaluated the staged backend
-against production. It proposed 141 new indexes across 65 tables, no
-index deletions, and a Node.js runtime change. The additions span several
+against production. It proposed 141 new indexes across 65 tables and no
+index deletions. The additions span several
 unreleased areas, including Saved sync, evidence, translation and
 account deletion. Convex also reported Free plan usage above its limits.
 The dry run completed and no deployment was made.
 
-Identify the deployed backend source and verify a rollback bundle before
-preparing a Reader-only preview. Review the plan-limit receipt and request
-approval separately for rollout and provider-backed catalog preparation.
+The production deployment history page requires Pro. A read-only source
+capture matched all 38 active module hashes, including source maps. The
+September 4 backend at `9783f9f` rebuilt all 38 executable modules exactly
+after mapping two generated chunk names. Its two changed source maps
+differed only in mappings. The exact production bundle was saved privately
+with its module hashes.
+
+The Reader-only candidate `534217c` is based on `9783f9f`. The first
+Android probe got past the outline and failed to decode the reading page.
+The deployed format supplies flat authenticity fields and lacks the
+canonical ID required by both current clients. The candidate adds the
+canonical ID and structured authenticity to page responses while retaining
+the legacy fields and stable database IDs. Only the two documented manual
+collection claims keep a grade. The old outline format still refreshes
+after seven days. Backend type checking and eight tests passed.
+
+Against an isolated copy of the release backend with the provider held
+for 16 seconds, Android rendered the first hadith in 0.74 seconds and the
+iOS simulator rendered it in 1.61 seconds. A local rollback to `9783f9f`
+removed the added index, restored the original page format, and preserved
+the full cached outline across the switch.
+
+The candidate's production dry run proposed one background-refresh index
+and no deletions. Both previews printed a Node.js configuration difference
+without naming an old or new version. The old and candidate checkouts both
+leave the runtime version unset. A fresh read matched all 38 active
+production module hashes after the previews.
+
+A fresh public outline read returned Bukhari with 97 volumes and no
+cached outline for the other six supported collections. Catalog preparation
+and production rollout require authorization. The November
+[usage readback](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
+places almost all of the database I/O on development. The production
+canonical resolver remains a separate release dependency.

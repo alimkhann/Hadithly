@@ -30,9 +30,13 @@ confirmed that the canonical resolver is absent. The approved
 found that the production Bukhari refresh finished after Android's opening
 deadline. Development and the local Android intent-handler checks passed.
 A [production dry run](READER_ENTRY_VERIFICATION.md#production-deployment-preview)
-found 141 pending indexes across 65 tables. Identify the deployed backend
-source and verify a rollback bundle before a Reader-only rollout. Release
-catalog coverage and a fresh production retest remain open.
+found 141 pending indexes across 65 tables. The deployed code matches the
+September 4 backend and its exact bundle has been archived privately. A
+Reader-only candidate based on that revision previews one new index. Release
+catalog coverage, rollout authorization, and a fresh production retest remain
+open. [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
+is concentrated on the development deployment. Offline reading remains a
+separate product decision.
 
 ## Apple Books UI checkpoint, November 6
 

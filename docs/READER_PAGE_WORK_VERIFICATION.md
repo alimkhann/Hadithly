@@ -93,6 +93,29 @@ collectors have no demonstrated duplicate query on the wire. The layout
 pass change remains local, so the sample does not measure its effect on
 live action time or billing.
 
+### November database I/O
+
+The Convex team dashboard showed 1.22 GB of database I/O against a 1 GB
+Free allowance on November 28. Reads accounted for 96.2%. The project
+breakdown attributed the displayed total to Hadithly. A read-only capture
+at 10:27 UTC recorded 1.223 GB on development and 2.4 MB on production for
+the month. These meters identify the deployment driving the current total.
+The shorter execution sample above identifies an expensive Reader path.
+Its share of the full month remains unknown.
+
+For the next cost session, compare a cold open and ten page turns on both
+apps with the same licensed fixture and cache state. Include a warm revisit
+and use the local backend for repeated trials. Compare bounded server page
+reads with reusing versioned reading content on device. Measure bytes read,
+downloads, render time, and whether the same hadith and reading position
+survive reopening. Keep a representative signed-in Saved read in the
+comparison before changing its compatibility subscription.
+
+A downloaded-library experience remains a separate product decision.
+The current architecture keeps Convex responsible for catalog identity,
+authorization, and private sync. Any offline prototype must use authorized,
+checksummed content and prove how updates and revocation reach the apps.
+
 ## Repeat the local test
 
 ```sh
