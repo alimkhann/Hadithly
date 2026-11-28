@@ -133,9 +133,9 @@
       if (!result) throw new Error("empty resolver result");
       if (result.status === "not_found") {
         showNotFound();
-        return;
+      } else {
+        renderResolved(result);
       }
-      renderResolved(result);
       showAppActions(href);
     }).catch(function () {
       status.textContent = "This hadith could not load on the web.";

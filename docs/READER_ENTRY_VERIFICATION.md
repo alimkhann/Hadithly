@@ -439,6 +439,10 @@ are pending release. After the catalog canary, deploy the resolver, verify
 the response from production, then point the website at production and
 recheck all three public states.
 
+After the catalog rollout, an indexed read confirmed that production has
+Bukhari 57 in volume 2. A dry run of `4fc3151` against the deployed
+backend reported no index additions or deletions.
+
 ### Web fallback during resolver failure
 
 A local browser replay used the same response shape as the missing production
@@ -460,3 +464,11 @@ isolated production resolver, the same URL would show reference, source, and
 authenticity metadata until public display rights are established there.
 Verify the production resolver before publishing the site branch and check
 the resulting public content against that release scope.
+
+Bukhari 344 currently resolves on development. The matching indexed
+production read found no cached record. The updated fallback describes
+this case as an unavailable web preview and preserves the app and support
+actions. A local Chromium replay verified all four states, including an
+exact app-link destination with `locale` and `pos` preserved. The malformed
+link made zero resolver requests. This check covers the web action and
+destination. Native link handling remains a separate check.

@@ -42,7 +42,8 @@ preserves Daily Hadith's existing one-request sample. [Main's paginated cold-vol
 also preserves the complete first-volume load. The [canonical resolver candidate](READER_ENTRY_VERIFICATION.md#production-canonical-resolver-candidate)
 passed local browser checks. The public fallback still points at development.
 The [site cutover candidate](READER_ENTRY_VERIFICATION.md#web-fallback-during-resolver-failure)
-preserves the app action if the resolver is unavailable.
+preserves the app action when the resolver fails or the reference has no
+web preview.
 [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 is concentrated on the development deployment. Offline reading remains a
 separate product decision.
