@@ -24,7 +24,8 @@ flowchart LR
     ReaderPages --> ColdVolume["Page through the provider volume, with a bounded book fallback"]
     ColdVolume --> Providers
     ColdVolume --> Volume
-    Site["Public site"] --> Convex
+    Site["Public site"] --> Canonical["Production canonical query resolves cached references and checks display rights"]
+    Canonical --> Convex
     Convex --> Data["Content, private sync, translations and allowances"]
     Convex --> Providers["Hadith and translation providers"]
     Convex --> Evidence["Private evidence processor"]
@@ -44,7 +45,7 @@ flowchart LR
 | Identity, Saved items and reading position | [Convex auth](../backend/convex/auth.config.ts) and [identity](../backend/convex/lib/identity.ts) resolve verified credentials. The [iOS](../ios/Hadithly/Core/Saved/UserLibraryModel.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/core/data/UserLibraryModel.kt) library models connect local projections to [Library Sync](../backend/convex/librarySync.ts). Both clients still subscribe to the compatibility snapshot alongside bounded reads. |
 | Translation and evidence | [Translation records](../backend/convex/translations.ts) and [translation actions](../backend/convex/actions/ai.ts) own lookup and generation. The native [iOS](../ios/Hadithly/Features/Reader/EvidenceSubmissionSheet.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/features/reader/EvidenceSubmissionSheet.kt) forms submit to [Convex evidence](../backend/convex/evidence.ts). [Evidence processing](../backend/convex/actions/evidenceProcessing.ts) brokers requests to the [private processor](../backend/evidence_processor/README.md). |
 | Offline collections | [Convex offline manifests](../backend/convex/offlineDumps.ts) authorize immutable downloads. The [iOS](../ios/Hadithly/Core/Offline/OfflineStore.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/core/offline/OfflineStore.kt) stores verify artifact integrity before activation. |
-| Public site and links | [Canonical fallback](../site/canonical.js) calls the public resolver in [hadiths](../backend/convex/hadiths.ts). [Support](../site/support.js) and [diagnostics](../site/diagnostics.js) use [Convex HTTP routes](../backend/convex/http.ts). [Status](../site/status.js) reads the published status file. |
+| Public site and links | [Canonical fallback](../site/canonical.js) calls the public resolver in [hadiths](../backend/convex/hadiths.ts) through the [production endpoint](../site/convex-config.js). It shows cached reference metadata and preserves the app link. Showing passage text requires verified public display rights. [Support](../site/support.js) and [diagnostics](../site/diagnostics.js) use [Convex HTTP routes](../backend/convex/http.ts). [Status](../site/status.js) reads the published status file. |
 | Reader fixtures | [AutomationContext](../ios/Hadithly/Core/Automation/AutomationContext.swift) gates launch flags in [RootView](../ios/Hadithly/App/RootView.swift). The [Reader fixtures directory](../ios/Hadithly/Features/Reader/Fixtures) contains separate entry, opening, paging, Contents, menu and Saved, page rendering, accessibility, and type-sizing fixtures. [ReaderFixturePage](../ios/Hadithly/Features/Reader/Fixtures/ReaderFixturePage.swift) supplies the common synthetic pages. Android uses the guarded [emulator runner](../scripts/run-android-ui-tests.py) and [instrumentation source set](../android/app/src/androidTest). |
 
 When a patch changes ownership, a route, or a data read, update the affected

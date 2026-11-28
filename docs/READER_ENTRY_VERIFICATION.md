@@ -388,8 +388,8 @@ action and eight cache mutations writing 793 documents and 1,702,501
 database bytes. The retained log window for the later five collections
 starts after the rollout began. Their database counts come from direct index
 readback. Live upstream request totals remain unavailable. These smoke
-checks cover first-volume starts on the emulator and simulator. The
-canonical web cutover and Play-signed domain verification remain open.
+checks cover first-volume starts on the emulator and simulator. See the
+[public website cutover](#public-website-cutover) for the separate web check.
 
 ### Cold volume fetch on main
 
@@ -449,12 +449,26 @@ response withheld passage text and translation because public display
 rights remain unverified in this deployment. Bukhari 344 returned an
 uncached reference. A malformed reference returned an empty route.
 
+### Public website cutover
+
 The staged website at `860d2e0` passed a Chromium replay against the live
-production resolver. It rendered metadata for Bukhari 57, kept the app
-action for Bukhari 344, and rejected a malformed link without a resolver
-request. The two valid links preserved `locale` and `pos`, and their pages
-kept `noindex`. The public cutover awaits Vercel sign-in. Play Console and
-Play App Signing are outside the owner's current release scope.
+production resolver. The deployment was then promoted to `hadithly.app` on
+November 28. The same browser checks passed on the public domain. Bukhari
+57 showed the reference, source, and authenticity scope and withheld passage
+text. Bukhari 344 showed an unavailable web preview and kept the app action.
+Both app links preserved `locale` and `pos`, and both pages kept `noindex`.
+The malformed reference issued no resolver request.
+
+Vercel confirmed that the public domain points to the staged deployment.
+The deployed canonical page, Apple association, support, status, operations,
+and diagnostics files matched the staged files byte for byte. The `www`
+hostname served the production resolver configuration.
+The eight local browser scenarios, site source checks, and JavaScript lint
+also passed.
+The CLI created a temporary bypass credential during the protected preview
+check. After promotion, that credential was revoked and the project
+protection settings were verified. Play-signed Android App Links are a
+separate release check.
 
 ### Web fallback during resolver failure
 
@@ -466,19 +480,11 @@ shows both links. The app link preserves the hadith URL, including `pos` and
 also passed. The malformed link made no resolver request. This check verifies
 the rendered links and their destinations.
 
-Live readback matched the checkout for the canonical, support, and diagnostics
-configuration scripts and the corresponding site pages. The isolated site
-branch `codex/site-canonical-production-20261128` switches only the canonical
-destination on top of the fallback fix. Source checks passed. The release
-check still requires `assetlinks.json` from the Play signing certificate.
+The release branch switched the canonical destination on top of the fallback
+fix. The Android domain association release check requires `assetlinks.json`
+from the Play signing certificate.
 
-The live development resolver currently exposes text for Bukhari 57. With the
-isolated production resolver, the same URL would show reference, source, and
-authenticity metadata until public display rights are established there.
-Verify the production resolver before publishing the site branch and check
-the resulting public content against that release scope.
-
-Bukhari 344 currently resolves on development. The matching indexed
+Bukhari 344 resolved during the development check. The matching indexed
 production read found no cached record. The updated fallback describes
 this case as an unavailable web preview and preserves the app and support
 actions. A local Chromium replay verified all four states, including an

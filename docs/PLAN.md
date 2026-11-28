@@ -24,8 +24,8 @@ Android Release outline readback. Release App Links still need Play App
 Signing and publication.
 The shared Reader action now opens from usable cached outlines while a
 deduplicated refresh runs in the background.
-[Production readback](READER_ENTRY_VERIFICATION.md#production-readback)
-confirmed that the canonical resolver is absent. The approved
+[Pre-release production readback](READER_ENTRY_VERIFICATION.md#production-readback)
+found the canonical resolver was missing. The approved
 [Android reproduction](READER_ENTRY_VERIFICATION.md#android-emulator-reproduction)
 found that the production Bukhari refresh finished after Android's opening
 deadline. Development and the local Android intent-handler checks passed.
@@ -39,12 +39,13 @@ rendered on both native test targets. The approved
 deployed `0100fb9`, passed the Ibn Majah canary, and confirmed the first
 open of the other five collections on both native test targets. The release
 preserves Daily Hadith's existing one-request sample. [Main's paginated cold-volume path](READER_ENTRY_VERIFICATION.md#cold-volume-fetch-on-main)
-also preserves the complete first-volume load. The [canonical resolver](READER_ENTRY_VERIFICATION.md#live-production-resolver-readback)
-is live on production. The public fallback still points at development
-pending publication of the staged website.
-The [site cutover candidate](READER_ENTRY_VERIFICATION.md#web-fallback-during-resolver-failure)
-preserves the app action when the resolver fails or the reference has no
-web preview.
+also preserves the complete first-volume load. The [public website](READER_ENTRY_VERIFICATION.md#public-website-cutover)
+now uses the [production canonical resolver](READER_ENTRY_VERIFICATION.md#live-production-resolver-readback).
+The website shows reference and source metadata while
+public display rights remain unverified. It keeps the app action when the
+resolver fails or the reference has no web preview. This completes the
+cleanup goal under the owner's scope. Play-signed Android App Links are a
+separate release check.
 [November I/O](READER_PAGE_WORK_VERIFICATION.md#november-database-io)
 is concentrated on the development deployment. Offline reading remains a
 separate product decision.
