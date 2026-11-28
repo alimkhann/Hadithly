@@ -142,3 +142,18 @@ before-and-after captures are in `before-after.jpg` under
 `/Users/alim/Developer/Artifacts/Hadithly/HAD-23-spacing/`. The signed Debug
 build was installed on the paired iPhone 16 Pro running iOS 27.2. Physical
 gesture acceptance remains open.
+
+### Title alignment and scroll edges
+
+The Settings root compensates for the inset-grouped list row's extra four
+points. In the iPhone 18 Pro light-mode fixtures, the first visible title
+pixels start at the same vertical position on all four tabs. The Settings
+tab recording shows content passing behind the status bar and system tab
+bar during a short scroll. The headings still scroll away, and Settings
+returns to the same row after Back.
+
+Five focused iPhone simulator checks passed, including the four roots,
+English and Arabic Settings Back, and Arabic XXXL Library and Saved. The
+Android 16 Settings language-switch check passed. The signed build installed
+on the iPhone 16 Pro. The alignment capture and scroll recording are in
+`/Users/alim/Developer/Artifacts/Hadithly/HAD-23-edges/`.

@@ -60,7 +60,6 @@ struct LibraryView: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
-        .clipped()
         .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 60 : 0)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
         .background(Theme.background)

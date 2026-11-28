@@ -123,7 +123,6 @@ struct TodayView: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
-        .clipped()
         .safeAreaInset(edge: .bottom) {
             if let notice = undoNotice {
                 SavedUndoBanner(notice: notice, onExpire: { if undoNotice?.id == notice.id { undoNotice = nil } })
