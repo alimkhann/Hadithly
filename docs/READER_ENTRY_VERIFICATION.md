@@ -342,6 +342,24 @@ requests. Confirm its actual provider behavior and exact landing on both
 native test targets before continuing. Live account allowance and broader
 catalog coverage remain unverified.
 
+#### Ibn Majah canary rehearsal
+
+The exact five-volume outline payload prepared for production was seeded
+into an empty local Convex deployment running `0100fb9`. Retrying the
+seed returned the same document ID and preserved the source timestamp.
+Reading the fresh outline made zero provider requests.
+
+The synthetic volume endpoint served 793 records in eight requests.
+The indexed cache contained all 793. Page two and the exact open at
+synthetic hadith 793 made zero further provider requests. The exact open
+returned page 80.
+
+For the live canary, check the snapshot is still inside the seven-day
+outline TTL, seed Ibn Majah, warm volume 1 once, and verify its indexed
+count before opening either native app. This gives both native checks
+the same warm volume and avoids two simultaneous cold fetches. Verify
+the provider traffic and native landing before preparing another collection.
+
 ### Cold volume fetch on main
 
 The main-branch backend previously asked the volume endpoint for its default
