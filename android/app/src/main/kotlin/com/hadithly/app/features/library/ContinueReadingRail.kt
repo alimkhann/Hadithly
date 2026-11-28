@@ -27,7 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.theme.LocalHadithlyColors
-import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 
 @Composable
@@ -53,7 +53,7 @@ fun ContinueReadingRail(
                     .then(origin.modifier)
                     .clip(RoundedCornerShape(16.dp))
                     .background(LocalHadithlyColors.current.surface)
-                    .clickable { onOpen(continueReadingTarget(entry).copy(entryOrigin = origin.capture())) }
+                    .clickable { ReaderOpenTarget.resume(entry, origin.capture())?.let(onOpen) }
                     .padding(10.dp)
                     .testTag("$cardTagPrefix.${entry.collectionSlug}"),
             ) {
@@ -83,15 +83,3 @@ fun SectionTitleRow(title: String, modifier: Modifier = Modifier) =
 
 fun continueReadingEntries(progress: List<ProgressEntry>): List<ProgressEntry> =
     progress.filter { it.hadith != null }.sortedByDescending { it.updatedAt }.take(3)
-
-fun continueReadingTarget(entry: ProgressEntry): ReaderOpenTarget {
-    val hadith = entry.hadith ?: error("Continue entry has no hadith")
-    return ReaderOpenTarget(
-        entry.collectionSlug,
-        hadith.collectionName,
-        hadith.volumeId,
-        hadith.hadithNumber,
-        com.hadithly.app.core.data.ReaderTargetSource.CONTINUE_READING,
-        entry.position,
-    )
-}

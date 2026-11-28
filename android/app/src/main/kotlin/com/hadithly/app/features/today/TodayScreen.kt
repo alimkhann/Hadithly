@@ -78,7 +78,7 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ReaderPalettes
-import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.features.reader.ReaderShare
@@ -221,7 +221,13 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.width(142.dp).combinedClickable(onClick = {
-                        onOpenTarget(ReaderOpenTarget(slug, name, entryOrigin = origin.capture()))
+                        val target = ReaderOpenTarget.collection(
+                            slug,
+                            name,
+                            progress,
+                            origin.capture()
+                        )
+                        onOpenTarget(target)
                     }).testTag("today.library.$slug"),
                 ) {
                     CollectionCover(index + 1, Modifier.width(126.dp).height(164.dp).then(origin.modifier))

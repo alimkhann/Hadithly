@@ -12,14 +12,9 @@ enum ContinueWidgetRoute {
         guard let entry = entries
             .filter({ $0.hadith != nil && $0.position != nil })
             .max(by: { $0.updatedAt < $1.updatedAt }),
-              let hadith = entry.hadith,
-              let position = entry.position
+            let hadith = entry.hadith
         else { return nil }
-        return ReaderOpenTarget(
-            slug: entry.collectionSlug, name: hadith.collectionName,
-            volumeId: hadith.volumeId, hadithNumber: hadith.hadithNumber,
-            source: .continueReading, position: position
-        )
+        return .resume(entry, hadith: hadith)
     }
 }
 
@@ -134,12 +129,7 @@ struct MainTabsView: View {
     /// the reader exactly once; signed-out readers keep full access.
     private func consumePendingLink() {
         guard let link = environment.links.consumePending() else { return }
-        linkTarget = ReaderOpenTarget(
-            slug: link.collectionSlug,
-            name: link.collectionName,
-            hadithNumber: link.providerHadithId,
-            source: .canonicalLink
-        )
+        linkTarget = .link(link)
     }
 
     private func consumeContinueWidget() {

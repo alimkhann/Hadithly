@@ -39,6 +39,10 @@ struct RootView: View {
         } else if AutomationContext.allows("-A5ReaderTypeFixture") {
 #if DEBUG
             ReaderTypeSizingFixture()
+            #endif
+        } else if AutomationContext.allows("-ReaderEntryJourneyFixture") {
+            #if DEBUG
+            ReaderEntryJourneyFixture()
 #endif
         } else if AutomationContext.allows("-ReaderOpeningFixture") {
 #if DEBUG

@@ -129,6 +129,8 @@ def changed_lines(base: str) -> dict[str, list[tuple[int, int]]]:
             "diff",
             "--no-ext-diff",
             "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
             "--find-renames",
             "--unified=0",
             base,

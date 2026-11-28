@@ -39,7 +39,7 @@ import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.HadithReadingText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.auth.SignInScreen
-import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.reader.rememberReaderCardOrigin

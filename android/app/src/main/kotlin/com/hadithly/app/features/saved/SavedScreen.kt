@@ -56,10 +56,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.theme.LocalHadithlyColors
-import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import com.hadithly.app.features.main.rememberApp
 import kotlinx.coroutines.launch
@@ -160,8 +159,7 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
                     val origin = rememberReaderCardOrigin()
                     Box(Modifier.animateItem().then(origin.modifier)) {
                         val open: (HadithRef) -> Unit = { ref ->
-                            onOpenTarget(ReaderOpenTarget(ref.collectionSlug, ref.collectionName, ref.volumeId,
-                                ref.hadithNumber, ReaderTargetSource.SAVED, entryOrigin = origin.capture()))
+                                onOpenTarget(ReaderOpenTarget.saved(ref, origin.capture()))
                         }
                         SharedSavedItemRow(
                             item = item,

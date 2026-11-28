@@ -39,17 +39,6 @@ struct DailyHadith: Codable, Identifiable, Equatable {
     }
 }
 
-struct ReaderOpenTarget: Identifiable, Equatable {
-    let slug: String
-    let name: String
-    var volumeId: String?
-    var hadithNumber: String?
-    var source: ReaderTargetSource = .collection
-    var position: ReadingPosition?
-    var entrySource: ReaderEntrySource?
-    var id: String { "\(slug)-\(volumeId ?? "-")-\(hadithNumber ?? "-")" }
-}
-
 /// Home is a preview, not a second reader: long readings expand into a bounded
 /// native scroller instead of pushing the Library out of reach.
 enum TodayContentPolicy {
@@ -195,10 +184,7 @@ struct TodayView: View {
 
     private var continueReadingSection: some View {
         ContinueReadingRail(entries: Array(library.progress.prefix(3)), showsTitle: true, readerEntry: readerEntry) { entry, hadith in
-            openTarget = ReaderOpenTarget(slug: entry.collectionSlug, name: hadith.collectionName,
-                                           volumeId: hadith.volumeId, hadithNumber: hadith.hadithNumber,
-                                           source: .continueReading, position: entry.position,
-                                           entrySource: .continueReading(entry.collectionSlug))
+            openTarget = .resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug))
         }
     }
 
@@ -233,7 +219,13 @@ struct TodayView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
-                        Button { openTarget = collectionTarget(slug: collection.slug, name: collection.name) } label: {
+                        Button {
+                            openTarget = .collection(
+                                slug: collection.slug,
+                                name: collection.name,
+                                progress: library.progress(for: collection.slug)
+                            )
+                        } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 CollectionCover(position: index + 1).frame(width: 126, height: 164)
                                     .readerEntrySource(.collection(collection.slug), in: readerEntry)
@@ -288,15 +280,6 @@ struct TodayView: View {
                                       volumeId: hadith.volumeId, hadithNumber: hadith.providerHadithId, source: .today, entrySource: entrySource)
     }
 
-    private func collectionTarget(slug: String, name: String) -> ReaderOpenTarget {
-        guard let progress = library.progress.first(where: { $0.collectionSlug == slug }),
-              let hadith = progress.hadith,
-              let position = progress.position
-        else { return ReaderOpenTarget(slug: slug, name: name, entrySource: .collection(slug)) }
-        return ReaderOpenTarget(slug: slug, name: name, volumeId: hadith.volumeId,
-                                hadithNumber: hadith.hadithNumber, source: .continueReading,
-                                position: position, entrySource: .collection(slug))
-    }
     private func copy(_ hadith: DailyHadith) {
         var parts: [String] = []
         if preferences.arabicVisible { parts.append(hadith.arabicText) }

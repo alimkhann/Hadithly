@@ -26,7 +26,7 @@ import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.push.notificationHadithTarget
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.MainTabs
-import com.hadithly.app.features.main.ReaderOpenTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.features.onboarding.OnboardingFlow
 import kotlinx.coroutines.launch

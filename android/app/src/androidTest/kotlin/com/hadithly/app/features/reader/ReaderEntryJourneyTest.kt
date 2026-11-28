@@ -1,0 +1,180 @@
+package com.hadithly.app.features.reader
+
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.core.app.ApplicationProvider
+import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.GuestDataStore
+import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
+import com.hadithly.app.core.data.UserLibraryModel
+import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.theme.LocalizedPreview
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flow
+import org.junit.Rule
+import org.junit.Test
+
+class ReaderEntryJourneyTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun freshContinueSavedAndLinkLandAndReturnToTheirSource() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "reader-entry-${UUID.randomUUID()}").apply { mkdirs() }
+        val context = object : ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val target = mutableStateOf<ReaderOpenTarget?>(null)
+        val ref = HadithRef("entry-57", "bukhari", "Bukhari", "1", "57", "", "", "Bukhari – 57")
+        val position = ReadingPosition.legacy("bukhari", "57", "1", 1.0)
+        val progress =
+            ProgressEntry("bukhari", ref, position = requireNotNull(position), updatedAt = 1.0)
+        val link =
+            requireNotNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/57"))
+        val entries: List<Pair<String, (ReaderEntryOrigin?) -> ReaderOpenTarget?>> = listOf(
+            "Fresh collection" to
+                { ReaderOpenTarget.collection("bukhari", "Bukhari", emptyList(), it) },
+            "Resume collection" to
+                { ReaderOpenTarget.collection("bukhari", "Bukhari", listOf(progress), it) },
+            "Continue" to { ReaderOpenTarget.resume(progress, it) },
+            "Saved" to { ReaderOpenTarget.saved(ref, it) },
+            "Link" to { ReaderOpenTarget.link(link) }
+        )
+
+        try {
+            compose.setContent {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    Box {
+                        Column(Modifier.readerEntryBackdrop(target.value != null)) {
+                            for ((title, route) in entries) {
+                                val origin = rememberReaderCardOrigin()
+                                Button(onClick = {
+                                    target.value = route(origin.capture())
+                                }, modifier = origin.modifier) {
+                                    Text(title)
+                                }
+                            }
+                        }
+                        target.value?.let { open ->
+                            ReaderEntry(open, content = {
+                                viewModel<ReaderViewModel>(key = "reader-${open.instanceKey}") {
+                                    ReaderViewModel(
+                                        app = app,
+                                        collectionSlug = open.slug,
+                                        openVolumeId = open.volumeId,
+                                        openHadithNumber = open.hadithNumber,
+                                        openPosition = open.position,
+                                        targetSource = open.source,
+                                        library = library,
+                                        outlineLoader = {
+                                            CollectionOutlineResult(
+                                                listOf(
+                                                    OutlineVolume(
+                                                        "1",
+                                                        "Volume 1",
+                                                        hadithCount = 100.0
+                                                    )
+                                                )
+                                            )
+                                        },
+                                        pageLoader = { _, _, number -> page(number ?: "1") },
+                                        translationReads = ReaderTranslationReads(
+                                            defaults = { _, _ -> emptyList() },
+                                            publications = { flow { awaitCancellation() } }
+                                        )
+                                    )
+                                }
+                                ReaderScreen(
+                                    open.slug,
+                                    open.name,
+                                    open.volumeId,
+                                    open.hadithNumber,
+                                    open.position,
+                                    open.source,
+                                    open.instanceKey,
+                                    { target.value = null }
+                                )
+                            })
+                        }
+                    }
+                }
+            }
+            for ((index, entry) in entries.withIndex()) {
+                val source = compose.onNodeWithText(entry.first)
+                source.performClick()
+                val number = if (index == 0) "1" else "57"
+                val label = compose.onNode(
+                    hasTestTag("reader.hadithLabel") and
+                        hasContentDescription("Bukhari – $number", substring = true)
+                )
+                compose.waitUntil(6_000) { label.isDisplayed() }
+                compose.onNodeWithContentDescription("Back").performClick()
+                compose.waitUntil(6_000) { source.isDisplayed() }
+            }
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun page(number: String) = ReaderPageResult(
+        items = listOf(
+            ReaderHadith(
+                _id = "entry-$number",
+                provider = "sunnah_now",
+                canonicalId = "sunnah_now:bukhari:$number",
+                providerHadithId = number,
+                collectionSlug = "bukhari",
+                volumeId = "1",
+                arabicText = "نص تجريبي $number",
+                englishText = "Example $number",
+                referenceDisplay = "Bukhari – $number",
+                collectionName = "Bukhari",
+                authenticity = AuthenticityClaim(
+                    "unknown",
+                    claimScope = "hadith",
+                    sourceLabel = "Fixture",
+                    sourceName = "Fixture",
+                    sourceUrl = "",
+                    verificationMethod = "fixture"
+                )
+            )
+        ),
+        page = if (number == "1") 1.0 else 3.0,
+        pageSize = 1.0,
+        totalPages = 3.0,
+        hasMore = false,
+        contentVersion = "cv1:entry",
+        paginationVersion = 1.0,
+        pageKey = "pg1:entry-$number"
+    )
+}

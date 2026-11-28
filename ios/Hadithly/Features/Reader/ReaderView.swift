@@ -467,10 +467,14 @@ environment.readerExperience.pageTransition == .fastFade
 
     private func openingButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(palette.onInteractive)
-                .frame(minWidth: 76, minHeight: 30)
+            ZStack {
+                Text("Close").hidden()
+                Text("Retry").hidden()
+                Text(title)
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(palette.onInteractive)
+            .frame(minWidth: 76, minHeight: 30)
         }
         .modifier(ReaderProminentPillStyle())
         .tint(palette.interactive)

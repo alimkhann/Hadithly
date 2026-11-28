@@ -111,7 +111,9 @@ struct LibraryView: View {
     }
 
     private func collectionGridItem(slug: String, name: String, position: Int) -> some View {
-        Button { openTarget = collectionTarget(slug: slug, name: name) } label: {
+        Button {
+            openTarget = .collection(slug: slug, name: name, progress: library.progress(for: slug))
+        } label: {
             VStack(alignment: .leading, spacing: 9) {
                 CollectionCover(position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
@@ -127,7 +129,9 @@ struct LibraryView: View {
     }
 
     private func collectionListItem(slug: String, name: String, position: Int) -> some View {
-        Button { openTarget = collectionTarget(slug: slug, name: name) } label: {
+        Button {
+            openTarget = .collection(slug: slug, name: name, progress: library.progress(for: slug))
+        } label: {
             HStack(spacing: 14) {
                 CollectionCover(position: position)
                     .frame(width: 56, height: 82)
@@ -145,16 +149,6 @@ struct LibraryView: View {
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
         .accessibilityIdentifier("library.collection.\(slug)")
-    }
-
-    private func collectionTarget(slug: String, name: String) -> ReaderOpenTarget {
-        guard let progress = library.progress.first(where: { $0.collectionSlug == slug }),
-              let hadith = progress.hadith,
-              let position = progress.position
-        else { return ReaderOpenTarget(slug: slug, name: name, entrySource: .collection(slug)) }
-        return ReaderOpenTarget(slug: slug, name: name, volumeId: hadith.volumeId,
-                                hadithNumber: hadith.hadithNumber, source: .continueReading,
-                                position: position, entrySource: .collection(slug))
     }
 
     private func progressSlot(_ summary: LibraryModel.ProgressSummary?) -> some View {

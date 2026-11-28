@@ -36,9 +36,71 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.ReadingPosition
+import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
-import com.hadithly.app.features.main.ReaderOpenTarget
+
+data class ReaderOpenTarget(
+    val slug: String,
+    val name: String,
+    val volumeId: String? = null,
+    val hadithNumber: String? = null,
+    val source: ReaderTargetSource = ReaderTargetSource.COLLECTION,
+    val position: ReadingPosition? = null,
+    val instanceKey: Long = System.nanoTime(),
+    val entryOrigin: ReaderEntryOrigin? = null
+) {
+    companion object {
+        internal fun collection(
+            slug: String,
+            name: String,
+            progress: List<ProgressEntry>,
+            origin: ReaderEntryOrigin?
+        ): ReaderOpenTarget {
+            val saved = progress.firstOrNull {
+                it.collectionSlug == slug && it.hadith != null && it.position != null
+            }
+            return saved?.let { resume(it, origin) }
+                ?: ReaderOpenTarget(slug, name, entryOrigin = origin)
+        }
+
+        internal fun resume(
+            entry: ProgressEntry,
+            origin: ReaderEntryOrigin? = null
+        ): ReaderOpenTarget? {
+            val hadith = entry.hadith ?: return null
+            return ReaderOpenTarget(
+                slug = entry.collectionSlug,
+                name = hadith.collectionName,
+                volumeId = hadith.volumeId,
+                hadithNumber = hadith.hadithNumber,
+                source = ReaderTargetSource.CONTINUE_READING,
+                position = entry.position,
+                entryOrigin = origin
+            )
+        }
+
+        internal fun saved(hadith: HadithRef, origin: ReaderEntryOrigin?) = ReaderOpenTarget(
+            slug = hadith.collectionSlug,
+            name = hadith.collectionName,
+            volumeId = hadith.volumeId,
+            hadithNumber = hadith.hadithNumber,
+            source = ReaderTargetSource.SAVED,
+            entryOrigin = origin
+        )
+
+        internal fun link(link: CanonicalHadithLink) = ReaderOpenTarget(
+            slug = link.collectionSlug,
+            name = link.collectionName,
+            hadithNumber = link.providerHadithId,
+            source = ReaderTargetSource.CANONICAL_LINK
+        )
+    }
+}
 
 data class ReaderEntryOrigin(val bounds: Rect, val cornerRadius: Dp)
 
@@ -60,6 +122,23 @@ internal fun Modifier.readerEntryBackdrop(covered: Boolean): Modifier =
 
 @Composable
 internal fun ReaderEntry(target: ReaderOpenTarget, onClose: () -> Unit, onOpenSaved: () -> Unit = {}) {
+    ReaderEntry(target, content = {
+        ReaderScreen(
+            collectionSlug = target.slug,
+            collectionName = target.name,
+            openVolumeId = target.volumeId,
+            openHadithNumber = target.hadithNumber,
+            openPosition = target.position,
+            targetSource = target.source,
+            instanceKey = target.instanceKey,
+            onClose = onClose,
+            onOpenSaved = onOpenSaved
+        )
+    })
+}
+
+@Composable
+internal fun ReaderEntry(target: ReaderOpenTarget, content: @Composable () -> Unit) {
     key(target.instanceKey) {
         val owner = remember { object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() } }
         DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
@@ -103,17 +182,7 @@ internal fun ReaderEntry(target: ReaderOpenTarget, onClose: () -> Unit, onOpenSa
             awaitPointerEventScope { while (true) awaitPointerEvent() }
         }) {
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                ReaderScreen(
-                    collectionSlug = target.slug,
-                    collectionName = target.name,
-                    openVolumeId = target.volumeId,
-                    openHadithNumber = target.hadithNumber,
-                    openPosition = target.position,
-                    targetSource = target.source,
-                    instanceKey = target.instanceKey,
-                    onClose = onClose,
-                    onOpenSaved = onOpenSaved,
-                )
+                content()
             }
         }
     }

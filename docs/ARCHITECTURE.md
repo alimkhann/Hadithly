@@ -7,8 +7,10 @@ Use [CONTEXT.md](../CONTEXT.md) for product terms and the
 ```mermaid
 flowchart LR
     Entry["Today, Library, Saved, onboarding, links, notifications"]
-    Entry --> IOS["iOS Reader model and SwiftUI presentation"]
-    Entry --> Android["Android Reader ViewModel and Compose presentation"]
+    Entry --> IOSEntry["iOS ReaderEntry resolves target and presents cover"]
+    Entry --> AndroidEntry["Android ReaderEntry resolves target and scopes ViewModel"]
+    IOSEntry --> IOS["iOS Reader model"]
+    AndroidEntry --> Android["Android Reader ViewModel"]
     Widgets["Native widgets"] --> Entry
     IOS --> Native["Native preferences, Saved, reading position and page cache"]
     Android --> Native
@@ -28,7 +30,7 @@ flowchart LR
 | Journey | Owners |
 | --- | --- |
 | App setup and routing | iOS [AppEnvironment](../ios/Hadithly/App/AppEnvironment.swift), [RootView](../ios/Hadithly/App/RootView.swift), and [MainTabsView](../ios/Hadithly/Features/Main/MainTabsView.swift). Android [HadithlyApplication](../android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt), [MainActivity](../android/app/src/main/kotlin/com/hadithly/app/MainActivity.kt), and [MainTabs](../android/app/src/main/kotlin/com/hadithly/app/features/main/MainTabs.kt). |
-| Open or resume the Reader | iOS [Today](../ios/Hadithly/Features/Today/TodayView.swift) and [Library](../ios/Hadithly/Features/Reader/LibraryView.swift) choose between fresh entry and Continue. [CollectionCover](../ios/Hadithly/Features/Reader/CollectionCover.swift) presents the Reader. Android [MainTabs](../android/app/src/main/kotlin/com/hadithly/app/features/main/MainTabs.kt) builds the target and [ReaderEntry](../android/app/src/main/kotlin/com/hadithly/app/features/reader/ReaderEntry.kt) owns the transition and reader-scoped ViewModel. The [Android Today shelf](../android/app/src/main/kotlin/com/hadithly/app/features/today/TodayScreen.kt) opens a fresh collection. Its Continue rail is a separate entry. |
+| Open or resume the Reader | [iOS ReaderEntry](../ios/Hadithly/Features/Reader/ReaderEntry.swift) and [Android ReaderEntry](../android/app/src/main/kotlin/com/hadithly/app/features/reader/ReaderEntry.kt) own the open target. Today and Library use the same collection resolver on each platform. The Continue rail supplies an explicit resume target. Saved supplies a hadith reference and the tab roots supply a parsed canonical link. iOS presents the source-cover transition. Android presents the captured origin and owns the per-entry ViewModel store. |
 | Outline, page turns, exact landing | [ReaderModel](../ios/Hadithly/Features/Reader/ReaderModel.swift) and [ReaderViewModel](../android/app/src/main/kotlin/com/hadithly/app/features/reader/ReaderViewModel.kt) own reader state and page requests. Android sends them through [ConvexRepository](../android/app/src/main/kotlin/com/hadithly/app/core/data/ConvexRepository.kt). [Hadith data](../backend/convex/actions/hadithData.ts) resolves the page and [cached hadiths](../backend/convex/hadiths.ts) provide indexed reads. |
 | Daily selection and widgets | [Daily actions](../backend/convex/actions/daily.ts) own selection and daily payloads. iOS [WidgetKit](../ios/HadithlyWidgets/HadithlyWidgets.swift) and Android [Glance](../android/app/src/main/kotlin/com/hadithly/app/features/widgets/HadithlyWidgets.kt) render snapshots. The apps route taps through [LinkRouter](../ios/Hadithly/App/LinkRouter.swift) and [WidgetEntryActivities](../android/app/src/main/kotlin/com/hadithly/app/features/widgets/WidgetEntryActivities.kt). |
 | Identity, Saved items and reading position | [Convex auth](../backend/convex/auth.config.ts) and [identity](../backend/convex/lib/identity.ts) resolve verified credentials. The [iOS](../ios/Hadithly/Core/Saved/UserLibraryModel.swift) and [Android](../android/app/src/main/kotlin/com/hadithly/app/core/data/UserLibraryModel.kt) library models connect local projections to [Library Sync](../backend/convex/librarySync.ts). Both clients still subscribe to the compatibility snapshot alongside bounded reads. |

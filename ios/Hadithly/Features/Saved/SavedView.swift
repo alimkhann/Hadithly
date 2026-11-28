@@ -190,7 +190,7 @@ struct SavedView: View {
     }
 
     private func open(_ ref: HadithRef, entrySource: ReaderEntrySource?) {
-        openTarget = ReaderOpenTarget(slug: ref.collectionSlug, name: ref.collectionName, volumeId: ref.volumeId, hadithNumber: ref.hadithNumber, source: .saved, entrySource: entrySource)
+        openTarget = .saved(ref, origin: entrySource)
     }
 
     private func requestRemoval(_ removal: SavedFacetRemoval, scope: UUID) {

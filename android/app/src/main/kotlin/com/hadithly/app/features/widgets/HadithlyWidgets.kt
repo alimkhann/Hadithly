@@ -35,7 +35,7 @@ import com.hadithly.app.core.widgets.DailyWidgetSnapshot
 import com.hadithly.app.core.widgets.WidgetCopy
 import com.hadithly.app.core.widgets.WidgetRefreshPolicy
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
-import com.hadithly.app.features.library.continueReadingTarget
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -161,7 +161,7 @@ fun continueWidgetSize(size: androidx.compose.ui.unit.DpSize): ContinueWidgetSiz
 fun continueWidgetTarget(entries: List<ProgressEntry>) =
     entries.filter { it.hadith != null && it.position != null }
         .maxByOrNull { it.updatedAt }
-        ?.let(::continueReadingTarget)
+        ?.let { ReaderOpenTarget.resume(it) }
 
 class ContinueReadingWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = ContinueReadingWidget() }
 

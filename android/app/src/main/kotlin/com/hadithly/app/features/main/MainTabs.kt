@@ -40,14 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import com.hadithly.app.HadithlyApplication
-import com.hadithly.app.core.data.HadithRef
-import com.hadithly.app.core.data.ReadingPosition
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.reader.ReaderEntry
-import com.hadithly.app.features.reader.ReaderEntryOrigin
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedScreen
@@ -61,19 +58,6 @@ internal fun shouldRequestOnboardingNotifications(pending: Boolean, todayVisible
 @Composable
 fun rememberApp(): HadithlyApplication =
     LocalContext.current.applicationContext as HadithlyApplication
-
-/** Where to open the reader: a plain collection or a specific hadith. */
-data class ReaderOpenTarget(
-    val slug: String,
-    val name: String,
-    val volumeId: String? = null,
-    val hadithNumber: String? = null,
-    val source: ReaderTargetSource = ReaderTargetSource.COLLECTION,
-    val position: ReadingPosition? = null,
-    /** A fresh reader session even when the same saved row is reopened. */
-    val instanceKey: Long = System.nanoTime(),
-    val entryOrigin: ReaderEntryOrigin? = null,
-)
 
 /**
  * Four quiet destinations matching iOS: Today, Library, Saved, Settings.
@@ -113,12 +97,7 @@ fun MainTabs(
     LaunchedEffect(pendingLink) {
         if (pendingLink != null && pendingLink != consumedLink) {
             consumedLink = pendingLink
-            readerTarget = ReaderOpenTarget(
-                slug = pendingLink.collectionSlug,
-                name = pendingLink.collectionName,
-                hadithNumber = pendingLink.providerHadithId,
-                source = ReaderTargetSource.CANONICAL_LINK,
-            )
+            readerTarget = ReaderOpenTarget.link(pendingLink)
         }
     }
 
@@ -178,11 +157,12 @@ fun MainTabs(
             when (tab) {
                 0 -> TodayScreen(onOpenTarget = { readerTarget = it })
                 1 -> LibraryScreen { slug, name, origin ->
-                    val target = app.library.progress.value
-                        .firstOrNull { it.collectionSlug == slug && it.hadith != null && it.position != null }
-                        ?.let { com.hadithly.app.features.library.continueReadingTarget(it) }
-                        ?: ReaderOpenTarget(slug, name)
-                    readerTarget = target.copy(entryOrigin = origin)
+                    readerTarget = ReaderOpenTarget.collection(
+                        slug,
+                        name,
+                        app.library.progress.value,
+                        origin
+                    )
                 }
                 2 -> SavedScreen(onOpenTarget = { readerTarget = it })
                 else -> SettingsScreen(
