@@ -398,17 +398,32 @@ class ReaderPendingTurnTest {
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val store = verifiedOfflineStore(File(directory, "offline"), scope, includeNextVolume = true)
+        var livePageRequests = 0
         lateinit var model: ReaderViewModel
         try {
             compose.waitUntil(10_000) { store.recordFor("bukhari").activeBase != null }
             compose.runOnUiThread {
-                model = ReaderViewModel(app, "bukhari", "2", "5", null, ReaderTargetSource.CONTINUE_READING,
-                    translationReads = noTranslationReads, library = UserLibraryModel(GuestDataStore(context), scope),
-                    offlineStore = store, outlineLoader = { throw java.io.IOException("offline") },
-                    pageLoader = { _, _, _ -> throw java.io.IOException("offline") })
+                model = ReaderViewModel(
+                    app,
+                    "bukhari",
+                    "2",
+                    "5",
+                    null,
+                    ReaderTargetSource.CONTINUE_READING,
+                    translationReads = noTranslationReads,
+                    library = UserLibraryModel(GuestDataStore(context), scope),
+                    offlineStore = store,
+                    outlineLoader = { throw java.io.IOException("offline") },
+                    hasDefaultNetwork = { true },
+                    pageLoader = { _, _, _ ->
+                        livePageRequests++
+                        throw java.io.IOException("offline")
+                    }
+                )
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.items?.isNotEmpty() == true }
             compose.runOnIdle {
+                assertEquals("Opening fallback must use the downloaded page", 0, livePageRequests)
                 val page = model.state.value.pages[model.state.value.pageIndex]
                 assertTrue(page.items.any { it.providerHadithId == "5" })
                 assertEquals(2, page.totalPagesInt)
@@ -421,7 +436,14 @@ class ReaderPendingTurnTest {
                 model.switchToVolume("3", ReaderViewModel.VolumeEdge.FIRST)
             }
             compose.waitUntil(10_000) { model.state.value.selectedVolumeId == "3" }
-            compose.runOnIdle { assertEquals("12", model.state.value.pages[0].items.first().providerHadithId) }
+            compose.runOnIdle {
+                assertEquals("12", model.state.value.pages[0].items.first().providerHadithId)
+                assertEquals(
+                    "Turning into the next downloaded volume must stay local",
+                    0,
+                    livePageRequests
+                )
+            }
         } finally { scope.cancel(); directory.deleteRecursively() }
     }
 
