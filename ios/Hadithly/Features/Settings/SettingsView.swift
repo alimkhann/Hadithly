@@ -123,6 +123,7 @@ struct SettingsView: View {
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+        .clipped()
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
         .navigationDestination(for: SettingsDestination.self) { destination in
@@ -140,7 +141,8 @@ struct SettingsView: View {
             case .aboutAndLegal: AboutLegalView()
             }
         }
-        .appTabTitle("Settings")
+        .appNavigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .task {
             library.refresh()

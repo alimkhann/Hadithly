@@ -127,7 +127,8 @@ struct TodayView: View {
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
         .background(Theme.background)
-        .appTabTitle("Today")
+        .appNavigationTitle("Today")
+        .navigationBarTitleDisplayMode(.large)
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             library.refresh()
 #if DEBUG
