@@ -151,8 +151,15 @@ private struct FinishingSavedPreview: View {
         .task {
             let url = FileManager.default.temporaryDirectory.appending(path: "saved-preview-\(UUID()).store")
             let seed = GuestDataStore(storeURL: url)
-            seed.addBookmark(draft: .init(hadithId: "sunnah_now:bukhari:7", createdAt: .now,
-                collectionName: "Sahih al-Bukhari", referenceDisplay: "Sahih al-Bukhari 7", volumeId: "1", hadithNumber: "7"))
+            let savedCount = ProcessInfo.processInfo.environment["FINISH_SAVED_SCROLL"] == "1" ? 12 : 1
+            for number in 7..<(7 + savedCount) {
+                seed.addBookmark(
+                    draft: .init(
+                        hadithId: "sunnah_now:bukhari:\(number)", createdAt: .now,
+                        collectionName: "Sahih al-Bukhari", referenceDisplay: "Sahih al-Bukhari \(number)",
+                        volumeId: "1", hadithNumber: "\(number)"
+                    ))
+            }
             let preferences = environment.preferences
             preferences.setSeparateReaderTheme(true)
             preferences.setReaderTheme(.dark)
