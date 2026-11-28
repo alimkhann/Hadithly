@@ -22,6 +22,9 @@
 - Keep payloads platform-neutral. Verify both native apps unless the issue
   names a parity-only check. Reproduce defects before editing. Measure the same
   journey before and after a performance or cost change.
-- Commit completed units and evidence. Preserve incoming work, report the
-  commit and open live, device and language gates, and push only on request.
+- Commit and push completed units to the matching branch on Hadithly's GitHub
+  remote by default. Check outgoing commits for secrets and private artifacts.
+  Preserve incoming work and report the pushed commit and open verification gates.
+- Run relevant quality checks locally. Keep GitHub CI disabled until the owner
+  asks to re-enable it.
 - Keep Relay out of Hadithly work.

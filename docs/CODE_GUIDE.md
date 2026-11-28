@@ -37,9 +37,10 @@ From the repository root, choose the retained iPhone 18 Pro ID with
 uv run --script scripts/quality.py --ios-simulator <simulator-udid>
 ```
 
-Use `shared`, `android`, or `ios` after the script path for the corresponding
-CI job. Use `--ios-derived-data` to reuse a local Xcode cache. The iOS tests use
-synthetic configuration and ad hoc signing for the simulator. Run Android
+Use `shared`, `android`, or `ios` after the script path to run one group of
+checks. Run the relevant checks locally before pushing. GitHub CI is disabled.
+Use `--ios-derived-data` to reuse a local Xcode cache. The iOS tests use synthetic
+configuration and ad hoc signing for the simulator. Run Android
 instrumentation through the guarded runner and select `emulator-5554` explicitly.
 
 Builds, unit tests, resource checks, workflow errors and the configured
@@ -53,9 +54,8 @@ generated code, vendored assets, and historical evidence out of lint scope.
 The style comparison defaults to the merge base with `origin/main`. Use
 `--base HEAD` for just local changes or pass the branch's review base. Older
 ancestors of the first cleanup checkpoint use that checkpoint as the earliest
-style comparison. The workflow passes its own base for pull requests and
-pushes. The launch site's source check validates the Android link template
-while the Play signing fingerprint is pending. Run
+style comparison. The launch site's source check validates the Android link
+template while the Play signing fingerprint is pending. Run
 `bash scripts/check-launch-site.sh` to require the release association file.
 
 See the [architecture map](ARCHITECTURE.md) for the current owners.

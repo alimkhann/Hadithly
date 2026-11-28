@@ -29,8 +29,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 - Reproduce before editing. Verify the actual journey on each affected app.
   Use the same workload for cost and performance comparisons. State which
   environments, devices, languages, and accessibility checks passed.
-- Move a unit requiring review to **In Review**. Put the evidence and commit
-  in the issue, then mark **Done** after acceptance. Keep missing production,
+- Commit and push the verified unit to Hadithly's GitHub remote. Link the
+  pushed commit and evidence from the issue. Move it to **In Review** when a
+  review is needed and mark **Done** after acceptance. Keep missing production,
   store, device, or language gates open on a named issue.
 - Before opening a follow-up, search HAD for the same symptom or outcome.
   Update the existing issue when it fits. Record a new idea in **Backlog**.
