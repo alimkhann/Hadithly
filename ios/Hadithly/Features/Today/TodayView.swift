@@ -110,22 +110,19 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Today")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
+                TabHeading("Today")
                 VStack(alignment: .leading, spacing: 28) {
                     header
                     if library.continueReading != nil { continueReadingSection }
                     dailySection
                     libraryShelf
                 }
-                .padding(16)
             }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.lg)
         }
+        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
         .clipped()
         .safeAreaInset(edge: .bottom) {
             if let notice = undoNotice {

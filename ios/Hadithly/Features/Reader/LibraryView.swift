@@ -34,14 +34,9 @@ struct LibraryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Library")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
+                TabHeading("Library")
                     .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
                 Group {
                     switch presentation {
                     case .grid:
@@ -58,11 +53,13 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .padding(16)
                 .id(presentation)
                 .transition(.opacity)
             }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.lg)
         }
+        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
         .clipped()
         .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 60 : 0)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
@@ -70,7 +67,8 @@ struct LibraryView: View {
         .appTabTitle("Library")
         .overlay(alignment: .topTrailing) {
             layoutToggle
-                .padding(.trailing, 16)
+                .padding(.top, TabHeading.topInset)
+                .padding(.trailing, Theme.Spacing.lg)
         }
         .task {
 #if DEBUG
