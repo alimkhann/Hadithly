@@ -67,10 +67,13 @@ three-volume gesture. Android Lint reported zero errors.
 ## Public links and installed devices
 
 The origin and Apple's associated-domains CDN both served the same app ID
-and `/hadith/*` rule on November 28. The public fallback served the
-`noindex` page for a valid, a stale, and a malformed URL. The site's public
-resolver returned Sahih al-Bukhari, hadith 57 for the valid URL and
-`not_found` for the stale one.
+and `/hadith/*` rule on November 28. Chrome at 390 px rendered the public
+fallback for three URLs. The valid link showed Sahih al-Bukhari, hadith 57,
+the authenticity scope, and an app link to the same reference. The stale
+link showed the unavailable state. The malformed link showed the invalid
+state without contacting the resolver. The valid and stale links each
+made one read-only resolver request. All three pages returned HTTP 200
+and set `noindex`.
 
 The owner selected **Open in Hadithly** from Notes on the installed iPhone
 16 Pro. A warm open kept the previous passage. A cold open landed on
