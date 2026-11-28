@@ -760,7 +760,9 @@ environment.readerExperience.pageTransition == .fastFade
             current: current, previous: model.renderedNeighbor(.previous), next: model.renderedNeighbor(.next),
             direction: pagingPolicy.pageDirection, navigationRevision: model.navigationRevision,
             enabled: !readerModalPresented,
-            backside: nativeCurlUsesBackside && ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme) ? palette.surface : nil,
+            backside: nativeCurlUsesBackside
+                ? (ReaderPalette.isDark(palettePreferences, systemScheme: deviceScheme) ? palette.surface : palette.background)
+                : nil,
             content: { context in
                 AnyView(
                     ReaderPageView(

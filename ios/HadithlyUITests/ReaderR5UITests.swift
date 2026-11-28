@@ -369,6 +369,30 @@ final class ReaderR5UITests: XCTestCase {
         }
     }
 
+    func testSelectedCurlSurvivesAppearanceChanges() {
+        let app = edgeFixture(selectedCurl: true)
+        defer { app.terminate() }
+        func chooseAppearance(_ name: String) {
+            let menu = app.buttons["reader.menu"]
+            if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            menu.tap()
+            app.buttons["reader.menu.settings"].tap()
+            let appearance = app.buttons["reader.appearance"]
+            XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+            appearance.tap()
+            app.buttons[name].tap()
+            app.buttons["reader.settings.close"].tap()
+        }
+        edgeLocation(app, "2:1")
+        chooseAppearance("Dark")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        edgeLocation(app, "3:0")
+        chooseAppearance("Light")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        edgeLocation(app, "2:1")
+        chooseAppearance("Match Device")
+    }
+
     func testSelectedCurlRequestsUnpreparedPage() {
         let app = edgeFixture(missingNativeNeighbor: true, selectedCurl: true)
         defer { app.terminate() }

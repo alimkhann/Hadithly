@@ -382,3 +382,14 @@ Android run used animator scale 0 for the normal-motion case and failed its
 setup assertion; the cases passed separately at their required scales, and the
 original scale 0 was restored. These fixture checks do not replace physical
 phone, spoken accessibility, or fold-quality feedback.
+
+### iOS appearance changes, November 28
+
+With Curl selected, switching the live reader between dark and light could
+leave the native page controller's double-sided configuration inconsistent
+with the pages supplied to it; the next edge tap crashed. The issue was
+reproduced on the iPhone 18 Pro simulator. Selected Curl now keeps a backside in
+both appearances, using the appropriate palette color, so the controller does
+not change its page configuration during an appearance switch. The targeted
+appearance-switch, selected cross-volume, and light edge-tap UI tests passed
+on the simulator. Physical-device appearance and performance remain open.
