@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Бұл әрекетті төмендегі хабарламадан кері қайтара аласыз.</string>
     <string name="reader_orientation_lock">Экран бағытын құлыптау</string>
     <string name="reader_orientation_unlock">Экран бағытының құлпын ашу</string>
+    <string name="reader_opening_unreachable">Hadithly қолданбасына қосылу мүмкін болмады</string>
+    <string name="reader_opening_outline_failed">Жинақ мазмұны жүктелмеді</string>
+    <string name="reader_opening_page_failed">Оқу беті жүктелмеді</string>
+    <string name="reader_opening_empty_outline">Бұл жинақтың томдары қолжетімді емес</string>
+    <string name="reader_opening_empty_page">Бұл бетте хадистер жоқ</string>
 </resources>

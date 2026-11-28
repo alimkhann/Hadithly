@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">নিচের বার্তা থেকে আপনি এই কাজটি পূর্বাবস্থায় ফিরিয়ে নিতে পারেন।</string>
     <string name="reader_orientation_lock">স্ক্রিনের দিক লক করুন</string>
     <string name="reader_orientation_unlock">স্ক্রিনের দিক আনলক করুন</string>
+    <string name="reader_opening_unreachable">Hadithly-এর সঙ্গে সংযোগ করা যায়নি</string>
+    <string name="reader_opening_outline_failed">সংকলনের বিষয়বস্তু লোড করা যায়নি</string>
+    <string name="reader_opening_page_failed">পড়ার পৃষ্ঠা লোড করা যায়নি</string>
+    <string name="reader_opening_empty_outline">এই সংকলনের কোনো খণ্ড উপলভ্য নেই</string>
+    <string name="reader_opening_empty_page">এই পৃষ্ঠায় কোনো হাদিস উপলভ্য নেই</string>
 </resources>

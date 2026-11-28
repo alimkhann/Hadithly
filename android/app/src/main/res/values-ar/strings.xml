@@ -125,4 +125,9 @@
     <string name="saved_remove_message" formatted="false">يمكنك التراجع عن هذا الإجراء من الرسالة أدناه.</string>
     <string name="reader_orientation_lock">قفل اتجاه الشاشة</string>
     <string name="reader_orientation_unlock">إلغاء قفل اتجاه الشاشة</string>
+    <string name="reader_opening_unreachable">تعذّر الاتصال بحديثلي</string>
+    <string name="reader_opening_outline_failed">تعذّر تحميل محتويات المجموعة</string>
+    <string name="reader_opening_page_failed">تعذّر تحميل صفحة القراءة</string>
+    <string name="reader_opening_empty_outline">لا تتوفر أي مجلدات لهذه المجموعة</string>
+    <string name="reader_opening_empty_page">لا تتوفر أي أحاديث في هذه الصفحة</string>
 </resources>

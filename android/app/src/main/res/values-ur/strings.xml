@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">آپ نیچے موجود پیغام سے یہ عمل واپس لے سکتے ہیں۔</string>
     <string name="reader_orientation_lock">اسکرین کی سمت لاک کریں</string>
     <string name="reader_orientation_unlock">اسکرین کی سمت کا لاک کھولیں</string>
+    <string name="reader_opening_unreachable">Hadithly سے رابطہ نہیں ہو سکا</string>
+    <string name="reader_opening_outline_failed">مجموعے کے مندرجات لوڈ نہیں ہو سکے</string>
+    <string name="reader_opening_page_failed">مطالعے کا صفحہ لوڈ نہیں ہو سکا</string>
+    <string name="reader_opening_empty_outline">اس مجموعے کی کوئی جلد دستیاب نہیں ہے</string>
+    <string name="reader_opening_empty_page">اس صفحے پر کوئی حدیث دستیاب نہیں ہے</string>
 </resources>

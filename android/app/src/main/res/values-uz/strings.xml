@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Bu amalni quyidagi xabardan bekor qilishingiz mumkin.</string>
     <string name="reader_orientation_lock">Ekran yo‘nalishini qulflash</string>
     <string name="reader_orientation_unlock">Ekran yo‘nalishi qulfini ochish</string>
+    <string name="reader_opening_unreachable">Hadithly ilovasiga ulanib bo‘lmadi</string>
+    <string name="reader_opening_outline_failed">To‘plam mundarijasini yuklab bo‘lmadi</string>
+    <string name="reader_opening_page_failed">O‘qish sahifasini yuklab bo‘lmadi</string>
+    <string name="reader_opening_empty_outline">Bu to‘plamning jildlari mavjud emas</string>
+    <string name="reader_opening_empty_page">Bu sahifada hadislar mavjud emas</string>
 </resources>

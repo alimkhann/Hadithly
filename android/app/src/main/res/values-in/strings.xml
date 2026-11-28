@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Anda dapat membatalkan tindakan ini melalui pesan di bawah.</string>
     <string name="reader_orientation_lock">Kunci orientasi layar</string>
     <string name="reader_orientation_unlock">Buka kunci orientasi layar</string>
+    <string name="reader_opening_unreachable">Tidak dapat terhubung ke Hadithly</string>
+    <string name="reader_opening_outline_failed">Tidak dapat memuat isi koleksi</string>
+    <string name="reader_opening_page_failed">Tidak dapat memuat halaman bacaan</string>
+    <string name="reader_opening_empty_outline">Tidak ada jilid yang tersedia dalam koleksi ini</string>
+    <string name="reader_opening_empty_page">Tidak ada hadis di halaman ini</string>
 </resources>

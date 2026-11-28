@@ -1,4 +1,5 @@
 - Start with `docs/PLAN.md` (current checkpoint and mistakes), then read the current handoff and relevant session prompt before editing. Follow the owner's latest direction.
+- Code changes: follow [the Hadithly code guide](docs/CODE_GUIDE.md) and update the [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
 - Keep progress private. Exclude competitive mechanics and mandatory editorial queues. Use evidence, deterministic checks and AI review, with operator intervention for exceptions.
 - Use one authorized API and control plane for both apps. Broker provider calls and authorize verified immutable offline downloads there. Resolve user identity from verified credentials. Keep secrets out of version control and output.
 - Use the approved GPT model and one primary agent. Delegate only when requested or required, isolate writers and device runs, and personally verify their work.

@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Unaweza kutengua hatua hii kupitia ujumbe ulio hapa chini.</string>
     <string name="reader_orientation_lock">Funga mwelekeo wa skrini</string>
     <string name="reader_orientation_unlock">Fungua mwelekeo wa skrini</string>
+    <string name="reader_opening_unreachable">Imeshindikana kuunganishwa na Hadithly</string>
+    <string name="reader_opening_outline_failed">Imeshindikana kupakia yaliyomo kwenye mkusanyo</string>
+    <string name="reader_opening_page_failed">Imeshindikana kupakia ukurasa wa kusoma</string>
+    <string name="reader_opening_empty_outline">Hakuna juzuu zinazopatikana katika mkusanyo huu</string>
+    <string name="reader_opening_empty_page">Hakuna hadithi za Mtume zinazopatikana kwenye ukurasa huu</string>
 </resources>

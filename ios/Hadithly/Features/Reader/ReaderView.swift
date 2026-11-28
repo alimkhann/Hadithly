@@ -4873,7 +4873,8 @@ struct ContentsNavigationFixture: View {
                     if ProcessInfo.processInfo.environment["A5_CORE_SAVED"] == "1" {
                         Text(verbatim: "b:\(library.bookmarks.count)|f:\(library.favorites.count)|n:\(library.notes.count)|rows:\(library.savedItems.count)|note:\(library.notes.first?.noteContent ?? "")").accessibilityIdentifier("a5.savedState")
                     }
-                    Text("loading:\(model.isLoadingPage)").accessibilityIdentifier("a5.loading")
+                    Text(verbatim: "loading:\(model.isLoadingPage)")
+                        .accessibilityIdentifier("a5.loading")
                     if let releaseTarget { Button("Release target") { releaseTarget() }.accessibilityIdentifier("a5.releaseTarget") }
                     if let release {
                         if ProcessInfo.processInfo.environment["PAGING_PENDING"] == "1" {

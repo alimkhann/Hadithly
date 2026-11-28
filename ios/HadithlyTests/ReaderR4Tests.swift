@@ -16,9 +16,9 @@ final class ReaderR4Tests: XCTestCase {
     func testLocalTypographyChangesLayoutProjection() {
         var preferences = ReaderPreferences()
         let baseline = preferences.layoutProjection
-        preferences.localTypography.arabicBold = true
+        preferences.localTypography.translationBold = true
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
-        preferences.localTypography.arabicBold = false
+        preferences.localTypography.translationBold = false
         preferences.localTypography.translationSpacing = 20
         XCTAssertNotEqual(preferences.layoutProjection, baseline)
         preferences.localTypography.translationSpacing = 0

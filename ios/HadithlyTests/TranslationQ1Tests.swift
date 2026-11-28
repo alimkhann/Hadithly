@@ -12,36 +12,44 @@ final class TranslationQ1Tests: XCTestCase {
 
     func testWarmedVolumeIsReusedForFirstEdge() async throws {
         let reader = model()
+        defer { reader.stop() }
         let volumes = (1...2).map { OutlineVolume(volumeId: "\($0)", title: "Volume \($0)", hadithCount: 1) }
         reader.seedForUITest(volumes: volumes, selectedVolumeId: "1")
         var requests: [String] = []
         reader.pageFetchForUITest = { index, volume, target in
             requests.append("\(volume):\(index):\(target ?? "-")")
-            return ReaderPageResult(items: [], page: 1, pageSize: 1, totalPages: 1,
-                hasMore: false, contentVersion: "cv1:content-\(volume)", paginationVersion: 1, pageKey: "pg1:page-\(volume)")
+            return self.reusePage(index, volume: volume, totalPages: 1)
         }
-        let start = ContinuousClock.now
         reader.warmAdjacentVolumes()
-        for _ in 0..<100 where requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<100 where reader.preparedPageRevision == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertGreaterThan(reader.preparedPageRevision, 0)
         XCTAssertEqual(requests, ["2:0:-"])
         reader.switchToVolume("2", edge: .first)
-        for _ in 0..<100 where reader.pages.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        print("Unit2 warmed edge elapsed: \(start.duration(to: .now)); reader page calls: \(requests)")
-        XCTAssertFalse(reader.pages.isEmpty)
+        for _ in 0..<100 where reader.pages.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(reader.currentPageHadiths.first?.volumeId, "2")
         XCTAssertEqual(requests.filter { $0 == "2:0:-" }.count, 1)
-        reader.stop()
     }
 
-    private func reusePage(_ index: Int, version: String = "cv1:fixture", pagination: Double = 1) -> ReaderPageResult {
+    private func reusePage(
+        _ index: Int, version: String = "cv1:fixture", pagination: Double = 1, volume: String = "2", totalPages: Int = 5
+    ) -> ReaderPageResult {
         let source = ReaderR6Round3FixtureHadith.hadith57
         let number = String(index + 1)
-        let hadith = ReaderHadith(_id: "reuse-" + number, provider: source.provider,
-            canonicalId: "sunnah_now:bukhari:" + number, providerHadithId: number,
-            collectionSlug: "bukhari", volumeId: "2", chapterId: nil, arabicText: source.arabicText,
-            englishText: source.englishText, narrator: nil, referenceDisplay: "Bukhari " + number,
-            collectionName: "Bukhari", chapterName: nil, authenticity: source.authenticity)
-        return ReaderPageResult(items: [hadith], page: index + 1, pageSize: 1, totalPages: 5,
-            hasMore: index < 4, contentVersion: version, paginationVersion: pagination, pageKey: "pg1:reuse-" + number)
+        let hadith = ReaderHadith(
+            _id: "reuse-" + number, provider: source.provider, canonicalId: "sunnah_now:bukhari:" + number,
+            providerHadithId: number, collectionSlug: "bukhari", volumeId: volume, chapterId: nil,
+            arabicText: source.arabicText, englishText: source.englishText, narrator: nil,
+            referenceDisplay: "Bukhari " + number, collectionName: "Bukhari", chapterName: nil,
+            authenticity: source.authenticity
+        )
+        return ReaderPageResult(
+            items: [hadith], page: index + 1, pageSize: 1, totalPages: totalPages, hasMore: index + 1 < totalPages,
+            contentVersion: version, paginationVersion: pagination, pageKey: "pg1:reuse-" + number
+        )
     }
 
     func testPageStoreSharesEntryWarmAndTargetResolution() async throws {

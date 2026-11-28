@@ -1,0 +1,61 @@
+# Hadithly code guide
+
+## Design around the journey
+
+- Name files and symbols for behavior. Use names such as `ReaderPageLanding`
+  for code the next maintainer will need to find. Keep production code and
+  automation fixtures in clearly named files when splitting a feature.
+- Screens render state and send actions. Reader models own reading state and
+  rules. Keep presentation and lifecycle in the native entry module. Supply
+  concrete dependencies at app startup or at an existing fixture seam.
+- Give a decision one owner. Extract a helper when its name explains a rule,
+  when several callers use that rule, or when it gives a complex step a clear
+  result. Keep orchestration readable in one place. Add an interface when a
+  concrete alternative adapter needs it.
+- Express intent in names and types. Use comments for required directives,
+  licenses, and external constraints the code cannot express. Delete comments
+  that repeat the next statement or describe an old implementation.
+- Keep query bounds and continuation explicit. Check the path that runs in the
+  app before changing a subscription or deleting a caller. Measure requests,
+  rows, bytes, or frame work when proposing a performance change.
+- Keep tests that verify different behavior, including privacy, recovery, and
+  data integrity. Prefer testing through the interface callers use. Check
+  selectors, launch flags, resource references, and build targets before
+  removing apparent dead code.
+
+## Run the quality checks
+
+Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.0
+(build 27A266a), `jq`, and `rg`. Run `npm ci --prefix backend` to install the
+versions in the lockfile. Use the checked-in Xcode project. Regenerate it with
+XcodeGen when sources or `ios/project.yml` change.
+
+From the repository root, choose the retained iPhone 18 Pro ID with
+`xcrun simctl list devices available` and pass that ID to the quality command.
+
+```sh
+uv run --script scripts/quality.py --ios-simulator <simulator-udid>
+```
+
+Use `shared`, `android`, or `ios` after the script path for the corresponding
+CI job. Use `--ios-derived-data` to reuse a local Xcode cache. The iOS tests use
+synthetic configuration and ad hoc signing for the simulator. Run Android
+instrumentation through the guarded runner and select `emulator-5554` explicitly.
+
+Builds, unit tests, resource checks, workflow errors and the configured
+correctness rules fail anywhere in checked sources. Style findings block on
+added or edited lines. The command lists counts and saves the full findings
+under `.quality-reports/`. Once a file is clean,
+add it to `FULL_STYLE` in [quality.py](../scripts/quality.py) so every line
+stays enforced. When fixing a rule, use the diagnostic and its path. Keep
+generated code, vendored assets, and historical evidence out of lint scope.
+
+The style comparison defaults to the merge base with `origin/main`. Use
+`--base HEAD` for just local changes or pass the branch's review base. Older
+ancestors of the first cleanup checkpoint use that checkpoint as the earliest
+style comparison. The workflow passes its own base for pull requests and
+pushes. The launch site's source check validates the Android link template
+while the Play signing fingerprint is pending. Run
+`bash scripts/check-launch-site.sh` to require the release association file.
+
+See the [architecture map](ARCHITECTURE.md) for the current owners.

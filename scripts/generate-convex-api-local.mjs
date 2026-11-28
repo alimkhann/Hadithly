@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generate only local API references. This deliberately never initializes the
 // Convex CLI's credential/deployment context or calls a deployment.
-import { readFile, writeFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -33,14 +33,44 @@ async function entryPoints(directory, relative = "") {
   }
   return points;
 }
-const contents = apiCodegen((await entryPoints(functions)).sort(compareModulePaths), { useTypeScript: false });
 const check = process.argv.includes("--check");
-for (const [name, source] of [["api.js", contents.JS], ["api.d.ts", contents.DTS]]) {
+const bootstrap = process.argv.includes("--bootstrap");
+if (check && bootstrap) throw new Error("Choose --check or --bootstrap.");
+const contents = apiCodegen((await entryPoints(functions)).sort(compareModulePaths), { useTypeScript: false });
+const generated = path.join(functions, "_generated");
+const files = [["api.js", contents.JS], ["api.d.ts", contents.DTS]];
+
+if (bootstrap) {
+  const { serverCodegen } = await loadSdk("cli/codegen_templates/server.js");
+  const server = serverCodegen({ useTypeScript: false });
+  const dataModel = `
+    import type { DataModelFromSchemaDefinition, DocumentByName, SystemTableNames, TableNamesInDataModel } from "convex/server";
+    import type { GenericId } from "convex/values";
+    import schema from "../schema.js";
+
+    export type DataModel = DataModelFromSchemaDefinition<typeof schema>;
+    export type TableNames = TableNamesInDataModel<DataModel>;
+    export type Doc<TableName extends TableNames> = DocumentByName<DataModel, TableName>;
+    export type Id<TableName extends TableNames | SystemTableNames> = GenericId<TableName>;
+  `;
+  files.push(["dataModel.d.ts", dataModel], ["server.js", server.JS], ["server.d.ts", server.DTS]);
+}
+if (!check) await mkdir(generated, { recursive: true });
+
+for (const [name, source] of files) {
   if (typeof source !== "string") throw new Error(`Convex SDK did not generate ${name}`);
-  const file = path.join(functions, "_generated", name);
+  const file = path.join(generated, name);
   const formatted = await prettier.format(source, { parser: "typescript" });
   if (check) {
     if (await readFile(file, "utf8") !== formatted) throw new Error(`${name} is stale; run node scripts/generate-convex-api-local.mjs`);
-  } else await writeFile(file, formatted);
+  } else if (bootstrap && !name.startsWith("api.")) {
+    try {
+      await writeFile(file, formatted, { flag: "wx" });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  } else {
+    await writeFile(file, formatted);
+  }
 }
 console.log(check ? "Local Convex API references verified." : "Generated local Convex API references without deployment access.");

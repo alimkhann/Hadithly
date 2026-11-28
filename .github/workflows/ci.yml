@@ -9,76 +9,71 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+
 jobs:
-  backend:
-    name: Backend typecheck
+  shared:
+    name: Backend, site and shared checks
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - name: Check App Store metadata limits
-        run: ../scripts/check-app-store-metadata.sh
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.7.21"
+      - run: npm ci --prefix backend
+      - run: uv run --script scripts/quality.py shared --base "$QUALITY_BASE"
 
   android:
-    name: Android build and tests
+    name: Android build, lint and tests
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: android
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - run: cp secrets.properties.example secrets.properties
-      - run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.7.21"
+      - run: cp android/secrets.properties.example android/secrets.properties
+      - run: uv run --script scripts/quality.py android --base "$QUALITY_BASE"
 
   ios:
-    name: iOS build and tests
-    runs-on: macos-15
-    defaults:
-      run:
-        working-directory: ios
+    name: iOS build, lint and tests
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - name: Generate project
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.7.21"
+      - name: Set up the iOS simulator and local configuration
         run: |
-          cp Secrets.xcconfig.example Secrets.xcconfig
-          xcodegen generate
-      - name: Select simulator
-        id: simulator
-        run: |
-          device_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/{print $2; exit}')"
-          test -n "$device_id"
-          echo "id=$device_id" >> "$GITHUB_OUTPUT"
-      - name: Build and test
-        run: >-
-          xcodebuild
-          -project Hadithly.xcodeproj
-          -scheme Hadithly
-          -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}'
-          CODE_SIGNING_ALLOWED=NO
-          test
-      - name: Build release configuration
-        run: >-
-          xcodebuild
-          -project Hadithly.xcodeproj
-          -scheme Hadithly
-          -configuration Release
-          -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}'
-          ONLY_ACTIVE_ARCH=YES
-          CODE_SIGNING_ALLOWED=NO
-          build
+          cp ios/Secrets.xcconfig.example ios/Secrets.xcconfig
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/ios-devices.json"
+          simulator_id="$(jq -er '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"][] | select(.name == "iPhone 18 Pro") | .udid' "$RUNNER_TEMP/ios-devices.json")"
+          echo "QUALITY_IOS_SIMULATOR=$simulator_id" >> "$GITHUB_ENV"
+      - run: uv run --script scripts/quality.py ios --base "$QUALITY_BASE" --ios-simulator "$QUALITY_IOS_SIMULATOR"

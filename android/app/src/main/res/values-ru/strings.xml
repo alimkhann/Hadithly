@@ -121,4 +121,9 @@
     <string name="saved_remove_message" formatted="false">Вы можете отменить это действие в сообщении ниже.</string>
     <string name="reader_orientation_lock">Заблокировать ориентацию экрана</string>
     <string name="reader_orientation_unlock">Разблокировать ориентацию экрана</string>
+    <string name="reader_opening_unreachable">Не удалось подключиться к Hadithly</string>
+    <string name="reader_opening_outline_failed">Не удалось загрузить содержание сборника</string>
+    <string name="reader_opening_page_failed">Не удалось загрузить страницу для чтения</string>
+    <string name="reader_opening_empty_outline">В этом сборнике нет доступных томов</string>
+    <string name="reader_opening_empty_page">На этой странице нет доступных хадисов</string>
 </resources>

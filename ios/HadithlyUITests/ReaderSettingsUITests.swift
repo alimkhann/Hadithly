@@ -5,7 +5,7 @@ final class ReaderSettingsUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     func testReaderBrightnessSliderResponds() {
-        let app = launch(context: "reader")
+        let app = launch(context: "reader", isolated: true)
         let slider = app.sliders["reader.brightness"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
         slider.adjust(toNormalizedSliderPosition: 0.4)

@@ -4,16 +4,18 @@ import UIKit
 @MainActor
 @Observable
 final class ReaderBrightnessSession {
-    private let read: () -> CGFloat
-    private let write: (CGFloat) -> Void
+    private let read: @MainActor () -> CGFloat
+    private let write: @MainActor (CGFloat) -> Void
     private var baseline: CGFloat?
     private var lastWritten: CGFloat?
     private var desired: CGFloat?
     private var suspendedBaseline: CGFloat?
     private(set) var value: Double
 
-    init(read: @escaping () -> CGFloat = { UIScreen.main.brightness },
-         write: @escaping (CGFloat) -> Void = { UIScreen.main.brightness = $0 }) {
+    init(
+        read: @escaping @MainActor () -> CGFloat = { UIScreen.main.brightness },
+        write: @escaping @MainActor (CGFloat) -> Void = { UIScreen.main.brightness = $0 }
+    ) {
         self.read = read
         self.write = write
         value = Double(read())

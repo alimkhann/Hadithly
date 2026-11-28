@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Puedes deshacer esta acción desde el mensaje de abajo.</string>
     <string name="reader_orientation_lock">Bloquear orientación</string>
     <string name="reader_orientation_unlock">Desbloquear orientación</string>
+    <string name="reader_opening_unreachable">No se pudo conectar con Hadithly</string>
+    <string name="reader_opening_outline_failed">No se pudo cargar el contenido de la colección</string>
+    <string name="reader_opening_page_failed">No se pudo cargar la página de lectura</string>
+    <string name="reader_opening_empty_outline">No hay volúmenes disponibles en esta colección</string>
+    <string name="reader_opening_empty_page">No hay hadices disponibles en esta página</string>
 </resources>

@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Vous pouvez annuler cette action depuis le message ci-dessous.</string>
     <string name="reader_orientation_lock">Verrouiller l’orientation</string>
     <string name="reader_orientation_unlock">Déverrouiller l’orientation</string>
+    <string name="reader_opening_unreachable">Impossible de se connecter à Hadithly</string>
+    <string name="reader_opening_outline_failed">Impossible de charger le contenu du recueil</string>
+    <string name="reader_opening_page_failed">Impossible de charger la page de lecture</string>
+    <string name="reader_opening_empty_outline">Aucun volume n’est disponible dans ce recueil</string>
+    <string name="reader_opening_empty_page">Aucun hadith n’est disponible sur cette page</string>
 </resources>

@@ -4,6 +4,15 @@ This file is the source of truth for sequencing and product decisions. Read it
 before any Hadithly session. Then open the matching standalone prompt in
 `docs/SESSION_PROMPTS.md`.
 
+## Codebase cleanup checkpoint, November 28
+
+The build and quality-check session is recorded in
+[cleanup verification](CODEBASE_CLEANUP_SESSION_1.md). Use the
+[code guide](CODE_GUIDE.md) for the local checks and
+[architecture map](ARCHITECTURE.md) to trace the current Reader and data flows.
+The next cleanup session owns Reader entry and fixture placement. Measure the
+exact-open and paging journeys before changing data reads.
+
 ## Apple Books UI checkpoint, November 6
 
 November 28: the owner's latest phone findings and priorities are in

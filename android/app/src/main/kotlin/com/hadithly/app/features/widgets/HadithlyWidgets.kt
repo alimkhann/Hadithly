@@ -1,10 +1,12 @@
 package com.hadithly.app.features.widgets
 
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Context
-import android.app.KeyguardManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
@@ -18,29 +20,35 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
-import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.hadithly.app.core.widgets.WidgetRefreshPolicy
-import com.hadithly.app.core.widgets.WidgetSnapshotStore
+import com.hadithly.app.HadithlyApplication
+import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.widgets.ContinueWidgetPresentation
 import com.hadithly.app.core.widgets.DailyWidgetSnapshot
 import com.hadithly.app.core.widgets.WidgetCopy
-import com.hadithly.app.core.widgets.ContinueWidgetPresentation
-import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.widgets.WidgetRefreshPolicy
+import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.library.continueReadingTarget
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 private val background = ColorProvider(Color(0xFF1A1A1A))
 private val foreground = ColorProvider(Color(0xFFF2F2F2))
 private val secondary = ColorProvider(Color(0xFF98989E))
 private fun isLocked(context: Context): Boolean =
     context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+
+private fun widgetLocales() = HadithlyApplication.instance().preferences.preferences
+    .map { it.uiLocale }
+    .distinctUntilChanged()
 
 class DailyHadithWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(
@@ -54,10 +62,13 @@ class DailyHadithWidget : GlanceAppWidget() {
         val store = WidgetSnapshotStore(context)
         val initial = store.daily()
         val updates = store.observeDaily()
+        val locales = widgetLocales()
+        val initialLocale = locales.first()
         provideContent {
             val current by updates.collectAsState(initial)
+            val fallbackLocale by locales.collectAsState(initialLocale)
             val snapshot = if (locked) null else current
-            val locale = snapshot?.locale ?: com.hadithly.app.HadithlyApplication.instance().preferences.preferences.value.uiLocale
+            val locale = snapshot?.locale ?: fallbackLocale
             val alignment = if (com.hadithly.app.core.preferences.LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
             val size = dailyWidgetSize(LocalSize.current)
             Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp), verticalAlignment = Alignment.Top) {
@@ -109,10 +120,13 @@ class ContinueReadingWidget : GlanceAppWidget() {
         val store = WidgetSnapshotStore(context)
         val initial = store.continueReading()
         val updates = store.observeContinue()
+        val locales = widgetLocales()
+        val initialLocale = locales.first()
         provideContent {
             val cached by updates.collectAsState(initial)
+            val fallbackLocale by locales.collectAsState(initialLocale)
             val snapshot = if (locked) null else cached
-            val copy = ContinueWidgetPresentation("", null, null, null, cached?.locale ?: com.hadithly.app.HadithlyApplication.instance().preferences.preferences.value.uiLocale)
+            val copy = ContinueWidgetPresentation("", null, null, null, cached?.locale ?: fallbackLocale)
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             Column(
                 modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp),

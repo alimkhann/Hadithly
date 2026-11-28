@@ -117,4 +117,9 @@
     <string name="saved_remove_message" formatted="false">Bu işlemi aşağıdaki mesajdan geri alabilirsiniz.</string>
     <string name="reader_orientation_lock">Ekran yönünü kilitle</string>
     <string name="reader_orientation_unlock">Ekran yönü kilidini aç</string>
+    <string name="reader_opening_unreachable">Hadithly’ye bağlanılamadı</string>
+    <string name="reader_opening_outline_failed">Koleksiyonun içeriği yüklenemedi</string>
+    <string name="reader_opening_page_failed">Okuma sayfası yüklenemedi</string>
+    <string name="reader_opening_empty_outline">Bu koleksiyonda kullanılabilir cilt yok</string>
+    <string name="reader_opening_empty_page">Bu sayfada hadis yok</string>
 </resources>

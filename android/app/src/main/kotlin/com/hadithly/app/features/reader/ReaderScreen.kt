@@ -1792,28 +1792,20 @@ private fun ReaderPage(
     fun viewportLayout() = ReaderViewportLayout(layoutProjection, listState.layoutInfo.viewportSize.width,
         listState.layoutInfo.viewportSize.height, hadiths, selectedLayoutVolume, layoutTranslations, layoutAllowances)
     val chapterOpenings = remember(hadiths) { ReaderChapterBoundaries.openingIndices(hadiths) }
-    // R6A: the selected volume's outline chapters feed the quiet chapter
-    // header's optional Arabic second line; the cumulative counts feed the
-    // corner range. Both stay source-provided — nothing is synthesized.
     val selectedVolume = remember(state.volumes, state.selectedVolumeId) {
         state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
     }
     val volumeChapters = remember(selectedVolume) { selectedVolume?.chapters.orEmpty() }
-    // R6A fix: the corner text is the localized title plus the WHOLE volume
-    // range (`Volume 2: 8–58`) only when the volume is fully cached and the
-    // range is computable from the outline counts; title-only otherwise.
-    // The pure rule lives in volumeCornerText (unit-pinned); the localized
-    // title is resolved here at the composition boundary.
     val arabicOnly = preferences.arabicVisible && !preferences.translationVisible
     val localizedVolumeName: (Int) -> String = { number ->
         resContext.getString(R.string.reader_volume_title, number)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val translationResources = remember(context, preferences.translationLocale) {
-        val configuration = android.content.res.Configuration(context.resources.configuration).apply {
+    val translationResources = remember(context, configuration, preferences.translationLocale) {
+        val translationConfiguration = android.content.res.Configuration(configuration).apply {
             setLocale(java.util.Locale.forLanguageTag(preferences.translationLocale.replace('_', '-')))
         }
-        context.createConfigurationContext(configuration).resources
+        context.createConfigurationContext(translationConfiguration).resources
     }
     val cornerTitle: String? = selectedVolume?.title?.let { title ->
         volumeCornerTitle(title) { number ->
@@ -1821,11 +1813,6 @@ private fun ReaderPage(
             resources.getString(R.string.reader_volume_title, number)
         }
     }
-    // Round 8: the range resolves from already-cached synchronous sources
-    // (the outline counts plus the loaded pages list) and latches per
-    // volume the first time it computes — a later prefetch append can never
-    // flip `Title: a–b` back to `Title` for a frame. Single-line slot, so
-    // even the first arrival never changes height.
     val latchedRanges = remember { mutableMapOf<String, Pair<Int, Int>>() }
     val freshRange = remember(state.volumes, state.selectedVolumeId, state.pages) {
         val volumeId = state.selectedVolumeId ?: return@remember null
