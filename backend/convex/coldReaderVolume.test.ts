@@ -17,7 +17,11 @@ function records(count: number, firstId = 1, volume = volumeId) {
   }));
 }
 
-function fakeProvider(volume: ReturnType<typeof records>, book = volume) {
+function fakeProvider(
+  volume: ReturnType<typeof records>,
+  book = volume,
+  requestedVolumePath = volumePath,
+) {
   vi.stubEnv("SUNNAH_NOW_BASE_URL", "https://example.invalid");
   vi.stubEnv("SUNNAH_NOW_API_KEY", "test-token");
   const requests: { path: string; page: number }[] = [];
@@ -25,7 +29,7 @@ function fakeProvider(volume: ReturnType<typeof records>, book = volume) {
     const url = new URL(input);
     const page = Number(url.searchParams.get("page") ?? 1);
     const size = Number(url.searchParams.get("pageSize") ?? 50);
-    const data = url.pathname === volumePath ? volume : book;
+    const data = url.pathname === requestedVolumePath ? volume : book;
     requests.push({ path: url.pathname, page });
     return Response.json(data.slice((page - 1) * size, page * size));
   }));
@@ -33,6 +37,7 @@ function fakeProvider(volume: ReturnType<typeof records>, book = volume) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -85,6 +90,21 @@ test("a volume still short after fallback does not masquerade as a complete cach
   fakeProvider(volume.slice(0, 1), volume);
   await expect(open("105")).rejects.toThrow("Incomplete provider volume");
   expect(await cached()).toEqual([]);
+});
+
+test("Daily Hadith uses the original provider sample when the cache is empty", async () => {
+  vi.setSystemTime(new Date("2026-11-28T12:00:00Z"));
+  const t = convexTest(schema, modules);
+  const dailyVolumePath = "/api/early-access/book/bukhari/volume/1";
+  const requests = fakeProvider(records(205), [], dailyVolumePath);
+
+  const daily = await t.action(api.actions.daily.getDailyHadith, {});
+  expect(daily?.providerHadithId).toBe("21");
+  expect(requests).toEqual([{ path: dailyVolumePath, page: 1 }]);
+  const cached = await t.query(internal.hadiths.listByVolume, {
+    provider: "sunnah_now", collectionSlug: "bukhari", volumeId,
+  });
+  expect(cached).toHaveLength(50);
 });
 
 test("a cached outline seed keeps its source timestamp and any existing production row", async () => {

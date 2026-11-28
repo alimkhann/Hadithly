@@ -6,9 +6,7 @@
  *
  * The pick walks DEFAULT_COLLECTION_ORDER starting at a date-derived offset,
  * so every reader sees the same hadith on the same day without any shared
- * mutable state. Collections with nothing cached yet are skipped; when the
- * whole cache is empty (fresh deployment) the first volume of Bukhari is
- * fetched from the provider once to seed it.
+ * mutable state.
  */
 
 import { v } from "convex/values";
@@ -18,7 +16,7 @@ import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import {
   DEFAULT_COLLECTION_ORDER,
-  fetchVolumeHadiths,
+  fetchVolumeSample,
 } from "../lib/sunnahNow";
 import { apnsConfigured, sendApnsPush } from "../lib/apns";
 import { fcmConfigured, sendFcmPush } from "../lib/fcm";
@@ -77,9 +75,8 @@ async function pickDailyHadith(io: DailyIo): Promise<CachedHadith | null> {
     }
   }
 
-  // Fresh cache: pull one volume once so the daily pick always has material.
   try {
-    const volumeItems = await fetchVolumeHadiths({
+    const volumeItems = await fetchVolumeSample({
       collectionSlug: "bukhari",
       volumeId: "1",
     });

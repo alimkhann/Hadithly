@@ -287,6 +287,14 @@ export async function fetchReaderPage(params: {
   };
 }
 
+export async function fetchVolumeSample(params: {
+  collectionSlug: string;
+  volumeId: string;
+}): Promise<HadithRecord[]> {
+  const response = await request<SunnahNowHadith[]>(listPath(params));
+  return response.map((hadith) => normalizeHadith(params.collectionSlug, hadith));
+}
+
 const MAX_PROVIDER_PAGES = 500;
 const VOLUME_PROVIDER_PAGE_SIZE = 100;
 const COLLECTION_PROVIDER_PAGE_SIZE = 50;
