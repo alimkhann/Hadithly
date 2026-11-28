@@ -125,6 +125,34 @@ shape and phone frame pacing are still open.
   `android-talkback-disclosures.mp4`. The VoiceOver transcript is in
   `ios-disclosures-final.log`.
 
+### Settings after a full app restart
+
+- In the normal Settings navigation on both apps, select Monospace and Urdu,
+  switch the app language to Arabic, and reopen the translation panel. The
+  Arabic picker names show the retained choices. After terminating and
+  restarting the app, the choices and Arabic interface are still in effect.
+  Switching the app language back to English leaves the Urdu preview and
+  Monospace selection in place.
+- The iPhone 18 Pro simulator UI test also checks the selected marks in the
+  reopened lists and verifies that the font disclosure starts collapsed. It
+  uses the app's isolated test preferences and the normal Settings route.
+  The Android 16 emulator check uses a guest install and verifies a new PID
+  after force-stop. The Android fixtures also check the localized Show on
+  page heading, storage after server preference adoption, and Contents input.
+- iOS uses the system face for Arabic-script text when Monospace is selected.
+  This keeps the letters joined in the reader, Saved previews, and Settings
+  previews. The stored font choice remains Monospace, and it renders as
+  Monospace on Latin text. The equivalent Android sample already joins correctly.
+- The Android Go to Hadith field retains its localized accessibility name
+  after typing. The fixture verifies that malformed input keeps Contents
+  open and valid input dismisses it.
+- The restart screenshots and test logs are in
+  `/Users/alim/Developer/Artifacts/Hadithly/reader-preference-relaunch-20261128/`.
+  See `ios-relaunch-arabic-final.png` and `ios-restored-english-final.png`
+  for iOS, and `android-relaunch-arabic.png` and `android-restored-english.png`
+  for Android. The iOS run also passed the reader position check after a font
+  change.
+
 ## Physical iPhone orientation
 
 On an iPhone 16 Pro on iOS 27.2, the landscape lock held while XCTest
@@ -139,13 +167,13 @@ preferences, local reading data, and sign-in from the installed app's
 normal data. The owner reported that rotation lock seemed to work and
 asked to move on. The revised physical run was stopped at that checkpoint.
 
-## Remaining device checks
+## Session closeout
 
 - The owner accepted Curl as good enough for this pass. The native iOS
   lighting and Android fold observations remain available above for
   future work. Physical Curl smoothness remains unmeasured.
-- The Android rotation fixture passed again in Slide and Curl on the
-  emulator. A physical Android rotation run remains open.
-- Physical screen-reader checks beyond the simulator and emulator picker
-  runs, and native-language review of the new drafts, remain open. Offline
-  work is deferred.
+- The owner asked to skip further physical checks. Slide and Curl rotation
+  passed in the Android emulator. The VoiceOver and TalkBack evidence above
+  comes from the simulator and emulator.
+- The localized copy remains pending native-language review for release.
+  Offline work is deferred.

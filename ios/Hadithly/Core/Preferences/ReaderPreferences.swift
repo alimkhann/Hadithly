@@ -179,6 +179,14 @@ enum TranslationFont: String, CaseIterable, Codable {
     }
 
     var isDeviceOnly: Bool { self == .systemSerif || self == .monospace }
+
+    func shapingFont(for text: String) -> Self {
+        // The iOS monospaced design disrupts Arabic-script joining in its fallback face.
+        if self == .monospace, text.range(of: #"\p{script=Arabic}"#, options: .regularExpression) != nil {
+            return .system
+        }
+        return self
+    }
 }
 
 struct ReaderLocalTypography: Codable, Equatable {

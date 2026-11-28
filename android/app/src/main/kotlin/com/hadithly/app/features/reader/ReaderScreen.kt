@@ -3758,6 +3758,7 @@ internal fun ContentsSheet(
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
         item(key = "contents-jump") {
             val shape = RoundedCornerShape(24.dp)
+            val jumpFieldLabel = nativeText("Jump to hadith number")
             Column(modifier = Modifier.padding(top = 4.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -3792,7 +3793,8 @@ internal fun ContentsSheet(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("reader.contents.jump"),
+                            .testTag("reader.contents.jump")
+                            .semantics { contentDescription = jumpFieldLabel },
                     )
                     TextButton(
                         onClick = { submitJump() },

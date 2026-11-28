@@ -492,15 +492,17 @@ struct ReaderPreferenceDetail: View {
                 .accessibilityIdentifier("\(prefix).typePreview")
         case .translation:
             let sample = LocaleFallback.fallbackChain(for: preferences.translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
+            let font = preferences.translationFont.shapingFont(for: sample)
+            let face = Theme.translation(preferences.translationFontSize, font)
             Group {
                 if preferences.localTypography.translationJustified {
-                    ReaderJustifiedText(text: sample, font: .translation(preferences.translationFont), size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, lineSpacing: 7 * (1 + Double(preferences.localTypography.translationSpacing) / 100), tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: 0)
+                    ReaderJustifiedText(text: sample, font: .translation(font), size: preferences.translationFontSize, bold: preferences.localTypography.translationBold, lineSpacing: 7 * (1 + Double(preferences.localTypography.translationSpacing) / 100), tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(preferences.translationLocale), maxLines: 0)
                 } else {
                     readerWordSpacedText(sample, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing)
                 }
             }
                 .accessibilityIdentifier("\(prefix).translationPreview")
-                .font(preferences.localTypography.translationBold ? Theme.translation(preferences.translationFontSize, preferences.translationFont).bold() : Theme.translation(preferences.translationFontSize, preferences.translationFont))
+                .font(preferences.localTypography.translationBold ? face.bold() : face)
                 .lineSpacing(7 * (1 + Double(preferences.localTypography.translationSpacing) / 100))
                 .tracking(Double(preferences.localTypography.translationTracking) / 10)
                 .padding(.horizontal, CGFloat(preferences.localTypography.translationMargin))
@@ -771,14 +773,16 @@ private struct ReaderTypeCustomizationSheet: View {
                     .accessibilityValue(Text(verbatim: readerArabicTypePreview))
             } else {
                 let sample = LocaleFallback.fallbackChain(for: translationLocale).lazy.compactMap { PreparedTranslationExample.translations[$0] }.first ?? PreparedTranslationExample.translations["en"]!
+                let font = translationFont.shapingFont(for: sample)
+                let face = Theme.translation(size, font)
                 Group {
                     if justified {
-                        ReaderJustifiedText(text: sample, font: .translation(translationFont), size: size, bold: bold, lineSpacing: 7 * (1 + Double(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale))
+                        ReaderJustifiedText(text: sample, font: .translation(font), size: size, bold: bold, lineSpacing: 7 * (1 + Double(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary, rightToLeft: LocaleFallback.isRTL(translationLocale))
                     } else {
                         readerWordSpacedText(sample, tracking: tracking, wordSpacing: wordSpacing)
                     }
                 }
-                    .font(bold ? Theme.translation(size, translationFont).bold() : Theme.translation(size, translationFont))
+                    .font(bold ? face.bold() : face)
                     .lineSpacing(7 * (1 + Double(spacing) / 100))
                     .tracking(Double(tracking) / 10)
                     .padding(.horizontal, CGFloat(margin))

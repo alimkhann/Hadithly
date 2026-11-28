@@ -565,6 +565,7 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Match device" -> R.string.native_5e4aca65d4a4
     "Match surroundings" -> R.string.native_a81a9c171186
     "Customize" -> R.string.native_c5276e27afba
+    "Show on page" -> R.string.native_333d83a46059
     else -> null
 }
 

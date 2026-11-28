@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -168,10 +169,12 @@ class ReaderR5SheetTest {
             )
         }
 
-        compose.onNodeWithTag("reader.contents.jump").performTextInput("abc")
-        compose.onNodeWithTag("reader.contents.jump").performImeAction()
-
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val jump = compose.onNodeWithTag("reader.contents.jump")
+        jump.performTextInput("abc")
+        jump.assertContentDescriptionEquals(context.nativeText("Jump to hadith number"))
+        jump.performImeAction()
+
         compose.onNodeWithText(context.nativeText("Enter a hadith number like 57 or 4.5.")).assertIsDisplayed()
         assertEquals(1, jumps)
         assertTrue(!dismissed)

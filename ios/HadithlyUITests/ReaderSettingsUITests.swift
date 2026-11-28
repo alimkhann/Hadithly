@@ -624,13 +624,92 @@ final class ReaderSettingsUITests: XCTestCase {
         screenshot("reader-translation-disclosures-arabic")
     }
 
+    func testTranslationFontAndLanguageSurviveInterfaceSwitchAndRelaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboarding.completed", "YES", "-IsolatedReaderFixture"]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        func reveal(_ button: XCUIElement) {
+            for _ in 0..<5 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable)
+        }
+        func tap(_ button: XCUIElement) {
+            reveal(button)
+            button.tap()
+        }
+        func goBack() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        func setInterface(_ code: String) {
+            tap(app.buttons["settings.row.appLanguage"])
+            tap(app.buttons["settings.uiLanguage.\(code)"])
+            goBack()
+        }
+        func openTranslation() {
+            tap(app.buttons["settings.row.readingAndType"])
+            tap(app.buttons["settings.settings.translation"])
+        }
+
+        XCTAssertTrue(app.tabBars.buttons.element(boundBy: 3).waitForExistence(timeout: 10))
+        app.tabBars.buttons.element(boundBy: 3).tap()
+        setInterface("en")
+        openTranslation()
+        let fonts = app.buttons["settings.translationFonts"]
+        let languages = app.buttons["settings.translationLanguages"]
+        let monospace = app.buttons["settings.translationFont.monospace"]
+        let urdu = app.buttons["settings.language.ur"]
+        tap(fonts)
+        tap(monospace)
+        XCTAssertTrue(monospace.isSelected)
+        tap(fonts)
+        tap(languages)
+        tap(urdu)
+        XCTAssertTrue(urdu.isSelected)
+        goBack()
+        goBack()
+
+        setInterface("ar")
+        openTranslation()
+        XCTAssertTrue(fonts.label.contains("خط الترجمة"))
+        XCTAssertTrue(fonts.label.contains("خط أحادي المسافة"))
+        XCTAssertTrue(languages.label.contains("اردو"))
+        XCTAssertEqual(fonts.value as? String, "مطويّ")
+        screenshot("translation-preferences-live-arabic")
+
+        app.terminate()
+        app.launch()
+        let settings = app.tabBars.buttons["الإعدادات"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        openTranslation()
+        XCTAssertTrue(fonts.label.contains("خط أحادي المسافة"))
+        XCTAssertTrue(languages.label.contains("اردو"))
+        XCTAssertEqual(fonts.value as? String, "مطويّ")
+        screenshot("translation-preferences-relaunch-arabic")
+        tap(fonts)
+        reveal(monospace)
+        XCTAssertTrue(monospace.isSelected)
+        tap(fonts)
+        tap(languages)
+        reveal(urdu)
+        XCTAssertTrue(urdu.isSelected)
+        goBack()
+        goBack()
+        setInterface("en")
+        openTranslation()
+        XCTAssertTrue(fonts.label.contains("Monospace"))
+        XCTAssertTrue(languages.label.contains("اردو"))
+        XCTAssertEqual(fonts.value as? String, "Collapsed")
+        screenshot("translation-preferences-restored-english")
+    }
+
     @MainActor
     func testVoiceOverAnnouncesTranslationDisclosures() throws {
         guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver automation requires iOS 27") }
         #if targetEnvironment(simulator)
         let voiceOver = XCUIDevice.shared.voiceOverService
         guard !voiceOver.isEnabled else { throw XCTSkip("The fixture starts with VoiceOver off") }
-        let app = launch(context: "reader", locale: "ar")
+        let app = launch(context: "reader", locale: "ar", isolated: true)
         let translation = app.buttons["reader.settings.translation"]
         for _ in 0..<5 where !translation.isHittable { app.swipeUp() }
         translation.tap()
@@ -746,9 +825,10 @@ final class ReaderSettingsUITests: XCTestCase {
         screenshot("global-accessibility")
     }
 
-    private func launch(context: String, theme: String = "dark", locale: String = "en", largeText: Bool = false) -> XCUIApplication {
+    private func launch(context: String, theme: String = "dark", locale: String = "en", largeText: Bool = false, isolated: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ReaderSettingsFixture"]
+        if isolated { app.launchArguments.append("-IsolatedReaderFixture") }
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "READER_SETTINGS_CONTEXT": context, "READER_SETTINGS_THEME": theme, "READER_SETTINGS_LOCALE": locale]
         app.launch()

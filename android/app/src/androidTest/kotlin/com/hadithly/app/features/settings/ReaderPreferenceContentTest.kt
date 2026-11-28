@@ -124,6 +124,7 @@ class ReaderPreferenceContentTest {
             }
         }
 
+        compose.onNodeWithText("إظهار في الصفحة").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
         compose.onNodeWithText("تخصيص").assertExists()
         val collapsed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "مطويّ")

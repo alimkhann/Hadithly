@@ -15,6 +15,13 @@ final class ReaderPreferencesTests: XCTestCase {
             XCTAssertTrue(font.isDeviceOnly)
         }
     }
+
+    func testMonospaceUsesAJoiningFaceForArabicScript() {
+        XCTAssertEqual(TranslationFont.monospace.shapingFont(for: "اصل متن پڑھیں"), .system)
+        XCTAssertEqual(TranslationFont.monospace.shapingFont(for: "Read the original text"), .monospace)
+        XCTAssertEqual(TranslationFont.systemSerif.shapingFont(for: "اقرأ النص"), .systemSerif)
+    }
+
     func testDefaultsMatchTheContract() {
         let preferences = ReaderPreferences()
         XCTAssertEqual(preferences.uiLocale, "en")

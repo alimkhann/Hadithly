@@ -1305,10 +1305,12 @@ struct ReaderStoredTranslationView: View {
     @State private var revealed = false
 
     var body: some View {
+        let shapingFont = font.shapingFont(for: text)
+        let face = Theme.translation(fontSize * textScale, shapingFont)
         VStack(spacing: 10) {
             Group {
                 if justified {
-                    ReaderJustifiedText(text: text, font: .translation(font), size: fontSize * textScale, bold: bold, lineSpacing: 7 * (1 + CGFloat(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)
+                    ReaderJustifiedText(text: text, font: .translation(shapingFont), size: fontSize * textScale, bold: bold, lineSpacing: 7 * (1 + CGFloat(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)
                         .opacity(ink?.requested == true && ink?.active == true && !reduceMotion && scenePhase == .active && !revealed ? 0 : 1)
                         .onAppear {
                             guard let ink else { return }
@@ -1320,7 +1322,7 @@ struct ReaderStoredTranslationView: View {
                 } else if let ink { ReaderInkText(text: text, request: ink, tracking: tracking, wordSpacing: wordSpacing) }
                 else { readerWordSpacedText(text, tracking: tracking, wordSpacing: wordSpacing) }
             }
-            .font(bold ? Theme.translation(fontSize * textScale, font).bold() : Theme.translation(fontSize * textScale, font))
+            .font(bold ? face.bold() : face)
             .lineSpacing(7 * (1 + Double(spacing) / 100))
             .tracking(Double(tracking) / 10)
             .multilineTextAlignment(.leading).foregroundStyle(palette.textPrimary.opacity(0.92))

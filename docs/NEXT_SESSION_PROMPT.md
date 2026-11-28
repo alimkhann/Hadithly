@@ -15,11 +15,14 @@ are committed. The checklist below preserves the original request.
 - Settings and Contents now have the new localized labels, and the Arabic
   pickers and volume disclosures passed the targeted checks. The verification
   record includes VoiceOver and TalkBack picker evidence from the test
-  targets. Native-language review and physical screen-reader checks remain
-  open.
+  targets. Native-language review of the new copy is pending for release.
+- Monospace and Urdu survive reopening Settings, a full app restart, and
+  an Arabic-to-English interface switch on both test targets. iOS keeps Arabic
+  and Urdu letter joining when Monospace is selected.
 - The owner accepted Curl for this pass and reported that rotation lock
-  seemed to work. The visual prototype and phone test evidence remain in
-  the verification record. Offline work remains deferred.
+  seemed to work. The owner asked to skip further physical checks. The
+  verification record includes the prototype and phone evidence. Offline work
+  remains deferred.
 
 ## Goal: polish the reader from phone feedback
 

@@ -22,8 +22,12 @@ the remaining Settings and Contents checks. The new labels now have draft
 translations for all supported UI locales. The Android pickers expose each
 label, choice, and state as one accessible button. Arabic large-text fixtures
 and simulator or emulator screen-reader evidence are in the verification
-record. Native-language review and physical screen-reader checks remain open.
-Offline remains deferred.
+record. The translation font and language also survived switching the app
+language and restarting through normal Settings on both test targets.
+iOS uses its system face for joined Arabic-script text when Monospace is
+selected. Android keeps the localized Go to Hadith field label after entry.
+The owner asked to skip further physical checks. Native-language review is
+pending for release. Offline remains deferred.
 
 November 21: the owner's new phone findings and requested reader Settings,
 theme, type, and Curl work are ordered in [Reader UI follow-up](READER_BOOKS_UI_PLAN.md).
