@@ -15,14 +15,15 @@
   API serves both apps, brokers providers, and authorizes verified immutable
   offline downloads. Resolve identity from verified credentials. Keep secrets
   out of version control and output.
-- Keep routine HAD updates within the authorized work and the private workspace.
-  Obtain approval at the action boundary for other cloud changes, account
-  settings, credentials, paid models, deployments, migrations, publication, and
-  external messages.
-- Keep payloads platform-neutral. Verify both native apps unless the issue
-  names a parity-only check. Reproduce defects before editing. Measure the same
-  journey before and after a performance or cost change.
-- Follow the [integration workflow](docs/agents/issue-tracker.md#integrate-through-main)
-  for issue worktrees, independent review, required PR checks, merge authority, and cleanup.
-  Treat a pushed branch as a checkpoint. Verify the merge on main and record it in Linear.
+- An implementation request authorizes routine changes through verified merge
+  and safe cleanup. Follow the [integration workflow](docs/agents/issue-tracker.md#integrate-through-main).
+  Ask before significant unapproved architecture, breaking or security-sensitive
+  changes, destructive operations, spending, or production deployment.
+- Keep routine HAD updates within the private workspace. Send external
+  messages only when authorized.
+- Keep payloads platform-neutral. Verify affected journeys and platforms.
+  Run targeted regressions for routine changes and both apps for shared behavior.
+  Use the [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
+  Reproduce defects before editing and repeat the same journey for performance
+  or cost changes.
 - Keep Relay out of Hadithly work.

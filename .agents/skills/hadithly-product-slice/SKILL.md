@@ -14,7 +14,7 @@ Turn the request into a short task contract:
 - One outcome, an explicit scope boundary, and observable acceptance criteria.
 - Smallest useful verification on each native platform, or the named parity-only
   exception. Separate fixture, live-service, physical-device and language approval.
-- Dependencies, approval-sensitive actions, and the checkpoint at which to hand off.
+- Dependencies, any decision outside the approved scope, and the verification checkpoint.
 
 Aim for a 30–45 minute implementation unit. If it grows, finish the running
 check and checkpoint at the next safe boundary. Record what remains so the
@@ -30,5 +30,5 @@ decisions with the owner and resolve observable technical questions by inspectio
 or a bounded experiment. Finish with a ready-to-run next-session prompt that
 names the outcome, evidence, stop point and remaining gates.
 
-For implementation, include the [integration checkpoint](../../../docs/agents/issue-tracker.md#integrate-through-main)
-and any separate release acceptance in the task contract and handoff.
+Carry routine implementation through the [verified merge](../../../docs/agents/issue-tracker.md#integrate-through-main).
+Record any separate release acceptance in the issue.

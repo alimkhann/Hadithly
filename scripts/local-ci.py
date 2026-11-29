@@ -5,13 +5,44 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
-from pathlib import Path
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
+
+from quality import GENERATED_FILES, GENERATED_WIRE_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "alimkhann/Hadithly"
 STATUS = "Hadithly local quality"
+CHECKS = {
+    "docs": "Docs diff, whitespace and new local links passed. App builds, unit and simulator tests skipped for documentation.",
+    "instructions": "Instruction consistency passed. App builds, unit and simulator tests skipped for instructions.",
+    "workflow": "Workflow links, lint, runner tests and GitHub gate passed. App and simulator checks skipped for local tooling.",
+    "backend-tests": "Selected backend regressions and typecheck passed. Native suites skipped because only backend tests changed.",
+    "android": "Android quality, localization and privacy guard passed. iOS and full backend suites skipped for Android-only scope.",
+    "ios": "iOS quality, localization and privacy guard passed. Android and full backend suites skipped for iOS-only scope.",
+    "all": "Backend, shared, Android and iOS quality passed. All quality suites ran.",
+}
+DOC_READMES = {"backend/README.md", "backend/evidence_processor/README.md"}
+WORKFLOW_FILES = {"scripts/local-ci.py", "scripts/test_local_ci.py"}
+SENSITIVE_PATH_TERMS = (
+    "auth", "clerk", "session", "account", "privacy", "entitlement", "offline",
+    "evidence", "license", "payment", "purchase", "release", "signing", "androidmanifest",
+    "credential", "security", "permission", "librarysync", "linkrouter", "attest", "integrity",
+)
+SHARED_NATIVE_OWNERS = (
+    "ios/Hadithly/App/",
+    "ios/Hadithly/Core/GuestData/",
+    "ios/Hadithly/Core/Saved/",
+    "android/app/src/main/kotlin/com/hadithly/app/core/data/",
+    "android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt",
+    "android/app/src/main/kotlin/com/hadithly/app/MainActivity.kt",
+)
+LINK = re.compile(r"\[[^\]]+\]\(([^()\s]+)\)")
+REGULAR_MODES = {"000000", "100644", "100755"}
 
 
 def run(*command, capture=False, env=None):
@@ -58,15 +89,119 @@ def publish(head, state, description):
     )
 
 
-def configure_fixtures():
-    for name in (
-        "android/production.secrets.properties",
-        "android/app/google-services.json",
-        "ios/ProductionSecrets.xcconfig",
-    ):
+def check_scope(base, head):
+    raw = run("git", "diff", "--raw", "--no-renames", "-z", base, head, capture=True)
+    if not raw:
+        raise ValueError("The PR has no changes against main.")
+    fields = raw.removesuffix("\0").split("\0")
+    scopes = set()
+    instructions = False
+    for details, path in zip(fields[::2], fields[1::2], strict=True):
+        old_mode, new_mode, _, _, change = details.removeprefix(":").split()
+        modes = {old_mode, new_mode}
+        if not modes <= REGULAR_MODES or path in GENERATED_FILES or path == GENERATED_WIRE_PATH:
+            return "all"
+        if path in WORKFLOW_FILES and new_mode == "100644" and change in {"A", "M"}:
+            scopes.add("workflow")
+            continue
+        if (
+            path.endswith(".md")
+            and "100755" not in modes
+            and ("/" not in path or path.startswith(("docs/", ".agents/skills/")) or path in DOC_READMES)
+        ):
+            instructions |= path == "AGENTS.md" or path.startswith(("docs/agents/", ".agents/skills/"))
+            continue
+        if path.startswith(SHARED_NATIVE_OWNERS) or any(term in path.lower() for term in SENSITIVE_PATH_TERMS):
+            return "all"
+        if path.startswith("backend/convex/") and path.endswith(".test.ts") and change in {"A", "M"}:
+            scopes.add("backend-tests")
+            continue
+        platform = path.partition("/")[0]
+        if platform not in {"android", "ios"}:
+            return "all"
+        scopes.add(platform)
+    if not scopes:
+        return "instructions" if instructions else "docs"
+    return scopes.pop() if len(scopes) == 1 else "all"
+
+
+def check_document_links(base, head):
+    paths = run("git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", base, head, capture=True)
+    for name in paths.split("\0"):
+        if not name.endswith(".md"):
+            continue
+        patch = run("git", "diff", "--no-renames", "--unified=0", base, head, "--", name, capture=True)
+        for line in patch.splitlines():
+            if not line.startswith("+") or line.startswith("+++"):
+                continue
+            for link in LINK.findall(line):
+                parts = urlsplit(link)
+                if parts.scheme or parts.netloc or parts.path.startswith("/"):
+                    continue
+                relative = PurePosixPath(name).parent / unquote(parts.path) if parts.path else name
+                target = os.path.normpath(relative)
+                ref = f"{head}:{target}" if target != "." else f"{head}^{{tree}}"
+                try:
+                    run("git", "cat-file", "-e", ref)
+                except subprocess.CalledProcessError as error:
+                    raise ValueError(f"{name} links to missing repository path {link}.") from error
+                if parts.fragment and target.endswith(".md"):
+                    content = run("git", "show", ref, capture=True)
+                    headings = re.findall(r"^#{1,6} +(.+)$", content, re.MULTILINE)
+                    anchors = {
+                        re.sub(r"[^\w -]", "", heading).strip().lower().replace(" ", "-")
+                        for heading in headings
+                    }
+                    if unquote(parts.fragment) not in anchors:
+                        raise ValueError(f"{name} links to missing Markdown heading {link}.")
+
+
+def check_environment():
+    names = (
+        "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+        "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
+    )
+    return {name: os.environ[name] for name in names if name in os.environ}
+
+
+def run_workflow_checks():
+    env = check_environment()
+    run("python3", "scripts/test_local_ci.py", env=env)
+    run(
+        "uvx", "--from", "ruff==0.14.14", "ruff", "check", "--select", "E4,E7,E9,F,I",
+        "scripts/local-ci.py", "scripts/test_local_ci.py", env=env,
+    )
+    protection = json.loads(run("gh", "api", f"repos/{REPO}/branches/main/protection", capture=True))
+    required = protection.get("required_status_checks") or {}
+    if not required.get("strict") or STATUS not in required.get("contexts", []):
+        raise ValueError("Main must require strict Hadithly local quality.")
+
+
+def run_backend_regressions(base, head):
+    paths = run("git", "diff", "--name-only", "-z", base, head, "--", "backend/convex", capture=True)
+    tests = [path.removeprefix("backend/") for path in paths.split("\0") if path.endswith(".test.ts")]
+    if not tests:
+        raise ValueError("No backend regression files matched the diff.")
+    env = check_environment()
+    run("npm", "ci", "--prefix", "backend", env=env)
+    run("node", "scripts/generate-convex-api-local.mjs", "--bootstrap", env=env)
+    run("npm", "--prefix", "backend", "run", "typecheck", env=env)
+    run("npm", "--prefix", "backend", "test", "--", *tests, env=env)
+
+
+def configure_fixtures(scope):
+    fixtures = []
+    blocked = []
+    if scope in {"all", "android"}:
+        fixtures.append("android/secrets.properties")
+        blocked.extend(("android/production.secrets.properties", "android/app/google-services.json"))
+    if scope in {"all", "ios"}:
+        fixtures.append("ios/Secrets.xcconfig")
+        blocked.append("ios/ProductionSecrets.xcconfig")
+    for name in blocked:
         if (ROOT / name).exists():
             raise ValueError(f"Use a fixture-only issue worktree without {name}.")
-    for name in ("android/secrets.properties", "ios/Secrets.xcconfig"):
+    for name in fixtures:
         target = ROOT / name
         example = target.with_name(f"{target.name}.example")
         if target.exists():
@@ -76,50 +211,80 @@ def configure_fixtures():
             shutil.copyfile(example, target)
 
 
+@contextmanager
+def check_lock(name, busy_message):
+    lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with (lock_dir / name).open("a") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError(busy_message) from error
+        yield
+
+
+def run_quality(scope, base, args):
+    if scope in {"all", "ios"} and not args.ios_simulator:
+        raise ValueError("Pass --ios-simulator for iOS and full quality checks.")
+    with check_lock("local-ci.lock", "Another Hadithly local quality run holds the device lock."):
+        configure_fixtures(scope)
+        env = check_environment()
+        command = ["uv", "run", "--script", "scripts/quality.py", scope, "--base", base]
+        if scope in {"all", "android"}:
+            env["JAVA_HOME"] = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
+        if scope in {"all", "ios"}:
+            command.extend(["--ios-simulator", args.ios_simulator])
+            if args.ios_derived_data:
+                command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
+        run("npm", "ci", "--prefix", "backend", env=env)
+        if scope != "all":
+            run("python3", "scripts/localization_audit.py", "--allow-drafts", env=env)
+            run("node", "scripts/generate-convex-api-local.mjs", "--bootstrap", env=env)
+            run(
+                "npm", "--prefix", "backend", "test", "--", "convex/evidenceCases.test.ts",
+                "-t", "consumer source contains no operator endpoint or route", env=env,
+            )
+        run(*command, env=env)
+
+
 def verify(args):
     head, base = read_candidate(args.pr)
-    configure_fixtures()
-    java_home = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
-    build_variables = (
-        "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
-        "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
-    )
-    env = {key: os.environ[key] for key in build_variables if key in os.environ}
-    env["JAVA_HOME"] = java_home
-    command = [
-        "uv", "run", "--script", "scripts/quality.py", "--base", base,
-        "--ios-simulator", args.ios_simulator,
-    ]
-    if args.ios_derived_data:
-        command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
-
-    publish(head, "pending", "Checking the current PR head locally.")
-    try:
-        run("npm", "ci", "--prefix", "backend", env=env)
-        run(*command, env=env)
-        if read_candidate(args.pr) != (head, base):
-            raise ValueError("The PR head or main changed during verification.")
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
-        publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
-        raise
-    publish(head, "success", "Backend, shared, Android and iOS checks passed locally.")
-    print(f"Reported {STATUS} for {head} against {base}.", flush=True)
+    scope = check_scope(base, head)
+    if args.full:
+        scope = "all"
+    description = CHECKS[scope]
+    with check_lock(f"local-ci-{head}.lock", "Local quality is already running for this head."):
+        print(f"Scope {scope} for {head} against {base}.", flush=True)
+        publish(head, "pending", f"Local verification running for {scope} scope.")
+        try:
+            run("git", "diff", "--check", base, head)
+            check_document_links(base, head)
+            if scope == "workflow":
+                run_workflow_checks()
+            elif scope == "backend-tests":
+                run_backend_regressions(base, head)
+            elif scope in {"all", "android", "ios"}:
+                if scope == "all":
+                    run_workflow_checks()
+                run_quality(scope, base, args)
+            if read_candidate(args.pr) != (head, base):
+                raise ValueError("The PR head or main changed during verification.")
+        except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
+            publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
+            raise
+        publish(head, "success", description)
+        print(f"Reported {STATUS}. {description}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pr", type=int, required=True, help="GitHub pull request number")
-    parser.add_argument("--ios-simulator", required=True, help="iPhone 18 Pro simulator UDID")
+    parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
+    parser.add_argument("--full", action="store_true", help="Run the full quality suite")
     parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
     args = parser.parse_args()
     try:
-        lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
-        lock_dir.mkdir(parents=True, exist_ok=True)
-        with (lock_dir / "local-ci.lock").open("a") as file:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            verify(args)
-    except BlockingIOError:
-        parser.exit(1, "Another Hadithly local quality run holds the device lock.\n")
+        verify(args)
     except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt) as error:
         parser.exit(1, f"Hadithly local quality could not complete. {error}\n")
 

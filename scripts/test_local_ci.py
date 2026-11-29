@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Verify that local CI selects and reports the required scope."""
+
+import argparse
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, call, patch
+
+spec = importlib.util.spec_from_file_location("local_ci", Path(__file__).with_name("local-ci.py"))
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+class ScopeTests(unittest.TestCase):
+    def classify(self, *paths):
+        raw = "".join(f":100644 100644 abcd123 abcd456 M\0{path}\0" for path in paths)
+        with patch.object(runner, "run", return_value=raw) as git:
+            scope = runner.check_scope("base", "head")
+        git.assert_called_once_with("git", "diff", "--raw", "--no-renames", "-z", "base", "head", capture=True)
+        return scope
+
+    def test_docs_and_agent_instructions(self):
+        self.assertEqual(self.classify("docs/README.md", "backend/README.md"), "docs")
+        self.assertEqual(
+            self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md"),
+            "instructions",
+        )
+
+    def test_workflow_scope_is_narrow(self):
+        self.assertEqual(self.classify("scripts/local-ci.py", "scripts/test_local_ci.py", "AGENTS.md"), "workflow")
+        self.assertEqual(self.classify("scripts/quality.py"), "all")
+        self.assertEqual(self.classify(".github/workflows/ci.yml"), "all")
+
+    def test_only_backend_tests_get_targeted_regressions(self):
+        self.assertEqual(self.classify("backend/convex/readerVolumePage.test.ts"), "backend-tests")
+        self.assertEqual(self.classify("backend/convex/evidenceCases.test.ts"), "all")
+        self.assertEqual(self.classify("backend/convex/appAttest.test.ts"), "all")
+        self.assertEqual(self.classify("backend/convex/offlineDumps.ts"), "all")
+
+    def test_one_native_app_with_docs(self):
+        self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
+        self.assertEqual(self.classify("ios/Hadithly/Reader.swift"), "ios")
+        self.assertEqual(self.classify("ios/HadithlyTests/Fixtures/README.md"), "ios")
+
+    def test_full_for_shared_or_unfamiliar_changes(self):
+        for paths in (
+            ("ios/Hadithly/Reader.swift", "android/app/build.gradle.kts"),
+            ("backend/convex/schema.ts",),
+            ("scripts/local-ci.py", "android/app/build.gradle.kts"),
+            ("ios/Hadithly/Core/Offline/OfflineStore.swift",),
+            ("android/app/src/main/AndroidManifest.xml",),
+            ("ios/Hadithly/App/AppEnvironment.swift",),
+            ("android/app/src/main/kotlin/com/hadithly/app/core/data/ConvexRepository.kt",),
+            ("android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt",),
+            ("site/changelog.md",),
+            ("docs/fixture.json",),
+            (runner.GENERATED_WIRE_PATH,),
+            (next(iter(runner.GENERATED_FILES)),),
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(self.classify(*paths), "all")
+
+    def test_symlink_diff_needs_full_checks(self):
+        raw = ":000000 120000 0000000 abcd123 A\0docs/link.md\0"
+        with patch.object(runner, "run", return_value=raw):
+            self.assertEqual(runner.check_scope("base", "head"), "all")
+
+    def test_empty_diff_cannot_pass(self):
+        with patch.object(runner, "run", return_value=""), self.assertRaises(ValueError):
+            runner.check_scope("base", "head")
+
+
+class DocumentLinkTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory).resolve()
+        self.enterContext(patch.object(runner, "ROOT", self.root))
+        self.git("init", "-q")
+        self.git("config", "user.name", "Local CI test")
+        self.git("config", "user.email", "ci@example.invalid")
+        (self.root / ".gitignore").write_text("local-config.md\n")
+        (self.root / "target.md").write_text("# Verified Heading\n")
+        (self.root / "README.md").write_text("# Guide\n")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return runner.run("git", *args, capture=True).strip()
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "--quiet", "-m", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def test_uses_the_committed_heading(self):
+        (self.root / "README.md").write_text("[Heading](target.md#verified-heading)\n")
+        head = self.commit()
+        (self.root / "target.md").write_text("# Different On Disk\n")
+        runner.check_document_links(self.base, head)
+
+    def test_ignored_local_link_fails(self):
+        (self.root / "local-config.md").write_text("# Local only\n")
+        (self.root / "README.md").write_text("[Config](local-config.md)\n")
+        with self.assertRaisesRegex(ValueError, "missing repository path"):
+            runner.check_document_links(self.base, self.commit())
+
+
+class StatusTests(unittest.TestCase):
+    def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(runner.Path, "home", return_value=Path(home)))
+        self.args = argparse.Namespace(pr=3, full=False)
+        self.read = Mock(return_value=("head", "base"))
+        self.commands = Mock()
+        self.status = Mock()
+        self.quality = Mock()
+        self.workflow = Mock()
+        self.scope = Mock(return_value="docs")
+        for name, mock in (
+            ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
+            ("run_quality", self.quality), ("check_scope", self.scope),
+            ("check_document_links", Mock()), ("run_workflow_checks", self.workflow),
+        ):
+            patcher = patch.object(runner, name, mock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_docs_runs_without_native_tools_and_reports_actual_checks(self):
+        runner.verify(self.args)
+        self.commands.assert_called_once_with("git", "diff", "--check", "base", "head")
+        self.quality.assert_not_called()
+        self.assertEqual(self.status.call_args_list, [
+            call("head", "pending", "Local verification running for docs scope."),
+            call("head", "success", runner.CHECKS["docs"]),
+        ])
+
+    def test_workflow_runs_targeted_checks_without_apps(self):
+        self.scope.return_value = "workflow"
+        runner.verify(self.args)
+        self.workflow.assert_called_once_with()
+        self.quality.assert_not_called()
+        self.assertEqual(self.status.call_args.args, ("head", "success", runner.CHECKS["workflow"]))
+
+    def test_status_descriptions_fit_github(self):
+        self.assertTrue(all(len(message) <= 140 for message in runner.CHECKS.values()))
+
+    def test_moved_base_fails(self):
+        self.read.side_effect = [("head", "base"), ("head", "new-base")]
+        with self.assertRaises(ValueError):
+            runner.verify(self.args)
+        self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
+
+    def test_failed_check_never_publishes_success(self):
+        self.commands.side_effect = subprocess.CalledProcessError(1, "git diff --check")
+        with self.assertRaises(subprocess.CalledProcessError):
+            runner.verify(self.args)
+        self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
+
+    def test_duplicate_run_cannot_overwrite_the_status(self):
+        with runner.check_lock("local-ci-head.lock", "busy"):
+            with self.assertRaisesRegex(ValueError, "already running"):
+                runner.verify(self.args)
+        self.status.assert_not_called()
+
+    def test_full_flag_can_only_increase_scope(self):
+        self.args.full = True
+        runner.verify(self.args)
+        self.quality.assert_called_once_with("all", "base", self.args)
+
+
+if __name__ == "__main__":
+    unittest.main()
