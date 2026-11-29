@@ -44,6 +44,19 @@ def object_receipt(source, kind, descriptor, limit):
     return receipt, data
 
 
+def note_edition_coverage(row, editions):
+    for locale, variants in row["sourceEditions"].items():
+        if len(variants) != 1:
+            raise ValueError(f"Release needs one pinned edition per locale: {locale}")
+        source = variants[0]["source"]
+        pin = {"locale": locale, "edition": source["edition"], "version": source["version"],
+               "snapshotSHA256": source["snapshotSHA256"]}
+        existing = editions.get(locale)
+        if existing is not None and {key: existing[key] for key in pin} != pin:
+            raise ValueError(f"Mixed pinned editions for locale {locale}")
+        editions[locale] = {**pin, "count": 1 if existing is None else existing["count"] + 1}
+
+
 def inventory(source, manifest):
     if manifest["format"] != "hadithly-offline-manifest" or manifest["schemaVersion"] != 2 or manifest["kind"] != "base":
         raise ValueError("Unsupported release manifest")
@@ -57,6 +70,7 @@ def inventory(source, manifest):
         raise ValueError("Unexpected index membership count")
     objects = {receipt["key"]: receipt for receipt in (pack, index)}
     numbers, identities = set(), set()
+    editions = {}
     with (source / pack["key"]).open("rb") as stream:
         for entry in entries:
             if set(entry) != {"number", "canonicalId", "sha256", "byteSize", "packRecord"}:
@@ -82,15 +96,20 @@ def inventory(source, manifest):
                 or row["collectionSlug"] != manifest["collectionSlug"]
             ):
                 raise ValueError(f"Pack range or chunk identity mismatch for {number}")
+            note_edition_coverage(row, editions)
             objects[chunk["key"]] = chunk
-    return sorted(objects.values(), key=lambda item: item["key"])
+    expected = {item["locale"]: (item["version"], item["count"]) for item in manifest["locales"]}
+    found = {key: (value["version"], value["count"]) for key, value in editions.items()}
+    if expected != found:
+        raise ValueError("Manifest locale coverage does not match the staged passages")
+    return sorted(objects.values(), key=lambda item: item["key"]), [editions[key] for key in sorted(editions)]
 
 
 def stage(source, manifest_path, output):
     if output.exists():
         raise ValueError("Choose a new staging directory")
     manifest = json.loads(manifest_path.read_bytes())
-    objects = inventory(source, manifest)
+    objects, editions = inventory(source, manifest)
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         stage_root = Path(scratch) / "release"
         (stage_root / "objects").mkdir(parents=True)
@@ -101,6 +120,14 @@ def stage(source, manifest_path, output):
             "collectionSlug": manifest["collectionSlug"],
             "contentVersion": manifest["contentVersion"],
             "objects": objects,
+        }) + b"\n")
+        (stage_root / "release.json").write_bytes(encode({
+            **{key: manifest[key] for key in (
+                "collectionSlug", "collectionName", "contentVersion", "generatedAt", "minAppVersion", "index"
+            )},
+            "pack": {key: manifest[key] for key in ("sha256", "byteSize")},
+            "editions": editions,
+            "licenseSourceKey": manifest["license"]["sourceKey"],
         }) + b"\n")
         stage_root.rename(output)
     return len(objects)
