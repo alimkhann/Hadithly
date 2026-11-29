@@ -40,6 +40,7 @@ interface OfflineDownloadTransport {
  */
 class HttpOfflineTransport : OfflineDownloadTransport {
     private val cancelled = AtomicBoolean(false)
+    private val immutablePackPath = Regex("/pack-[0-9a-f]{64}\\.json")
     @Volatile private var connection: HttpURLConnection? = null
 
     override suspend fun downloadToFile(
@@ -50,11 +51,14 @@ class HttpOfflineTransport : OfflineDownloadTransport {
     ) {
         cancelled.set(false)
         withContext(Dispatchers.IO) {
-            val conn = (URL(url).openConnection() as HttpURLConnection).also { connection = it }
+            val target = URL(url)
+            val conn = (target.openConnection() as HttpURLConnection).also { connection = it }
             try {
                 conn.connectTimeout = 30_000
                 conn.readTimeout = 60_000
-                conn.instanceFollowRedirects = true
+                val immutablePack = immutablePackPath.matches(target.path)
+                conn.instanceFollowRedirects = !immutablePack
+                if (immutablePack) conn.setRequestProperty("Accept-Encoding", "identity")
                 if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
                 conn.connect()
                 val code = conn.responseCode

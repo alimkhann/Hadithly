@@ -26,10 +26,17 @@ struct URLSessionOfflineTransport: OfflineDownloadTransport {
         progress: @Sendable @escaping (Double) -> Void
     ) async throws -> OfflineDownloadResponse {
         var request = URLRequest(url: url)
+        if Self.isImmutablePack(url) {
+            request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        }
         if offset > 0 {
             request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
         }
         return try await OfflineDownloadOperation().run(request, progress: progress)
+    }
+
+    fileprivate static func isImmutablePack(_ url: URL?) -> Bool {
+        url?.lastPathComponent.wholeMatch(of: /^pack-[0-9a-f]{64}\.json$/) != nil
     }
 
     static func fetchBoundedArtifact(from url: URL, decodedSize: Int) async throws -> Data {
@@ -99,7 +106,9 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegat
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
-        completionHandler(decodedSize == nil ? request : nil)
+        let immutablePack = URLSessionOfflineTransport.isImmutablePack(task.originalRequest?.url)
+        let permitsRedirect = decodedSize == nil && !immutablePack
+        completionHandler(permitsRedirect ? request : nil)
     }
 
     func urlSession(

@@ -275,7 +275,9 @@ environment.readerExperience.pageTransition == .fastFade
                     targetSource: targetSource,
                     currentPreferences: { environment.preferences.preferences },
                     widthClass: horizontalSizeClass == .regular ? .regular : .compact,
-                    pageStore: collectionSlug == DevelopmentContent.slug ? nil : environment.readerPages
+                    pageStore: collectionSlug == DevelopmentContent.slug
+                        || environment.offline.isPublishedCollection(collectionSlug)
+                        ? nil : environment.readerPages
                 )
                 model?.automaticTranslationEnabled = { environment.readerExperience.automaticallyTranslates }
                 model?.offlineStore = environment.offline

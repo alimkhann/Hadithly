@@ -81,7 +81,12 @@ def inventory(source, manifest):
             numbers.add(number)
             identities.add(identity)
             chunk, data = object_receipt(source, "chunk", entry, 256_000)
-            chunk_rows = json.loads(data)["hadiths"]
+            envelope = json.loads(data)
+            if (envelope["schemaVersion"] != 2 or envelope["format"] != "hadithly-content"
+                    or envelope["collectionSlug"] != manifest["collectionSlug"]
+                    or envelope["license"] != manifest["license"]):
+                raise ValueError(f"Chunk envelope does not match the release for {number}")
+            chunk_rows = envelope["hadiths"]
             record = entry["packRecord"]
             start, size = record["offset"], record["byteSize"]
             if type(start) is not int or type(size) is not int or not 0 < size <= 256_000 or not (
@@ -96,6 +101,10 @@ def inventory(source, manifest):
                 or row["collectionSlug"] != manifest["collectionSlug"]
             ):
                 raise ValueError(f"Pack range or chunk identity mismatch for {number}")
+            authenticity = row.get("authenticity", {})
+            metadata = ("kind", "claimScope", "sourceLabel", "sourceName", "sourceUrl", "verificationMethod")
+            if not all(isinstance(authenticity.get(key), str) and authenticity[key].strip() for key in metadata):
+                raise ValueError(f"Missing Reader authenticity metadata for {number}")
             note_edition_coverage(row, editions)
             objects[chunk["key"]] = chunk
     expected = {item["locale"]: (item["version"], item["count"]) for item in manifest["locales"]}

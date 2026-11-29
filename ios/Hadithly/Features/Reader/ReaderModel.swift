@@ -90,6 +90,10 @@ final class ReaderModel {
     var automaticRequestForUITest: ((ReaderHadith) -> Void)?
 #endif
     var offlineStore: OfflineStore?
+    private var isCuratedCollection: Bool {
+        collectionSlug == DevelopmentContent.slug || developmentManifest != nil
+            || offlineStore?.isPublishedCollection(collectionSlug) == true
+    }
     private var developmentManifest: OfflineManifest?
     var publishedTranslationLocales: [String]? {
         developmentManifest?.locales?.map(\.locale)
@@ -218,6 +222,8 @@ final class ReaderModel {
     private(set) var language: String
 
     private var outlineTask: Task<Void, Never>?
+    private var curatedAccessDeadlineTask: Task<Void, Never>?
+    private var curatedAccessTask: Task<Void, Never>?
     private var pageTask: Task<Void, Never>?
     private var warmingTask: Task<Void, Never>?
     private var warmingGeneration = 0
@@ -793,6 +799,8 @@ final class ReaderModel {
         automaticTranslationTask?.cancel()
         automaticVisibleHadiths = []
         outlineTask?.cancel()
+        curatedAccessDeadlineTask?.cancel()
+        curatedAccessTask?.cancel()
         pageTask?.cancel()
         translationTask?.cancel()
         publicationTask?.cancel()
@@ -822,8 +830,43 @@ final class ReaderModel {
     /// URLSession's own threads, so it answers even when every Convex call
     /// would wedge the cooperative pool.
     private func backendUnreachable() async -> Bool {
-        guard collectionSlug != DevelopmentContent.slug, let probeURL = offlineProbeBaseURL else { return false }
+        guard !isCuratedCollection, let probeURL = offlineProbeBaseURL else { return false }
         return await OfflineProbe.shared.isReachable(probeURL) == false
+    }
+
+    private func scheduleCuratedAccessDeadline(_ manifest: OfflineManifest) {
+        curatedAccessDeadlineTask?.cancel()
+        guard let deadline = manifest.offlineAccessUntil else { return }
+        curatedAccessDeadlineTask = Task { [weak self] in
+            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, self.developmentManifest?.contentVersion == manifest.contentVersion else { return }
+            if manifest.isWithinOfflineAccessWindow() {
+                self.scheduleCuratedAccessDeadline(manifest)
+            } else {
+                self.closeCuratedReading()
+            }
+        }
+    }
+
+    private func watchCuratedAccess(_ manifest: OfflineManifest, in store: OfflineStore) {
+        curatedAccessTask?.cancel()
+        guard manifest.offlineAccessUntil != nil else { return }
+        curatedAccessTask = Task { [weak self] in
+            guard await store.awaitPublishedDenial(manifest), !Task.isCancelled,
+                let self, self.developmentManifest?.contentVersion == manifest.contentVersion
+            else { return }
+            self.closeCuratedReading()
+        }
+    }
+
+    private func closeCuratedReading() {
+        outlineTask?.cancel()
+        outlineTask = nil
+        curatedAccessDeadlineTask?.cancel()
+        curatedAccessTask?.cancel()
+        resetReading()
+        phase = .failed(.connection)
     }
 
     private func loadOutline() async {
@@ -843,11 +886,20 @@ final class ReaderModel {
                 return
             }
             let result: CollectionOutlineResult
-            if collectionSlug == DevelopmentContent.slug, let store = offlineStore {
-                await store.refreshDevelopmentManifest()
-                guard let manifest = store.developmentReaderManifest() else { throw OfflineDownloadError.noData }
-                developmentManifest = manifest
-                result = DevelopmentContent.outline(manifest.chunks.count, name: manifest.developmentDisplayName)
+            if isCuratedCollection, let store = offlineStore {
+                let published = await store.publishedReaderManifest(collectionSlug)
+                let allowed: OfflineManifest?
+                if published != nil || store.isPublishedCollection(collectionSlug) {
+                    allowed = published
+                } else {
+                    await store.refreshDevelopmentManifest()
+                    allowed = store.developmentReaderManifest()
+                }
+                guard let allowed else { throw OfflineDownloadError.noData }
+                developmentManifest = allowed
+                scheduleCuratedAccessDeadline(allowed)
+                watchCuratedAccess(allowed, in: store)
+                result = DevelopmentContent.outline(allowed.chunks.count, name: allowed.developmentDisplayName)
             } else {
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG
@@ -904,7 +956,7 @@ final class ReaderModel {
     @discardableResult
     private func useOfflineOutline() async -> Bool {
         usedOfflineForEntry = true
-        guard collectionSlug != DevelopmentContent.slug, let store = offlineStore,
+        guard !isCuratedCollection, let store = offlineStore,
             let outline = store.offlineOutline(slug: collectionSlug),
             !outline.volumes.isEmpty
         else { return false }
@@ -1103,7 +1155,7 @@ final class ReaderModel {
     private func fetchReaderPage(_ index: Int, volumeId: String, targetHadithNumber: String? = nil) async throws -> ReaderPageResult {
         let request = ReaderPageContentStore.Request(collection: collectionSlug, volume: volumeId,
             index: index, target: targetHadithNumber)
-        if collectionSlug == DevelopmentContent.slug {
+        if isCuratedCollection {
             guard let manifest = developmentManifest, let store = offlineStore else {
                 throw OfflineDownloadError.noData
             }
@@ -1222,7 +1274,7 @@ final class ReaderModel {
 #endif
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ReaderShare.isValidReferenceNumber(trimmed) else { return false }
-        if collectionSlug == DevelopmentContent.slug {
+        if isCuratedCollection {
             guard developmentManifest?.chunks.contains(where: { $0.number == trimmed }) == true else { return false }
             jumpToHadith(volumeId: "1", hadithNumber: trimmed)
             return true
@@ -1468,7 +1520,7 @@ final class ReaderModel {
     }
 
     private func offlinePayload(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> ReaderPageResult? {
-        guard collectionSlug != DevelopmentContent.slug, let store = offlineStore else { return nil }
+        guard !isCuratedCollection, let store = offlineStore else { return nil }
         return store.offlinePage(
             slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
             targetHadith: jumpToHadithNumber)
@@ -1535,7 +1587,7 @@ final class ReaderModel {
         guard pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
-        if collectionSlug == DevelopmentContent.slug {
+        if isCuratedCollection {
             for hadith in hadiths {
                 if let translation = hadith.sourceEditions?[language]?.first?.translation(
                     canonicalId: hadith.canonicalId)
@@ -1710,7 +1762,7 @@ final class ReaderModel {
 
     // MARK: - Translation contributions
 
-    var canContribute: Bool { collectionSlug != DevelopmentContent.slug && isSignedIn() }
+    var canContribute: Bool { !isCuratedCollection && isSignedIn() }
 
     func reportTranslation(_ translation: ReaderTranslation, reason: String) async throws {
         let _: TranslationReportResult = try await convex.action(

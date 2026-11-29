@@ -119,9 +119,28 @@ data class OfflineManifest(
     val collectionName: String? = null,
     val index: DevelopmentContentIndex? = null,
     val locales: List<DevelopmentContentLocale>? = null,
-    val savedReferences: DevelopmentSavedReferences? = null
+    val savedReferences: DevelopmentSavedReferences? = null,
+    val offlineAccessUntil: Double? = null,
+    val editions: List<ContentReleaseEdition>? = null
 ) {
     val developmentDisplayName: String get() = collectionName ?: DevelopmentContent.NAME
+
+    fun isWithinOfflineAccessWindow(now: Long = System.currentTimeMillis()): Boolean =
+        offlineAccessUntil?.let { now < it } ?: true
+
+    fun permitsReleaseEditions(row: OfflineDumpHadith): Boolean {
+        val scope = editions ?: return true
+        val available = row.sourceEditions ?: return false
+        if (available["ar"]?.size != 1 || row.volumeId != "1" ||
+            row.englishText != null
+        ) {
+            return false
+        }
+        return available.all { (locale, variants) ->
+            val allowed = scope.firstOrNull { it.locale == locale } ?: return@all false
+            variants.size == 1 && variants.all { allowed.permits(it, license.sourceKey) }
+        }
+    }
 }
 
 object OfflineDumps {
@@ -190,10 +209,11 @@ object OfflineDumps {
 
     private fun validateDevelopmentDump(dump: OfflineBaseDump) {
         val valid =
-            dump.format == "hadithly-content" && dump.collectionSlug == DevelopmentContent.SLUG &&
+            dump.format == "hadithly-content" && collectionSlug.matches(dump.collectionSlug) &&
                 DevelopmentContent.version.matches(dump.contentVersion) &&
-                dump.license.sourceKey == DevelopmentContent.RIGHTS_ID &&
-                dump.license.permitsOfflineUse && dump.hadiths.isNotEmpty() &&
+                dump.license.permitsOfflineUse &&
+                dump.license.terms.permitsRedistribution == true &&
+                dump.hadiths.isNotEmpty() &&
                 dump.hadiths.map { it.canonicalId }.toSet().size == dump.hadiths.size &&
                 dump.hadiths.all { row ->
                     val editions = row.sourceEditions
@@ -238,12 +258,18 @@ object OfflineDumps {
         ) {
             throw OfflineDumpException("bad_reference", "manifest kind")
         }
-        if (manifest.schemaVersion == 2.0 && manifest.collectionSlug == DevelopmentContent.SLUG) {
+        if (manifest.schemaVersion == 2.0 &&
+            (
+                manifest.offlineAccessUntil != null ||
+                    manifest.collectionSlug == DevelopmentContent.SLUG
+                )
+        ) {
             validateDevelopmentManifest(manifest)
             return
         }
         if (manifest.schemaVersion != SCHEMA_VERSION || manifest.chunks.isNotEmpty() ||
-            manifest.savedReferences != null
+            manifest.savedReferences != null || manifest.offlineAccessUntil != null ||
+            manifest.editions != null
         ) {
             throw OfflineDumpException("unsupported_schema", "schema ${manifest.schemaVersion}")
         }
@@ -258,15 +284,41 @@ object OfflineDumps {
         }
     }
 
+    private fun validContentGrant(manifest: OfflineManifest): Boolean {
+        val until = manifest.offlineAccessUntil ?: return manifest.editions == null &&
+            manifest.collectionSlug == DevelopmentContent.SLUG &&
+            manifest.license.sourceKey == DevelopmentContent.RIGHTS_ID
+        val index = manifest.index ?: return false
+        val editions = manifest.editions ?: return false
+        if (until % 1.0 != 0.0 || !manifest.generatedAt.isFinite() ||
+            manifest.generatedAt <= 0.0 || until <= manifest.generatedAt ||
+            index.count !in 1.0..4096.0 || editions.size !in 1..80 ||
+            editions.map { it.locale }.toSet().size != editions.size ||
+            editions.firstOrNull { it.locale == "ar" }?.count != index.count
+        ) {
+            return false
+        }
+        val validLocale = Regex("[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*")
+        return manifest.locales ==
+            editions.map { DevelopmentContentLocale(it.locale, it.version, it.count) } &&
+            editions.all {
+                validLocale.matches(
+                    it.locale
+                ) && it.edition.isNotEmpty() && it.version.isNotEmpty() &&
+                    it.count % 1.0 == 0.0 && it.count in 1.0..index.count &&
+                    sha256Hex.matches(it.snapshotSHA256)
+            }
+    }
+
     private fun validateDevelopmentManifest(manifest: OfflineManifest) {
         val origin = DevelopmentContent.objectOrigin(manifest.downloadUrl, "pack", manifest.sha256)
         val index = manifest.index
         val maxBytes = if (index == null) 1_000_000.0 else 96_000_000.0
-        val valid = manifest.kind == "base" && manifest.collectionSlug == DevelopmentContent.SLUG &&
+        val valid = manifest.kind == "base" && collectionSlug.matches(manifest.collectionSlug) &&
+            validContentGrant(manifest) &&
             DevelopmentContent.version.matches(manifest.contentVersion) &&
             sha256Hex.matches(manifest.sha256) &&
             manifest.byteSize in 1.0..maxBytes && manifest.byteSize % 1.0 == 0.0 &&
-            manifest.license.sourceKey == DevelopmentContent.RIGHTS_ID &&
             manifest.license.permitsOfflineUse &&
             manifest.license.terms.permitsRedistribution == true &&
             origin != null

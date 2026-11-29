@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -163,6 +164,31 @@ describe("versioned content releases", () => {
     await db.finishAllScheduledFunctions(() => vi.runAllTimers());
     expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).toBeNull();
     expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+  });
+
+  test("serves deployment-local Saved references from verified Convex storage", async () => {
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    const db = deployment();
+    const release = await fixture(db, "curated-a");
+    const payload = JSON.stringify({ indexSHA256: release.index.sha256, ids: ["a".repeat(32)] });
+    const storageId = await db.run(ctx => ctx.storage.store(new Blob([payload], { type: "application/json" })));
+    const sha256 = createHash("sha256").update(payload).digest("hex");
+    const references = { storageId, sha256, byteSize: Buffer.byteLength(payload) };
+    await expect(db.mutation(operator.stage, {
+      release: { ...release, savedReferences: { ...references, sha256: hash("c") } },
+    })).rejects.toThrow("CONTENT_SAVED_REFERENCE_MISMATCH");
+
+    const releaseId = await db.mutation(operator.stage, { release: { ...release, savedReferences: references } });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    const manifest = await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug });
+    expect(manifest?.savedReferences).toMatchObject({ sha256, byteSize: references.byteSize });
+    expect(manifest?.savedReferences?.downloadUrl).toContain("/api/storage/");
+    expect(manifest?.index.downloadUrl).toMatch(new RegExp(`^${origin}/`));
+    expect(manifest?.savedReferences).not.toHaveProperty("storageId");
+    expect((await db.query(delivery.listPublishedCatalog, {})).items[0]).not.toHaveProperty("savedReferences");
+
+    await db.run(ctx => ctx.storage.delete(storageId));
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).toBeNull();
   });
 
   test("checks exact installed access separately from the active release", async () => {

@@ -71,16 +71,22 @@ fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
     val loading by viewModel.loading.collectAsStateWithLifecycle()
 
     val offlineRevision by app.offline.revision.collectAsStateWithLifecycle()
-    val contentManifest = remember(offlineRevision) { app.offline.developmentManifest }
+    val curated = remember(offlineRevision) { app.offline.curatedCollections() }
     LaunchedEffect(Unit) {
-        app.offline.refreshDevelopmentManifest()
+        app.offline.refreshContentCatalog()
         withContext(Dispatchers.IO) {
             ReaderPrefetch.warmEntryCache(app.repository, progress, app.readerPages)
         }
     }
 
-    val extraCollection = contentManifest?.let { it.collectionSlug to it.developmentDisplayName }
-    LibraryContent(progress, summaries, loading, extraCollection, onOpenCollection)
+    LibraryContent(
+        progress,
+        summaries,
+        loading,
+        curated,
+        app.offline::loadMoreContentCollections,
+        onOpenCollection
+    )
 }
 
 @Composable
@@ -88,10 +94,11 @@ internal fun LibraryContent(
     progress: List<com.hadithly.app.core.data.ProgressEntry>,
     summaries: Map<String, CollectionProgressSummary>,
     loading: Boolean,
-    extraCollection: Pair<String, String>? = null,
+    curatedCollections: List<Pair<String, String>> = emptyList(),
+    onCollectionShown: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
-    val collections = Collections.all + listOfNotNull(extraCollection)
+    val collections = Collections.all + curatedCollections
     val colors = LocalHadithlyColors.current
     var grid by rememberSaveable { mutableStateOf(true) }
 
@@ -122,6 +129,7 @@ internal fun LibraryContent(
                 gridItemsIndexed(collections, key = { _, collection ->
                     collection.first
                 }) { index, (slug, name) ->
+                    LaunchedEffect(slug) { onCollectionShown(slug) }
                     GridCollection(
                         position = index + 1,
                         name = name,
@@ -148,6 +156,7 @@ internal fun LibraryContent(
                 listItemsIndexed(collections, key = { _, collection ->
                     collection.first
                 }) { index, (slug, name) ->
+                    LaunchedEffect(slug) { onCollectionShown(slug) }
                     ListCollection(
                         position = index + 1,
                         name = name,
