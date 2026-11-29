@@ -1,44 +1,46 @@
 package com.hadithly.app.features.reader
 
-import com.clerk.api.Clerk
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
-import com.hadithly.app.core.data.ReaderHadith
-import com.hadithly.app.core.data.ReaderPageResult
-import com.hadithly.app.core.data.ReaderPageContentStore
-import com.hadithly.app.core.data.ReaderPrefetch
-import com.hadithly.app.core.data.ReaderTranslation
-import com.hadithly.app.core.data.ReaderDefaultTranslation
 import com.hadithly.app.core.data.PublicationAvailability
+import com.hadithly.app.core.data.ReaderDefaultTranslation
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageContentStore
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderPrefetch
+import com.hadithly.app.core.data.ReaderTarget
+import com.hadithly.app.core.data.ReaderTargetResolver
+import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingLayout
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.ReadingWidthClass
-import com.hadithly.app.core.data.ReaderTarget
-import com.hadithly.app.core.data.ReaderTargetResolver
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.preferences.ReaderPageTurn
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.delay
 
 /** Per-hadith AI translation state, keyed by the hadith's internal id. */
 sealed interface TranslationUiState {
@@ -96,9 +98,23 @@ class ReaderViewModel(
         connectivity == null || connectivity.activeNetwork != null
     }
 ) : ViewModel() {
-    private val pageStore = pageStore ?: ReaderPageContentStore { request ->
-        pageLoader(request.volume, request.index, request.target)
-    }.also { it.beginReading() }
+    private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG
+    private var developmentManifest: OfflineManifest? = null
+    private val pageStore =
+        pageStore?.takeUnless { isDevelopmentContent } ?: ReaderPageContentStore { request ->
+            if (isDevelopmentContent) {
+                val manifest =
+                    developmentManifest ?: throw java.io.IOException("Content manifest unavailable")
+                offlineStore.developmentPage(
+                    manifest,
+                    request.volume,
+                    request.index,
+                    request.target
+                )
+            } else {
+                pageLoader(request.volume, request.index, request.target)
+            }
+        }.also { it.beginReading() }
 
     private val measurement = com.hadithly.app.core.analytics.ReaderMeasurement()
     private var usedOfflineForEntry = false
@@ -776,15 +792,21 @@ class ReaderViewModel(
      */
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
-            if (!hasDefaultNetwork()) {
+            if (!isDevelopmentContent && !hasDefaultNetwork()) {
                 if (!useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
                 }
                 return@launch
             }
             try {
-                val result = withTimeout(FETCH_TIMEOUT_MS) {
-                    outlineLoader()
+                val result = if (isDevelopmentContent) {
+                    offlineStore.refreshDevelopmentManifest()
+                    val manifest = offlineStore.developmentReaderManifest()
+                        ?: throw java.io.IOException("Content manifest unavailable")
+                    developmentManifest = manifest
+                    DevelopmentContent.outline(manifest.chunks.size)
+                } else {
+                    withTimeout(FETCH_TIMEOUT_MS) { outlineLoader() }
                 }
                 // Explicit deep links (Today/Saved) name a volume; a canonical
                 // link carries only the hadith number, so the volume holding
@@ -818,6 +840,7 @@ class ReaderViewModel(
 
     /** Open against one downloaded outline and page, with a semantic landing if requested. */
     private fun useOfflineOutline(): Boolean {
+        if (isDevelopmentContent) return false
         val outline = offlineStore.offlineOutline(collectionSlug) ?: return false
         val defaultVolume = outline.volumes.firstOrNull()?.volumeId ?: return false
         val target = ReaderTargetResolver.resolve(
@@ -1018,6 +1041,11 @@ class ReaderViewModel(
     fun jumpToReference(number: String): Boolean {
         val trimmed = number.trim()
         if (!CanonicalHadithLink.isValidProviderHadithId(trimmed)) return false
+        if (isDevelopmentContent) {
+            if (developmentManifest?.chunks?.any { it.number == trimmed } != true) return false
+            jumpToHadith("1", trimmed)
+            return true
+        }
         val volumes = _state.value.volumes
         if (volumes.isEmpty()) return false
         val volumeId = volumeIdForHadithNumber(trimmed, volumes)
@@ -1154,9 +1182,21 @@ class ReaderViewModel(
      * the reader. Returns false when no dump covers the request.
      */
     private fun useOfflinePage(index: Int, volumeId: String, jumpToHadithNumber: String?): Boolean {
-        if (jumpToHadithNumber == null && _state.value.pages.any { !it.isPlaceholder && !it.isLegacyPage() }) return false
-        val result = offlineStore.offlinePage(collectionSlug, volumeId, index, _state.value.language, jumpToHadithNumber)
-            ?.takeIf { it.items.isNotEmpty() } ?: return false
+        if (isDevelopmentContent) return false
+        if (jumpToHadithNumber == null &&
+            _state.value.pages.any { !it.isPlaceholder && !it.isLegacyPage() }
+        ) {
+            return false
+        }
+        val result =
+            offlineStore.offlinePage(
+                collectionSlug,
+                volumeId,
+                index,
+                _state.value.language,
+                jumpToHadithNumber
+            )
+                ?.takeIf { it.items.isNotEmpty() } ?: return false
         usedOfflineForEntry = true
         val landingIndex = if (jumpToHadithNumber == null) index else maxOf(0, result.pageNumber - 1)
         _state.update { s ->
@@ -1317,6 +1357,18 @@ class ReaderViewModel(
     private fun scheduleTranslationsForCurrentPage() {
         val hadiths = currentPageHadiths()
         if (hadiths.isEmpty()) return
+        if (isDevelopmentContent) {
+            val language = _state.value.language
+            val loaded = hadiths.mapNotNull { hadith ->
+                hadith.sourceEditions?.get(
+                    language
+                )?.firstOrNull()?.translation(hadith.canonicalId)?.let {
+                    hadith.internalId to TranslationUiState.Loaded(it)
+                }
+            }.toMap()
+            _state.update { it.copy(translations = it.translations + loaded) }
+            return
+        }
         translationGeneration += 1
         val generation = translationGeneration
         val language = _state.value.language
@@ -1334,7 +1386,10 @@ class ReaderViewModel(
     }
 
     private suspend fun generateTranslation(hadith: ReaderHadith, language: String) {
-        app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultStarted)
+        if (isDevelopmentContent) return
+        app.analytics.record(
+            com.hadithly.app.core.analytics.AnalyticsMetric.translationResultStarted
+        )
         val id = hadith.internalId
         val requestedAccountId = Clerk.user?.id
         if (!translationRequests.isSignedIn()) {

@@ -38,8 +38,12 @@ final class OfflineStore {
     private(set) var lastError: String?
 
     private let rootURL: URL
+    private let chunkDirectory: URL
     private let transport: OfflineDownloadTransport
     private let manifestProvider: ManifestProvider?
+    private let developmentManifestProvider: (@Sendable () async throws -> OfflineManifest?)?
+    private(set) var developmentManifest: OfflineManifest?
+    private var developmentRefreshGeneration = 0
     private let appVersion: String
     /// Base URL for the pool-independent reachability probe (see
     /// OfflineProbe). When set, manifest fetches check it first so a
@@ -55,20 +59,33 @@ final class OfflineStore {
 
     init(
         rootURL: URL? = nil,
+        chunkDirectory: URL? = nil,
         transport: OfflineDownloadTransport = URLSessionOfflineTransport(),
         appVersion: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0",
         manifestProvider: ManifestProvider? = nil,
-        probeBaseURL: URL? = nil
+        probeBaseURL: URL? = nil,
+        developmentManifestProvider: (@Sendable () async throws -> OfflineManifest?)? = nil
     ) {
         let base = rootURL ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("offline", isDirectory: true)
         self.rootURL = base
+        self.chunkDirectory =
+            chunkDirectory
+            ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("reading-cache", isDirectory: true)
         self.transport = transport
         self.appVersion = appVersion
         self.manifestProvider = manifestProvider
+        self.developmentManifestProvider = developmentManifestProvider
         self.probeBaseURL = probeBaseURL
         self.registry = OfflineRegistry.empty()
         try? fileManager.createDirectory(at: base, withIntermediateDirectories: true)
+        if developmentManifestProvider != nil, let bytes = try? Data(contentsOf: developmentManifestURL),
+            let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: bytes), manifest.schemaVersion == 2
+        {
+            developmentManifest = manifest
+            bases[DevelopmentContent.slug] = manifest
+        }
         loadRegistry()
         reconcile()
     }
@@ -93,15 +110,14 @@ final class OfflineStore {
         registry = decoded
     }
 
-    private func saveRegistry() {
-        guard let data = try? JSONEncoder().encode(registry) else { return }
-        let tmp = registryURL.appendingPathExtension("tmp")
+    @discardableResult
+    private func saveRegistry() -> Bool {
         do {
-            try data.write(to: tmp, options: .atomic)
-            _ = try? fileManager.removeItem(at: registryURL)
-            try fileManager.moveItem(at: tmp, to: registryURL)
+            let data = try JSONEncoder().encode(registry)
+            try data.write(to: registryURL, options: .atomic)
+            return true
         } catch {
-            try? fileManager.removeItem(at: tmp)
+            return false
         }
     }
 
@@ -130,6 +146,7 @@ final class OfflineStore {
                 guard let data = try? Data(contentsOf: dumpURL),
                       let dump = try? JSONDecoder().decode(OfflineBaseDump.self, from: data)
                 else { continue }
+                guard dump.schemaVersion == 1 else { continue }
                 if newest == nil || dump.generatedAt > newest!.generatedAt {
                     newest = (dump.contentVersion, dump.generatedAt)
                 }
@@ -207,6 +224,8 @@ final class OfflineStore {
                 try await manifestProvider(translationLocale)
             }
             bases = Dictionary(uniqueKeysWithValues: response.bases.map { ($0.collectionSlug, $0) })
+            if let developmentManifest { bases[DevelopmentContent.slug] = developmentManifest }
+            await refreshDevelopmentManifest()
             var nextPacks: [String: OfflineManifest] = [:]
             for pack in response.packs {
                 nextPacks[Self.packKey(slug: pack.collectionSlug, locale: pack.locale ?? translationLocale ?? "")] = pack
@@ -219,6 +238,143 @@ final class OfflineStore {
             lastError = "Could not check for updates. Your downloads keep working offline."
             CrashReporting.shared.failure(.offlineManifest)
         }
+    }
+
+    private var developmentManifestURL: URL { rootURL.appendingPathComponent("development-content.json") }
+    private static let developmentSession = URLSession(configuration: .ephemeral)
+
+    func clearReadingCache() {
+        try? fileManager.removeItem(at: chunkDirectory)
+    }
+
+    func readingCacheBytes() -> Int64 {
+        let files =
+            (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    }
+
+    func refreshDevelopmentManifest() async {
+        guard let provider = developmentManifestProvider, !(await backendUnreachable()) else { return }
+        developmentRefreshGeneration += 1
+        let generation = developmentRefreshGeneration
+        do {
+            let manifest = try await OfflineModels.withFetchTimeout(seconds: 3, work: provider)
+            guard generation == developmentRefreshGeneration, !Task.isCancelled else { return }
+            let slug = DevelopmentContent.slug
+            if let manifest, manifest.schemaVersion == 2 {
+                if let previous = developmentManifest {
+                    let known = Dictionary(uniqueKeysWithValues: previous.chunks.map { ($0.number, $0.canonicalId) })
+                    guard manifest.chunks.allSatisfy({ known[$0.number] == nil || known[$0.number] == $0.canonicalId })
+                    else {
+                        return
+                    }
+                }
+                let data = try JSONEncoder().encode(manifest)
+                try data.write(to: developmentManifestURL, options: .atomic)
+                developmentManifest = manifest
+                bases[slug] = manifest
+                let keep = Set(manifest.chunks.map(\.sha256))
+                for url in (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: nil))
+                    ?? []
+                where !keep.contains(url.lastPathComponent) {
+                    try? fileManager.removeItem(at: url)
+                }
+            } else {
+                developmentManifest = nil
+                bases[slug] = nil
+                try? Data("null".utf8).write(to: developmentManifestURL, options: .atomic)
+                try? fileManager.removeItem(at: chunkDirectory)
+                if registry.collections[slug] != nil { delete(slug: slug) }
+            }
+        } catch {
+            // A missing response retains the last verified access decision for offline reading.
+        }
+    }
+
+    func developmentReaderManifest() -> OfflineManifest? {
+        guard developmentManifest != nil else { return nil }
+        let slug = DevelopmentContent.slug
+        if let installed = loadActiveDump(slug: slug) {
+            return stagedManifest(for: slug, kind: "base", version: installed.contentVersion)
+        }
+        return developmentManifest
+    }
+
+    func developmentPage(manifest: OfflineManifest, volume: String, index: Int, target: String?) async throws
+        -> ReaderPageResult
+    {
+        guard developmentManifest != nil, volume == "1" else { throw OfflineDownloadError.noData }
+        let pageIndex = target == nil ? index : manifest.chunks.firstIndex { $0.number == target } ?? -1
+        guard manifest.chunks.indices.contains(pageIndex) else { throw OfflineDownloadError.noData }
+        let chunk = manifest.chunks[pageIndex]
+        let slug = DevelopmentContent.slug
+        let active = loadActiveDump(slug: slug)
+        let previous = registry.record(for: slug).previousBase
+        let installed =
+            active?.contentVersion == manifest.contentVersion
+            ? active
+            : previous == manifest.contentVersion ? readBaseDump(slug: slug, version: manifest.contentVersion) : nil
+        if let installed, let row = installed.hadiths.first(where: { $0.canonicalId == chunk.canonicalId }) {
+            return DevelopmentContent.page(
+                readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+                manifest: manifest)
+        }
+        let path = chunkDirectory.appendingPathComponent(chunk.sha256)
+        if let bytes = try? Data(contentsOf: path),
+            let row = try? developmentRow(bytes, manifest: manifest, chunk: chunk)
+        {
+            return DevelopmentContent.page(
+                readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+                manifest: manifest)
+        }
+        guard let url = URL(string: chunk.downloadUrl) else {
+            throw OfflineDownloadError.noData
+        }
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        let (bytes, response) = try await Self.developmentSession.data(for: request)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200, response.url == url,
+            developmentManifest != nil
+        else { throw OfflineDownloadError.noData }
+        let row = try developmentRow(bytes, manifest: manifest, chunk: chunk)
+        if developmentManifest?.contentVersion == manifest.contentVersion {
+            try? fileManager.createDirectory(at: chunkDirectory, withIntermediateDirectories: true)
+            try? bytes.write(to: path, options: .atomic)
+        }
+        return DevelopmentContent.page(
+            readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+            manifest: manifest)
+    }
+
+    private func developmentRow(_ bytes: Data, manifest: OfflineManifest, chunk: DevelopmentContentChunk) throws
+        -> OfflineDumpHadith
+    {
+        guard bytes.count == chunk.byteSize, OfflineDumpValidation.sha256Hex(bytes) == chunk.sha256 else {
+            throw OfflineDumpError.checksumMismatch("content chunk")
+        }
+        let dump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
+        guard dump.schemaVersion == 2, dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
+            dump.hadiths.count == 1, let row = dump.hadiths.first,
+            row.canonicalId == chunk.canonicalId, row.providerHadithId == chunk.number
+        else {
+            throw OfflineDumpError.badReference("content chunk")
+        }
+        return row
+    }
+
+    private func verifiedBase(_ bytes: Data, manifest: OfflineManifest) throws -> OfflineBaseDump {
+        let dump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
+        if manifest.schemaVersion == 2 {
+            guard dump.schemaVersion == 2, dump.collectionSlug == manifest.collectionSlug,
+                dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
+                dump.hadiths.map(\.canonicalId) == manifest.chunks.map(\.canonicalId),
+                dump.hadiths.map(\.providerHadithId) == manifest.chunks.map(\.number)
+            else {
+                throw OfflineDumpError.badReference("content pack")
+            }
+        } else if dump.schemaVersion != 1 {
+            throw OfflineDumpError.unsupportedSchema(dump.schemaVersion)
+        }
+        return dump
     }
 
     static func packKey(slug: String, locale: String) -> String { "\(slug)#\(locale)" }
@@ -291,7 +447,11 @@ final class OfflineStore {
             at: rootURL, includingPropertiesForKeys: [.fileSizeKey]
         ) else { return 0 }
         for case let url as URL in enumerator {
-            if url.pathExtension == "tmp" || url.lastPathComponent == "registry.json" { continue }
+            if url.pathExtension == "tmp"
+                || ["registry.json", "development-content.json"].contains(url.lastPathComponent)
+            {
+                continue
+            }
             total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         return total
@@ -633,7 +793,7 @@ final class OfflineStore {
             let bytes = try Data(contentsOf: tmp)
             try manifest.assertValid(for: bytes, expectedBaseContentVersion: expectedBase)
             if download.kind == "base" {
-                _ = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
+                _ = try verifiedBase(bytes, manifest: manifest)
             } else {
                 let pack = try JSONDecoder().decode(OfflineTranslationPack.self, from: bytes)
                 let baseVersion = record.stagedBase ?? record.activeBase
@@ -719,6 +879,7 @@ final class OfflineStore {
         let hadStaged = record.stagedBase != nil || !record.stagedPacks.isEmpty
         let previousBase = record.activeBase
         if let staged = record.stagedBase {
+            if slug == DevelopmentContent.slug { record.previousBase = previousBase }
             record.activeBase = staged
             if let manifest = bases[slug], manifest.contentVersion == staged {
                 record.activeBaseGeneratedAt = manifest.generatedAt
@@ -733,8 +894,12 @@ final class OfflineStore {
             packCache.removeValue(forKey: "\(slug)#\(locale)")
         }
         record.stagedPacks = [:]
+        let oldRegistry = registry
         registry.collections[slug] = record
-        saveRegistry()
+        guard saveRegistry() else {
+            registry = oldRegistry
+            return
+        }
         // Keep the previous version on disk for rollback; only generations
         // older than both are pruned.
         var keep = [record.activeBase].compactMap { $0 }
@@ -776,9 +941,13 @@ final class OfflineStore {
     // MARK: - Reader fallback (offline-tolerant, read-first)
 
     func loadActiveDump(slug: String) -> OfflineBaseDump? {
+        if slug == DevelopmentContent.slug, developmentManifest == nil { return nil }
         if let cached = dumpCache[slug] { return cached }
         guard let version = registry.record(for: slug).activeBase else { return nil }
-        guard let dump = readBaseDump(slug: slug, version: version) else { return nil }
+        guard let dump = readBaseDump(slug: slug, version: version) else {
+            if slug == DevelopmentContent.slug { return recoverDevelopmentPack(excluding: version) }
+            return nil
+        }
         dumpCache[slug] = dump
         return dump
     }
@@ -786,13 +955,28 @@ final class OfflineStore {
     private func readBaseDump(slug: String, version: String, verifyIntegrity: Bool = false) -> OfflineBaseDump? {
         let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
         guard let bytes = try? Data(contentsOf: url) else { return nil }
-        if verifyIntegrity {
+        if verifyIntegrity || slug == DevelopmentContent.slug {
             guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
                 manifest.kind == "base", manifest.collectionSlug == slug, manifest.contentVersion == version,
                 (try? manifest.assertValid(for: bytes)) != nil
             else { return nil }
+            return try? verifiedBase(bytes, manifest: manifest)
         }
         return try? JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
+    }
+
+    private func recoverDevelopmentPack(excluding version: String) -> OfflineBaseDump? {
+        let slug = DevelopmentContent.slug
+        guard let previousVersion = registry.record(for: slug).previousBase, previousVersion != version,
+            let previous = readBaseDump(slug: slug, version: previousVersion)
+        else { return nil }
+        setRecord(slug) {
+            $0.activeBase = previous.contentVersion
+            $0.activeBaseGeneratedAt = previous.generatedAt
+            $0.previousBase = nil
+        }
+        dumpCache[slug] = previous
+        return previous
     }
 
     func loadActivePack(slug: String, locale: String) -> OfflineTranslationPack? {
@@ -820,9 +1004,9 @@ final class OfflineStore {
         return readerHadith(from: row, packContent: locale.flatMap { translation(for: canonicalId, slug: slug, locale: $0) })
     }
 
-    func readerHadith(from row: OfflineDumpHadith, packContent: String?) -> ReaderHadith {
+    func readerHadith(from row: OfflineDumpHadith, packContent: String?, savedHadithId: String? = nil) -> ReaderHadith {
         ReaderHadith(
-            _id: row.canonicalId,
+            _id: savedHadithId ?? row.canonicalId,
             provider: row.provider,
             canonicalId: row.canonicalId,
             providerHadithId: row.providerHadithId,
@@ -844,7 +1028,8 @@ final class OfflineStore {
                 sourceName: row.authenticity.sourceName,
                 sourceUrl: row.authenticity.sourceUrl,
                 verificationMethod: row.authenticity.verificationMethod
-            )
+            ),
+            sourceEditions: row.sourceEditions
         )
     }
 

@@ -1,0 +1,28 @@
+{
+  "collectionSlug": "hadeethenc-pilot",
+  "collectionName": "HadeethEnc · Curated pilot",
+  "generatedAt": 1795924800000,
+  "sources": {
+    "ar": {
+      "file": "ar.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/ar.sqlite.zip",
+      "bytes": 4289165,
+      "sha256": "1d5a2b5e89c07903550883af37a29f720e291eb8ca1ab28121bb0e7437fb6c70",
+      "version": "v1.8.0"
+    },
+    "en": {
+      "file": "en.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/en.sqlite.zip",
+      "bytes": 2011447,
+      "sha256": "d428fb67eabbce2fd9ad2dbe8f45d55241ba26441aa06d3d716220ca30bb0a2b",
+      "version": "v1.25.0"
+    },
+    "ru": {
+      "file": "ru.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/ru.sqlite.zip",
+      "bytes": 2578107,
+      "sha256": "818f7a7b617c229199e465af921cbd4929fa5476819cffa95c330cd790b0c325",
+      "version": "v2.25.0"
+    }
+  }
+}

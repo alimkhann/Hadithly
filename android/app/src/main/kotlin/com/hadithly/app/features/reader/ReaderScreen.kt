@@ -2901,13 +2901,22 @@ internal fun HadithBlock(
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun doCopy() {
+        val translationEdition = hadith.sourceEditions?.get(language)?.firstOrNull()?.source?.label
+        val sourceName = if (translationEdition != null && !visibleTranslation.isNullOrBlank()) {
+            val visibleOriginal = hadith.authenticity.sourceName.takeUnless {
+                visibleArabic.isNullOrBlank()
+            }
+            listOfNotNull(visibleOriginal, translationEdition).joinToString(" · ")
+        } else {
+            hadith.authenticity.sourceName
+        }
         val text = ReaderShare.formatCopyText(
             arabicText = visibleArabic,
             translationText = visibleTranslation,
             translationIsAi = visibleTranslationIsAi,
             collectionName = hadith.collectionName,
             providerHadithId = hadith.providerHadithId,
-            sourceName = hadith.authenticity.sourceName,
+            sourceName = sourceName,
             hadithLabel = copyHadithLabel,
             aiLabel = copyAiLabel,
         )
@@ -2917,10 +2926,11 @@ internal fun HadithBlock(
     }
 
     fun doShare() {
-        val url = com.hadithly.app.core.links.CanonicalHadithUrl.build(
-            hadith.collectionSlug,
-            hadith.providerHadithId,
-        )
+        val url = hadith.sourceEditions?.get("ar")?.firstOrNull()?.source?.url
+            ?: com.hadithly.app.core.links.CanonicalHadithUrl.build(
+                hadith.collectionSlug,
+                hadith.providerHadithId
+            )
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
@@ -2931,27 +2941,51 @@ internal fun HadithBlock(
     // One code path: the long-press menu opens the shared DropdownMenu
     // content. The R5 overflow button is deleted with no visual replacement;
     // TalkBack custom actions below are the screen-reader equivalent.
-    val menuActions = localizedHadithMenuActions(hadithMenuActions(
-        isBookmarked = deps.isBookmarked,
-        isFavorite = deps.isFavorite,
-        hasNote = deps.hasNote,
-        loadedTranslation = loadedTranslation,
-        onToggleBookmark = {
-            val adding = !deps.isBookmarked
-            if (!adding && app.savedSafety.confirmsRemoval) pendingRemoval = "bookmark" else toggleBookmarkSafely()
-            if (adding) ReaderHaptics.perform(hapticView, ReaderHapticKind.BOOKMARK_FAVORITE_ADD)
-        },
-        onToggleFavorite = {
-            val adding = !deps.isFavorite
-            if (!adding && app.savedSafety.confirmsRemoval) pendingRemoval = "favorite" else toggleFavoriteSafely()
-            if (adding) ReaderHaptics.perform(hapticView, ReaderHapticKind.BOOKMARK_FAVORITE_ADD)
-        },
-        onEditNote = onEditNote,
-        onCopy = { doCopy() },
-        onShare = { doShare() },
-        onReport = onReport,
-        onSuggest = onSuggest,
-    ))
+    val menuActions = localizedHadithMenuActions(
+        hadithMenuActions(
+            isBookmarked = deps.isBookmarked,
+            isFavorite = deps.isFavorite,
+            hasNote = deps.hasNote,
+            loadedTranslation = loadedTranslation.takeIf { hadith.sourceEditions == null },
+            onToggleBookmark = {
+                val adding = !deps.isBookmarked
+                if (!adding &&
+                    app.savedSafety.confirmsRemoval
+                ) {
+                    pendingRemoval = "bookmark"
+                } else {
+                    toggleBookmarkSafely()
+                }
+                if (adding) {
+                    ReaderHaptics.perform(
+                        hapticView,
+                        ReaderHapticKind.BOOKMARK_FAVORITE_ADD
+                    )
+                }
+            },
+            onToggleFavorite = {
+                val adding = !deps.isFavorite
+                if (!adding &&
+                    app.savedSafety.confirmsRemoval
+                ) {
+                    pendingRemoval = "favorite"
+                } else {
+                    toggleFavoriteSafely()
+                }
+                if (adding) {
+                    ReaderHaptics.perform(
+                        hapticView,
+                        ReaderHapticKind.BOOKMARK_FAVORITE_ADD
+                    )
+                }
+            },
+            onEditNote = onEditNote,
+            onCopy = { doCopy() },
+            onShare = { doShare() },
+            onReport = onReport,
+            onSuggest = onSuggest
+        )
+    )
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -3384,6 +3418,34 @@ internal fun TranslationSection(
     justified: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
+    hadith.sourceEditions?.let { editions ->
+        val edition = editions[language]?.firstOrNull()
+        val text = edition?.text
+        if (text != null) {
+            Column {
+                TranslationText(
+                    text = text,
+                    fontSize = fontSize,
+                    font = font,
+                    bold = bold,
+                    spacing = spacing,
+                    margin = margin,
+                    tracking = tracking,
+                    wordSpacing = wordSpacing,
+                    justified = justified
+                )
+                Text(
+                    edition.source.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.testTag("reader.publisherEdition")
+                )
+            }
+        } else if (language != "ar") {
+            Text(nativeText("No translation yet"), color = colors.textSecondary)
+        }
+        return
+    }
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
     if (stored == null && language == "en" && !hadith.englishText.isNullOrEmpty()) {
         TranslationText(text = hadith.englishText, fontSize = fontSize, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)

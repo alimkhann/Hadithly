@@ -96,6 +96,7 @@ import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
+import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
@@ -585,6 +586,13 @@ private fun OfflineStorageDestination() {
         runCatching { store.refresh(locale) }
     }
 
+    val collections = remember(revision) {
+        if (store.developmentManifest == null) {
+            Collections.all
+        } else {
+            Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)
+        }
+    }
     key(revision) {
     ScrollColumn {
         CardColumn {
@@ -617,18 +625,18 @@ private fun OfflineStorageDestination() {
         }
         CardColumn {
             Text(nativeText("Collections"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            Collections.all.forEachIndexed { index, (slug, name) ->
-                OfflineCollectionRow(
-                    slug = slug,
-                    name = name,
-                    locale = locale,
-                    progressMap = progressMap,
-                    onNotice = { actionNotice = it },
-                )
-                if (index < Collections.all.lastIndex) {
-                    HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
+                collections.forEachIndexed { index, (slug, name) ->
+                    OfflineCollectionRow(
+                        slug = slug,
+                        name = name,
+                        locale = locale,
+                        progressMap = progressMap,
+                        onNotice = { actionNotice = it }
+                    )
+                    if (index < collections.lastIndex) {
+                        HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
+                    }
                 }
-            }
         }
         CardColumn {
             Row(verticalAlignment = Alignment.CenterVertically) {

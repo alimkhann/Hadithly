@@ -23,6 +23,7 @@ data class OfflineDownloadRecord(
 data class OfflineCollectionRecord(
     val activeBase: String? = null,
     val activeBaseGeneratedAt: Double? = null,
+    val previousBase: String? = null,
     val activePacks: Map<String, String> = emptyMap(), // locale -> contentVersion
     val stagedBase: String? = null,
     val stagedPacks: Map<String, String> = emptyMap(),

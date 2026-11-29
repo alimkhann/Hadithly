@@ -5,8 +5,11 @@ Hadithly identifies provider content and reports authenticity without turning a 
 ## Language
 
 **Canonical hadith identity**:
-The stable combination of a provider, a collection slug, and the provider's hadith ID.
+A stable Hadithly-assigned identity for one registered record in v2. The existing Sunnah.now reader uses its original provider, collection slug, and provider hadith ID contract. Its public links and private references keep that identity.
 _Avoid_: Internal ID, database ID
+
+**Edition reference**:
+A publisher record address qualified by source, edition, collection, and raw identifier. Source revision and snapshot digest identify the exact bytes used for ingestion. A citation is evidence for a possible relationship and remains separate from the canonical identity register.
 
 **Authenticity claim**:
 A sourced statement about either one hadith or a whole collection. The claim includes its scope and verification method.
