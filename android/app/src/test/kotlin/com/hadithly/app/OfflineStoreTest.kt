@@ -277,13 +277,17 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused(false)
+    fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused()
 
     @Test
     fun replacementMissingSavedAnchorsIsRefusedWhenInstalledBaseIsUnreadable() =
-        assertReplacementMissingSavedAnchorsIsRefused(true)
+        assertReplacementMissingSavedAnchorsIsRefused("invalid dump".toByteArray())
 
-    private fun assertReplacementMissingSavedAnchorsIsRefused(corruptInstalledBase: Boolean) = runBlocking {
+    @Test
+    fun replacementMissingSavedAnchorsIsRefusedWhenInstalledDigestDoesNotMatch() =
+        assertReplacementMissingSavedAnchorsIsRefused(baseBytes(hex('a'), listOf("1", "3")))
+
+    private fun assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: ByteArray? = null) = runBlocking {
         val v1 = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), v1)))
         val transport = FakeTransport()
@@ -296,9 +300,9 @@ class OfflineStoreTest {
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil { store.recordFor("bukhari").activeBase != null }
 
-        if (corruptInstalledBase) {
+        if (installedReplacement != null) {
             val directory = OfflineModels.directoryName("od1:${hex('a')}")
-            File(root, "bukhari/base/$directory/dump.json").writeText("invalid dump")
+            File(root, "bukhari/base/$directory/dump.json").writeBytes(installedReplacement)
         }
 
         // v2 is valid but drops hadith 2, which the user saved.
@@ -314,9 +318,7 @@ class OfflineStoreTest {
         }
         assertTrue(store.status("bukhari", null) is OfflineCollectionStatus.Failed)
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
-        if (corruptInstalledBase) {
-            assertNull(store.loadActiveDump("bukhari"))
-        } else {
+        if (installedReplacement == null) {
             assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
         }
     }

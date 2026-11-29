@@ -252,14 +252,19 @@ final class OfflineStoreTests: XCTestCase {
     }
 
     func testReplacementMissingSavedAnchorsIsRefused() async throws {
-        try await assertReplacementMissingSavedAnchorsIsRefused(corruptInstalledBase: false)
+        try await assertReplacementMissingSavedAnchorsIsRefused()
     }
 
     func testReplacementMissingSavedAnchorsIsRefusedWhenInstalledBaseIsUnreadable() async throws {
-        try await assertReplacementMissingSavedAnchorsIsRefused(corruptInstalledBase: true)
+        try await assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: Data("invalid dump".utf8))
     }
 
-    private func assertReplacementMissingSavedAnchorsIsRefused(corruptInstalledBase: Bool) async throws {
+    func testReplacementMissingSavedAnchorsIsRefusedWhenInstalledDigestDoesNotMatch() async throws {
+        let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "3"])
+        try await assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: bytes)
+    }
+
+    private func assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: Data? = nil) async throws {
         let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "2"])
         let m1 = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: v1)
         let transport = FakeTransport()
@@ -272,10 +277,10 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
 
-        if corruptInstalledBase {
+        if let installedReplacement {
             let installed = root.appending(
                 path: "bukhari/base/\(OfflineModels.directoryName(for: m1.contentVersion))/dump.json")
-            try Data("invalid dump".utf8).write(to: installed)
+            try installedReplacement.write(to: installed)
         }
 
         // v2 is valid but drops hadith 2, which the user saved.
@@ -296,9 +301,7 @@ final class OfflineStoreTests: XCTestCase {
             store.registry.record(for: "bukhari").activeBase,
             "od1:\(String(repeating: "a", count: 64))"
         )
-        if corruptInstalledBase {
-            XCTAssertNil(store.loadActiveDump(slug: "bukhari"))
-        } else {
+        if installedReplacement == nil {
             XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
         }
     }

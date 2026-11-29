@@ -661,8 +661,8 @@ class OfflineStore(
                     val activeVersion = record.activeBase
                     if (activeVersion != null && anchors.isNotEmpty()) {
                         val ids = dump.hadiths.map { it.canonicalId }.toSet()
-                        // Missing bytes do not establish that a Saved anchor lacked offline coverage.
-                        val coveredAnchors = readBaseDump(slug, activeVersion)?.let { activeDump ->
+                        // Narrow coverage only when the installed bytes match the manifest.
+                        val coveredAnchors = readBaseDump(slug, activeVersion, verifyIntegrity = true)?.let { activeDump ->
                             anchors.intersect(activeDump.hadiths.map { it.canonicalId }.toSet())
                         } ?: anchors
                         val missing = coveredAnchors.count { it !in ids }
@@ -821,10 +821,20 @@ class OfflineStore(
         return dump
     }
 
-    private fun readBaseDump(slug: String, version: String): OfflineBaseDump? {
+    private fun readBaseDump(slug: String, version: String, verifyIntegrity: Boolean = false): OfflineBaseDump? {
         val file = File(versionDir(slug, "base", version, null), "dump.json")
         if (!file.isFile) return null
-        return runCatching { json.decodeFromString<OfflineBaseDump>(file.readText()) }.getOrNull()
+        return runCatching {
+            val bytes = file.readBytes()
+            if (verifyIntegrity) {
+                val manifest = stagedManifest(slug, "base", version, null) ?: return null
+                if (manifest.kind != "base" || manifest.collectionSlug != slug || manifest.contentVersion != version) {
+                    return null
+                }
+                OfflineDumps.assertValidForBytes(manifest, bytes)
+            }
+            json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
+        }.getOrNull()
     }
 
     fun loadActivePack(slug: String, locale: String): OfflineTranslationPack? {

@@ -652,11 +652,11 @@ final class OfflineStore {
                 options: .atomic
             )
             let anchors = pendingAnchors(for: slug)
-            if download.kind == "base", record.activeBase != nil, !anchors.isEmpty {
+            if download.kind == "base", let activeVersion = record.activeBase, !anchors.isEmpty {
                 let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
-                // Missing bytes do not establish that a Saved anchor lacked offline coverage.
-                let coveredAnchors = loadActiveDump(slug: slug).map {
+                // Narrow coverage only when the installed bytes match the manifest.
+                let coveredAnchors = readBaseDump(slug: slug, version: activeVersion, verifyIntegrity: true).map {
                     anchors.intersection($0.hadiths.map(\.canonicalId))
                 } ?? anchors
                 let missing = coveredAnchors.subtracting(ids)
@@ -778,16 +778,21 @@ final class OfflineStore {
     func loadActiveDump(slug: String) -> OfflineBaseDump? {
         if let cached = dumpCache[slug] { return cached }
         guard let version = registry.record(for: slug).activeBase else { return nil }
-        let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
-        guard let data = try? Data(contentsOf: url),
-              let dump = try? JSONDecoder().decode(OfflineBaseDump.self, from: data)
-        else {
-            // Post-activation corruption: retry the previous retained
-            // version instead of serving half-usable data.
-            return nil
-        }
+        guard let dump = readBaseDump(slug: slug, version: version) else { return nil }
         dumpCache[slug] = dump
         return dump
+    }
+
+    private func readBaseDump(slug: String, version: String, verifyIntegrity: Bool = false) -> OfflineBaseDump? {
+        let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
+        guard let bytes = try? Data(contentsOf: url) else { return nil }
+        if verifyIntegrity {
+            guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
+                manifest.kind == "base", manifest.collectionSlug == slug, manifest.contentVersion == version,
+                (try? manifest.assertValid(for: bytes)) != nil
+            else { return nil }
+        }
+        return try? JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
     }
 
     func loadActivePack(slug: String, locale: String) -> OfflineTranslationPack? {
