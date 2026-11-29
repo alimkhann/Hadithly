@@ -29,3 +29,6 @@ When comparing options, give a recommendation and its tradeoff. Keep product
 decisions with the owner and resolve observable technical questions by inspection
 or a bounded experiment. Finish with a ready-to-run next-session prompt that
 names the outcome, evidence, stop point and remaining gates.
+
+For implementation, include the [integration checkpoint](../../../docs/agents/issue-tracker.md#integrate-through-main)
+and any separate release acceptance in the task contract and handoff.

@@ -110,14 +110,19 @@ struct TodayView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                if library.continueReading != nil { continueReadingSection }
-                dailySection
-                libraryShelf
+            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
+                TabHeading("Today")
+                VStack(alignment: .leading, spacing: 28) {
+                    header
+                    if library.continueReading != nil { continueReadingSection }
+                    dailySection
+                    libraryShelf
+                }
             }
-            .padding(16)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.lg)
         }
+        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
         .safeAreaInset(edge: .bottom) {
             if let notice = undoNotice {
                 SavedUndoBanner(notice: notice, onExpire: { if undoNotice?.id == notice.id { undoNotice = nil } })

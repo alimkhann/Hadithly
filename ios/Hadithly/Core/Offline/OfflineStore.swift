@@ -570,23 +570,21 @@ final class OfflineStore {
             return
         }
         do {
-            let data = try await transport.download(
+            let response = try await transport.download(
                 from: url, resumingFrom: offset,
                 progress: { [weak self] fraction in
-                    Task { @MainActor in self?.progress[key] = fraction }
+                    Task { @MainActor in
+                        guard let self, self.isCurrentRun(slug: slug, generation: generation) else { return }
+                        self.progress[key] = fraction
+                    }
                 }
             )
-            progress[key] = 1
-            let status = await transport.lastStatusCode()
-            try appendOrReplace(data, at: tmp, resumingFrom: offset, statusCode: status)
             guard isCurrentRun(slug: slug, generation: generation) else { return }
+            progress[key] = 1
+            try appendOrReplace(response.data, at: tmp, resumingFrom: offset, statusCode: response.statusCode)
             setRecord(slug) { $0.download?.state = .verifying }
             await verifyAndStage(slug: slug, download: download, manifest: manifest, tmp: tmp)
         } catch is CancellationError {
-            if isCurrentRun(slug: slug, generation: generation) {
-                setRecord(slug) { $0.download?.state = .paused }
-            }
-        } catch OfflineDownloadError.cancelled {
             if isCurrentRun(slug: slug, generation: generation) {
                 setRecord(slug) { $0.download?.state = .paused }
             }
@@ -653,14 +651,15 @@ final class OfflineStore {
                 to: stagedManifestURL(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale),
                 options: .atomic
             )
-            // Caller-supplied anchors (Saved + R1 positions) must all exist
-            // in the replacement before the pointer flips. The previous
-            // version stays active until this check passes.
             let anchors = pendingAnchors(for: slug)
-            if download.kind == "base", !anchors.isEmpty {
-                let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: Data(contentsOf: final))
+            if download.kind == "base", let activeVersion = record.activeBase, !anchors.isEmpty {
+                let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
-                let missing = anchors.filter { !ids.contains($0) }
+                // Narrow coverage only when the installed bytes match the manifest.
+                let installed = readBaseDump(slug: slug, version: activeVersion, verifyIntegrity: true)
+                let coveredAnchors =
+                    installed.map { anchors.intersection($0.hadiths.map(\.canonicalId)) } ?? anchors
+                let missing = coveredAnchors.subtracting(ids)
                 if !missing.isEmpty {
                     setRecord(slug) {
                         $0.download?.state = .failed
@@ -779,16 +778,21 @@ final class OfflineStore {
     func loadActiveDump(slug: String) -> OfflineBaseDump? {
         if let cached = dumpCache[slug] { return cached }
         guard let version = registry.record(for: slug).activeBase else { return nil }
-        let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
-        guard let data = try? Data(contentsOf: url),
-              let dump = try? JSONDecoder().decode(OfflineBaseDump.self, from: data)
-        else {
-            // Post-activation corruption: retry the previous retained
-            // version instead of serving half-usable data.
-            return nil
-        }
+        guard let dump = readBaseDump(slug: slug, version: version) else { return nil }
         dumpCache[slug] = dump
         return dump
+    }
+
+    private func readBaseDump(slug: String, version: String, verifyIntegrity: Bool = false) -> OfflineBaseDump? {
+        let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
+        guard let bytes = try? Data(contentsOf: url) else { return nil }
+        if verifyIntegrity {
+            guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
+                manifest.kind == "base", manifest.collectionSlug == slug, manifest.contentVersion == version,
+                (try? manifest.assertValid(for: bytes)) != nil
+            else { return nil }
+        }
+        return try? JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
     }
 
     func loadActivePack(slug: String, locale: String) -> OfflineTranslationPack? {

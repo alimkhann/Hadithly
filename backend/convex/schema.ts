@@ -5,9 +5,9 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   authenticityClaimValidator,
-  licenseTermsValidator,
   providerValidator,
 } from "./lib/contentPolicy";
+import { licenseTermsValidator } from "./lib/contentLicense";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -715,5 +715,6 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_kind_collection", ["kind", "collectionSlug"])
-    .index("by_storage_id", ["storageId"]),
+    .index("by_storage_id", ["storageId"])
+    .index("by_kind_collection_schema_generated_at", ["kind", "collectionSlug", "schemaVersion", "generatedAt"]),
 });

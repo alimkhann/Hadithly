@@ -34,16 +34,9 @@ struct LibraryView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    Text("Library")
-                        .font(.largeTitle.bold())
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .padding(.trailing, 60)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 8)
-                }
+            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
+                TabHeading("Library")
+                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
                 Group {
                     switch presentation {
                     case .grid:
@@ -60,25 +53,21 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .padding(16)
                 .id(presentation)
                 .transition(.opacity)
             }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.lg)
         }
+        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
+        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 60 : 0)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
         .background(Theme.background)
         .appTabTitle("Library")
-        .toolbar(dynamicTypeSize.isAccessibilitySize ? .visible : .hidden, for: .navigationBar)
-        .toolbar {
-            if dynamicTypeSize.isAccessibilitySize {
-                ToolbarItem(placement: .topBarTrailing) { layoutToggle(inToolbar: true) }
-            }
-        }
         .overlay(alignment: .topTrailing) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                layoutToggle(inToolbar: false)
-                    .padding(.trailing, 16)
-            }
+            layoutToggle
+                .padding(.top, TabHeading.topInset)
+                .padding(.trailing, Theme.Spacing.lg)
         }
         .task {
 #if DEBUG
@@ -93,17 +82,16 @@ struct LibraryView: View {
         }
     }
 
-    private func layoutToggle(inToolbar: Bool) -> some View {
+    private var layoutToggle: some View {
         Button {
             presentation = presentation == .grid ? .list : .grid
         } label: {
-            let icon = Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
-                .font(.system(size: 18, weight: .medium)).dynamicTypeSize(.large)
-            if inToolbar {
-                icon
-            } else {
-                icon.frame(width: 44, height: 44).readerControlSurface(in: Circle()).contentShape(Rectangle())
-            }
+            Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
+                .font(.system(size: 18, weight: .medium))
+                .dynamicTypeSize(.large)
+                .frame(width: 44, height: 44)
+                .readerControlSurface(in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(LocalizedStringKey(presentation == .grid ? "Show Library list" : "Show Library grid")))

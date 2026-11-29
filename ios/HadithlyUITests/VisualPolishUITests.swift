@@ -52,9 +52,12 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
         let title = app.staticTexts["المكتبة"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
         capture("header-arabic-large-top", app)
         app.swipeUp()
         XCTAssertTrue(toggle.isHittable)
+        XCTAssertFalse(title.isHittable)
         capture("header-arabic-large-scrolled", app)
         toggle.tap()
         XCTAssertTrue(app.buttons["library.collection.bukhari"].waitForExistence(timeout: 5))
@@ -81,14 +84,18 @@ final class VisualPolishUITests: XCTestCase {
             } else if screen == "settings" {
                 XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 10))
             } else {
-                XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
             }
+            XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
             capture("header-\(screen)-top", app)
             let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
             if screen == "settings" {
                 XCTAssertFalse(app.staticTexts["Settings"].isHittable)
+            }
+            if screen == "today-ready" {
+                XCTAssertFalse(app.staticTexts["Today"].isHittable)
             }
             if screen == "library-ready" {
                 let toggle = app.buttons["library.layoutToggle"]
@@ -101,6 +108,9 @@ final class VisualPolishUITests: XCTestCase {
             }
             app.swipeDown()
             capture("header-\(screen)-return", app)
+            if screen == "today-ready" {
+                XCTAssertTrue(app.staticTexts["Today"].isHittable)
+            }
             if screen == "library-ready" {
                 XCTAssertTrue(app.staticTexts["Library"].isHittable)
                 XCTAssertEqual(app.buttons["library.layoutToggle"].frame.midY, initialToggleY, accuracy: 2)
@@ -116,6 +126,113 @@ final class VisualPolishUITests: XCTestCase {
             app.terminate()
         }
     }
+
+    func testPopulatedSavedHeaderScrollsAwayAtArabicAccessibilitySize() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-NativeFinishingFixture", "-UIPreferredContentSizeCategoryName",
+            "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launchEnvironment = [
+            "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview", "FINISH_SAVED_SCROLL": "1",
+            "FINISH_THEME": "light", "FINISH_LOCALE": "ar",
+        ]
+        app.launch()
+
+        let title = app.staticTexts["المحفوظات"]
+        let newFolder = app.buttons["saved.newFolder"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
+        capture("header-saved-arabic-large", app)
+        app.swipeUp()
+        XCTAssertFalse(title.isHittable)
+        XCTAssertTrue(newFolder.isHittable)
+        capture("header-saved-arabic-large-scrolled", app)
+        newFolder.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testSettingsTitleContinuity() {
+        verifySettingsTitle(locale: "en", large: false)
+    }
+
+    func testSettingsTitleContinuityAtArabicAccessibilitySize() {
+        verifySettingsTitle(locale: "ar", large: true)
+    }
+
+    func testSettingsTitleContinuityWithReduceMotion() {
+        let original = setReducedMotion(true)
+        defer { setReducedMotion(original) }
+        verifySettingsTitle(locale: "en", large: false)
+    }
+
+    func testSettingsTitleContinuityFromTab() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-IsolatedReaderFixture", "-onboarding.completed", "YES"]
+        app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
+        app.launch()
+        let settingsTab = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
+        settingsTab.tap()
+        verifySettingsTitle(in: app, locale: "en", large: false)
+    }
+
+    private func verifySettingsTitle(locale: String, large: Bool) {
+        let app = launchPolish("settings", theme: "light", locale: locale, large: large)
+        verifySettingsTitle(in: app, locale: locale, large: large)
+    }
+
+    private func verifySettingsTitle(in app: XCUIApplication, locale: String, large: Bool) {
+        continueAfterFailure = false
+        let rtl = locale == "ar"
+        let titleLabel = rtl ? "الإعدادات" : "Settings"
+        let title = app.staticTexts[titleLabel].firstMatch
+        let appearance = app.buttons["settings.row.appearance"]
+        let reading = app.buttons["settings.row.readingAndType"]
+        let appearanceBar = app.navigationBars[rtl ? "المظهر" : "Appearance"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.isHittable)
+        let expandedTitleY = title.frame.minY
+        capture("settings-\(locale)-expanded", app)
+
+        appearance.tap()
+        XCTAssertTrue(appearanceBar.waitForExistence(timeout: 5))
+        appearanceBar.buttons.firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.isHittable)
+        XCTAssertEqual(title.frame.minY, expandedTitleY, accuracy: 2)
+        capture("settings-\(locale)-expanded-return", app)
+
+        let list = app.collectionViews.firstMatch
+        XCTAssertTrue(list.exists)
+        let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.60))
+        let end = start.withOffset(CGVector(dx: 0, dy: large ? -120 : -75))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.45)
+        capture("settings-\(locale)-short-drag-release", app)
+        app.swipeUp()
+        capture("settings-\(locale)-collapsed", app)
+        XCTAssertFalse(title.isHittable)
+
+        let destination = reading.isHittable ? reading : app.buttons["settings.row.aboutAndLegal"]
+        XCTAssertTrue(destination.isHittable)
+        let position = destination.frame.minY
+        destination.tap()
+        let child = app.navigationBars.firstMatch
+        XCTAssertTrue(child.buttons.firstMatch.waitForExistence(timeout: 5))
+        capture("settings-\(locale)-child", app)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.995 : 0.005, dy: 0.44))
+        let nearEdge = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.87 : 0.13, dy: 0.44))
+        edge.press(forDuration: 0.05, thenDragTo: nearEdge, withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(child.buttons.firstMatch.isHittable, "Releasing a short edge swipe should keep the subpage open")
+        let farEdge = app.coordinate(withNormalizedOffset: CGVector(dx: rtl ? 0.15 : 0.85, dy: 0.44))
+        edge.press(forDuration: 0.05, thenDragTo: farEdge, withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertTrue(destination.waitForExistence(timeout: 5) && destination.isHittable)
+        capture("settings-\(locale)-after-edge-swipe", app)
+        XCTAssertEqual(destination.frame.minY, position, accuracy: 2)
+        XCTAssertFalse(title.isHittable)
+    }
+
     func testProductionQuotaStaysInlineUntilPlansAreRequested() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativePolishFixture"]

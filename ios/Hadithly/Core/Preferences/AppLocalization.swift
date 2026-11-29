@@ -48,12 +48,8 @@ extension View {
 
     func appTabTitle(_ key: String) -> some View {
         appNavigationTitle(key)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-                }
-            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
     }
 }
 

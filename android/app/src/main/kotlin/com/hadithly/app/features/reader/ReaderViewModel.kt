@@ -91,6 +91,10 @@ class ReaderViewModel(
         generate = app.repository::translateHadith,
         allowance = app.repository::translationAllowance,
     ),
+    private val hasDefaultNetwork: () -> Boolean = {
+        val connectivity = app.getSystemService(android.net.ConnectivityManager::class.java)
+        connectivity == null || connectivity.activeNetwork != null
+    }
 ) : ViewModel() {
     private val pageStore = pageStore ?: ReaderPageContentStore { request ->
         pageLoader(request.volume, request.index, request.target)
@@ -395,7 +399,14 @@ class ReaderViewModel(
             }
         }
         is TurnTarget.VolumeEdge -> {
-            try {
+            val current = _state.value
+            val currentPage = current.pages.getOrNull(current.pageIndex)
+            val downloadedTurn = if (currentPage?.isLegacyPage() == true) {
+                resolveOfflineEdge(target)
+            } else {
+                null
+            }
+            downloadedTurn ?: try {
                 val first = (if (target.edge == VolumeEdge.LAST) pageStore.peekLast(collectionSlug, target.volume) else null)
                     ?: fetchPage(target.volume, 0)
                 val index = if (target.edge == VolumeEdge.FIRST) 0 else maxOf(0, first.totalPagesInt - 1)
@@ -765,6 +776,12 @@ class ReaderViewModel(
      */
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
+            if (!hasDefaultNetwork()) {
+                if (!useOfflineOutline()) {
+                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
+                }
+                return@launch
+            }
             try {
                 val result = withTimeout(FETCH_TIMEOUT_MS) {
                     outlineLoader()
@@ -799,16 +816,10 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * O2: when the outline fetch fails (airplane mode, revoked session) and
-     * a verified dump is active, read the outline from disk. Volumes come
-     * from the dump's own volume ids; titles fall back to the id so nothing
-     * is invented. Returns false when no dump is active.
-     */
+    /** Open against one downloaded outline and page, with a semantic landing if requested. */
     private fun useOfflineOutline(): Boolean {
         val outline = offlineStore.offlineOutline(collectionSlug) ?: return false
-        if (outline.volumes.isEmpty()) return false
-        usedOfflineForEntry = true
+        val defaultVolume = outline.volumes.firstOrNull()?.volumeId ?: return false
         val target = ReaderTargetResolver.resolve(
             ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition),
         )
@@ -819,15 +830,9 @@ class ReaderViewModel(
         }
         val requested = outline.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
         val restoredVolume = outline.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
-        val firstVolume = targetVolume ?: restoredVolume ?: requested ?: outline.volumes.firstOrNull()?.volumeId
-        _state.update { it.copy(volumes = outline.volumes) }
-        if (firstVolume != null) {
-            _state.update { it.copy(selectedVolumeId = firstVolume) }
-            loadPage(0, firstVolume, target.hadithNumber)
-        } else {
-            _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyOutline)) }
-        }
-        return true
+        val firstVolume = targetVolume ?: restoredVolume ?: requested ?: defaultVolume
+        _state.update { it.copy(volumes = outline.volumes, selectedVolumeId = firstVolume) }
+        return useOfflinePage(0, firstVolume, target.hadithNumber)
     }
 
     fun volumeIdForHadithNumber(
@@ -1150,9 +1155,9 @@ class ReaderViewModel(
      */
     private fun useOfflinePage(index: Int, volumeId: String, jumpToHadithNumber: String?): Boolean {
         if (jumpToHadithNumber == null && _state.value.pages.any { !it.isPlaceholder && !it.isLegacyPage() }) return false
-        usedOfflineForEntry = true
         val result = offlineStore.offlinePage(collectionSlug, volumeId, index, _state.value.language, jumpToHadithNumber)
             ?.takeIf { it.items.isNotEmpty() } ?: return false
+        usedOfflineForEntry = true
         val landingIndex = if (jumpToHadithNumber == null) index else maxOf(0, result.pageNumber - 1)
         _state.update { s ->
             val pages = s.pages.toMutableList()

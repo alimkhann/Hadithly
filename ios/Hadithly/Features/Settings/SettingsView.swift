@@ -21,13 +21,13 @@ struct SettingsView: View {
 
     var body: some View {
         List {
-            Text("Settings")
-                .font(.largeTitle.bold())
-                .accessibilityAddTraits(.isHeader)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
+            Section {
+                TabHeading("Settings")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(TabHeading.contentGap)
             Group {
             if clerk.session != nil {
                 Section {
@@ -122,6 +122,8 @@ struct SettingsView: View {
         // Keep the navigation owner stable while replacing that native list.
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
+        // The inset-grouped title row adds four points before its content.
+        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
@@ -141,7 +143,6 @@ struct SettingsView: View {
             }
         }
         .appTabTitle("Settings")
-        .toolbar(.hidden, for: .navigationBar)
         .task {
             library.refresh()
             await loadSubscriptionTier()

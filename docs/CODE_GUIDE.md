@@ -38,7 +38,8 @@ uv run --script scripts/quality.py --ios-simulator <simulator-udid>
 ```
 
 Use `shared`, `android`, or `ios` after the script path to run one group of
-checks. Run the relevant checks locally before pushing. GitHub CI is disabled.
+checks. Run the relevant checks locally before pushing. GitHub Actions stays
+disabled under the [integration workflow](agents/issue-tracker.md#integrate-through-main).
 Use `--ios-derived-data` to reuse a local Xcode cache. The iOS tests use synthetic
 configuration and ad hoc signing for the simulator. Run Android
 instrumentation through the guarded runner and select `emulator-5554` explicitly.
@@ -59,6 +60,26 @@ template while the Play signing fingerprint is pending. Run
 `bash scripts/check-launch-site.sh` to require the release association file.
 
 See the [architecture map](ARCHITECTURE.md) for the current owners.
+
+## Run local CI for a pull request
+
+Use the verification Mac and an isolated worktree containing the pushed PR
+head. Select the retained iPhone 18 Pro simulator and authenticate `gh` with
+write access to Hadithly. Inspect the outgoing Git diff before running code from
+a PR. Use the local publisher for trusted branches in this repository.
+
+```sh
+python3 scripts/local-ci.py --pr <number> --ios-simulator <simulator-udid>
+```
+
+The runner serializes checks for the current Mac user, uses the checked-in placeholder
+configuration, and runs the existing shared, Android and iOS quality suite.
+Use `--ios-derived-data` to reuse a local Xcode cache. The runner reports
+`Hadithly local quality` only for the tested PR head and only when that head
+contains the current main. Read the result on GitHub and keep detailed logs
+and any private evidence in Linear or the local artifact folder. Repeat the
+check after a head or base change. Keep focused device and release acceptance
+checks in the issue.
 
 ## Integration pitfalls
 

@@ -246,18 +246,66 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun replacementMissingSavedAnchorsIsRefused() = runBlocking {
+    fun downloadAndUpdateAllowSavedAnchorsOutsideInstalledCoverage() = runBlocking {
+        val v1 = baseBytes(hex('a'), listOf("1"))
+        val m1 = manifest(hex('a'), v1)
+        val transport = FakeTransport()
+        transport.handler = { v1 }
+        val server = FakeManifests(listOf(m1))
+        val (store, _) = makeStore(
+            transport,
+            server,
+            anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:5"),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        )
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == m1.contentVersion }
+
+        val v2 = baseBytes(hex('b'), listOf("1", "2"), generatedAt = 1700000100000.0)
+        val m2 = manifest(hex('b'), v2, generatedAt = 1700000100000.0)
+        transport.handler = { v2 }
+        server.bases = listOf(m2)
+        store.noteManifests(listOf(m2))
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == m2.contentVersion }
+        assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+
+        assertTrue(store.rollback("bukhari", m1.contentVersion))
+        assertEquals(m1.contentVersion, store.recordFor("bukhari").activeBase)
+        val previousHadiths = store.loadActiveDump("bukhari")?.hadiths
+        assertEquals(listOf("1"), previousHadiths?.map { it.providerHadithId })
+    }
+
+    @Test
+    fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused()
+
+    @Test
+    fun replacementMissingSavedAnchorsIsRefusedWhenInstalledBaseIsUnreadable() =
+        assertReplacementMissingSavedAnchorsIsRefused("invalid dump".toByteArray())
+
+    @Test
+    fun replacementMissingSavedAnchorsIsRefusedWhenInstalledDigestDoesNotMatch() =
+        assertReplacementMissingSavedAnchorsIsRefused(baseBytes(hex('a'), listOf("1", "3")))
+
+    private fun assertReplacementMissingSavedAnchorsIsRefused(
+        installedReplacement: ByteArray? = null
+    ) = runBlocking {
         val v1 = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), v1)))
         val transport = FakeTransport()
         transport.handler = { v1 }
-        val (store, _) = makeStore(
+        val (store, root) = makeStore(
             transport, server,
             anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:2"),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil { store.recordFor("bukhari").activeBase != null }
+
+        if (installedReplacement != null) {
+            val directory = OfflineModels.directoryName("od1:${hex('a')}")
+            File(root, "bukhari/base/$directory/dump.json").writeBytes(installedReplacement)
+        }
 
         // v2 is valid but drops hadith 2, which the user saved.
         val v2 = baseBytes(hex('c'), listOf("1", "3"), generatedAt = 1700000100000.0)
@@ -266,10 +314,16 @@ class OfflineStoreTest {
         server.bases = listOf(m2)
         store.noteManifests(listOf(m2))
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
-        waitUntil { store.recordFor("bukhari").download?.state == OfflineDownloadState.FAILED.wire }
+        waitUntil {
+            val record = store.recordFor("bukhari")
+            val refused = record.download?.state == OfflineDownloadState.FAILED.wire
+            refused || record.activeBase == m2.contentVersion
+        }
         assertTrue(store.status("bukhari", null) is OfflineCollectionStatus.Failed)
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
-        assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+        if (installedReplacement == null) {
+            assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+        }
     }
 
     @Test

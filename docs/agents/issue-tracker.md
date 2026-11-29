@@ -1,6 +1,6 @@
 # Working from Linear
 
-Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Work in the private Hadithly workspace. The repository holds code, contracts, runbooks, and durable evidence. Use one primary agent and one active implementation unit.
+Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Work in the private Hadithly workspace. The repository holds code, contracts, runbooks, and durable evidence. Use one primary agent per issue and one writer per worktree.
 
 - [Ready to pick up](https://linear.app/hadithly/view/05d86b12-a310-401a-b4a4-8118406f3296)
 - [Work board](https://linear.app/hadithly/view/2f03399f-ef6b-422e-b2cb-9e0c9b2fa70d)
@@ -20,19 +20,24 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 3. Read the issue, its evidence, and the relevant code. Check for an existing
    writer before claiming it **In Progress**. Set one outcome, acceptance
    checks, and a stop point. Name the exact platform and journey.
-4. Use the issue ID in the branch or commit. Link it from a PR if the owner
-   authorizes a PR. Work on the owner's current branch when requested and keep
-   local-only evidence addressable by commit and repo path.
+4. Fetch `origin/main`. Create an isolated issue branch and worktree from its
+   latest commit, or validate and resume the existing issue worktree. Record
+   the base SHA and any approved stacked dependency in Linear. Preserve local
+   changes and check both GitHub and Linear for overlapping work.
 
 ## Finish or hand off
 
 - Reproduce before editing. Verify the actual journey on each affected app.
   Use the same workload for cost and performance comparisons. State which
   environments, devices, languages, and accessibility checks passed.
-- Commit and push the verified unit to Hadithly's GitHub remote. Link the
-  pushed commit and evidence from the issue. Move it to **In Review** when a
-  review is needed and mark **Done** after acceptance. Keep missing production,
-  store, device, or language gates open on a named issue.
+- Move the issue to **In Review** when the implementation is ready for review
+  or acceptance. Mark it **Done** after verified integration and issue acceptance.
+  Keep any separate production, store, device, or language gates open on a named
+  issue. Keep private evidence in Linear or in the owner's local artifact folder.
+- Close a rights-acquisition task when the owner confirms permission for its
+  scope. Record the date, covered uses, and owner confirmation in Linear.
+  The underlying correspondence may stay private. Before enabling delivery,
+  record the exact licensed material, attribution, and applicable terms.
 - Before opening a follow-up, search HAD for the same symptom or outcome.
   Update the existing issue when it fits. Record a new idea in **Backlog**.
   Use a blocker relationship for a real dependency. Use **Duplicate** for a
@@ -43,6 +48,57 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 - If Linear is unavailable, use the known Git checkpoint for work the owner
   explicitly scoped. Return the issue ID and pending tracker update in the
   handoff. Resume Linear before selecting more roadmap work.
+
+## Integrate through main
+
+1. Run the relevant [local quality checks](../CODE_GUIDE.md#run-the-quality-checks)
+   and verify the actual entry point. Have an independent reviewer check the
+   standards and the issue requirements. Resolve findings or record the
+   agreed disposition with the checks and open acceptance criteria.
+2. Inspect outgoing commits for secrets, private artifacts, and unlicensed
+   content. Push the issue branch to Hadithly's GitHub remote and open a PR
+   against `main`. Put the HAD ID in the PR title and attach the PR and
+   evidence to Linear. Use a draft while the change is incomplete or the
+   owner has asked to review the integration result. Keep private issue
+   details and evidence out of the public PR.
+3. Fetch `origin/main` again. Bring the latest main into the issue branch
+   with a normal merge if needed. Resolve overlapping edits by reading both
+   issues and preserving their verified behavior. Inspect the combined
+   diff, including CI and deployment configuration, and rerun relevant
+   checks after any update. Run [local CI](../CODE_GUIDE.md#run-local-ci-for-a-pull-request)
+   on the exact PR head. Require its green GitHub status and resolve review
+   threads before merging.
+4. For a routine, low-risk PR with independent review and local evidence,
+   use GitHub squash merge with the reviewed head SHA or enable auto-merge
+   on that PR while local CI runs.
+   Before enabling it, confirm the current head, target, approval scope and
+   required status on GitHub. Strict required checks serialize competing
+   PRs. After another PR lands, bring the stale PR up to date and review
+   the new combined diff before it merges. Disable auto-merge before another
+   push or branch update and whenever approval conditions change. Re-enable it
+   only for the freshly reviewed head.
+5. Fetch the merged `origin/main`, verify the squash commit and its checks,
+   and recheck the affected entry point where needed. Record the merged SHA,
+   PR, test results and remaining gates in Linear. Remove only clean,
+   inactive worktrees and obsolete branches after confirming their changes
+   and evidence are preserved and obtaining deletion approval.
+
+### Merge authority
+
+Routine merges cover bounded fixes, tests, and documentation within existing
+contracts. Obtain owner approval tied to the final PR head before merging
+significant architecture, shared API or schema contracts, auth or account
+behavior, access controls, privacy, content rights, credentials, release or
+deployment wiring, and changes to the merge gates. Record approval in Linear.
+Treat an unclear classification as an owner decision. Obtain separate
+approval at the action boundary for destructive operations and production
+deployments or migrations. A PR merge grants no deployment authority.
+GitHub enforces the PR and check requirements for every writer. The reviewer
+and merger enforce the issue-specific owner approval rule.
+
+A PR that waits for CI, approval, or a merge stays in handoff with its URL,
+head SHA, next action, and open gates. Keep issue implementation and release
+acceptance visible in Linear through the merge.
 
 Use [the product-slice skill](../../.agents/skills/hadithly-product-slice/SKILL.md)
 for unclear or broad work. Use [the code guide](../CODE_GUIDE.md) for commands and

@@ -72,15 +72,17 @@ final class OfflineStoreTests: XCTestCase {
         var handler: (URL) -> Data = { _ in Data() }
         var status = 200
         var suspended = false
-        func download(from url: URL, resumingFrom offset: Int64, progress: @Sendable @escaping (Double) -> Void) async throws -> Data {
+        func download(
+            from url: URL,
+            resumingFrom offset: Int64,
+            progress: @Sendable @escaping (Double) -> Void
+        ) async throws -> OfflineDownloadResponse {
             if suspended {
                 try await Task.sleep(for: .milliseconds(5_000))
             }
             progress(1)
-            return handler(url)
+            return OfflineDownloadResponse(data: handler(url), statusCode: status)
         }
-        func cancel() async {}
-        func lastStatusCode() async -> Int { status }
     }
 
     private final class FakeManifests: @unchecked Sendable {
@@ -114,6 +116,18 @@ final class OfflineStoreTests: XCTestCase {
         while !condition(), Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(25))
         }
+    }
+
+    func testManifestRejectsAnOversizedByteCount() throws {
+        let versionHex = String(repeating: "a", count: 64)
+        let bytes = Self.baseDump(versionHex: versionHex, ids: ["1"])
+        let manifest = Self.manifest(versionHex: versionHex, bytes: bytes)
+        let encoded = try JSONEncoder().encode(manifest)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        fields["byteSize"] = 1e100
+        let invalid = try JSONDecoder().decode(
+            OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertThrowsError(try invalid.assertValid(for: bytes))
     }
 
     // MARK: - Happy path
@@ -218,18 +232,68 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
     }
 
-    func testReplacementMissingSavedAnchorsIsRefused() async {
-        let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "2"])
+    func testDownloadAndUpdateAllowSavedAnchorsOutsideInstalledCoverage() async {
+        let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1"])
         let m1 = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: v1)
         let transport = FakeTransport()
         transport.handler = { _ in v1 }
         let server = FakeManifests(bases: [m1])
         let (store, _) = makeStore(
             transport: transport, manifests: server,
+            anchors: ["sunnah_now:bukhari:1", "sunnah_now:bukhari:5"]
+        )
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m1.contentVersion)
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m1.contentVersion)
+
+        let v2 = Self.baseDump(versionHex: String(repeating: "b", count: 64), ids: ["1", "2"])
+        let m2 = Self.manifest(
+            versionHex: String(repeating: "b", count: 64), bytes: v2, generatedAt: 1_700_000_100_000
+        )
+        transport.handler = { _ in v2 }
+        server.bases = [m2]
+        store.noteManifests(bases: [m2])
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m2.contentVersion)
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m2.contentVersion)
+        XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
+
+        XCTAssertTrue(store.rollback(slug: "bukhari", to: m1.contentVersion))
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m1.contentVersion)
+        XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.map(\.providerHadithId), ["1"])
+    }
+
+    func testReplacementMissingSavedAnchorsIsRefused() async throws {
+        try await assertReplacementMissingSavedAnchorsIsRefused()
+    }
+
+    func testReplacementMissingSavedAnchorsIsRefusedWhenInstalledBaseIsUnreadable() async throws {
+        try await assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: Data("invalid dump".utf8))
+    }
+
+    func testReplacementMissingSavedAnchorsIsRefusedWhenInstalledDigestDoesNotMatch() async throws {
+        let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "3"])
+        try await assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: bytes)
+    }
+
+    private func assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: Data? = nil) async throws {
+        let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "2"])
+        let m1 = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: v1)
+        let transport = FakeTransport()
+        transport.handler = { _ in v1 }
+        let server = FakeManifests(bases: [m1])
+        let (store, root) = makeStore(
+            transport: transport, manifests: server,
             anchors: ["sunnah_now:bukhari:1", "sunnah_now:bukhari:2"]
         )
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
+
+        if let installedReplacement {
+            let installed = root.appending(
+                path: "bukhari/base/\(OfflineModels.directoryName(for: m1.contentVersion))/dump.json")
+            try installedReplacement.write(to: installed)
+        }
 
         // v2 is valid but drops hadith 2, which the user saved.
         let v2 = Self.baseDump(versionHex: String(repeating: "c", count: 64), ids: ["1", "3"])
@@ -240,12 +304,18 @@ final class OfflineStoreTests: XCTestCase {
         server.bases = [m2]
         store.noteManifests(bases: [m2])
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
-        await waitUntil(store.registry.record(for: "bukhari").download?.state == .failed)
+        await waitUntil(
+            store.registry.record(for: "bukhari").download?.state == .failed
+                || store.registry.record(for: "bukhari").activeBase == m2.contentVersion
+        )
+        XCTAssertEqual(store.registry.record(for: "bukhari").download?.state, .failed)
         XCTAssertEqual(
             store.registry.record(for: "bukhari").activeBase,
             "od1:\(String(repeating: "a", count: 64))"
         )
-        XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
+        if installedReplacement == nil {
+            XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
+        }
     }
 
     // MARK: - Interruption and process death
