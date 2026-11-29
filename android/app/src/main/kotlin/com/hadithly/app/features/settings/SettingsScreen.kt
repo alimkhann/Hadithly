@@ -96,6 +96,7 @@ import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
+import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
@@ -617,7 +618,9 @@ private fun OfflineStorageDestination() {
         }
         CardColumn {
             Text(nativeText("Collections"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            Collections.all.forEachIndexed { index, (slug, name) ->
+            val collections = if (store.developmentManifest == null) Collections.all
+                else Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)
+            collections.forEachIndexed { index, (slug, name) ->
                 OfflineCollectionRow(
                     slug = slug,
                     name = name,
@@ -625,7 +628,7 @@ private fun OfflineStorageDestination() {
                     progressMap = progressMap,
                     onNotice = { actionNotice = it },
                 )
-                if (index < Collections.all.lastIndex) {
+                if (index < collections.lastIndex) {
                     HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
                 }
             }

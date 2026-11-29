@@ -62,6 +62,7 @@ data class OfflineDumpHadith(
     val bookName: String? = null,
     val chapterName: String? = null,
     val authenticity: OfflineAuthenticity,
+    val sourceEditions: Map<String, List<PublisherEdition>>? = null,
 )
 
 @Serializable
@@ -114,6 +115,7 @@ data class OfflineManifest(
     val license: OfflineLicenseRecord,
     val compatiblePacks: List<String>,
     val downloadUrl: String? = null,
+    val chunks: List<DevelopmentContentChunk> = emptyList(),
 )
 
 object OfflineDumps {
@@ -138,6 +140,10 @@ object OfflineDumps {
     }
 
     fun validateBaseDump(dump: OfflineBaseDump) {
+        if (dump.schemaVersion == 2.0) {
+            validateDevelopmentDump(dump)
+            return
+        }
         if (dump.format != BASE_FORMAT) throw OfflineDumpException("bad_reference", "base dump format")
         if (dump.schemaVersion != SCHEMA_VERSION) throw OfflineDumpException("bad_reference", "base dump schema")
         if (!collectionSlug.matches(dump.collectionSlug)) throw OfflineDumpException("bad_reference", "slug")
@@ -147,7 +153,7 @@ object OfflineDumps {
                 !collectionSlug.matches(hadith.collectionSlug) ||
                 !providerHadithId.matches(hadith.providerHadithId) ||
                 hadith.canonicalId != "${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}" ||
-                hadith.arabicText.isEmpty() ||
+                hadith.arabicText.isEmpty() || hadith.sourceEditions != null ||
                 hadith.collectionSlug != dump.collectionSlug
             ) {
                 throw OfflineDumpException("bad_reference", "drifted identity for ${hadith.providerHadithId}")
@@ -155,6 +161,23 @@ object OfflineDumps {
             val grade = if (hadith.authenticity.kind == "unverified") "unknown" else hadith.authenticity.normalizedGrade
             if (grade !in validGrades) throw OfflineDumpException("bad_reference", "unknown grade")
         }
+    }
+
+    private fun validateDevelopmentDump(dump: OfflineBaseDump) {
+        val valid = dump.format == "hadithly-content" && dump.collectionSlug == DevelopmentContent.SLUG &&
+            DevelopmentContent.version.matches(dump.contentVersion) && dump.license.sourceKey == DevelopmentContent.RIGHTS_ID &&
+            dump.license.permitsOfflineUse && dump.hadiths.isNotEmpty() &&
+            dump.hadiths.map { it.canonicalId }.toSet().size == dump.hadiths.size &&
+            dump.hadiths.all { row ->
+                val editions = row.sourceEditions
+                row.provider == "local_dump" && row.collectionSlug == dump.collectionSlug && row.volumeId == "1" &&
+                    DevelopmentContent.identity.matches(row.canonicalId) && providerHadithId.matches(row.providerHadithId) &&
+                    row.arabicText.isNotBlank() && row.englishText == null && editions?.get("ar")?.size == 1 &&
+                    editions.all { (locale, variants) ->
+                        variants.isNotEmpty() && variants.all { it.isValid(locale, row.providerHadithId) }
+                    }
+            }
+        if (!valid) throw OfflineDumpException("bad_reference", "development content data")
     }
 
     fun validatePack(pack: OfflineTranslationPack) {
@@ -176,7 +199,11 @@ object OfflineDumps {
     fun validateManifest(manifest: OfflineManifest) {
         if (manifest.format != MANIFEST_FORMAT) throw OfflineDumpException("bad_reference", "manifest format")
         if (manifest.kind != "base" && manifest.kind != "pack") throw OfflineDumpException("bad_reference", "manifest kind")
-        if (manifest.schemaVersion != SCHEMA_VERSION) {
+        if (manifest.schemaVersion == 2.0) {
+            validateDevelopmentManifest(manifest)
+            return
+        }
+        if (manifest.schemaVersion != SCHEMA_VERSION || manifest.chunks.isNotEmpty()) {
             throw OfflineDumpException("unsupported_schema", "schema ${manifest.schemaVersion}")
         }
         if (!collectionSlug.matches(manifest.collectionSlug)) throw OfflineDumpException("bad_reference", "slug")
@@ -188,6 +215,23 @@ object OfflineDumps {
         ) {
             throw OfflineDumpException("incompatible_pack", "pack manifest without a base content version")
         }
+    }
+
+    private fun validateDevelopmentManifest(manifest: OfflineManifest) {
+        val valid = manifest.kind == "base" && manifest.collectionSlug == DevelopmentContent.SLUG &&
+            DevelopmentContent.version.matches(manifest.contentVersion) && sha256Hex.matches(manifest.sha256) &&
+            manifest.byteSize in 1.0..1_000_000.0 && manifest.byteSize % 1.0 == 0.0 &&
+            manifest.license.sourceKey == DevelopmentContent.RIGHTS_ID && manifest.license.permitsOfflineUse &&
+            manifest.license.terms.permitsRedistribution == true &&
+            DevelopmentContent.objectUrl(manifest.downloadUrl, "pack", manifest.sha256) &&
+            manifest.chunks.map { it.number } == listOf("1751", "4303", "4560") &&
+            manifest.chunks.map { it.canonicalId }.toSet().size == manifest.chunks.size &&
+            manifest.chunks.all {
+                sha256Hex.matches(it.sha256) && it.byteSize in 1.0..256_000.0 && it.byteSize % 1.0 == 0.0 &&
+                    DevelopmentContent.identity.matches(it.canonicalId) &&
+                    DevelopmentContent.objectUrl(it.downloadUrl, "chunk", it.sha256)
+            }
+        if (!valid) throw OfflineDumpException("bad_reference", "development content manifest")
     }
 
     /**

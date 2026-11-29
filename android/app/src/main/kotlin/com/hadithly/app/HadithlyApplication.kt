@@ -7,7 +7,11 @@ import com.hadithly.app.core.data.ConvexRepository
 import com.hadithly.app.core.data.GuestDataStore
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.data.CollectionProgressSummary
+import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineStore
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import com.hadithly.app.core.data.SavedSafetyPreferences
 import com.hadithly.app.core.session.SessionManager
 import com.hadithly.app.core.session.currentLibrarySession
@@ -163,10 +167,18 @@ class HadithlyApplication : Application() {
         offline = OfflineStore(
             root = java.io.File(filesDir, "offline"),
             appVersion = BuildConfig.VERSION_NAME,
+            chunkDirectory = java.io.File(cacheDir, "reading-cache"),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },
+            developmentManifestProvider = if (BuildConfig.DEBUG && DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL)) {
+                {
+                    withContext(Dispatchers.IO) {
+                        repository.subscribe<OfflineManifest?>("offlineDumps:getDevelopmentContentManifest").first()
+                    }
+                }
+            } else null,
             ioScope = appScope,
         )
-        for ((slug, _) in Collections.all) {
+        for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics
             offline.setAnchorProvider(slug) { offlineAnchors(slug) }
         }

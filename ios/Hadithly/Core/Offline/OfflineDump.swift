@@ -93,6 +93,7 @@ struct OfflineDumpHadith: Codable, Equatable, Sendable {
     let bookName: String?
     let chapterName: String?
     let authenticity: OfflineAuthenticity
+    let sourceEditions: [String: [PublisherEdition]]?
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -111,10 +112,13 @@ struct OfflineDumpHadith: Codable, Equatable, Sendable {
         bookName = try container.decodeIfPresent(String.self, forKey: .bookName)
         chapterName = try container.decodeIfPresent(String.self, forKey: .chapterName)
         authenticity = try container.decode(OfflineAuthenticity.self, forKey: .authenticity)
+        sourceEditions = try container.decodeIfPresent([String: [PublisherEdition]].self, forKey: .sourceEditions)
+        let legacyIdentity = canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)"
+        let pilotIdentity = provider == "local_dump" && collectionSlug == DevelopmentContent.slug && UUID(uuidString: canonicalId) != nil
         guard ["sunnah_now", "sunnah_com", "local_dump"].contains(provider),
               OfflineDumpValidation.validCollectionSlug(collectionSlug),
               OfflineDumpValidation.validProviderHadithId(providerHadithId),
-              canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)",
+              sourceEditions == nil ? legacyIdentity : pilotIdentity,
               !arabicText.isEmpty
         else {
             throw OfflineDumpError.badReference("drifted identity for \(providerHadithId)")
@@ -146,10 +150,24 @@ struct OfflineBaseDump: Codable, Equatable, Sendable {
         generatedAt = try container.decode(Double.self, forKey: .generatedAt)
         license = try container.decode(OfflineLicenseRecord.self, forKey: .license)
         hadiths = try container.decode([OfflineDumpHadith].self, forKey: .hadiths)
-        guard format == OfflineDumpValidation.baseFormat,
-              schemaVersion == OfflineDumpValidation.schemaVersion,
+        let supported: Bool
+        if schemaVersion == 2 {
+            supported = format == "hadithly-content" && collectionSlug == DevelopmentContent.slug
+                && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
+                && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
+                && !hadiths.isEmpty && Set(hadiths.map(\.canonicalId)).count == hadiths.count
+                && hadiths.allSatisfy { row in
+                    guard let editions = row.sourceEditions, editions["ar"]?.count == 1 else { return false }
+                    return row.volumeId == "1" && row.englishText == nil && editions.allSatisfy { locale, variants in
+                        !variants.isEmpty && variants.allSatisfy { $0.isValid(locale: locale, number: row.providerHadithId) }
+                    }
+                }
+        } else {
+            supported = format == OfflineDumpValidation.baseFormat && schemaVersion == OfflineDumpValidation.schemaVersion
+                && OfflineDumpValidation.validContentVersion(contentVersion) && hadiths.allSatisfy { $0.sourceEditions == nil }
+        }
+        guard supported,
               OfflineDumpValidation.validCollectionSlug(collectionSlug),
-              OfflineDumpValidation.validContentVersion(contentVersion),
               hadiths.allSatisfy({ $0.collectionSlug == collectionSlug })
         else {
             throw OfflineDumpError.badReference("base dump envelope for \(collectionSlug)")
@@ -220,6 +238,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     let license: OfflineLicenseRecord
     let compatiblePacks: [String]
     let downloadUrl: String?
+    let chunks: [DevelopmentContentChunk]
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -237,11 +256,28 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         license = try container.decode(OfflineLicenseRecord.self, forKey: .license)
         compatiblePacks = try container.decode([String].self, forKey: .compatiblePacks)
         downloadUrl = try container.decodeIfPresent(String.self, forKey: .downloadUrl)
-        guard format == OfflineDumpValidation.manifestFormat,
-              schemaVersion == OfflineDumpValidation.schemaVersion,
+        chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
+        let supported: Bool
+        if schemaVersion == 2 {
+            supported = kind == "base" && collectionSlug == DevelopmentContent.slug
+                && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
+                && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
+                && license.terms.permitsRedistribution == true && byteSize <= 1_000_000
+                && DevelopmentContent.objectURL(downloadUrl, kind: "pack", hash: sha256)
+                && chunks.map(\.number) == ["1751", "4303", "4560"]
+                && Set(chunks.map(\.canonicalId)).count == chunks.count
+                && chunks.allSatisfy {
+                    OfflineDumpValidation.validSHA256($0.sha256) && (1...256_000).contains($0.byteSize)
+                        && UUID(uuidString: $0.canonicalId) != nil
+                        && DevelopmentContent.objectURL($0.downloadUrl, kind: "chunk", hash: $0.sha256)
+                }
+        } else {
+            supported = schemaVersion == OfflineDumpValidation.schemaVersion
+                && OfflineDumpValidation.validContentVersion(contentVersion) && chunks.isEmpty
+        }
+        guard supported, format == OfflineDumpValidation.manifestFormat,
               kind == "base" || kind == "pack",
               OfflineDumpValidation.validCollectionSlug(collectionSlug),
-              OfflineDumpValidation.validContentVersion(contentVersion),
               OfflineDumpValidation.validSHA256(sha256),
               byteSize > 0
         else {
@@ -259,7 +295,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     /// Activation gate: schema, license, checksum, then pack compatibility.
     /// Throws so callers cannot ignore the reason. O2 calls this pre-activation.
     func assertValid(for bytes: Data, expectedBaseContentVersion: String? = nil) throws {
-        guard schemaVersion == OfflineDumpValidation.schemaVersion else {
+        guard schemaVersion == OfflineDumpValidation.schemaVersion || schemaVersion == 2 else {
             throw OfflineDumpError.unsupportedSchema(schemaVersion)
         }
         guard license.sourceKey.count > 0 else {

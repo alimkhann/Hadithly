@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/development_network_security">
         <provider
             android:name="com.hadithly.app.LibraryExportVerificationProvider"
             android:authorities="${applicationId}.verification.exports"

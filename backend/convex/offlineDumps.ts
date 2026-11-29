@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { findBaseManifest, listBaseManifests } from "./lib/offlineManifestQueries";
 import type { OfflineManifestView } from "./lib/offlineManifestContract";
+import { developmentContentManifest, developmentContentManifestValidator } from "./lib/developmentContent";
 
 export const getBaseManifest = query({
   args: { collectionSlug: v.string() },
@@ -21,6 +22,12 @@ export const getOfflineManifests = query({
     bases: await listBaseManifests(ctx),
     packs: [],
   }),
+});
+
+export const getDevelopmentContentManifest = query({
+  args: {},
+  returns: v.union(v.null(), developmentContentManifestValidator),
+  handler: () => developmentContentManifest(process.env.CONVEX_CLOUD_URL, process.env.HADITHLY_DEVELOPMENT_CONTENT),
 });
 
 /**

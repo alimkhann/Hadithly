@@ -32,6 +32,10 @@ struct LibraryView: View {
         Array(repeating: GridItem(.flexible(), spacing: 16), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
+    private var collections: [(slug: String, name: String)] {
+        ReaderModels.collections + (environment.offline.developmentManifest == nil ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
@@ -41,13 +45,13 @@ struct LibraryView: View {
                     switch presentation {
                     case .grid:
                         LazyVGrid(columns: columns, spacing: 24) {
-                            ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+                            ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
                             }
                         }
                     case .list:
                         LazyVStack(spacing: 12) {
-                            ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+                            ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
                             }
                         }
@@ -73,6 +77,7 @@ struct LibraryView: View {
 #if DEBUG
             if isPreview { return }
 #endif
+            await environment.offline.refreshDevelopmentManifest()
             library.refresh()
             model.start(convex: environment.convex)
             ReaderPrefetch.warmEntry(

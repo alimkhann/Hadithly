@@ -46,6 +46,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     let collectionName: String
     let chapterName: String?
     let authenticity: ReaderAuthenticity
+    let sourceEditions: [String: [PublisherEdition]]?
 
     var id: String { _id }
 
@@ -72,7 +73,8 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         referenceDisplay: String,
         collectionName: String,
         chapterName: String?,
-        authenticity: ReaderAuthenticity
+        authenticity: ReaderAuthenticity,
+        sourceEditions: [String: [PublisherEdition]]? = nil
     ) {
         self._id = _id
         self.provider = provider
@@ -89,6 +91,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.collectionName = collectionName
         self.chapterName = chapterName
         self.authenticity = authenticity
+        self.sourceEditions = sourceEditions
     }
 }
 

@@ -275,7 +275,7 @@ environment.readerExperience.pageTransition == .fastFade
                     targetSource: targetSource,
                     currentPreferences: { environment.preferences.preferences },
                     widthClass: horizontalSizeClass == .regular ? .regular : .compact,
-                    pageStore: environment.readerPages
+                    pageStore: collectionSlug == DevelopmentContent.slug ? nil : environment.readerPages
                 )
                 model?.automaticTranslationEnabled = { environment.readerExperience.automaticallyTranslates }
                 model?.offlineStore = environment.offline
@@ -2983,7 +2983,18 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var translationSection: some View {
-        if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
+        if let editions = hadith.sourceEditions {
+            if let edition = editions[language]?.first, let translation = edition.text {
+                translationText(translation)
+                Text(edition.source.label)
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.publisherEdition")
+            } else if language != "ar" {
+                Text("No translation yet")
+                    .foregroundStyle(palette.textSecondary)
+            }
+        } else if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
             translationText(english)
         } else {
             let retryAt = translationRetryAt

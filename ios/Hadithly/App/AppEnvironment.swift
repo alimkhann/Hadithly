@@ -193,6 +193,19 @@ final class AppEnvironment {
         let fixtureOfflineRoot = isolatedReaderFixture
             ? FileManager.default.temporaryDirectory.appendingPathComponent(fixtureNamespace, isDirectory: true)
             : nil
+        let developmentProvider: (@Sendable () async throws -> OfflineManifest?)?
+#if DEBUG
+        if DevelopmentContent.isLocalBackend(probeURL) {
+            developmentProvider = {
+                for try await manifest in client.subscribe(
+                    to: "offlineDumps:getDevelopmentContentManifest", with: [:], yielding: Optional<OfflineManifest>.self
+                ).values { return manifest }
+                throw OfflineDownloadError.noData
+            }
+        } else { developmentProvider = nil }
+#else
+        developmentProvider = nil
+#endif
         self.offline = OfflineStore(rootURL: fixtureOfflineRoot, manifestProvider: { locale in
             var args: [String: ConvexEncodable?] = [:]
             if let locale {
@@ -206,11 +219,11 @@ final class AppEnvironment {
                 return response
             }
             throw OfflineDownloadError.noData
-        }, probeBaseURL: probeURL)
+        }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider)
         let library = self.library
         let offline = self.offline
         offline.analytics = analytics
-        for slug in ReaderModels.collections.map(\.slug) {
+        for slug in ReaderModels.collections.map(\.slug) + [DevelopmentContent.slug] {
             offline.setAnchorProvider(for: slug) { [weak library] in
                 Self.offlineAnchors(for: slug, library: library)
             }

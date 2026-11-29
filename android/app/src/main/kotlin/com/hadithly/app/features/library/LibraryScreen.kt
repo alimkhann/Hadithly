@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,6 +59,7 @@ import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import com.hadithly.app.core.offline.DevelopmentContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -70,13 +72,16 @@ fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
     val summaries by viewModel.summaries.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
 
+    val offlineRevision by app.offline.revision.collectAsStateWithLifecycle()
+    val showPilot = remember(offlineRevision) { app.offline.developmentManifest != null }
     LaunchedEffect(Unit) {
+        app.offline.refreshDevelopmentManifest()
         withContext(Dispatchers.IO) {
             ReaderPrefetch.warmEntryCache(app.repository, progress, app.readerPages)
         }
     }
 
-    LibraryContent(progress, summaries, loading, onOpenCollection)
+    LibraryContent(progress, summaries, loading, showPilot, onOpenCollection)
 }
 
 @Composable
@@ -84,8 +89,10 @@ internal fun LibraryContent(
     progress: List<com.hadithly.app.core.data.ProgressEntry>,
     summaries: Map<String, CollectionProgressSummary>,
     loading: Boolean,
+    showPilot: Boolean = false,
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit,
 ) {
+    val collections = if (showPilot) Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME) else Collections.all
     val colors = LocalHadithlyColors.current
     var grid by rememberSaveable { mutableStateOf(true) }
 
@@ -113,7 +120,7 @@ internal fun LibraryContent(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                gridItemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
+                gridItemsIndexed(collections, key = { _, collection -> collection.first }) { index, (slug, name) ->
                     GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), largeText = largeText, onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
                 }
             }
@@ -123,7 +130,7 @@ internal fun LibraryContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                listItemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
+                listItemsIndexed(collections, key = { _, collection -> collection.first }) { index, (slug, name) ->
                     ListCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
                 }
             }

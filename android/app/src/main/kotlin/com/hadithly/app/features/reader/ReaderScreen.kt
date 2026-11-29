@@ -3384,6 +3384,20 @@ internal fun TranslationSection(
     justified: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
+    hadith.sourceEditions?.let { editions ->
+        val edition = editions[language]?.firstOrNull()
+        val text = edition?.text
+        if (text != null) {
+            Column {
+                TranslationText(text = text, fontSize = fontSize, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)
+                Text(edition.source.label, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary,
+                    modifier = Modifier.testTag("reader.publisherEdition"))
+            }
+        } else if (language != "ar") {
+            Text(nativeText("No translation yet"), color = colors.textSecondary)
+        }
+        return
+    }
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
     if (stored == null && language == "en" && !hadith.englishText.isNullOrEmpty()) {
         TranslationText(text = hadith.englishText, fontSize = fontSize, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)

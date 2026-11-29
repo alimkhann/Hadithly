@@ -90,6 +90,7 @@ final class ReaderModel {
     var automaticRequestForUITest: ((ReaderHadith) -> Void)?
 #endif
     var offlineStore: OfflineStore?
+    private var developmentManifest: OfflineManifest?
     var analytics: UsageStatistics?
     private var measurement = ReaderMeasurement()
     private var usedOfflineForEntry = false
@@ -818,7 +819,7 @@ final class ReaderModel {
     /// URLSession's own threads, so it answers even when every Convex call
     /// would wedge the cooperative pool.
     private func backendUnreachable() async -> Bool {
-        guard let probeURL = offlineProbeBaseURL else { return false }
+        guard collectionSlug != DevelopmentContent.slug, let probeURL = offlineProbeBaseURL else { return false }
         return await OfflineProbe.shared.isReachable(probeURL) == false
     }
 
@@ -838,14 +839,22 @@ final class ReaderModel {
                 }
                 return
             }
-            let result: CollectionOutlineResult = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
+            let result: CollectionOutlineResult
+            if collectionSlug == DevelopmentContent.slug, let store = offlineStore {
+                await store.refreshDevelopmentManifest()
+                guard let manifest = store.developmentReaderManifest() else { throw OfflineDownloadError.noData }
+                developmentManifest = manifest
+                result = DevelopmentContent.outline(manifest.chunks.count)
+            } else {
+                result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
 #if DEBUG
-                if let fetch = await self.outlineFetchForUITest { return try await fetch() }
+                    if let fetch = await self.outlineFetchForUITest { return try await fetch() }
 #endif
-                return try await self.convex.action(
-                    "actions/hadithData:getCollectionOutline",
-                    with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
-                )
+                    return try await self.convex.action(
+                        "actions/hadithData:getCollectionOutline",
+                        with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
+                    )
+                }
             }
             guard !Task.isCancelled else { return }
             volumes = result.volumes
@@ -892,7 +901,7 @@ final class ReaderModel {
     @discardableResult
     private func useOfflineOutline() async -> Bool {
         usedOfflineForEntry = true
-        guard let store = offlineStore,
+        guard collectionSlug != DevelopmentContent.slug, let store = offlineStore,
               let outline = store.offlineOutline(slug: collectionSlug),
               !outline.volumes.isEmpty
         else { return false }
@@ -1091,6 +1100,12 @@ final class ReaderModel {
     private func fetchReaderPage(_ index: Int, volumeId: String, targetHadithNumber: String? = nil) async throws -> ReaderPageResult {
         let request = ReaderPageContentStore.Request(collection: collectionSlug, volume: volumeId,
             index: index, target: targetHadithNumber)
+        if collectionSlug == DevelopmentContent.slug {
+            guard let manifest = developmentManifest, let store = offlineStore else { throw OfflineDownloadError.noData }
+            return try await pageStore.load(request, fetch: { request in
+                try await store.developmentPage(manifest: manifest, volume: request.volume, index: request.index, target: request.target)
+            })
+        }
 #if DEBUG
         if let pageFetchForUITest {
             return try await pageStore.load(request, fetch: { request in
@@ -1440,7 +1455,7 @@ final class ReaderModel {
     }
 
     private func offlinePayload(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> ReaderPageResult? {
-        guard let store = offlineStore else { return nil }
+        guard collectionSlug != DevelopmentContent.slug, let store = offlineStore else { return nil }
         return store.offlinePage(slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
                                  targetHadith: jumpToHadithNumber)
     }
@@ -1506,6 +1521,14 @@ final class ReaderModel {
         guard pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
+        if collectionSlug == DevelopmentContent.slug {
+            for hadith in hadiths {
+                if let translation = hadith.sourceEditions?[language]?.first?.translation(canonicalId: hadith.canonicalId) {
+                    translations[hadith.internalId] = .loaded(translation)
+                }
+            }
+            return
+        }
         translationGeneration += 1
         let generation = translationGeneration
         let requestedLanguage = language
@@ -1530,6 +1553,7 @@ final class ReaderModel {
     }
 
     private func generateTranslation(_ hadith: ReaderHadith, requestedLanguage: String) async {
+        guard hadith.sourceEditions == nil else { return }
 #if DEBUG
         if let translationFixture {
             translations[hadith.internalId] = .loading

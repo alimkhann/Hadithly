@@ -48,6 +48,7 @@ data class ReaderHadith(
     val collectionName: String,
     val chapterName: String? = null,
     val authenticity: AuthenticityClaim,
+    val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null,
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String

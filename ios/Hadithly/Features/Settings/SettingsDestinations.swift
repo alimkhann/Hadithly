@@ -433,6 +433,10 @@ struct OfflineStorageView: View {
         environment.preferences.preferences.translationLocale
     }
 
+    private var offlineCollections: [(slug: String, name: String)] {
+        ReaderModels.collections + (environment.offline.developmentManifest == nil ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
+    }
+
     var body: some View {
         SettingsList("Offline storage") {
             Section {
@@ -466,7 +470,7 @@ struct OfflineStorageView: View {
             }
 
             Section("Collections") {
-            ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+            ForEach(Array(offlineCollections.enumerated()), id: \.element.slug) { index, collection in
                     OfflineCollectionRow(
                         slug: collection.slug,
                         name: collection.name,
@@ -529,10 +533,11 @@ struct OfflineStorageView: View {
 
     private func refreshSize() async {
         let bytes = await Task.detached { Self.temporaryBytes() }.value
-        cacheSize = Self.format(bytes: bytes)
+        cacheSize = Self.format(bytes: bytes + Int(environment.offline.readingCacheBytes()))
     }
 
     private func clearCache() {
+        environment.offline.clearReadingCache()
         URLCache.shared.removeAllCachedResponses()
         let fileManager = FileManager.default
         for directory in [fileManager.temporaryDirectory] {
