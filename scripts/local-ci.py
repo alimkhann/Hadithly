@@ -59,8 +59,13 @@ def publish(head, state, description):
 
 
 def configure_fixtures():
-    if (ROOT / "android/production.secrets.properties").exists():
-        raise ValueError("Use an issue worktree without Android production configuration.")
+    for name in (
+        "android/production.secrets.properties",
+        "android/app/google-services.json",
+        "ios/ProductionSecrets.xcconfig",
+    ):
+        if (ROOT / name).exists():
+            raise ValueError(f"Use a fixture-only issue worktree without {name}.")
     for name in ("android/secrets.properties", "ios/Secrets.xcconfig"):
         target = ROOT / name
         example = target.with_name(f"{target.name}.example")
@@ -75,7 +80,12 @@ def verify(args):
     head, base = read_candidate(args.pr)
     configure_fixtures()
     java_home = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
-    env = dict(os.environ, JAVA_HOME=java_home)
+    build_variables = (
+        "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+        "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
+    )
+    env = {key: os.environ[key] for key in build_variables if key in os.environ}
+    env["JAVA_HOME"] = java_home
     command = [
         "uv", "run", "--script", "scripts/quality.py", "--base", base,
         "--ios-simulator", args.ios_simulator,
@@ -103,8 +113,9 @@ def main():
     parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
     args = parser.parse_args()
     try:
-        lock = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "hadithly-local-ci.lock"
-        with lock.open("a") as file:
+        lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        with (lock_dir / "local-ci.lock").open("a") as file:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             verify(args)
     except BlockingIOError:

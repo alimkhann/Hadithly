@@ -72,7 +72,7 @@ a PR. Use the local publisher for trusted branches in this repository.
 python3 scripts/local-ci.py --pr <number> --ios-simulator <simulator-udid>
 ```
 
-The runner serializes worktrees on this Mac, uses the checked-in placeholder
+The runner serializes checks for the current Mac user, uses the checked-in placeholder
 configuration, and runs the existing shared, Android and iOS quality suite.
 Use `--ios-derived-data` to reuse a local Xcode cache. The runner reports
 `Hadithly local quality` only for the tested PR head and only when that head
