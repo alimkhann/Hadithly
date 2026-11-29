@@ -31,6 +31,7 @@ class ScopeTests(unittest.TestCase):
     def test_one_native_app_with_docs(self):
         self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
         self.assertEqual(self.classify("ios/Hadithly/Reader.swift"), "ios")
+        self.assertEqual(self.classify("ios/HadithlyTests/Fixtures/README.md"), "ios")
 
     def test_full_for_shared_or_unfamiliar_changes(self):
         for paths in (

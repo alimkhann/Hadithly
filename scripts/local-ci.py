@@ -24,7 +24,6 @@ CHECKS = {
 DOC_READMES = {
     "backend/README.md",
     "backend/evidence_processor/README.md",
-    "ios/HadithlyTests/Fixtures/README.md",
 }
 REGULAR_MODES = {"000000", "100644", "100755"}
 
