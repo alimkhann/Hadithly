@@ -33,6 +33,10 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
   pushed commit and evidence from the issue. Move it to **In Review** when a
   review is needed and mark **Done** after acceptance. Keep missing production,
   store, device, or language gates open on a named issue.
+- Close a rights-acquisition task when the owner confirms permission for its
+  scope. Record the date, covered uses, and owner confirmation in Linear.
+  The underlying correspondence may stay private. Before enabling delivery,
+  record the exact licensed material, attribution, and applicable terms.
 - Before opening a follow-up, search HAD for the same symptom or outcome.
   Update the existing issue when it fits. Record a new idea in **Backlog**.
   Use a blocker relationship for a real dependency. Use **Duplicate** for a
