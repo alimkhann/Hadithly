@@ -11,17 +11,52 @@ final class DevelopmentContentUITests: XCTestCase {
     }
 
     func testColdReader() {
-        let app = launch()
-        app.tabBars.buttons["Library"].tap()
-        let row = app.buttons["library.collection.\(slug)"]
-        reveal(row, in: app)
-        row.tap()
+        let app = openReader()
         let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: 18))
         XCTAssertFalse(arabic.label.isEmpty)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        app.terminate()
+    }
+
+    func testRussianEditionAttribution() {
+        let app = openReader()
+        openReaderMenu(in: app)
+        let settings = app.buttons["reader.menu.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let translation = app.buttons["reader.settings.translation"]
+        reveal(translation, in: app)
+        translation.tap()
+        let languages = app.buttons["reader.translationLanguages"]
+        reveal(languages, in: app)
+        languages.tap()
+        let russian = app.buttons["reader.language.ru"]
+        reveal(russian, in: app)
+        russian.tap()
+        app.buttons["reader.settings.close"].tap()
+        let edition = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
+        reveal(edition, in: app)
+        XCTAssertEqual(edition.label, "HadeethEnc.com v2.25.0")
+        app.terminate()
+    }
+
+    func testContentsJumpsToUncachedEntry() {
+        let app = openReader()
+        openReaderMenu(in: app)
+        let contents = app.buttons["reader.menu.contents"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 10))
+        contents.tap()
+        let jump = app.textFields["reader.contents.jump"]
+        reveal(jump, in: app)
+        jump.tap()
+        jump.typeText("4560")
+        app.buttons["reader.contents.jumpGo"].tap()
+        let exact = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "4560")).firstMatch
+        XCTAssertTrue(exact.waitForExistence(timeout: 15))
         app.terminate()
     }
 
@@ -43,6 +78,24 @@ final class DevelopmentContentUITests: XCTestCase {
         let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: update)
         XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 25), .completed)
         app.terminate()
+    }
+
+    private func openReader() -> XCUIApplication {
+        let app = launch()
+        app.tabBars.buttons["Library"].tap()
+        let row = app.buttons["library.collection.\(slug)"]
+        reveal(row, in: app)
+        row.tap()
+        return app
+    }
+
+    private func openReaderMenu(in app: XCUIApplication) {
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 15))
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { arabic.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
     }
 
     private func launch() -> XCUIApplication {

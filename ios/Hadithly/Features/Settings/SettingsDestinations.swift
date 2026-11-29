@@ -606,6 +606,7 @@ struct OfflineCollectionRow: View {
             }
             Spacer()
             actionButtons(for: status, store: store)
+                .buttonStyle(.borderless)
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
