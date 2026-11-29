@@ -8,6 +8,7 @@ import {
   providerValidator,
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
+import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -698,6 +699,22 @@ export default defineSchema({
   // checksummed dump or translation pack in Convex storage. Clients fetch
   // the manifest (plus a download URL) and validate bytes before
   // activating; O2 owns download, activation, and rollback.
+  contentReleaseGrants: defineTable({
+    licenseId: v.id("licenseRecords"),
+    scope: offlineReleaseGrantScope,
+    revokedAt: v.optional(v.number()),
+  }),
+  contentReleases: defineTable({
+    ...contentReleaseFields,
+    publishedAt: v.optional(v.number()),
+    withdrawnAt: v.optional(v.number()),
+  }).index("by_collection_version", ["collectionSlug", "contentVersion"]),
+  contentReleasePointers: defineTable({
+    collectionSlug: v.string(),
+    releaseId: v.optional(v.id("contentReleases")),
+    active: v.boolean(),
+  }).index("by_collection", ["collectionSlug"]).index("by_active_collection", ["active", "collectionSlug"]),
+
   offlineArtifacts: defineTable({
     kind: v.union(v.literal("base"), v.literal("pack")),
     collectionSlug: v.string(),

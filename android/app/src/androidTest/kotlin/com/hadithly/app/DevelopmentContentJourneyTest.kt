@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -39,6 +40,43 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("reader.language.ru").performScrollTo().performClick()
         compose.onNodeWithTag("reader.settings.close").performClick()
         assertEdition("HadeethEnc.com v2.25.0")
+    }
+
+    @Test fun trialLocalesRenderAndRemainSparse() {
+        assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
+        openReader()
+        val app = compose.activity.application as HadithlyApplication
+        val locales = app.offline.developmentManifest?.locales.orEmpty().map { it.locale }
+        assumeTrue(locales.containsAll(listOf("ja", "ur", "zh")))
+        waitFor("reader.hadithLabel")
+        jumpTo("3061")
+        for ((locale, edition) in listOf(
+            "ja" to "v1.8.0",
+            "ur" to "v1.36.0",
+            "zh" to "v1.16.0"
+        )) {
+            openReaderMenu()
+            compose.onNodeWithTag("reader.menu.settings").performClick()
+            compose.onNodeWithTag("reader.settings.translation").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.translationLanguages").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.language.$locale").performScrollTo().performClick()
+            compose.onNodeWithTag("reader.settings.close").performClick()
+            assertEdition("HadeethEnc.com $edition")
+        }
+        jumpTo("2936")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("No translation yet").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun jumpTo(target: String) {
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        compose.onNodeWithTag("reader.contents.jump").performTextReplacement(target)
+        compose.onNodeWithTag("reader.contents.go").performClick()
+        val exact =
+            hasTestTag("reader.hadithLabel") and hasContentDescription(target, substring = true)
+        compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun contentsJumpsToUncachedEntry() {

@@ -45,6 +45,41 @@ final class DevelopmentContentUITests: XCTestCase {
 
     func testContentsJumpsToUncachedEntry() {
         let app = openReader()
+        jump(in: app, to: ProcessInfo.processInfo.environment["HAD58_LATE_ENTRY"] ?? "4560")
+        app.terminate()
+    }
+
+    func testTrialEditionsRenderAndRemainSparse() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_TRIAL_LOCALES"] == "1")
+        let app = openReader()
+        jump(in: app, to: "3061")
+        for (locale, version) in [("ja", "v1.8.0"), ("ur", "v1.36.0"), ("zh", "v1.16.0")] {
+            openReaderMenu(in: app)
+            let settings = app.buttons["reader.menu.settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            let translation = app.buttons["reader.settings.translation"]
+            reveal(translation, in: app)
+            translation.tap()
+            let languages = app.buttons["reader.translationLanguages"]
+            reveal(languages, in: app)
+            languages.tap()
+            let language = app.buttons["reader.language.\(locale)"]
+            reveal(language, in: app)
+            language.tap()
+            app.buttons["reader.settings.close"].tap()
+            let edition = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
+            reveal(edition, in: app)
+            XCTAssertEqual(edition.label, "HadeethEnc.com \(version)")
+        }
+        jump(in: app, to: "2936")
+        let missing = app.staticTexts["No translation yet"]
+        reveal(missing, in: app)
+        XCTAssertTrue(missing.exists)
+        app.terminate()
+    }
+
+    private func jump(in app: XCUIApplication, to target: String) {
         openReaderMenu(in: app)
         let contents = app.buttons["reader.menu.contents"]
         XCTAssertTrue(contents.waitForExistence(timeout: 10))
@@ -52,7 +87,6 @@ final class DevelopmentContentUITests: XCTestCase {
         let jump = app.textFields["reader.contents.jump"]
         reveal(jump, in: app)
         jump.tap()
-        let target = ProcessInfo.processInfo.environment["HAD58_LATE_ENTRY"] ?? "4560"
         jump.typeText(target)
         let go = app.buttons["reader.contents.jumpGo"]
         var previous = CGRect.null
@@ -73,7 +107,6 @@ final class DevelopmentContentUITests: XCTestCase {
         let exact = app.buttons.matching(identifier: "reader.hadithLabel")
             .matching(NSPredicate(format: "label CONTAINS %@", target)).firstMatch
         XCTAssertTrue(exact.waitForExistence(timeout: 15))
-        app.terminate()
     }
 
     func testPermanentDownload() {

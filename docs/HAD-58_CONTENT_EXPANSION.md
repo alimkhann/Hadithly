@@ -101,6 +101,29 @@ to `withdrawn` to simulate confirmed withdrawal. A disconnected device uses
 its last verified grant. A time-bound policy for disconnected devices is a
 release decision.
 
+## Stage and switch catalog releases
+
+Staging also emits `release.json` with the pack and index receipts and the
+publisher snapshot, version and coverage for every locale. It derives that
+metadata from the verified passage ranges. Use it with the
+[Convex operator functions](../backend/convex/contentReleases.ts).
+
+A version-specific grant supplies `grantId` and the approved
+`offlineAccessUntil` timestamp in milliseconds. It links to the existing
+verified publisher license. Its scope must match the collection, version,
+pack and index digests, deadline and exact edition list. Stage the joined
+receipt with `contentReleases:stage`.
+Activation requires a configured origin and the expected current version.
+Pass `null` when creating the first active pointer. Point at a prior eligible
+receipt to roll back. Withdraw a specific release ID to remove that version
+from discovery and future rollback. The registry schedules removal of an
+active pointer at its approved deadline. Validate the bounded catalog and
+manifest readback before exposing a release to clients.
+
+The current app path still uses the compatible development manifest. The
+operator endpoints are internal. Native discovery and enforcement of the
+approved offline deadline belong to the next integration step.
+
 ## Measurements and release steps
 
 | Core catalog | Local measurement |
@@ -138,7 +161,9 @@ editions and installed the 44 MB core pack. Both updated to the 57 MB
 six-edition pack, reopened a late entry with the origin offline and the
 reading cache held aside, and used the previous pack with an unreadable
 primary registry and the active pack unavailable. The local control plane
-returned a null manifest on confirmed withdrawal.
+returned a null manifest on confirmed withdrawal. Both native Readers also
+rendered Japanese, Urdu and Chinese at #3061 with their exact publisher
+versions, then showed the missing-translation state at sparse #2936.
 
 The Android install test took 5.4 seconds for the core pack and 5.5 seconds
 for the update. The iOS test took 25.4 and 36.2 seconds respectively. These
