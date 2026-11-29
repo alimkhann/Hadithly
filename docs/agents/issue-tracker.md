@@ -72,8 +72,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    Before enabling it, confirm the current head, target, approval scope and
    required checks on GitHub. Strict required checks serialize competing
    PRs. After another PR lands, bring the stale PR up to date and review
-   the new combined diff before it merges. Disable auto-merge if the scope,
-   reviewed head, or approval conditions change.
+   the new combined diff before it merges. Disable auto-merge before another
+   push or branch update and whenever approval conditions change. Re-enable it
+   only for the freshly reviewed head.
 5. Fetch the merged `origin/main`, verify the squash commit and its checks,
    and recheck the affected entry point where needed. Record the merged SHA,
    PR, test results and remaining gates in Linear. Remove only clean,

@@ -277,18 +277,29 @@ class OfflineStoreTest {
     }
 
     @Test
-    fun replacementMissingSavedAnchorsIsRefused() = runBlocking {
+    fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused(false)
+
+    @Test
+    fun replacementMissingSavedAnchorsIsRefusedWhenInstalledBaseIsUnreadable() =
+        assertReplacementMissingSavedAnchorsIsRefused(true)
+
+    private fun assertReplacementMissingSavedAnchorsIsRefused(corruptInstalledBase: Boolean) = runBlocking {
         val v1 = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), v1)))
         val transport = FakeTransport()
         transport.handler = { v1 }
-        val (store, _) = makeStore(
+        val (store, root) = makeStore(
             transport, server,
             anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:2"),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil { store.recordFor("bukhari").activeBase != null }
+
+        if (corruptInstalledBase) {
+            val directory = OfflineModels.directoryName("od1:${hex('a')}")
+            File(root, "bukhari/base/$directory/dump.json").writeText("invalid dump")
+        }
 
         // v2 is valid but drops hadith 2, which the user saved.
         val v2 = baseBytes(hex('c'), listOf("1", "3"), generatedAt = 1700000100000.0)
@@ -297,10 +308,17 @@ class OfflineStoreTest {
         server.bases = listOf(m2)
         store.noteManifests(listOf(m2))
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
-        waitUntil { store.recordFor("bukhari").download?.state == OfflineDownloadState.FAILED.wire }
+        waitUntil {
+            val record = store.recordFor("bukhari")
+            record.download?.state == OfflineDownloadState.FAILED.wire || record.activeBase == m2.contentVersion
+        }
         assertTrue(store.status("bukhari", null) is OfflineCollectionStatus.Failed)
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
-        assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+        if (corruptInstalledBase) {
+            assertNull(store.loadActiveDump("bukhari"))
+        } else {
+            assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+        }
     }
 
     @Test

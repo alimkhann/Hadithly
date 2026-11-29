@@ -658,14 +658,14 @@ class OfflineStore(
                     val dump = json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
                     OfflineDumps.validateBaseDump(dump)
                     val anchors = pendingAnchors(slug)
-                    val activeDump = record.activeBase
-                        ?.takeIf { anchors.isNotEmpty() }
-                        ?.let { version -> readBaseDump(slug, version) }
-                    if (activeDump != null) {
+                    val activeVersion = record.activeBase
+                    if (activeVersion != null && anchors.isNotEmpty()) {
                         val ids = dump.hadiths.map { it.canonicalId }.toSet()
-                        val missing = activeDump.hadiths.count { row ->
-                            row.canonicalId in anchors && row.canonicalId !in ids
-                        }
+                        // Missing bytes do not establish that a Saved anchor lacked offline coverage.
+                        val coveredAnchors = readBaseDump(slug, activeVersion)?.let { activeDump ->
+                            anchors.intersect(activeDump.hadiths.map { it.canonicalId }.toSet())
+                        } ?: anchors
+                        val missing = coveredAnchors.count { it !in ids }
                         if (missing > 0) {
                             dir.deleteRecursively()
                             problem = "__missing_anchors__:$missing"

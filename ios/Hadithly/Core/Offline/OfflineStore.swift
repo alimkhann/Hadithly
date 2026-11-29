@@ -652,10 +652,13 @@ final class OfflineStore {
                 options: .atomic
             )
             let anchors = pendingAnchors(for: slug)
-            if download.kind == "base", !anchors.isEmpty, let activeDump = loadActiveDump(slug: slug) {
+            if download.kind == "base", record.activeBase != nil, !anchors.isEmpty {
                 let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
-                let coveredAnchors = anchors.intersection(activeDump.hadiths.map(\.canonicalId))
+                // Missing bytes do not establish that a Saved anchor lacked offline coverage.
+                let coveredAnchors = loadActiveDump(slug: slug).map {
+                    anchors.intersection($0.hadiths.map(\.canonicalId))
+                } ?? anchors
                 let missing = coveredAnchors.subtracting(ids)
                 if !missing.isEmpty {
                     setRecord(slug) {
