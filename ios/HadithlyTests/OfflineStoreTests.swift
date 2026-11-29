@@ -118,6 +118,18 @@ final class OfflineStoreTests: XCTestCase {
         }
     }
 
+    func testManifestRejectsAnOversizedByteCount() throws {
+        let versionHex = String(repeating: "a", count: 64)
+        let bytes = Self.baseDump(versionHex: versionHex, ids: ["1"])
+        let manifest = Self.manifest(versionHex: versionHex, bytes: bytes)
+        let encoded = try JSONEncoder().encode(manifest)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        fields["byteSize"] = 1e100
+        let invalid = try JSONDecoder().decode(
+            OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertThrowsError(try invalid.assertValid(for: bytes))
+    }
+
     // MARK: - Happy path
 
     func testDownloadVerifiesAndActivates() async {

@@ -271,7 +271,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
             }
             throw OfflineDumpError.unlicensedSource(license.sourceKey)
         }
-        guard Int64(bytes.count) == Int64(byteSize) else {
+        guard Double(bytes.count) == byteSize else {
             throw OfflineDumpError.checksumMismatch("byte size for \(collectionSlug)")
         }
         guard OfflineDumpValidation.sha256Hex(bytes) == sha256 else {
