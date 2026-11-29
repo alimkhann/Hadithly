@@ -1,13 +1,14 @@
 /// <reference types="vite/client" />
 
 import { convexTest } from "convex-test";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
 const deployment = () => convexTest(schema, import.meta.glob("./**/*.ts"));
 type Deployment = ReturnType<typeof deployment>;
-const api = internal.contentReleases;
+const operator = internal.contentReleases;
+const delivery = api.contentReleases;
 const origin = "https://content.example.test";
 const hash = (digit: string) => digit.repeat(64);
 
@@ -46,6 +47,10 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
   };
 }
 
+beforeEach(() => {
+  vi.stubEnv("HADITHLY_CONTENT_DELIVERY_ENABLED", "true");
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -56,24 +61,30 @@ describe("versioned content releases", () => {
     vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
     const db = deployment();
     const item = await fixture(db, "curated-a");
-    const id = await db.mutation(api.stage, { release: item });
-    expect(await db.mutation(api.stage, { release: item })).toBe(id);
-    await expect(db.mutation(api.stage, { release: { ...item, collectionName: "changed" } }))
+    const id = await db.mutation(operator.stage, { release: item });
+    expect(await db.mutation(operator.stage, { release: item })).toBe(id);
+    await expect(db.mutation(operator.stage, { release: { ...item, collectionName: "changed" } }))
       .rejects.toThrow("IMMUTABLE_CONTENT_RELEASE");
-    expect(await db.query(api.getManifest, { collectionSlug: item.collectionSlug })).toBeNull();
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: item.collectionSlug })).toBeNull();
     const other = await fixture(db, "curated-b");
-    const otherId = await db.mutation(api.stage, { release: other });
-    await db.mutation(api.activate, { releaseId: otherId, expectedActiveVersion: null });
-    await db.mutation(api.activate, { releaseId: id, expectedActiveVersion: null });
-    const catalog = await db.query(api.listCatalog, {});
+    const otherId = await db.mutation(operator.stage, { release: other });
+    await db.mutation(operator.activate, { releaseId: otherId, expectedActiveVersion: null });
+    await db.mutation(operator.activate, { releaseId: id, expectedActiveVersion: null });
+    const catalog = await db.query(delivery.listPublishedCatalog, {});
     expect(catalog.items.map(entry => entry.collectionSlug)).toEqual(["curated-a", "curated-b"]);
     expect(catalog.next).toBeNull();
-    const manifest = await db.query(api.getManifest, { collectionSlug: item.collectionSlug });
+    const manifest = await db.query(delivery.getPublishedManifest, { collectionSlug: item.collectionSlug });
     expect(manifest?.index).toMatchObject({ count: 3581, downloadUrl: `${origin}/index-${item.index.sha256}.json` });
     expect(manifest?.editions).toEqual(item.editions);
     expect(manifest?.offlineAccessUntil).toBe(item.offlineAccessUntil);
-    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", "");
-    expect(await db.query(api.getManifest, { collectionSlug: item.collectionSlug })).toBeNull();
+    vi.stubEnv("HADITHLY_CONTENT_DELIVERY_ENABLED", "");
+    expect(await db.query(operator.getManifest, { collectionSlug: item.collectionSlug })).toEqual(manifest);
+    expect(await db.query(operator.listCatalog, {})).toEqual(catalog);
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: item.collectionSlug })).toBeNull();
+    expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+    expect(await db.query(delivery.getInstalledAccess, {
+      collectionSlug: item.collectionSlug, contentVersion: item.contentVersion,
+    })).toBeNull();
   });
 
   test("activates corrections by compare-and-swap, rolls back and permanently withdraws a version", async () => {
@@ -81,24 +92,27 @@ describe("versioned content releases", () => {
     const db = deployment();
     const original = await fixture(db, "curated-a");
     const corrected = await fixture(db, "curated-a", "b");
-    const firstId = await db.mutation(api.stage, { release: original });
-    const secondId = await db.mutation(api.stage, { release: corrected });
-    await db.mutation(api.activate, { releaseId: firstId, expectedActiveVersion: null });
-    await expect(db.mutation(api.activate, { releaseId: secondId, expectedActiveVersion: null }))
+    const firstId = await db.mutation(operator.stage, { release: original });
+    const secondId = await db.mutation(operator.stage, { release: corrected });
+    await db.mutation(operator.activate, { releaseId: firstId, expectedActiveVersion: null });
+    await expect(db.mutation(operator.activate, { releaseId: secondId, expectedActiveVersion: null }))
       .rejects.toThrow("CONTENT_POINTER_CHANGED");
-    await db.mutation(api.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion });
-    await db.mutation(api.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion });
-    expect((await db.query(api.getManifest, { collectionSlug: original.collectionSlug }))?.contentVersion)
+    await db.mutation(operator.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion });
+    await db.mutation(operator.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion });
+    expect((await db.query(delivery.getPublishedManifest, { collectionSlug: original.collectionSlug }))?.contentVersion)
       .toBe(corrected.contentVersion);
-    await db.mutation(api.activate, { releaseId: firstId, expectedActiveVersion: corrected.contentVersion });
-    await db.mutation(api.withdraw, { releaseId: secondId });
-    expect((await db.query(api.getManifest, { collectionSlug: original.collectionSlug }))?.contentVersion)
+    await db.mutation(operator.activate, { releaseId: firstId, expectedActiveVersion: corrected.contentVersion });
+    await db.mutation(operator.withdraw, { releaseId: secondId });
+    expect(await db.query(delivery.getInstalledAccess, {
+      collectionSlug: corrected.collectionSlug, contentVersion: corrected.contentVersion,
+    })).toBeNull();
+    expect((await db.query(delivery.getPublishedManifest, { collectionSlug: original.collectionSlug }))?.contentVersion)
       .toBe(original.contentVersion);
-    await expect(db.mutation(api.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion }))
+    await expect(db.mutation(operator.activate, { releaseId: secondId, expectedActiveVersion: original.contentVersion }))
       .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
-    await db.mutation(api.withdraw, { releaseId: firstId });
-    expect(await db.query(api.getManifest, { collectionSlug: original.collectionSlug })).toBeNull();
-    expect(await db.query(api.listCatalog, {})).toEqual({ items: [], next: null });
+    await db.mutation(operator.withdraw, { releaseId: firstId });
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: original.collectionSlug })).toBeNull();
+    expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
   });
 
   test("binds eligibility to exact editions and immutable bytes and rechecks it on reads", async () => {
@@ -106,36 +120,36 @@ describe("versioned content releases", () => {
     const db = deployment();
     const release = await fixture(db, "curated-a");
     const changedPack = { ...release, pack: { ...release.pack, sha256: hash("2") } };
-    await expect(db.mutation(api.stage, { release: changedPack })).rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
-    await expect(db.mutation(api.stage, { release: { ...release, offlineAccessUntil: release.offlineAccessUntil + 60_000 } }))
+    await expect(db.mutation(operator.stage, { release: changedPack })).rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
+    await expect(db.mutation(operator.stage, { release: { ...release, offlineAccessUntil: release.offlineAccessUntil + 60_000 } }))
       .rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
     const changedEdition = { ...release.editions[1], snapshotSHA256: hash("4") };
-    await expect(db.mutation(api.stage, { release: { ...release, editions: [release.editions[0], changedEdition] } }))
+    await expect(db.mutation(operator.stage, { release: { ...release, editions: [release.editions[0], changedEdition] } }))
       .rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
-    const id = await db.mutation(api.stage, { release });
-    await db.mutation(api.activate, { releaseId: id, expectedActiveVersion: null });
+    const id = await db.mutation(operator.stage, { release });
+    await db.mutation(operator.activate, { releaseId: id, expectedActiveVersion: null });
     await db.run(async ctx => {
       const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
       if (!grant) throw new Error("Fixture grant missing");
       await ctx.db.patch("licenseRecords", grant.licenseId, { terms: { kind: "unverified" } });
     });
-    expect(await db.query(api.getManifest, { collectionSlug: release.collectionSlug })).toBeNull();
-    expect(await db.query(api.listCatalog, {})).toEqual({ items: [], next: null });
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).toBeNull();
+    expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
   });
 
   test("requires a configured origin and refuses activation beyond the approved offline window", async () => {
     const db = deployment();
     const release = await fixture(db, "curated-a");
-    const id = await db.mutation(api.stage, { release });
+    const id = await db.mutation(operator.stage, { release });
     vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", "https://content.example.test/elsewhere");
-    await expect(db.mutation(api.activate, { releaseId: id, expectedActiveVersion: null }))
+    await expect(db.mutation(operator.activate, { releaseId: id, expectedActiveVersion: null }))
       .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
     vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
     const past = await fixture(db, "curated-a", "b", true);
-    const expired = await db.mutation(api.stage, { release: past });
-    await expect(db.mutation(api.activate, { releaseId: expired, expectedActiveVersion: null }))
+    const expired = await db.mutation(operator.stage, { release: past });
+    await expect(db.mutation(operator.activate, { releaseId: expired, expectedActiveVersion: null }))
       .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
-    expect(await db.query(api.listCatalog, {})).toEqual({ items: [], next: null });
+    expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
   });
 
   test("automatically removes an expired active pointer", async () => {
@@ -143,12 +157,46 @@ describe("versioned content releases", () => {
     vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
     const db = deployment();
     const release = await fixture(db, "curated-a");
-    const releaseId = await db.mutation(api.stage, { release });
-    await db.mutation(api.activate, { releaseId, expectedActiveVersion: null });
-    expect(await db.query(api.getManifest, { collectionSlug: release.collectionSlug })).not.toBeNull();
+    const releaseId = await db.mutation(operator.stage, { release });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).not.toBeNull();
     await db.finishAllScheduledFunctions(() => vi.runAllTimers());
-    expect(await db.query(api.getManifest, { collectionSlug: release.collectionSlug })).toBeNull();
-    expect(await db.query(api.listCatalog, {})).toEqual({ items: [], next: null });
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: release.collectionSlug })).toBeNull();
+    expect(await db.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+  });
+
+  test("checks exact installed access separately from the active release", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    const db = deployment();
+    const original = await fixture(db, "curated-a");
+    const originalId = await db.mutation(operator.stage, { release: original });
+    const originalAccess = { collectionSlug: original.collectionSlug, contentVersion: original.contentVersion };
+    expect(await db.query(delivery.getInstalledAccess, originalAccess)).toBeNull();
+    await db.mutation(operator.activate, { releaseId: originalId, expectedActiveVersion: null });
+
+    vi.advanceTimersByTime(1_000);
+    const corrected = await fixture(db, "curated-a", "b");
+    const correctedId = await db.mutation(operator.stage, { release: corrected });
+    await db.mutation(operator.activate, { releaseId: correctedId, expectedActiveVersion: original.contentVersion });
+    const correctedAccess = { collectionSlug: corrected.collectionSlug, contentVersion: corrected.contentVersion };
+    expect(await db.query(delivery.getInstalledAccess, originalAccess)).toEqual({
+      indexSHA256: original.index.sha256, packSHA256: original.pack.sha256, offlineAccessUntil: original.offlineAccessUntil,
+    });
+    expect(await db.query(delivery.getInstalledAccess, {
+      collectionSlug: "curated-b", contentVersion: original.contentVersion,
+    })).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(original.offlineAccessUntil - Date.now());
+    await db.finishInProgressScheduledFunctions();
+    expect(await db.query(delivery.getInstalledAccess, originalAccess)).toBeNull();
+    expect(await db.query(delivery.getInstalledAccess, correctedAccess)).not.toBeNull();
+    expect((await db.query(delivery.getPublishedManifest, { collectionSlug: corrected.collectionSlug }))?.contentVersion)
+      .toBe(corrected.contentVersion);
+
+    await db.run(ctx => ctx.db.patch("contentReleaseGrants", corrected.grantId, { revokedAt: Date.now() }));
+    expect(await db.query(delivery.getInstalledAccess, correctedAccess)).toBeNull();
+    expect(await db.query(delivery.getPublishedManifest, { collectionSlug: corrected.collectionSlug })).toBeNull();
   });
 
   test("paginates published collections independently of their passage counts", async () => {
@@ -156,13 +204,13 @@ describe("versioned content releases", () => {
     const db = deployment();
     for (let position = 1; position <= 17; position++) {
       const release = await fixture(db, `curated-${String(position).padStart(2, "0")}`);
-      const id = await db.mutation(api.stage, { release });
-      await db.mutation(api.activate, { releaseId: id, expectedActiveVersion: null });
+      const id = await db.mutation(operator.stage, { release });
+      await db.mutation(operator.activate, { releaseId: id, expectedActiveVersion: null });
     }
-    const first = await db.query(api.listCatalog, {});
+    const first = await db.query(delivery.listPublishedCatalog, {});
     expect(first.items).toHaveLength(16);
     expect(first.next).toBe("curated-16");
-    const last = await db.query(api.listCatalog, { after: first.next! });
+    const last = await db.query(delivery.listPublishedCatalog, { after: first.next! });
     expect(last.items.map(item => item.collectionSlug)).toEqual(["curated-17"]);
     expect(last.next).toBeNull();
   });

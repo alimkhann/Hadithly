@@ -2,14 +2,16 @@ import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 import {
   assertContentRelease,
   authorizedReleaseManifest,
+  contentDeliveryOrigin,
   contentReleaseInput,
   contentReleaseManifest,
   contentReleaseOrigin,
   isContentReleaseSlug,
+  isContentReleaseVersion,
   releaseHasGrant,
 } from "./lib/contentRelease";
 import { canonicalJson } from "./lib/offlineDumps";
@@ -42,7 +44,8 @@ export const stage = internalMutation({
     assertContentRelease(release);
     const existing = await findRelease(ctx, release.collectionSlug, release.contentVersion);
     if (existing) {
-      const { _id, _creationTime: _created, publishedAt: _published, withdrawnAt: _withdrawn, ...receipt } = existing;
+      const { _id, _creationTime: _created, publishedAt: _published, withdrawnAt: _withdrawn,
+        expiredAt: _expired, ...receipt } = existing;
       if (canonicalJson(receipt) !== canonicalJson(release)) throw new Error("IMMUTABLE_CONTENT_RELEASE");
       return _id;
     }
@@ -84,7 +87,8 @@ export const expireActive = internalMutation({
   returns: v.null(),
   handler: async (ctx, { releaseId }) => {
     const release = await ctx.db.get("contentReleases", releaseId);
-    if (!release || release.offlineAccessUntil > Date.now()) return null;
+    if (!release || release.expiredAt !== undefined || release.offlineAccessUntil > Date.now()) return null;
+    await ctx.db.patch("contentReleases", releaseId, { expiredAt: Date.now() });
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) {
       await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false });
@@ -115,15 +119,25 @@ async function verifyPointer(ctx: QueryCtx, origin: string, releaseId: Id<"conte
   return license ? authorizedReleaseManifest(release, license, origin) : null;
 }
 
+async function readManifest(ctx: QueryCtx, collectionSlug: string, origin: string | null) {
+  if (!origin || !isContentReleaseSlug(collectionSlug)) return null;
+  const pointer = await findPointer(ctx, collectionSlug);
+  return pointer?.releaseId ? await verifyPointer(ctx, origin, pointer.releaseId) : null;
+}
+
+const manifestArgs = { collectionSlug: v.string() };
+const manifestResult = v.union(v.null(), contentReleaseManifest);
+
 export const getManifest = internalQuery({
-  args: { collectionSlug: v.string() },
-  returns: v.union(v.null(), contentReleaseManifest),
-  handler: async (ctx, { collectionSlug }) => {
-    const origin = contentReleaseOrigin();
-    if (!origin || !isContentReleaseSlug(collectionSlug)) return null;
-    const pointer = await findPointer(ctx, collectionSlug);
-    return pointer?.releaseId ? await verifyPointer(ctx, origin, pointer.releaseId) : null;
-  },
+  args: manifestArgs,
+  returns: manifestResult,
+  handler: (ctx, { collectionSlug }) => readManifest(ctx, collectionSlug, contentReleaseOrigin()),
+});
+
+export const getPublishedManifest = query({
+  args: manifestArgs,
+  returns: manifestResult,
+  handler: (ctx, { collectionSlug }) => readManifest(ctx, collectionSlug, contentDeliveryOrigin()),
 });
 
 const catalogItem = v.object({
@@ -131,24 +145,54 @@ const catalogItem = v.object({
   passageCount: v.number(), byteSize: v.number(), offlineAccessUntil: v.number(),
   locales: v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() })),
 });
+const catalogArgs = { after: v.optional(v.string()) };
+const catalogResult = v.object({ items: v.array(catalogItem), next: v.union(v.string(), v.null()) });
+
+async function readCatalog(ctx: QueryCtx, after: string | undefined, origin: string | null) {
+  if (!origin || after !== undefined && !isContentReleaseSlug(after)) return { items: [], next: null };
+  const rows = await ctx.db.query("contentReleasePointers")
+    .withIndex("by_active_collection", q => q.eq("active", true).gt("collectionSlug", after ?? "")).take(17);
+  const candidates = await Promise.all(rows.slice(0, 16).map(row =>
+    row.releaseId ? verifyPointer(ctx, origin, row.releaseId) : null,
+  ));
+  const items = candidates.flatMap(release => release ? [{
+    collectionSlug: release.collectionSlug, collectionName: release.collectionName,
+    contentVersion: release.contentVersion, passageCount: release.index.count,
+    byteSize: release.byteSize, offlineAccessUntil: release.offlineAccessUntil,
+    locales: release.locales,
+  }] : []);
+  return { items, next: rows.length === 17 ? rows[15].collectionSlug : null };
+}
 
 export const listCatalog = internalQuery({
-  args: { after: v.optional(v.string()) },
-  returns: v.object({ items: v.array(catalogItem), next: v.union(v.string(), v.null()) }),
-  handler: async (ctx, { after }) => {
-    const origin = contentReleaseOrigin();
-    if (!origin || after !== undefined && !isContentReleaseSlug(after)) return { items: [], next: null };
-    const rows = await ctx.db.query("contentReleasePointers")
-      .withIndex("by_active_collection", q => q.eq("active", true).gt("collectionSlug", after ?? "")).take(17);
-    const candidates = await Promise.all(rows.slice(0, 16).map(row =>
-      row.releaseId ? verifyPointer(ctx, origin, row.releaseId) : null,
-    ));
-    const items = candidates.flatMap(release => release ? [{
-      collectionSlug: release.collectionSlug, collectionName: release.collectionName,
-      contentVersion: release.contentVersion, passageCount: release.index.count,
-      byteSize: release.byteSize, offlineAccessUntil: release.offlineAccessUntil,
-      locales: release.locales,
-    }] : []);
-    return { items, next: rows.length === 17 ? rows[15].collectionSlug : null };
+  args: catalogArgs,
+  returns: catalogResult,
+  handler: (ctx, { after }) => readCatalog(ctx, after, contentReleaseOrigin()),
+});
+
+export const listPublishedCatalog = query({
+  args: catalogArgs,
+  returns: catalogResult,
+  handler: (ctx, { after }) => readCatalog(ctx, after, contentDeliveryOrigin()),
+});
+
+export const getInstalledAccess = query({
+  args: { collectionSlug: v.string(), contentVersion: v.string() },
+  returns: v.union(v.null(), v.object({
+    indexSHA256: v.string(),
+    packSHA256: v.string(),
+    offlineAccessUntil: v.number(),
+  })),
+  handler: async (ctx, { collectionSlug, contentVersion }) => {
+    if (!contentDeliveryOrigin() || !isContentReleaseSlug(collectionSlug) ||
+      !isContentReleaseVersion(contentVersion)) return null;
+    const release = await findRelease(ctx, collectionSlug, contentVersion);
+    if (!release || release.publishedAt === undefined || release.withdrawnAt !== undefined ||
+      release.expiredAt !== undefined || !await releaseLicense(ctx, release)) return null;
+    return {
+      indexSHA256: release.index.sha256,
+      packSHA256: release.pack.sha256,
+      offlineAccessUntil: release.offlineAccessUntil,
+    };
   },
 });

@@ -708,6 +708,7 @@ export default defineSchema({
     ...contentReleaseFields,
     publishedAt: v.optional(v.number()),
     withdrawnAt: v.optional(v.number()),
+    expiredAt: v.optional(v.number()),
   }).index("by_collection_version", ["collectionSlug", "contentVersion"]),
   contentReleasePointers: defineTable({
     collectionSlug: v.string(),

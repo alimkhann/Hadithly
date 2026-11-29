@@ -70,11 +70,12 @@ const positiveInteger = (value: number, max = Number.MAX_SAFE_INTEGER) =>
   Number.isSafeInteger(value) && value > 0 && value <= max;
 
 export const isContentReleaseSlug = (value: string) => collectionSlugPattern.test(value);
+export const isContentReleaseVersion = (value: string) => /^od2:[0-9a-f]{64}$/.test(value);
 
 export function assertContentRelease(input: ContentReleaseInput) {
   const count = input.index.count;
   if (!isContentReleaseSlug(input.collectionSlug) || !input.collectionName.trim() || input.collectionName.length > 120 ||
-    !/^od2:[0-9a-f]{64}$/.test(input.contentVersion) || !version.test(input.minAppVersion) ||
+    !isContentReleaseVersion(input.contentVersion) || !version.test(input.minAppVersion) ||
     !input.licenseSourceKey.trim() || input.licenseSourceKey.length > 160 ||
     !positiveInteger(input.generatedAt) || !positiveInteger(input.offlineAccessUntil) ||
     input.offlineAccessUntil <= input.generatedAt ||
@@ -103,6 +104,10 @@ export function contentReleaseOrigin(): string | null {
   }
 }
 
+export function contentDeliveryOrigin(): string | null {
+  return process.env.HADITHLY_CONTENT_DELIVERY_ENABLED === "true" ? contentReleaseOrigin() : null;
+}
+
 function editionScopes(editions: ContentReleaseInput["editions"]) {
   return [...editions].sort((a, b) => a.locale.localeCompare(b.locale, "en"));
 }
@@ -126,7 +131,7 @@ export function authorizedReleaseManifest(
   license: Doc<"licenseRecords">,
   origin: string,
 ): ContentReleaseManifest | null {
-  if (release.withdrawnAt !== undefined) return null;
+  if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
   return {
     format: "hadithly-offline-manifest",
     schemaVersion: 2,
