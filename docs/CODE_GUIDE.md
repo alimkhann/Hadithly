@@ -74,13 +74,14 @@ The runner selects checks from the committed diff against current main:
 
 - Markdown-only changes to repository guides and skills get the diff and
   whitespace check. Review changed links and examples in the PR.
-- Changes isolated to Android or iOS get that app's build, tests and lint plus
-  the localization audit. Add `--ios-simulator <udid>` for iOS.
+- Changes isolated to Android or iOS get that app's build, tests and lint,
+  plus the localization audit and consumer source guard.
 - Backend, shared contracts, tooling, mixed-platform and unknown changes get
-  the full suite. Pass the iOS simulator ID and use Node 22 for this run.
-  Use `--full` when a change needs broader verification.
+  the full suite. Use `--full` when a change needs broader verification.
+  Require a successful full-scope status for the reviewed head in that case.
 
-Native checks use placeholder configuration and a per-Mac-user lock.
+Use Node 22 for code checks and pass `--ios-simulator <udid>` for iOS.
+Native checks use placeholder configuration and a per-Mac-user device lock.
 `--ios-derived-data` reuses the local Xcode cache. The `Hadithly local quality`
 status names the checks that ran. It applies to the exact PR head and current
 main. Repeat it after a head or base change, and record any focused device or

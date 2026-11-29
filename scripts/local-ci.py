@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 from quality import GENERATED_FILES, GENERATED_WIRE_PATH
@@ -19,6 +20,11 @@ CHECKS = {
     "android": "Android build, lint and unit tests",
     "ios": "iOS build, lint and tests",
     "all": "Backend, shared, Android and iOS checks",
+}
+DOC_READMES = {
+    "backend/README.md",
+    "backend/evidence_processor/README.md",
+    "ios/HadithlyTests/Fixtures/README.md",
 }
 REGULAR_MODES = {"000000", "100644", "100755"}
 
@@ -80,7 +86,9 @@ def check_scope(base, head):
         if (
             path.endswith(".md")
             and "100755" not in modes
-            and ("/" not in path or path.startswith(("docs/", ".agents/skills/")))
+            and (
+                "/" not in path or path.startswith(("docs/", ".agents/skills/")) or path in DOC_READMES
+            )
         ):
             continue
         platform = path.partition("/")[0]
@@ -114,13 +122,22 @@ def configure_fixtures(scope):
             shutil.copyfile(example, target)
 
 
+@contextmanager
+def check_lock(name, busy_message):
+    lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with (lock_dir / name).open("a") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError(busy_message) from error
+        yield
+
+
 def run_quality(scope, base, args):
     if scope in {"all", "ios"} and not args.ios_simulator:
         raise ValueError("Pass --ios-simulator for iOS and full quality checks.")
-    lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    with (lock_dir / "local-ci.lock").open("a") as file:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with check_lock("local-ci.lock", "Another Hadithly local quality run holds the device lock."):
         configure_fixtures(scope)
         build_variables = (
             "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
@@ -134,10 +151,14 @@ def run_quality(scope, base, args):
             command.extend(["--ios-simulator", args.ios_simulator])
             if args.ios_derived_data:
                 command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
-        if scope == "all":
-            run("npm", "ci", "--prefix", "backend", env=env)
-        else:
+        run("npm", "ci", "--prefix", "backend", env=env)
+        if scope != "all":
             run("python3", "scripts/localization_audit.py", "--allow-drafts", env=env)
+            run("node", "scripts/generate-convex-api-local.mjs", "--bootstrap", env=env)
+            run(
+                "npm", "--prefix", "backend", "test", "--", "convex/evidenceCases.test.ts",
+                "-t", "consumer source contains no operator endpoint or route", env=env,
+            )
         run(*command, env=env)
 
 
@@ -147,20 +168,21 @@ def verify(args):
     if args.full:
         scope = "all"
     description = CHECKS[scope]
-    print(f"Running {description} for {head} against {base}.", flush=True)
+    with check_lock(f"local-ci-{head}.lock", "Local quality is already running for this head."):
+        print(f"Running {description} for {head} against {base}.", flush=True)
 
-    publish(head, "pending", f"{description} running locally.")
-    try:
-        run("git", "diff", "--check", base, head)
-        if scope != "docs":
-            run_quality(scope, base, args)
-        if read_candidate(args.pr) != (head, base):
-            raise ValueError("The PR head or main changed during verification.")
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
-        publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
-        raise
-    publish(head, "success", f"{description} passed locally.")
-    print(f"Reported {STATUS} for {head} against {base}.", flush=True)
+        publish(head, "pending", f"{description} running locally.")
+        try:
+            run("git", "diff", "--check", base, head)
+            if scope != "docs":
+                run_quality(scope, base, args)
+            if read_candidate(args.pr) != (head, base):
+                raise ValueError("The PR head or main changed during verification.")
+        except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
+            publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
+            raise
+        publish(head, "success", f"{description} passed locally.")
+        print(f"Reported {STATUS} for {head} against {base}.", flush=True)
 
 
 def main():
@@ -172,8 +194,6 @@ def main():
     args = parser.parse_args()
     try:
         verify(args)
-    except BlockingIOError:
-        parser.exit(1, "Another Hadithly local quality run holds the device lock.\n")
     except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt) as error:
         parser.exit(1, f"Hadithly local quality could not complete. {error}\n")
 

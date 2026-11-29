@@ -4,6 +4,7 @@
 import argparse
 import importlib.util
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
@@ -22,7 +23,10 @@ class ScopeTests(unittest.TestCase):
         return scope
 
     def test_docs_only(self):
-        self.assertEqual(self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md"), "docs")
+        self.assertEqual(
+            self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md", "backend/README.md"),
+            "docs",
+        )
 
     def test_one_native_app_with_docs(self):
         self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
@@ -53,6 +57,8 @@ class ScopeTests(unittest.TestCase):
 
 class StatusTests(unittest.TestCase):
     def setUp(self):
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(runner.Path, "home", return_value=Path(home)))
         self.args = argparse.Namespace(pr=3, full=False)
         self.read = Mock(return_value=("head", "base"))
         self.commands = Mock()
@@ -86,6 +92,12 @@ class StatusTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             runner.verify(self.args)
         self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
+
+    def test_duplicate_run_cannot_overwrite_the_status(self):
+        with runner.check_lock("local-ci-head.lock", "busy"):
+            with self.assertRaisesRegex(ValueError, "already running"):
+                runner.verify(self.args)
+        self.status.assert_not_called()
 
     def test_full_flag_can_only_increase_scope(self):
         self.args.full = True

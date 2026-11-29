@@ -86,8 +86,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 4. GitHub automatically deletes eligible merged PR head branches. Verify the
    result before deleting a local branch. Remove clean, inactive worktrees
    and verified redundant issue refs as part of routine integration.
-   Recheck remote tips before manual deletion. Ask before deleting anything
-   with unique work, unpreserved evidence, or uncertain ownership.
+   Guard manual remote deletion with a lease on the verified tip. Ask before
+   deleting anything with unique work, unpreserved evidence, or uncertain
+   ownership.
 
 ### Merge authority
 
