@@ -120,9 +120,31 @@ from discovery and future rollback. The registry schedules removal of an
 active pointer at its approved deadline. Validate the bounded catalog and
 manifest readback before exposing a release to clients.
 
-The current app path still uses the compatible development manifest. The
-operator endpoints are internal. Native discovery and enforcement of the
-approved offline deadline belong to the next integration step.
+Operators can inspect the active catalog and manifest with the internal
+`listCatalog` and `getManifest` queries before enabling client delivery.
+On an approved deployment, `HADITHLY_CONTENT_DELIVERY_ENABLED=true` enables
+the signed-out `listPublishedCatalog` and `getPublishedManifest` queries. The
+same grant checks and pagination apply. The flag is disabled by default.
+
+`getInstalledAccess` checks the exact collection and version and returns the
+pack digest, index digest and offline deadline. It supports a previously
+published version during an update or rollback. Staged, revoked, withdrawn
+and expired versions return null. Clients must check the deadline against
+their local clock before opening an installed passage or cached chunk, even
+while disconnected. A transport error permits use of a still-current last
+verified grant. A confirmed denial ends access to that version.
+
+An anonymous loopback Convex deployment served the 3,581-entry HadeethEnc
+catalog and a separate 256-entry synthetic catalog. The signed-out catalog
+response was 794 bytes with eight document reads. Each published manifest
+used four document reads and returned 1,862 or 1,434 HTTP body bytes. The
+installed-access response was 228 bytes with three document reads for
+either collection. An unknown version read zero documents. The disabled
+catalog also read zero documents.
+
+The native Reader continues to use the compatible development manifest.
+Connecting these queries to the native catalog and enforcing the exact
+installed deadline in both offline stores are the next integration step.
 
 ## Measurements and release steps
 
