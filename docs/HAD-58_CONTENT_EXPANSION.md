@@ -34,7 +34,7 @@ access and broader reuse remain separate release decisions. [Publisher download 
 ## Reproduce the local catalog
 
 From the worktree root, set `raw` to the archived SQLite ZIP directory,
-`out` to a private scratch directory, and `local_convex` to the isolated
+`out` and `refs` to separate private scratch directories, and `local_convex` to the isolated
 anonymous development project described in [HAD-45](HAD-45_CONTENT_PILOT.md).
 The [core pins](../scripts/content/hadeethenc-pilot.json) and
 [trial pins](../scripts/content/hadeethenc-expansion.json) record the archive
@@ -46,13 +46,38 @@ python3 -B scripts/content/ingest.py "$raw" "$out" --expanded --sequence 2
 python3 -B scripts/content/seed-references.py \
   "$local_convex" "$out/references.json" "$out/saved-references.json"
 python3 -B scripts/content/ingest.py "$raw" "$out" --expanded --sequence 2 \
-  --saved-references "$out/saved-references.json"
+  --saved-references "$out/saved-references.json" --saved-reference-dir "$refs"
 cp "$out/manifest.json" "$out/core.json"
 python3 -B scripts/content/ingest.py "$raw" "$out" --expanded --sequence 3 \
-  --saved-references "$out/saved-references.json" --locale ja --locale ur --locale zh
+  --saved-references "$out/saved-references.json" --saved-reference-dir "$refs" --locale ja --locale ur --locale zh
 cp "$out/manifest.json" "$out/extra.json"
 python3 -B scripts/content/serve.py "$out"
 ```
+
+In a second terminal, serve only the deployment-local Saved reference files
+on port 8746.
+
+```sh
+python3 -B scripts/content/serve.py "$refs" --saved-references
+```
+
+For Android, forward ports 8745 and 8746 to the explicitly selected emulator.
+The manifest binds the deployment-local Saved reference receipt to the
+portable index. The apps check both hashes, the matching index digest and the
+complete ordered Saved ID list before accepting the snapshot.
+
+To prepare the exact reusable object set for an approved HTTPS rehearsal, run
+the offline validator with a new output directory.
+
+```sh
+python3 -B scripts/content/stage-release.py "$out" "$out/core.json" "$staged"
+```
+
+Use the keys and HTTP metadata in `$staged/upload.json`. The staged
+`objects` directory contains the index, installed pack and chunks. The
+deployment-local Saved overlay, validation report and import inputs stay in
+the local development environment. The stage command verifies all content
+digests and compares each installed byte range with its corresponding chunk.
 
 Set `HADITHLY_DEVELOPMENT_CONTENT` on that isolated Convex deployment to the
 selected manifest. Stream the immutable objects from the loopback server.
@@ -83,11 +108,18 @@ release decision.
 | Convex manifest body | 1,313 bytes |
 | Expanded six-edition manifest body | 1,463 bytes |
 | Expanded manifest cold Convex reads | 0 rows, 0 I/O bytes |
-| Core index, decoded / gzip | 1,219,499 / 523,325 bytes |
+| Original core index with embedded Saved IDs, decoded / gzip | 1,219,499 / 523,325 bytes |
+| Portable core index, decoded / gzip | 1,036,868 / 431,679 bytes |
+| Separate core Saved references, decoded / gzip | 125,425 / 71,083 bytes |
 | Core JSON pack, identity transport | 44,221,112 bytes |
 | Six-edition JSON pack, identity transport | 57,182,763 bytes |
 | Combined passage, mean gzip | 3,901 bytes |
 | Arabic-only / English-only / Russian-only payload means | 2,446 / 1,391 / 1,917 bytes |
+
+The separate files add one cold local HTTP request. The staged reusable
+index, pack and chunks total 3,583 objects and 59,315,432 wire bytes.
+Regenerating without deployment-local Saved IDs produced the same index,
+chunk keys and pack. The reusable origin rejects Saved reference requests.
 
 The [benchmark](../scripts/content/benchmark.py) compares three fresh
 processes per format with the same 3,581 passages. Cold includes opening and
@@ -132,6 +164,6 @@ ownership, exact grants, and account transitions. [HAD-17](https://linear.app/ha
 uses its own approved Bukhari edition. The development origin can be an
 explicit HTTPS origin on the isolated Convex backend. Before a hosted test,
 [HAD-63](https://linear.app/hadithly/issue/HAD-63) must approve the development
-hostname and caps, keep deployment-local Saved IDs out of the public
-artifact set, and verify HTTPS, cache and withdrawal behavior. Owner approval
+hostname and caps, confirm the separately served development Saved
+reference path, and verify HTTPS, cache and withdrawal behavior. Owner approval
 still gates production.

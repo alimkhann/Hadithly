@@ -118,7 +118,8 @@ data class OfflineManifest(
     val chunks: List<DevelopmentContentChunk> = emptyList(),
     val collectionName: String? = null,
     val index: DevelopmentContentIndex? = null,
-    val locales: List<DevelopmentContentLocale>? = null
+    val locales: List<DevelopmentContentLocale>? = null,
+    val savedReferences: DevelopmentSavedReferences? = null
 ) {
     val developmentDisplayName: String get() = collectionName ?: DevelopmentContent.NAME
 }
@@ -241,7 +242,9 @@ object OfflineDumps {
             validateDevelopmentManifest(manifest)
             return
         }
-        if (manifest.schemaVersion != SCHEMA_VERSION || manifest.chunks.isNotEmpty()) {
+        if (manifest.schemaVersion != SCHEMA_VERSION || manifest.chunks.isNotEmpty() ||
+            manifest.savedReferences != null
+        ) {
             throw OfflineDumpException("unsupported_schema", "schema ${manifest.schemaVersion}")
         }
         if (!collectionSlug.matches(manifest.collectionSlug)) throw OfflineDumpException("bad_reference", "slug")
@@ -269,8 +272,9 @@ object OfflineDumps {
             origin != null
         if (!valid) throw OfflineDumpException("bad_reference", "development content manifest")
         if (index == null) {
-            require(manifest.chunks.size in 1..128)
+            require(manifest.savedReferences == null && manifest.chunks.size in 1..128)
         } else {
+            require(manifest.savedReferences?.isValid != false)
             require(index.count in 1.0..4096.0 && index.count % 1.0 == 0.0)
             require(index.byteSize in 1.0..2_097_152.0 && index.byteSize % 1.0 == 0.0)
             require(sha256Hex.matches(index.sha256))

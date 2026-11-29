@@ -258,7 +258,6 @@ final class OfflineStore {
     }
 
     private var developmentManifestURL: URL { rootURL.appendingPathComponent("development-content.json") }
-    private static let developmentSession = URLSession(configuration: .ephemeral)
 
     func clearReadingCache() {
         try? fileManager.removeItem(at: chunkDirectory)
@@ -281,16 +280,20 @@ final class OfflineStore {
                 guard manifest.schemaVersion == 2 else { return }
                 if let index = manifest.index {
                     if developmentManifest?.matchesDevelopmentAuthorization(manifest) == true { return }
-                    let bytes = try await Self.fetchDevelopmentObject(index.downloadUrl, size: index.byteSize)
-                    try manifest.attachDevelopmentIndex(bytes)
+                    let indexBytes = try await Self.fetchDevelopmentObject(index.downloadUrl, size: index.byteSize)
+                    let referenceBytes = try await Self.fetchDevelopmentReferences(manifest.savedReferences)
+                    try manifest.attachDevelopmentIndex(indexBytes, referenceBytes: referenceBytes)
                 }
                 guard generation == developmentRefreshGeneration, !Task.isCancelled else { return }
                 if let previous = developmentManifest {
-                    let known = Dictionary(uniqueKeysWithValues: previous.chunks.map { ($0.number, $0.canonicalId) })
-                    guard manifest.chunks.allSatisfy({ known[$0.number] == nil || known[$0.number] == $0.canonicalId })
-                    else {
-                        return
-                    }
+                    let known = Dictionary(uniqueKeysWithValues: previous.chunks.map { ($0.number, $0) })
+                    guard
+                        manifest.chunks.allSatisfy({ entry in
+                            guard let prior = known[entry.number] else { return true }
+                            return prior.canonicalId == entry.canonicalId
+                                && (prior.savedHadithId == nil || prior.savedHadithId == entry.savedHadithId)
+                        })
+                    else { return }
                 }
                 if developmentManifest == manifest { return }
                 let data = try JSONEncoder().encode(manifest)
@@ -422,19 +425,14 @@ final class OfflineStore {
             manifest: manifest)
     }
 
+    private static func fetchDevelopmentReferences(_ reference: DevelopmentSavedReferences?) async throws -> Data? {
+        guard let reference else { return nil }
+        return try await fetchDevelopmentObject(reference.downloadUrl, size: reference.byteSize)
+    }
+
     private static func fetchDevelopmentObject(_ value: String, size: Int) async throws -> Data {
         guard let url = URL(string: value) else { throw OfflineDownloadError.noData }
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        let (stream, response) = try await developmentSession.bytes(for: request)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200, response.url == url
-        else { throw OfflineDownloadError.noData }
-        var bytes = Data()
-        bytes.reserveCapacity(size)
-        for try await byte in stream {
-            guard bytes.count < size else { throw OfflineDownloadError.noData }
-            bytes.append(byte)
-        }
-        return bytes
+        return try await URLSessionOfflineTransport.fetchBoundedArtifact(from: url, decodedSize: size)
     }
 
     private func trimDevelopmentCache() {
