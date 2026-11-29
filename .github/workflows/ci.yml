@@ -2,12 +2,8 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
   push:
     branches: [main]
-
-permissions:
-  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -20,12 +16,10 @@ jobs:
   shared:
     name: Backend, site and shared checks
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,12 +37,10 @@ jobs:
   android:
     name: Android build, lint and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -66,14 +58,12 @@ jobs:
   ios:
     name: iOS build, lint and tests
     runs-on: xcode-27
-    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

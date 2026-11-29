@@ -65,12 +65,13 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    with a normal merge if needed. Resolve overlapping edits by reading both
    issues and preserving their verified behavior. Inspect the combined
    diff, including CI and deployment configuration, and rerun relevant
-   checks after any update. Require green GitHub Actions checks for shared,
-   Android, and iOS on the current merge candidate and resolve review threads.
+   checks after any update. Run [local CI](../CODE_GUIDE.md#run-local-ci-for-a-pull-request)
+   on the exact PR head. Require its green GitHub status and resolve review
+   threads before merging.
 4. For a routine, low-risk PR with independent review and local evidence,
-   use GitHub squash merge or enable auto-merge on that PR while checks run.
+   use GitHub squash merge or enable auto-merge on that PR while local CI runs.
    Before enabling it, confirm the current head, target, approval scope and
-   required checks on GitHub. Strict required checks serialize competing
+   required status on GitHub. Strict required checks serialize competing
    PRs. After another PR lands, bring the stale PR up to date and review
    the new combined diff before it merges. Disable auto-merge before another
    push or branch update and whenever approval conditions change. Re-enable it
