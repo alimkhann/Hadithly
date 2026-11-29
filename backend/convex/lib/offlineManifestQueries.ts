@@ -5,6 +5,7 @@ import {
   OFFLINE_MANIFEST_FORMAT,
   type OfflineManifestView,
 } from "./offlineManifestContract";
+import { READER_COLLECTIONS } from "./readerCollections";
 
 const developmentUrls = new Set([
   "https://festive-cobra-664.eu-west-1.convex.cloud",
@@ -49,36 +50,20 @@ async function manifestView(
   };
 }
 
-function latestBaseVersions(rows: Doc<"offlineArtifacts">[]): Map<string, Doc<"offlineArtifacts">> {
-  const latest = new Map<string, Doc<"offlineArtifacts">>();
-  for (const row of rows) {
-    if (row.schemaVersion !== OFFLINE_DUMP_SCHEMA_VERSION) continue;
-    const current = latest.get(row.collectionSlug);
-    if (!current || row.generatedAt > current.generatedAt) {
-      latest.set(row.collectionSlug, row);
-    }
-  }
-  return latest;
-}
-
 export async function findBaseManifest(ctx: QueryCtx, collectionSlug: string): Promise<OfflineManifestView | null> {
-  const rows = await ctx.db
+  const latest = await ctx.db
     .query("offlineArtifacts")
-    .withIndex("by_kind_collection", q => q.eq("kind", "base").eq("collectionSlug", collectionSlug))
-    .collect();
-  const latest = latestBaseVersions(rows).get(collectionSlug);
+    .withIndex("by_kind_collection_schema_generated_at", q =>
+      q.eq("kind", "base").eq("collectionSlug", collectionSlug).eq("schemaVersion", OFFLINE_DUMP_SCHEMA_VERSION),
+    )
+    .order("desc")
+    .first();
   return latest ? await manifestView(ctx, latest) : null;
 }
 
 export async function listBaseManifests(ctx: QueryCtx): Promise<OfflineManifestView[]> {
-  const rows = await ctx.db
-    .query("offlineArtifacts")
-    .withIndex("by_kind_collection", q => q.eq("kind", "base"))
-    .collect();
-  const bases: OfflineManifestView[] = [];
-  for (const artifact of latestBaseVersions(rows).values()) {
-    const view = await manifestView(ctx, artifact);
-    if (view) bases.push(view);
-  }
-  return bases.sort((left, right) => left.collectionSlug.localeCompare(right.collectionSlug));
+  const manifests = await Promise.all(READER_COLLECTIONS.map(slug => findBaseManifest(ctx, slug)));
+  return manifests
+    .filter(manifest => manifest !== null)
+    .sort((left, right) => left.collectionSlug.localeCompare(right.collectionSlug));
 }

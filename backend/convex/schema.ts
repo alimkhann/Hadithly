@@ -44,7 +44,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_kind_collection", ["kind", "collectionSlug"])
-    .index("by_storage_id", ["storageId"]),
+    .index("by_storage_id", ["storageId"])
+    .index("by_kind_collection_schema_generated_at", ["kind", "collectionSlug", "schemaVersion", "generatedAt"]),
 
   // Signed-in users only. Guest mode is device-local and never touches Convex.
   users: defineTable({
