@@ -19,8 +19,8 @@
   and safe cleanup. Follow the [integration workflow](docs/agents/issue-tracker.md#integrate-through-main).
   Ask before significant unapproved architecture, breaking or security-sensitive
   changes, destructive operations, spending, or production deployment.
-- Keep routine HAD updates within the private workspace. Obtain approval for
-  other cloud or account changes and external messages.
+- Keep routine HAD updates within the private workspace. Send external
+  messages only when authorized.
 - Keep payloads platform-neutral. Verify affected journeys and platforms.
   Include both apps for shared behavior.
   Reproduce defects before editing and repeat the same journey for performance
