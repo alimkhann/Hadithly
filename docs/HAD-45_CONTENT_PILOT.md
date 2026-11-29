@@ -34,6 +34,14 @@ The permanent pack stores the same records as ordered JSON. An 88 KB pack fits t
 4. In Library, open **HadeethEnc · Curated pilot**. Read a passage, change the translation, end the process, stop both local servers, and reopen the cached passage. With the origin available again, use **Settings → Offline storage** to install the pack. Disable delivery again and reopen an entry which was never cached. Repeat with the second manifest to exercise replacement and the retained prior copy.
 5. Run the iOS `DevelopmentContentUITests` on the `Phase4Live` scheme with `TEST_RUNNER_HAD45_CONTENT_PILOT=1`. Run Android's `com.hadithly.app.DevelopmentContentJourneyTest` with the guarded emulator runner. Run the read and install methods in separate invocations when changing server state between them.
 
+## Native verification
+
+The iPhone 18 Pro simulator on iOS 27 and the explicitly targeted Android 16 emulator both opened the pilot from Library, rendered Russian with the publisher's v2.25.0 attribution, reopened the automatic cache after process termination, installed through Settings, and activated a second pack revision. The two delivery revisions use the same pinned publisher records and exercise the version transition.
+
+Android rejected corrupt active bytes, selected the retained prior pack, and landed on #4560 through Contents with both loopback forwards removed and the reading cache held aside. On iOS, a cold Reader selected the prior pack after corruption. The follow-up Contents test opened #4560 from that pack with both servers suspended. The iOS update test also caught a shared List row action activating Update and Delete together. The separate button actions passed the repeated install and update.
+
+The HAD-41 replay checked the existing Bukhari link, bookmark, Contents, and semantic restoration. The isolated backend test used two synthetic owners and verified that the pilot bookmark and position were visible only to their owner. Android account-switch regression fixtures checked stale reads, writes, and undo. Native Clerk sign-in against two real accounts and recovery from an unreadable registry remain separate acceptance checks.
+
 ## Delivery measurements
 
 | Local artifact | HTTP body | Decoded bytes |
