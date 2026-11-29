@@ -71,7 +71,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 4. For a routine, low-risk PR with independent review and local evidence,
    use GitHub squash merge with the reviewed head SHA or enable auto-merge
    on that PR while local CI runs.
-   Before enabling it, confirm the current head, target, approval scope and
+   Before either merge path, check for stacked PRs and confirm the head branch
+   can be deleted. Preserve required source and evidence refs first.
+   Before enabling auto-merge, confirm the current head, target, approval scope and
    required status on GitHub. Strict required checks serialize competing
    PRs. After another PR lands, bring the stale PR up to date and review
    the new combined diff before it merges. Disable auto-merge before another
@@ -79,9 +81,28 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    only for the freshly reviewed head.
 5. Fetch the merged `origin/main`, verify the squash commit and its checks,
    and recheck the affected entry point where needed. Record the merged SHA,
-   PR, test results and remaining gates in Linear. Remove only clean,
-   inactive worktrees and obsolete branches after confirming their changes
-   and evidence are preserved and obtaining deletion approval.
+   PR, test results and remaining gates in Linear. Follow the
+   [cleanup procedure](#clean-up-a-merged-branch) for branches and worktrees.
+
+### Clean up a merged branch
+
+1. Fetch `origin/main` and verify the merged PR and its exact head and squash
+   SHAs. A squash can leave the source branch ahead by ancestry. Compare its
+   affected files with main and trace any later edits or equivalent patches.
+   Keep the branch if it contains unfinished work or unmatched changes.
+2. Check open PR head and base refs, issue dependencies, deployment refs,
+   and every worktree attached to the branch. Check staged, unstaged, untracked,
+   and ignored files. Keep active or dirty worktrees intact. Copy and verify
+   any local evidence before removing an inactive worktree.
+3. Record the source and integrated SHAs and durable evidence links before
+   retiring a ref. Keep production, archive, and required evidence branches
+   under the GitHub deletion ruleset. Use a protected reference ref when a
+   source commit must remain addressable after a squash.
+4. GitHub automatically deletes eligible merged PR head branches. Verify the
+   result before deleting a local branch. Remove clean, inactive worktrees
+   and manually delete verified redundant refs only with cleanup approval.
+   Recheck the remote tips before manual deletion. Leave unresolved cases
+   in the Linear handoff.
 
 ### Merge authority
 
