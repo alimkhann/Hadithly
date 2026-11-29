@@ -6,38 +6,63 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-OBJECT = re.compile(r"/(chunk|pack)-([0-9a-f]{64})\.json")
+OBJECT = re.compile(r"/(chunk|index|pack)-([0-9a-f]{64})\.json")
+RANGE = re.compile(r"bytes=([0-9]+)-")
 
 
 def serve(root, port):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            self.send_object(include_body=True)
+
+        def do_HEAD(self):
+            self.send_object(include_body=False)
+
+        def send_object(self, include_body):
             match = OBJECT.fullmatch(self.path)
-            if match is None:
-                self.send_error(HTTPStatus.NOT_FOUND)
-                return
             path = root / self.path[1:]
-            if not path.is_file():
+            if match is None or not path.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
             kind, checksum = match.groups()
             etag = f'"{checksum}"'
             if self.headers.get("If-None-Match") == etag:
                 self.send_response(HTTPStatus.NOT_MODIFIED)
-                self.send_header("ETag", etag)
-                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+                self.send_cache_headers(etag)
                 self.end_headers()
                 return
-            body = path.read_bytes()
-            self.send_response(HTTPStatus.OK)
+            size = path.stat().st_size
+            requested = self.headers.get("Range")
+            range_start = None
+            if kind == "pack" and requested and self.headers.get("If-Range", etag) == etag:
+                byte_range = RANGE.fullmatch(requested)
+                if byte_range is None or len(byte_range.group(1)) > 12 or int(byte_range.group(1)) >= size:
+                    self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    self.end_headers()
+                    return
+                range_start = int(byte_range.group(1))
+            self.send_response(HTTPStatus.OK if range_start is None else HTTPStatus.PARTIAL_CONTENT)
             self.send_header("Content-Type", "application/json")
+            self.send_cache_headers(etag)
+            if kind == "pack":
+                self.send_header("Accept-Ranges", "bytes")
+            else:
+                self.send_header("Content-Encoding", "gzip")
+            if range_start is not None:
+                self.send_header("Content-Range", f"bytes {range_start}-{size - 1}/{size}")
+            self.send_header("Content-Length", str(size - (range_start or 0)))
+            self.end_headers()
+            if include_body:
+                with path.open("rb") as stream:
+                    if range_start is not None:
+                        stream.seek(range_start)
+                    while data := stream.read(128 * 1024):
+                        self.wfile.write(data)
+
+        def send_cache_headers(self, etag):
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self.send_header("ETag", etag)
-            self.send_header("Content-Length", str(len(body)))
-            if kind == "chunk":
-                self.send_header("Content-Encoding", "gzip")
-            self.end_headers()
-            self.wfile.write(body)
 
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 

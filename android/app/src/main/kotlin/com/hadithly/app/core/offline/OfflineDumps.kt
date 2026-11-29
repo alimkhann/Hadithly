@@ -115,8 +115,13 @@ data class OfflineManifest(
     val license: OfflineLicenseRecord,
     val compatiblePacks: List<String>,
     val downloadUrl: String? = null,
-    val chunks: List<DevelopmentContentChunk> = emptyList()
-)
+    val chunks: List<DevelopmentContentChunk> = emptyList(),
+    val collectionName: String? = null,
+    val index: DevelopmentContentIndex? = null,
+    val locales: List<DevelopmentContentLocale>? = null
+) {
+    val developmentDisplayName: String get() = collectionName ?: DevelopmentContent.NAME
+}
 
 object OfflineDumps {
     const val SCHEMA_VERSION = 1.0
@@ -251,25 +256,57 @@ object OfflineDumps {
     }
 
     private fun validateDevelopmentManifest(manifest: OfflineManifest) {
+        val origin = DevelopmentContent.objectOrigin(manifest.downloadUrl, "pack", manifest.sha256)
+        val index = manifest.index
+        val maxBytes = if (index == null) 1_000_000.0 else 96_000_000.0
         val valid = manifest.kind == "base" && manifest.collectionSlug == DevelopmentContent.SLUG &&
             DevelopmentContent.version.matches(manifest.contentVersion) &&
             sha256Hex.matches(manifest.sha256) &&
-            manifest.byteSize in 1.0..1_000_000.0 && manifest.byteSize % 1.0 == 0.0 &&
+            manifest.byteSize in 1.0..maxBytes && manifest.byteSize % 1.0 == 0.0 &&
             manifest.license.sourceKey == DevelopmentContent.RIGHTS_ID &&
             manifest.license.permitsOfflineUse &&
             manifest.license.terms.permitsRedistribution == true &&
-            DevelopmentContent.objectUrl(manifest.downloadUrl, "pack", manifest.sha256) &&
-            manifest.chunks.size in 1..128 &&
-            manifest.chunks.map { it.number }.toSet().size == manifest.chunks.size &&
-            manifest.chunks.map { it.canonicalId }.toSet().size == manifest.chunks.size &&
-            manifest.chunks.all {
-                providerHadithId.matches(it.number) && sha256Hex.matches(it.sha256) &&
-                    it.byteSize in 1.0..256_000.0 &&
-                    it.byteSize % 1.0 == 0.0 &&
-                    DevelopmentContent.identity.matches(it.canonicalId) &&
-                    DevelopmentContent.objectUrl(it.downloadUrl, "chunk", it.sha256)
-            }
+            origin != null
         if (!valid) throw OfflineDumpException("bad_reference", "development content manifest")
+        if (index == null) {
+            require(manifest.chunks.size in 1..128)
+        } else {
+            require(index.count in 1.0..4096.0 && index.count % 1.0 == 0.0)
+            require(index.byteSize in 1.0..2_097_152.0 && index.byteSize % 1.0 == 0.0)
+            require(sha256Hex.matches(index.sha256))
+            require(
+                DevelopmentContent.objectOrigin(index.downloadUrl, "index", index.sha256) == origin
+            )
+            if (manifest.chunks.isEmpty()) return
+            require(manifest.chunks.size.toDouble() == index.count)
+        }
+        val chunks = manifest.chunks
+        require(chunks.map { it.number }.toSet().size == chunks.size)
+        require(chunks.map { it.canonicalId }.toSet().size == chunks.size)
+        val packRecords = chunks.mapNotNull { it.packRecord }
+        if (index == null) {
+            require(packRecords.isEmpty())
+        } else {
+            require(packRecords.size == chunks.size)
+            var next = packRecords.first().offset
+            for (record in packRecords) {
+                require(
+                    record.offset == next && record.offset >= 0 &&
+                        record.byteSize in 1..256_000 &&
+                        record.offset.toDouble() + record.byteSize <= manifest.byteSize &&
+                        sha256Hex.matches(record.sha256)
+                )
+                next = record.offset + record.byteSize + 1
+            }
+        }
+        require(
+            chunks.all {
+                providerHadithId.matches(it.number) && sha256Hex.matches(it.sha256) &&
+                    it.byteSize in 1.0..256_000.0 && it.byteSize % 1.0 == 0.0 &&
+                    DevelopmentContent.identity.matches(it.canonicalId) &&
+                    DevelopmentContent.objectOrigin(it.downloadUrl, "chunk", it.sha256) == origin
+            }
+        )
     }
 
     /**

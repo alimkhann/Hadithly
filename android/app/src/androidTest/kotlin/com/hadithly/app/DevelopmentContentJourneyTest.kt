@@ -47,9 +47,11 @@ class DevelopmentContentJourneyTest {
         waitFor("reader.hadithLabel")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.contents").performClick()
-        compose.onNodeWithTag("reader.contents.jump").performTextReplacement("4560")
+        val app = compose.activity.application as HadithlyApplication
+        val target = app.offline.developmentManifest?.chunks?.getOrNull(128)?.number ?: "4560"
+        compose.onNodeWithTag("reader.contents.jump").performTextReplacement(target)
         compose.onNodeWithTag("reader.contents.go").performClick()
-        val reference = hasContentDescription("4560", substring = true)
+        val reference = hasContentDescription(target, substring = true)
         val exact = hasTestTag("reader.hadithLabel") and reference
         compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
     }

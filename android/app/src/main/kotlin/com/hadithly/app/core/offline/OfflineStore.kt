@@ -82,7 +82,7 @@ class OfflineStore(
             developmentManifest = runCatching {
                 json.decodeFromString<OfflineManifest>(developmentManifestFile.readText()).also {
                     OfflineDumps.validateManifest(it)
-                    require(it.schemaVersion == 2.0)
+                    require(it.schemaVersion == 2.0 && it.chunks.isNotEmpty())
                 }
             }.getOrNull()
             developmentManifest?.let { bases = bases + (DevelopmentContent.SLUG to it) }
@@ -99,27 +99,35 @@ class OfflineStore(
 
     private fun registryFile(): File = File(root, "registry.json")
 
+    private fun registryBackupFile() = File(root, "registry.backup.json")
+
     private fun loadRegistry() {
         val file = registryFile()
-        val decoded = runCatching {
-            json.decodeFromString<OfflineRegistry>(file.readText())
-        }.getOrNull()
-        if (decoded != null && decoded.version == OfflineRegistry.CURRENT_VERSION) {
-            registry = decoded
+        readRegistry(file)?.let {
+            registry = it
             return
         }
         if (file.exists()) {
-            file.renameTo(File(root, "registry.corrupt-${System.currentTimeMillis()}"))
+            file.renameTo(File(root, "registry.corrupt-${java.util.UUID.randomUUID()}"))
+        }
+        readRegistry(registryBackupFile())?.let {
+            registry = it
+            return
         }
         registry = OfflineRegistry()
         rebuildRegistryByScanning()
     }
 
+    private fun readRegistry(file: File): OfflineRegistry? = runCatching {
+        json.decodeFromString<OfflineRegistry>(file.readText())
+            .takeIf { it.version == OfflineRegistry.CURRENT_VERSION }
+    }.getOrNull()
+
     private fun saveRegistry(): Boolean = runCatching {
-        writeAtomically(
-            registryFile(),
-            json.encodeToString(OfflineRegistry.serializer(), registry).encodeToByteArray()
-        )
+        val data = json.encodeToString(OfflineRegistry.serializer(), registry).encodeToByteArray()
+        writeAtomically(registryFile(), data)
+        runCatching { writeAtomically(registryBackupFile(), data) }
+            .onFailure { registryBackupFile().delete() }
     }.isSuccess
 
     private fun updateRecord(slug: String, update: (OfflineCollectionRecord) -> OfflineCollectionRecord) {
@@ -261,12 +269,19 @@ class OfflineStore(
         val provider = developmentManifestProvider ?: return
         val generation = ++developmentRefreshGeneration
         try {
-            val manifest = withTimeout(3_000) { provider() }
+            val response = withTimeout(3_000) { provider() }
+            val manifest = if (response?.index != null) {
+                if (developmentManifest?.copy(chunks = emptyList()) == response) return
+                withContext(Dispatchers.IO) { loadDevelopmentIndex(response, response.index) }
+            } else {
+                response
+            }
             if (generation != developmentRefreshGeneration) return
             val slug = DevelopmentContent.SLUG
             if (manifest != null) {
                 OfflineDumps.validateManifest(manifest)
-                require(manifest.schemaVersion == 2.0)
+                require(manifest.schemaVersion == 2.0 && manifest.chunks.isNotEmpty())
+                if (manifest == developmentManifest) return
                 val known = developmentManifest?.chunks?.associate {
                     it.number to it.canonicalId
                 }.orEmpty()
@@ -302,10 +317,77 @@ class OfflineStore(
         }
     }
 
-    fun developmentReaderManifest(): OfflineManifest? {
-        val manifest = developmentManifest ?: return null
-        val installed = loadActiveDump(DevelopmentContent.SLUG) ?: return manifest
-        return stagedManifest(DevelopmentContent.SLUG, "base", installed.contentVersion, null)
+    suspend fun developmentReaderManifest(): OfflineManifest? {
+        val authorized = developmentManifest ?: return null
+        val slug = authorized.collectionSlug
+        val record = recordFor(slug)
+        val installed = withContext(Dispatchers.IO) {
+            record.activeBase?.let { readableDevelopmentManifest(it, authorized) }
+                ?: record.previousBase?.let { readableDevelopmentManifest(it, authorized) }
+        } ?: return authorized
+        if (recordFor(slug) == record && installed.contentVersion != record.activeBase) {
+            updateRecord(slug) {
+                it.copy(
+                    activeBase = installed.contentVersion,
+                    activeBaseGeneratedAt = installed.generatedAt,
+                    previousBase = null
+                )
+            }
+            dumpCache.remove(slug)
+        }
+        return installed
+    }
+
+    private fun readableDevelopmentManifest(
+        version: String,
+        authorized: OfflineManifest
+    ): OfflineManifest? {
+        val slug = authorized.collectionSlug
+        val installed = stagedManifest(slug, "base", version, null) ?: return null
+        return runCatching {
+            OfflineDumps.validateManifest(installed)
+            require(
+                installed.license == authorized.license && installed.collectionSlug == slug &&
+                    installed.contentVersion == version
+            )
+            val first = installed.chunks.first()
+            if (first.packRecord != null) {
+                indexedDevelopmentRow(installed, first)
+            } else {
+                checkNotNull(readBaseDump(slug, version))
+            }
+            installed
+        }.getOrNull()
+    }
+
+    private fun indexedDevelopmentRow(
+        manifest: OfflineManifest,
+        chunk: DevelopmentContentChunk
+    ): OfflineDumpHadith {
+        val slice = requireNotNull(chunk.packRecord)
+        val dir = versionDir(manifest.collectionSlug, "base", manifest.contentVersion, null)
+        return java.io.RandomAccessFile(File(dir, "dump.json"), "r").use { file ->
+            require(file.length().toDouble() == manifest.byteSize)
+            file.seek(slice.offset.toLong())
+            val bytes = ByteArray(slice.byteSize)
+            file.readFully(bytes)
+            verifiedDevelopmentRecord(bytes, manifest, chunk, slice)
+        }
+    }
+
+    private fun verifiedDevelopmentRecord(
+        bytes: ByteArray,
+        manifest: OfflineManifest,
+        chunk: DevelopmentContentChunk,
+        slice: DevelopmentPackRecord
+    ): OfflineDumpHadith {
+        require(OfflineDumps.sha256Hex(bytes) == slice.sha256)
+        val row = json.decodeFromString<OfflineDumpHadith>(bytes.decodeToString())
+        require(
+            row.canonicalId == chunk.canonicalId && row.providerHadithId == chunk.number &&
+                row.collectionSlug == manifest.collectionSlug
+        )
+        return row
     }
 
     suspend fun developmentPage(
@@ -325,16 +407,21 @@ class OfflineStore(
         val chunk =
             manifest.chunks.getOrNull(pageIndex) ?: throw java.io.IOException("No content chunk")
         val slug = DevelopmentContent.SLUG
-        val active = loadActiveDump(slug)
-        val installed = when (manifest.contentVersion) {
-            active?.contentVersion -> active
-            recordFor(slug).previousBase -> readBaseDump(slug, manifest.contentVersion)
-            else -> null
-        }
-        if (installed != null) {
-            installed.hadiths.firstOrNull { it.canonicalId == chunk.canonicalId }?.let {
+        val record = recordFor(slug)
+        if (record.activeBase == manifest.contentVersion ||
+            record.previousBase == manifest.contentVersion
+        ) {
+            val row = withContext(Dispatchers.IO) {
+                if (chunk.packRecord != null) {
+                    runCatching { indexedDevelopmentRow(manifest, chunk) }.getOrNull()
+                } else {
+                    readBaseDump(slug, manifest.contentVersion)?.hadiths?.getOrNull(pageIndex)
+                }
+            }
+            check(developmentManifest != null)
+            if (row != null) {
                 return DevelopmentContent.page(
-                    readerHadith(it, null, chunk.savedHadithId),
+                    readerHadith(row, null, chunk.savedHadithId),
                     pageIndex,
                     manifest
                 )
@@ -342,7 +429,9 @@ class OfflineStore(
         }
         val file = File(chunkDirectory, chunk.sha256)
         val cached = withContext(Dispatchers.IO) {
-            runCatching { developmentRow(file.readBytes(), manifest, chunk) }.getOrNull()
+            runCatching { developmentRow(file.readBytes(), manifest, chunk) }
+                .onSuccess { file.setLastModified(System.currentTimeMillis()) }
+                .getOrNull()
         }
         check(developmentManifest != null)
         if (cached !=
@@ -354,11 +443,18 @@ class OfflineStore(
                 manifest
             )
         }
-        val bytes = withContext(Dispatchers.IO) { fetchDevelopmentChunk(chunk) }
+        val bytes = withContext(Dispatchers.IO) {
+            fetchDevelopmentObject(chunk.downloadUrl, chunk.byteSize.toInt())
+        }
         check(developmentManifest != null)
         val row = developmentRow(bytes, manifest, chunk)
         if (developmentManifest?.contentVersion == manifest.contentVersion) {
-            runCatching { writeAtomically(file, bytes) }
+            runCatching {
+                writeAtomically(file, bytes)
+                chunkDirectory.listFiles()?.sortedByDescending {
+                    it.lastModified()
+                }?.drop(64)?.forEach { it.delete() }
+            }
         }
         return DevelopmentContent.page(
             readerHadith(row, null, chunk.savedHadithId),
@@ -379,17 +475,36 @@ class OfflineStore(
         OfflineDumps.validateBaseDump(dump)
         val row = dump.hadiths.single()
         require(
-            dump.schemaVersion == 2.0 && dump.contentVersion == manifest.contentVersion &&
+            dump.schemaVersion == 2.0 && dump.collectionSlug == manifest.collectionSlug &&
+                (manifest.index != null || dump.contentVersion == manifest.contentVersion) &&
                 dump.license == manifest.license &&
                 row.canonicalId == chunk.canonicalId && row.providerHadithId == chunk.number
         )
         return row
     }
 
-    private fun fetchDevelopmentChunk(chunk: DevelopmentContentChunk): ByteArray {
-        val connection = java.net.URI(
-            chunk.downloadUrl
-        ).toURL().openConnection() as java.net.HttpURLConnection
+    private fun loadDevelopmentIndex(
+        manifest: OfflineManifest,
+        index: DevelopmentContentIndex
+    ): OfflineManifest {
+        OfflineDumps.validateManifest(manifest)
+        val origin =
+            requireNotNull(
+                DevelopmentContent.objectOrigin(manifest.downloadUrl, "pack", manifest.sha256)
+            )
+        val bytes = fetchDevelopmentObject(index.downloadUrl, index.byteSize.toInt())
+        require(OfflineDumps.sha256Hex(bytes) == index.sha256)
+        val chunks = json.decodeFromString<List<DevelopmentContentChunk>>(
+            bytes.decodeToString()
+        ).map {
+            it.copy(downloadUrl = "$origin/chunk-${it.sha256}.json")
+        }
+        require(chunks.size.toDouble() == index.count)
+        return manifest.copy(chunks = chunks).also(OfflineDumps::validateManifest)
+    }
+
+    private fun fetchDevelopmentObject(value: String, size: Int): ByteArray {
+        val connection = java.net.URI(value).toURL().openConnection() as java.net.HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4_000
@@ -405,7 +520,7 @@ class OfflineStore(
                 body
             }
             return java.io.DataInputStream(decoded).use { stream ->
-                ByteArray(chunk.byteSize.toInt()).also {
+                ByteArray(size).also {
                     stream.readFully(it)
                     check(stream.read() == -1)
                 }
@@ -494,7 +609,7 @@ class OfflineStore(
 
     fun offlineBytes(): Long = root.walkTopDown().filter {
         it.isFile && it.extension != "tmp" &&
-            it.name !in setOf("registry.json", "development-content.json")
+            it.name !in setOf("registry.json", "registry.backup.json", "development-content.json")
     }
         .sumOf { it.length() }
 
@@ -865,6 +980,15 @@ class OfflineStore(
                 var problem: String? = null
                 if (download.kind == "base") {
                     val dump = verifiedBase(bytes, manifest)
+                    for (chunk in manifest.chunks) {
+                        val slice = chunk.packRecord ?: continue
+                        verifiedDevelopmentRecord(
+                            bytes.copyOfRange(slice.offset, slice.offset + slice.byteSize),
+                            manifest,
+                            chunk,
+                            slice
+                        )
+                    }
                     val anchors = pendingAnchors(slug)
                     val activeVersion = record.activeBase
                     if (activeVersion != null && anchors.isNotEmpty()) {

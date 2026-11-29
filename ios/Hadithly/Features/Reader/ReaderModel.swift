@@ -91,6 +91,9 @@ final class ReaderModel {
 #endif
     var offlineStore: OfflineStore?
     private var developmentManifest: OfflineManifest?
+    var publishedTranslationLocales: [String]? {
+        developmentManifest?.locales?.map(\.locale)
+    }
     var analytics: UsageStatistics?
     private var measurement = ReaderMeasurement()
     private var usedOfflineForEntry = false
@@ -844,7 +847,7 @@ final class ReaderModel {
                 await store.refreshDevelopmentManifest()
                 guard let manifest = store.developmentReaderManifest() else { throw OfflineDownloadError.noData }
                 developmentManifest = manifest
-                result = DevelopmentContent.outline(manifest.chunks.count)
+                result = DevelopmentContent.outline(manifest.chunks.count, name: manifest.developmentDisplayName)
             } else {
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG

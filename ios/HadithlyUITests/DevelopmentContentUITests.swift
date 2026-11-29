@@ -52,7 +52,8 @@ final class DevelopmentContentUITests: XCTestCase {
         let jump = app.textFields["reader.contents.jump"]
         reveal(jump, in: app)
         jump.tap()
-        jump.typeText("4560")
+        let target = ProcessInfo.processInfo.environment["HAD58_LATE_ENTRY"] ?? "4560"
+        jump.typeText(target)
         let go = app.buttons["reader.contents.jumpGo"]
         var previous = CGRect.null
         var stableSince = Date()
@@ -70,7 +71,7 @@ final class DevelopmentContentUITests: XCTestCase {
         go.tap()
         XCTAssertTrue(jump.waitForNonExistence(timeout: 8), "Go did not dismiss Contents")
         let exact = app.buttons.matching(identifier: "reader.hadithLabel")
-            .matching(NSPredicate(format: "label CONTAINS %@", "4560")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@", target)).firstMatch
         XCTAssertTrue(exact.waitForExistence(timeout: 15))
         app.terminate()
     }

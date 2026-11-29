@@ -12,6 +12,7 @@ from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from typing import Protocol
+from uuid import UUID, uuid5
 
 HERE = Path(__file__).resolve().parent
 IDENTITY_REGISTER = HERE.parents[1] / "backend/convex/lib/developmentContentIdentities.json"
@@ -21,6 +22,8 @@ POLICY = (
     "blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
 )
 SOURCE = "HadeethEnc.com"
+IDENTITY_NAMESPACE = UUID("b0b3d30c-7a93-4b7d-9a11-6197f164ff22")
+SCALE_CONFIG = HERE / "hadeethenc-expansion.json"
 GRADES = {"صحيح": "sahih", "حسن": "hasan", "ضعيف": "daif"}
 
 
@@ -33,7 +36,7 @@ def digest(data):
 
 
 class SourceAdapter(Protocol):
-    def editions(self, number: str) -> tuple[str, dict]: ...
+    def editions(self, number: str, quarantine: list | None = None) -> tuple[str, dict]: ...
 
 
 class HadeethEnc:
@@ -71,7 +74,7 @@ class HadeethEnc:
                     })
                 return records, categories
 
-    def editions(self, number):
+    def editions(self, number, quarantine=None):
         original = self.rows["ar"][0].get(number)
         if not original or not original["hadeeth"].strip() or not original["reference"].strip():
             raise ValueError("missing original text or references")
@@ -80,13 +83,21 @@ class HadeethEnc:
             row = records.get(number)
             if row is None:
                 continue
+            problem = None
             if locale != "ar" and (
                 row["ar_version"] != original["version"] or row["hadeeth_ar"] != original["hadeeth"]
             ):
-                raise ValueError(f"{locale}: Arabic revision or exact passage mismatch")
-            for field in ("hadeeth", "title", "grade", "attribution", "explanation"):
-                if not isinstance(row[field], str) or not row[field].strip():
-                    raise ValueError(f"{locale}: empty {field}")
+                problem = "Arabic revision or exact passage mismatch"
+            else:
+                for field in ("hadeeth", "title", "grade", "attribution", "explanation"):
+                    if not isinstance(row[field], str) or not row[field].strip():
+                        problem = f"empty {field}"
+                        break
+            if problem is not None:
+                if quarantine is None or locale == "ar":
+                    raise ValueError(f"{locale}: {problem}")
+                quarantine.append({"number": number, "locale": locale, "reason": problem})
+                continue
             fields = {key: value for key, value in row.items() if key not in {"hadeeth", "hadeeth_ar"}}
             edition = self.sources[locale]
             editions[locale] = {
@@ -116,12 +127,12 @@ class HadeethEnc:
         return original["hadeeth"], editions
 
 
-def build_records(config, adapter: SourceAdapter):
+def build_records(config, adapter: SourceAdapter, *, sparse=False):
     records, quarantine = [], []
     for number, canonical_id in config["identities"].items():
         try:
-            original, editions = adapter.editions(number)
-            if set(editions) != set(config["sources"]):
+            original, editions = adapter.editions(number, quarantine if sparse else None)
+            if not sparse and set(editions) != set(config["sources"]):
                 raise ValueError("the approved pilot requires all three pinned editions")
             arabic = editions["ar"]
             grade = GRADES.get(arabic["grades"][0]["label"], "unknown")
@@ -146,7 +157,7 @@ def build_records(config, adapter: SourceAdapter):
                 "sourceEditions": {locale: [edition] for locale, edition in editions.items()},
             })
         except ValueError as error:
-            quarantine.append({"number": number, "reason": str(error)})
+            quarantine.append({"number": number, "locale": "ar", "reason": str(error)})
     return records, quarantine
 
 
@@ -155,29 +166,59 @@ def write_object(output, name, value, *, compress=False):
     checksum = digest(data)
     filename = f"{name}-{checksum}.json"
     wire = gzip.compress(data, mtime=0) if compress else data
-    (output / filename).write_bytes(wire)
+    target = output / filename
+    if not target.exists():
+        with tempfile.NamedTemporaryFile(dir=output, delete=False) as temporary:
+            temporary.write(wire)
+            pending = Path(temporary.name)
+        pending.replace(target)
+    elif target.read_bytes() != wire:
+        raise ValueError(f"Existing immutable object differs: {filename}")
     return {"path": filename, "sha256": checksum, "byteSize": len(data), "wireBytes": len(wire)}
 
 
-def build(raw, output, sequence=1):
+def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), references=None):
     config = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())
-    identities = json.loads(IDENTITY_REGISTER.read_bytes())
+    legacy = json.loads(IDENTITY_REGISTER.read_bytes())
+    study = json.loads(SCALE_CONFIG.read_bytes()) if expanded else {}
+    for locale in sorted(set(extra_locales)):
+        config["sources"][locale] = study["additionalSources"][locale]
+    adapter = HadeethEnc(raw, config["sources"])
+    identities = legacy.copy()
+    if expanded:
+        # Preserve the original three page positions. Append the rest by numeric publisher ID.
+        for number in sorted(adapter.rows["ar"][0], key=int):
+            identities.setdefault(number, str(uuid5(IDENTITY_NAMESPACE, f"hadeethenc:encyclopedia:{number}")))
+        config["collectionName"] = study["collectionName"]
     config["identities"] = identities
     if len(set(identities.values())) != len(identities) or any(
         not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", key) for key in identities.values()
     ):
         raise ValueError("identity register contains an invalid or duplicate canonical ID")
-    records, quarantine = build_records(config, HadeethEnc(raw, config["sources"]))
+    records, quarantine = build_records(config, adapter, sparse=expanded)
+    if expanded:
+        for locale, (rows, _) in adapter.rows.items():
+            quarantine.extend(
+                {"number": number, "locale": locale, "reason": "no current Arabic original"}
+                for number in sorted(rows.keys() - identities.keys(), key=int)
+            )
+        imported = {row["providerHadithId"]: row for row in records}
+        for number in legacy:
+            record = imported.get(number)
+            if record is None or not {"ar", "en", "ru"}.issubset(record["sourceEditions"]):
+                raise ValueError(f"Existing pilot entry {number} lost an original edition")
     duplicate_texts = Counter(digest(row["arabicText"].encode()) for row in records)
     report = {
         "schemaVersion": 2, "sources": config["sources"], "imported": len(records),
         "localeCounts": dict(Counter(locale for row in records for locale in row["sourceEditions"])),
-        "quarantine": quarantine, "duplicateArabicPassageGroups": sum(n > 1 for n in duplicate_texts.values()),
+        "quarantine": quarantine,
+        "allCoreLocales": sum({"ar", "en", "ru"}.issubset(row["sourceEditions"]) for row in records),
+        "duplicateArabicPassageGroups": sum(n > 1 for n in duplicate_texts.values()),
         "crosswalks": [], "linguisticOrReligiousReviewPerformed": False,
     }
     output.mkdir(parents=True, exist_ok=True)
     (output / "validation.json").write_bytes(encode(report) + b"\n")
-    if quarantine:
+    if quarantine and not expanded:
         raise ValueError("pilot import quarantined records; see validation.json")
     license_record = {
         "sourceKey": "hadeethenc-free-pilot-2026-11-29",
@@ -197,7 +238,15 @@ def build(raw, output, sequence=1):
     }
     chunks = []
     for row in records:
-        artifact = write_object(output, "chunk", {**header, "hadiths": [row]}, compress=True)
+        chunk_header = header
+        if expanded:
+            chunk_header = {
+                **header, "contentVersion": "od2:" + digest(encode({"row": row, "license": license_record})),
+                "generatedAt": config["generatedAt"],
+            }
+        artifact = write_object(output, "chunk", {**chunk_header, "hadiths": [row]}, compress=True)
+        if artifact["byteSize"] > 256_000:
+            raise ValueError(f"Chunk exceeds decoded byte limit for {row['providerHadithId']}")
         chunks.append({**artifact, "number": row["providerHadithId"], "canonicalId": row["canonicalId"]})
     pack = write_object(output, "pack", {**header, "hadiths": records})
     manifest = {
@@ -206,7 +255,40 @@ def build(raw, output, sequence=1):
         "sha256": pack["sha256"], "byteSize": pack["byteSize"], "packPath": pack["path"],
         "chunks": chunks,
     }
-    (output / "manifest.json").write_bytes(encode(manifest) + b"\n")
+    if expanded:
+        if not 1 <= len(chunks) <= 4096 or pack["byteSize"] > 96_000_000:
+            raise ValueError("Collection exceeds the bounded v2 format")
+        reference_rows = [{"number": row["providerHadithId"], "canonicalId": row["canonicalId"]} for row in records]
+        saved_ids = references or {}
+        if saved_ids and (set(saved_ids) != imported.keys() or len(set(saved_ids.values())) != len(imported)):
+            raise ValueError("Saved reference overlay must cover the exact collection once")
+        pack_bytes = (output / pack["path"]).read_bytes()
+        offset = pack_bytes.index(b'"hadiths":[') + len(b'"hadiths":[')
+        for row, item in zip(records, chunks, strict=True):
+            encoded = encode(row)
+            end = offset + len(encoded)
+            if pack_bytes[offset:end] != encoded or pack_bytes[end:end + 1] not in {b",", b"]"}:
+                raise ValueError("Offline pack layout differs from its byte index")
+            item["packRecord"] = {"offset": offset, "byteSize": len(encoded), "sha256": digest(encoded)}
+            offset = end + 1
+            item.pop("path")
+            item.pop("wireBytes")
+            if saved_ids:
+                item["savedHadithId"] = saved_ids[item["number"]]
+        index = write_object(output, "index", chunks, compress=True)
+        if index["byteSize"] > 2_097_152:
+            raise ValueError("Collection index exceeds its decoded byte limit")
+        manifest.pop("chunks")
+        manifest["index"] = {"sha256": index["sha256"], "byteSize": index["byteSize"], "count": len(chunks)}
+        manifest["locales"] = [
+            {"locale": locale, "version": source["version"], "count": report["localeCounts"].get(locale, 0)}
+            for locale, source in config["sources"].items()
+            if report["localeCounts"].get(locale, 0) > 0
+        ]
+        (output / "references.json").write_bytes(encode(reference_rows) + b"\n")
+    pending = output / "manifest.pending"
+    pending.write_bytes(encode(manifest) + b"\n")
+    pending.replace(output / "manifest.json")
     return manifest
 
 
@@ -215,5 +297,13 @@ if __name__ == "__main__":
     parser.add_argument("raw", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--sequence", type=int, default=1, choices=range(1, 100))
+    parser.add_argument("--expanded", action="store_true")
+    parser.add_argument("--locale", action="append", default=[])
+    parser.add_argument("--saved-references", type=Path)
     args = parser.parse_args()
-    build(args.raw, args.output, args.sequence)
+    if (args.locale or args.saved_references) and not args.expanded:
+        parser.error("--locale and --saved-references require --expanded")
+    build(
+        args.raw, args.output, args.sequence, expanded=args.expanded, extra_locales=args.locale,
+        references=json.loads(args.saved_references.read_bytes()) if args.saved_references else None,
+    )

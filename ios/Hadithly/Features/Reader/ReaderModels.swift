@@ -428,7 +428,9 @@ enum ReaderModels {
     /// collection's display name.
     static func collectionSlug(forName name: String?) -> String {
         guard let name else { return "bukhari" }
-        if name == DevelopmentContent.name { return DevelopmentContent.slug }
+        if name == DevelopmentContent.name || name == "HadeethEnc · Curated encyclopedia" {
+            return DevelopmentContent.slug
+        }
         return collections.first {
             $0.name.caseInsensitiveCompare(name) == .orderedSame
         }?.slug ?? "bukhari"

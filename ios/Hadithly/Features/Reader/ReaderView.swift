@@ -324,7 +324,8 @@ environment.readerExperience.pageTransition == .fastFade
         .sheet(isPresented: $showSettings) {
             readerSheet {
                 if let model {
-                    ReaderSettingsSheet(onLanguage: model.setLanguage)
+                    ReaderSettingsSheet(
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales)
                 }
             }
         }

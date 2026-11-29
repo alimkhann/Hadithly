@@ -84,7 +84,8 @@ internal fun ReaderPreferenceContent(
         onTranslationFont(font)
         onTranslationFontSize(size)
     },
-    extraContent: @Composable () -> Unit = {},
+    publishedLocales: List<String>? = null,
+    extraContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
@@ -453,33 +454,97 @@ internal fun ReaderPreferenceContent(
                     }
                 }
             }
-            panel == "Translation" -> {
-                PreferenceSection(if (pinsPreview) null else "Preview") {
-                    if (!pinsPreview) ReaderTypePreviewArea(panel, preferences, prefix, pinned = false)
-                    PreferenceSize(preferences.translationFontSize, preferences.translationFontSize > 14f, preferences.translationFontSize < 22f, "$prefix.translationSize", { onTranslationFontSize(preferences.translationFontSize - 2f) }, { onTranslationFontSize(preferences.translationFontSize + 2f) })
+                panel == "Translation" -> {
+                    PreferenceSection(if (pinsPreview) null else "Preview") {
+                        if (!pinsPreview) {
+                            ReaderTypePreviewArea(
+                                panel,
+                                preferences,
+                                prefix,
+                                pinned = false
+                            )
+                        }
+                        PreferenceSize(
+                            preferences.translationFontSize,
+                            preferences.translationFontSize > 14f,
+                            preferences.translationFontSize < 22f,
+                            "$prefix.translationSize",
+                            {
+                                onTranslationFontSize(preferences.translationFontSize - 2f)
+                            },
+                            { onTranslationFontSize(preferences.translationFontSize + 2f) }
+                        )
+                    }
+                    if (prefix == "reader") CustomizeButton { draft = preferences }
+                    Spacer(Modifier.height(16.dp))
+                    PreferenceSection(null) {
+                        PreferenceDisclosure(
+                            "Translation Font",
+                            nativeText(preferences.translationFont.displayName),
+                            fontsExpanded,
+                            "$prefix.translationFonts"
+                        ) {
+                            fontsExpanded = !fontsExpanded
+                        }
+                        if (fontsExpanded) {
+                            TranslationFont.entries.forEach { font ->
+                                PreferenceChoice(
+                                    font.displayName,
+                                    preferences.translationFont == font,
+                                    "$prefix.translationFont.${font.wire}",
+                                    fontFamily = TranslationTypefaces.forFont(font)
+                                ) {
+                                    onTranslationFont(font)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    PreferenceSection(null) {
+                        val languages = publishedLocales?.map { code ->
+                            val locale = java.util.Locale.forLanguageTag(code)
+                            val label =
+                                SupportedLanguages.all.firstOrNull { it.first == code }?.second
+                                    ?: locale.getDisplayName(locale).ifBlank { code }
+                            code to label
+                        } ?: SupportedLanguages.all
+                        val language =
+                            languages.firstOrNull {
+                                it.first == preferences.translationLocale
+                            }?.second
+                                ?: preferences.translationLocale
+                        PreferenceDisclosure(
+                            "Translation Language",
+                            language,
+                            languagesExpanded,
+                            "$prefix.translationLanguages"
+                        ) {
+                            languagesExpanded = !languagesExpanded
+                        }
+                        if (languagesExpanded) {
+                            languages.forEach { (code, name) ->
+                                PreferenceChoice(
+                                    name,
+                                    preferences.translationLocale == code,
+                                    "$prefix.language.$code",
+                                    flag = SupportedLanguages.flag(code)
+                                ) {
+                                    onLanguage(code)
+                                }
+                            }
+                        }
+                    }
+                    if (publishedLocales == null) {
+                        Text(
+                            nativeText(
+                                "AI translations are labeled and may contain errors. Source details appear when available."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(top = 6.dp, start = 16.dp)
+                        )
+                    }
                 }
-                if (prefix == "reader") CustomizeButton { draft = preferences }
-                Spacer(Modifier.height(16.dp))
-                PreferenceSection(null) {
-                    PreferenceDisclosure("Translation Font", nativeText(preferences.translationFont.displayName), fontsExpanded, "$prefix.translationFonts") {
-                        fontsExpanded = !fontsExpanded
-                    }
-                    if (fontsExpanded) TranslationFont.entries.forEach { font ->
-                        PreferenceChoice(font.displayName, preferences.translationFont == font, "$prefix.translationFont.${font.wire}", fontFamily = TranslationTypefaces.forFont(font)) { onTranslationFont(font) }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                PreferenceSection(null) {
-                    val language = SupportedLanguages.all.firstOrNull { it.first == preferences.translationLocale }?.second ?: preferences.translationLocale
-                    PreferenceDisclosure("Translation Language", language, languagesExpanded, "$prefix.translationLanguages") {
-                        languagesExpanded = !languagesExpanded
-                    }
-                    if (languagesExpanded) SupportedLanguages.all.forEach { (code, name) ->
-                        PreferenceChoice(name, preferences.translationLocale == code, "$prefix.language.$code", flag = SupportedLanguages.flag(code)) { onLanguage(code) }
-                    }
-                }
-                Text(nativeText("AI translations are labeled and may contain errors. Source details appear when available."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp, start = 16.dp))
-            }
         }
         }
     }
