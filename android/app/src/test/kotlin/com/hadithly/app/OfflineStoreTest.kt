@@ -287,7 +287,9 @@ class OfflineStoreTest {
     fun replacementMissingSavedAnchorsIsRefusedWhenInstalledDigestDoesNotMatch() =
         assertReplacementMissingSavedAnchorsIsRefused(baseBytes(hex('a'), listOf("1", "3")))
 
-    private fun assertReplacementMissingSavedAnchorsIsRefused(installedReplacement: ByteArray? = null) = runBlocking {
+    private fun assertReplacementMissingSavedAnchorsIsRefused(
+        installedReplacement: ByteArray? = null
+    ) = runBlocking {
         val v1 = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), v1)))
         val transport = FakeTransport()
@@ -314,7 +316,8 @@ class OfflineStoreTest {
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil {
             val record = store.recordFor("bukhari")
-            record.download?.state == OfflineDownloadState.FAILED.wire || record.activeBase == m2.contentVersion
+            val refused = record.download?.state == OfflineDownloadState.FAILED.wire
+            refused || record.activeBase == m2.contentVersion
         }
         assertTrue(store.status("bukhari", null) is OfflineCollectionStatus.Failed)
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)

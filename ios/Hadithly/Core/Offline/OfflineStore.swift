@@ -656,9 +656,9 @@ final class OfflineStore {
                 let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
                 // Narrow coverage only when the installed bytes match the manifest.
-                let coveredAnchors = readBaseDump(slug: slug, version: activeVersion, verifyIntegrity: true).map {
-                    anchors.intersection($0.hadiths.map(\.canonicalId))
-                } ?? anchors
+                let installed = readBaseDump(slug: slug, version: activeVersion, verifyIntegrity: true)
+                let coveredAnchors =
+                    installed.map { anchors.intersection($0.hadiths.map(\.canonicalId)) } ?? anchors
                 let missing = coveredAnchors.subtracting(ids)
                 if !missing.isEmpty {
                     setRecord(slug) {

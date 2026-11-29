@@ -662,8 +662,9 @@ class OfflineStore(
                     if (activeVersion != null && anchors.isNotEmpty()) {
                         val ids = dump.hadiths.map { it.canonicalId }.toSet()
                         // Narrow coverage only when the installed bytes match the manifest.
-                        val coveredAnchors = readBaseDump(slug, activeVersion, verifyIntegrity = true)?.let { activeDump ->
-                            anchors.intersect(activeDump.hadiths.map { it.canonicalId }.toSet())
+                        val activeDump = readBaseDump(slug, activeVersion, verifyIntegrity = true)
+                        val coveredAnchors = activeDump?.let { dump ->
+                            anchors.intersect(dump.hadiths.map { it.canonicalId }.toSet())
                         } ?: anchors
                         val missing = coveredAnchors.count { it !in ids }
                         if (missing > 0) {
@@ -821,14 +822,21 @@ class OfflineStore(
         return dump
     }
 
-    private fun readBaseDump(slug: String, version: String, verifyIntegrity: Boolean = false): OfflineBaseDump? {
+    private fun readBaseDump(
+        slug: String,
+        version: String,
+        verifyIntegrity: Boolean = false
+    ): OfflineBaseDump? {
         val file = File(versionDir(slug, "base", version, null), "dump.json")
         if (!file.isFile) return null
         return runCatching {
             val bytes = file.readBytes()
             if (verifyIntegrity) {
                 val manifest = stagedManifest(slug, "base", version, null) ?: return null
-                if (manifest.kind != "base" || manifest.collectionSlug != slug || manifest.contentVersion != version) {
+                if (manifest.kind != "base" ||
+                    manifest.collectionSlug != slug ||
+                    manifest.contentVersion != version
+                ) {
                     return null
                 }
                 OfflineDumps.assertValidForBytes(manifest, bytes)
