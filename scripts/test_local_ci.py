@@ -40,6 +40,14 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.classify("backend/convex/appAttest.test.ts"), "all")
         self.assertEqual(self.classify("backend/convex/offlineDumps.ts"), "all")
 
+    def test_corpus_audit_scope_is_narrow(self):
+        audit = "docs/evidence/HAD-57/audit.py"
+        matrix = "docs/evidence/HAD-57/coverage.json"
+        self.assertEqual(self.classify(audit, matrix, "scripts/local-ci.py"), "corpus-audit")
+        self.assertEqual(self.classify(audit, "backend/convex/schema.ts"), "all")
+        self.assertEqual(self.classify(audit, "docs/evidence/HAD-57/raw/archive.json"), "all")
+        self.assertEqual(self.classify("docs/evidence/HAD-41/audit.py"), "all")
+
     def test_one_native_app_with_docs(self):
         self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
         self.assertEqual(self.classify("ios/Hadithly/Reader.swift"), "ios")
@@ -117,11 +125,13 @@ class StatusTests(unittest.TestCase):
         self.status = Mock()
         self.quality = Mock()
         self.workflow = Mock()
+        self.corpus_audit = Mock()
         self.scope = Mock(return_value="docs")
         for name, mock in (
             ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
             ("run_quality", self.quality), ("check_scope", self.scope),
             ("check_document_links", Mock()), ("run_workflow_checks", self.workflow),
+            ("run_corpus_audit_checks", self.corpus_audit),
         ):
             patcher = patch.object(runner, name, mock)
             patcher.start()
@@ -145,6 +155,13 @@ class StatusTests(unittest.TestCase):
 
     def test_status_descriptions_fit_github(self):
         self.assertTrue(all(len(message) <= 140 for message in runner.CHECKS.values()))
+
+    def test_corpus_audit_reports_fixtures_and_matrix_without_native_tools(self):
+        self.scope.return_value = "corpus-audit"
+        runner.verify(self.args)
+        self.corpus_audit.assert_called_once_with()
+        self.quality.assert_not_called()
+        self.assertEqual(self.status.call_args.args, ("head", "success", runner.CHECKS["corpus-audit"]))
 
     def test_moved_base_fails(self):
         self.read.side_effect = [("head", "base"), ("head", "new-base")]

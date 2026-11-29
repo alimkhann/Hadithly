@@ -1,0 +1,3128 @@
+{
+  "sources": [
+    {
+      "id": "ahmedbaset-json",
+      "name": "AhmedBaset hadith-json",
+      "scope": "17 Sunnah.com-derived collection JSONs, Arabic and English",
+      "status": "measured",
+      "upstream": [
+        "Sunnah.com"
+      ],
+      "access": "Public GitHub archive at the v1.2.0 commit. No key or account.",
+      "maintenance": "Tagged commit 2024-04-06. GitHub reported latest push 2026-03-28.",
+      "artifacts": [
+        {
+          "path": "raw/ahmed.tar.gz",
+          "url": "https://codeload.github.com/AhmedBaset/hadith-json/tar.gz/ca32fd72aa16eeeb9a819c80bb65c9e78766532d",
+          "version": "ca32fd72aa16eeeb9a819c80bb65c9e78766532d"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://github.com/AhmedBaset/hadith-json/blob/ca32fd72aa16eeeb9a819c80bb65c9e78766532d/README.md",
+          "https://github.com/AhmedBaset/hadith-json/issues/14#issuecomment-4148039822",
+          "https://sunnah.com/developers"
+        ],
+        "note": "Maintainer confirms no permission from Sunnah.com. The package ISC field supplies no content grant."
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "ahmedbaset-rest",
+      "name": "AhmedBaset hadith-api",
+      "scope": "Express/MongoDB wrapper on the AhmedBaset JSON database",
+      "status": "wrapper",
+      "upstream": [
+        "ahmedbaset-json",
+        "Sunnah.com"
+      ],
+      "access": "Public source. Self-host instructions require an imported MongoDB. The pinned documentation lists no maintained public API base.",
+      "maintenance": "GitHub reported latest push 2024-02-07.",
+      "artifacts": [
+        {
+          "path": "raw/ahmed-api.tar.gz",
+          "url": "https://codeload.github.com/AhmedBaset/hadith-api/tar.gz/4b9f80ae6f79d2e1f4e82e4bfcc9fc5d81289141",
+          "version": "4b9f80ae6f79d2e1f4e82e4bfcc9fc5d81289141"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://github.com/AhmedBaset/hadith-api/blob/4b9f80ae6f79d2e1f4e82e4bfcc9fc5d81289141/README.md",
+          "https://github.com/AhmedBaset/hadith-json/issues/14#issuecomment-4148039822"
+        ],
+        "note": "Same content as AhmedBaset hadith-json. REST implementation supplies no independent passage grant."
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "jaguar16",
+      "name": "Jaguar16 open-hadith-data",
+      "scope": "17 Arabic/English hadith collections and Hisn al-Muslim du'as",
+      "status": "measured",
+      "upstream": [
+        "Sunnah.com"
+      ],
+      "access": "Public JSON/CSV/SQLite release without a key. Pinned JSON is the measured artifact.",
+      "maintenance": "v1.1.0 release published 2026-02-11.",
+      "artifacts": [
+        {
+          "path": "raw/jaguar-v1.1.0.zip",
+          "url": "https://github.com/Jaguar16/open-hadith-data/releases/download/v1.1.0/collections-json.zip",
+          "version": "v1.1.0"
+        },
+        {
+          "path": "raw/jaguar.tar.gz",
+          "url": "https://codeload.github.com/Jaguar16/open-hadith-data/tar.gz/1d6365b2d7e97b56627bfdca2c41052877d8a5dd",
+          "version": "1d6365b2d7e97b56627bfdca2c41052877d8a5dd"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://github.com/Jaguar16/open-hadith-data/blob/1d6365b2d7e97b56627bfdca2c41052877d8a5dd/DATA_LICENSE.md",
+          "https://sunnah.com/developers"
+        ],
+        "note": "CC0 covers structure only. Publisher describes classical Arabic as public domain. English translations remain with the respective rightsholders. Verify any modern text or editorial additions separately."
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "hadithhub",
+      "name": "HadithHub hadith-db",
+      "scope": "Arabic and multilingual per-book line files, including additional Arabic OpenITI material",
+      "status": "measured",
+      "upstream": [
+        "Fawaz Ahmed hadith-api",
+        "Sunnah.com",
+        "OpenITI",
+        "other edition-level sources"
+      ],
+      "access": "Public GitHub archive. Production site serves generated metadata and static byte-range text files.",
+      "maintenance": "Data pin dated 2026-09-30. GitHub reported separate frontend push 2026-10-08.",
+      "artifacts": [
+        {
+          "path": "raw/hub.tar.gz",
+          "url": "https://codeload.github.com/GibreelAbdullah/hadith-db/tar.gz/32a371203985ba890923108cecea0da6842a569c",
+          "version": "32a371203985ba890923108cecea0da6842a569c"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/data/about.html",
+          "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/data/references.json",
+          "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md"
+        ],
+        "note": "Frontend AGPL and public data files provide no blanket grant to upstream passages. Preserve edition-specific source terms."
+      },
+      "edition_rights": {
+        "bayhaqi_kubra-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "ibn_khuzayma-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "ibn_abi_shayba-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "tabarani_kabir-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "tabarani_awsat-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "mustadrak-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "shuab_iman-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "daraqutni-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "abu_yala-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "tayalisi-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "jami_saghir-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        },
+        "shafii-ar": {
+          "native_display": "conditional",
+          "public_web": "conditional",
+          "commercial_display": "restricted",
+          "offline_redistribution": "conditional",
+          "adaptation": "conditional",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://github.com/GibreelAbdullah/hadith-db/blob/32a371203985ba890923108cecea0da6842a569c/openiti_sources/SOURCES.md",
+            "https://openiti.org/documentation/"
+          ],
+          "note": "OpenITI states CC BY-NC-SA 4.0 for the cited files. Noncommercial reuse requires credits and share-alike on adaptations. Resolve edition-level obligations before distribution, including any imported editor material."
+        }
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "quranlab",
+      "name": "QuranLab Hadith",
+      "scope": "Hugging Face Arabic and translation configs from Fawaz and HadeethEnc plus mhashim6 Arabic Ahmad and Darimi",
+      "status": "measured",
+      "upstream": [
+        "Fawaz Ahmed hadith-api",
+        "HadeethEnc",
+        "mhashim6/Open-Hadith-Data"
+      ],
+      "access": "Public ungated pinned Parquet and metadata CSVs. No key or account.",
+      "maintenance": "Hugging Face pinned revision dated 2026-10-14.",
+      "artifacts": [
+        {
+          "path": "raw/quranlab-README.md",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/README.md",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab-LICENSES.md",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab-SOURCES.md",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab-configs.csv",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab-collections.csv",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/collections.csv",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab-tree.json",
+          "url": "https://huggingface.co/api/datasets/quranlab/hadith/tree/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d?recursive=true&expand=false",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-ru/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-ru/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/abudawud-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/abudawud-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ahmad-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ahmad-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-ru/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-ru/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-ta/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-ta/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/bukhari-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/bukhari-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/collections/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/collections/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/darimi-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/darimi-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/dehlawi-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/dehlawi-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/dehlawi-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/dehlawi-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/dehlawi-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/dehlawi-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ak/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ak/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-am/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-am/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-as/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-as/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-az/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-az/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-bg/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-bg/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-bm/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-bm/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-bs/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-bs/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-cs/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-cs/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-da/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-da/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-de/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-de/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-el/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-el/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-es/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-es/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-fa/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-fa/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ff/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ff/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-gu/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-gu/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ha/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ha/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-hi/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-hi/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-hu/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-hu/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-it/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-it/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ja/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ja/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ka/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ka/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-km/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-km/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-kmr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-kmr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-kn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-kn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ku/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ku/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ky/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ky/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ln/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ln/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-lt/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-lt/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-mg/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-mg/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-mk/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-mk/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ml/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ml/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-mos/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-mos/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-mr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-mr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ms/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ms/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-my/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-my/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ne/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ne/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-nl/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-nl/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-om/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-om/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-pa/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-pa/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-prs/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-prs/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ps/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ps/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-pt/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-pt/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-rn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-rn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ro/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ro/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ru/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ru/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-rw/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-rw/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-si/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-si/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-so/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-so/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-sq/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-sq/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-sr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-sr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-sv/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-sv/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-sw/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-sw/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ta/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ta/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-te/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-te/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-tg/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-tg/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-th/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-th/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-tl/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-tl/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ug/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ug/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-uk/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-uk/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-uz/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-uz/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-vi/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-vi/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-wo/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-wo/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-yao/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-yao/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-yo/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-yo/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/hadeethenc-zh/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/hadeethenc-zh/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/ibnmajah-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/ibnmajah-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/index/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/index/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/malik-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/malik-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-ru/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-ru/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-ta/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-ta/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/muslim-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/muslim-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nasai-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nasai-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nawawi-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nawawi-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nawawi-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nawawi-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nawawi-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nawawi-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nawawi-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nawawi-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/nawawi-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/nawawi-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/qudsi-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/qudsi-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/qudsi-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/qudsi-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/qudsi-fr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/qudsi-fr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-ar/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-ar/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-bn/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-bn/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-en/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-en/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-id/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-id/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-tr/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-tr/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        },
+        {
+          "path": "raw/quranlab/tirmidhi-ur/train-00000-of-00001.parquet",
+          "url": "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/tirmidhi-ur/train-00000-of-00001.parquet",
+          "version": "9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+          "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+          "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+        ],
+        "note": "There is no uniform content license. Consult the edition data and original publisher. The Parquet schema has no row-level license fields."
+      },
+      "edition_rights": {
+        "abudawud-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "abudawud-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-ru": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "abudawud-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ahmad-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/mhashim6/Open-Hadith-Data/blob/1515f6cba21efed20d8916bf55acef1dffa0d2d5/LICENSE",
+            "https://github.com/ceefour/hadith-islamware#readme",
+            "https://opendatacommons.org/licenses/odbl/1-0/"
+          ],
+          "note": "Classical Arabic through mhashim6. Its published ODbL and DbCL cover rights it holds. The original CSV preservation repository names Islam Ware as copyright holder. The digitization's upstream grant remains unresolved. Comply with notice and applicable share-alike or parallel access for derived or packaged databases if clearance is confirmed."
+        },
+        "bukhari-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "bukhari-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-ru": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-ta": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "bukhari-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "darimi-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/mhashim6/Open-Hadith-Data/blob/1515f6cba21efed20d8916bf55acef1dffa0d2d5/LICENSE",
+            "https://github.com/ceefour/hadith-islamware#readme",
+            "https://opendatacommons.org/licenses/odbl/1-0/"
+          ],
+          "note": "Classical Arabic through mhashim6. Its published ODbL and DbCL cover rights it holds. The original CSV preservation repository names Islam Ware as copyright holder. The digitization's upstream grant remains unresolved. Comply with notice and applicable share-alike or parallel access for derived or packaged databases if clearance is confirmed."
+        },
+        "dehlawi-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "dehlawi-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "dehlawi-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "hadeethenc-ak": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-am": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-as": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-az": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-bg": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-bm": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-bs": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-cs": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-da": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-de": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-el": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-es": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-fa": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ff": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-gu": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ha": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-hi": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-hu": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-it": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ja": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ka": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-km": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-kmr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-kn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ku": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ky": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ln": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-lt": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-mg": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-mk": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ml": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-mos": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-mr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ms": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-my": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ne": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-nl": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-om": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-pa": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-prs": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ps": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-pt": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-rn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ro": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ru": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-rw": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-si": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-so": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-sq": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-sr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-sv": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-sw": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ta": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-te": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-tg": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-th": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-tl": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ug": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-uk": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-uz": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-vi": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-wo": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-yao": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-yo": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "hadeethenc-zh": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/LICENSES.md",
+            "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md"
+          ],
+          "note": "Direct publisher policy governs use. QuranLab describes attributed verbatim redistribution and marks its configs commercial_ok=False. Versions are absent from the passage Parquet schema and these bundles omit publisher export fields. Use the direct, versioned publisher artifact for readiness."
+        },
+        "ibnmajah-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "ibnmajah-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ibnmajah-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ibnmajah-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ibnmajah-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ibnmajah-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "ibnmajah-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "malik-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "malik-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "muslim-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-ru": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-ta": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "muslim-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "nasai-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nasai-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nawawi-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "nawawi-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nawawi-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nawawi-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "nawawi-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "qudsi-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "qudsi-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "qudsi-fr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "tirmidhi-ar": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "unknown",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://github.com/fawazahmed0/hadith-api/blob/df57907be35291c91ad6a6691180e22ca9920784/LICENSE"
+          ],
+          "note": "Catalog claims classical Arabic matn public domain. Verify digitized edition, transcription, editorial notes, and separately credited grades."
+        },
+        "tirmidhi-bn": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "tirmidhi-en": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "tirmidhi-id": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "tirmidhi-tr": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        },
+        "tirmidhi-ur": {
+          "native_display": "unknown",
+          "public_web": "unknown",
+          "commercial_display": "restricted",
+          "offline_redistribution": "unknown",
+          "adaptation": "unknown",
+          "ai_assist": "unknown",
+          "ai_training": "unknown",
+          "evidence": [
+            "https://huggingface.co/datasets/quranlab/hadith/resolve/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/metadata/configs.csv",
+            "https://huggingface.co/datasets/quranlab/hadith/blob/9e5d61d8cff3c3b95745e11f9d0fe2efccb6126d/SOURCES.md"
+          ],
+          "note": "QuranLab marks this Fawaz-derived translation reference-only and commercial_ok=False. A takedown procedure and attribution leave upstream translation rights unresolved."
+        }
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "house-of-islam",
+      "name": "House of Islam for Developers",
+      "scope": "One Bukhari package measured across Arabic and English. Public manifest lists fourteen hadith packages and a collection index.",
+      "status": "sampled",
+      "upstream": [
+        "Openly available Islamic sources (publisher statement)",
+        "Sunnah.com-derived text (measured Bukhari overlap)"
+      ],
+      "access": "No account or key required for public archive. The live hadith API requires a paid plan according to the FAQ and was outside this measurement.",
+      "maintenance": "Public manifest generated 2026-07-21; the file's publisher checksum matched.",
+      "artifacts": [
+        {
+          "path": "raw/house-manifest.json",
+          "url": "https://firebasestorage.googleapis.com/v0/b/qibla-app-1f18c.appspot.com/o/api%2Fpublic-downloads%2Fmanifest.json?alt=media",
+          "version": "2026-07-21"
+        },
+        {
+          "path": "raw/house-bukhari.zip",
+          "url": "https://firebasestorage.googleapis.com/v0/b/qibla-app-1f18c.appspot.com/o/api%2Fpublic-downloads%2Fhadith-bukhari.zip?alt=media",
+          "version": "2026-07-21"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://developers.thehouseofislam.com/terms",
+          "https://developers.thehouseofislam.com/faq",
+          "https://developers.thehouseofislam.com/credits"
+        ],
+        "note": "House of Islam describes personal and commercial use and offline bundling under its own terms. The FAQ requires visible credit and respecting original translators and publishers; the Terms call credit optional. The provider disclaims ownership or downstream authority over original translations. Verify upstream rights and resolve credit wording for passage display and redistribution."
+      },
+      "publication_disposition": "reference_or_research_only"
+    }
+  ]
+}

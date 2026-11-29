@@ -1,0 +1,391 @@
+{
+  "sources": [
+    {
+      "id": "islamhouse-rowad",
+      "name": "IslamHouse / Rowad Kazakh Forty Hadith",
+      "scope": "42 core Nawawi entries and 8 numbered extension entries, 50 nonempty edition memberships",
+      "status": "measured",
+      "upstream": [
+        "https://l.islamhouse.com/kk/books/2830506",
+        "https://islamcontent.com/kk/content/15351"
+      ],
+      "access": "Public HTML, DOCX and PDF. Official IslamContent attachment route accessible after IslamHouse CDN TLS failure.",
+      "maintenance": "Publisher item 2830506, 2020-10-19. No edition-level change feed identified. Preserve pinned version and check for source updates.",
+      "artifacts": [
+        {
+          "path": "raw/nawawi.html",
+          "url": "https://l.islamhouse.com/kk/books/2830506",
+          "version": "item 2830506 dated 2020-10-19, HTML fetched 2026-11-29",
+          "sha256": "531fcdd97a87f64d50088c108e38a9a9399674a8d36aab7ef4f0f4178c6aef79"
+        },
+        {
+          "path": "raw/islamcontent-rowad.docx",
+          "url": "https://islamcontent.com/storage/contents/15351/kk-forty-nawawi-hadith.docx",
+          "version": "item 15351, Rowad edition published 2020-10-19",
+          "sha256": "beadeca8939728210de36dfa99ef16b644ab5d4d039eb74d20cb355410d7ffe0"
+        },
+        {
+          "path": "raw/islamcontent-rowad.pdf",
+          "url": "https://islamcontent.com/storage/contents/15351/kk-forty-nawawi-hadith.pdf",
+          "version": "item 15351, Rowad edition published 2020-10-19",
+          "sha256": "09b413c0bd4247091c8668f6fd391c44536713a04d5fd41438715b3f1aefb22c"
+        }
+      ],
+      "rights": {
+        "native_display": "conditional",
+        "public_web": "conditional",
+        "commercial_display": "unknown",
+        "offline_redistribution": "conditional",
+        "adaptation": "unknown",
+        "ai_assist": "conditional",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://islamhouse-api.github.io/multilingual-quran-hadith-islamic-content-database-api-hub/",
+          "https://d1.islamhouse.com/html/faq.htm",
+          "https://l.islamhouse.com/kk/books/2830506"
+        ]
+      },
+      "publication_disposition": "requires_item_grant_confirmation"
+    },
+    {
+      "id": "alqasim-forty-kk",
+      "name": "Al-Qasim Kazakh Forty Hadith and Ibn Rajab extension",
+      "scope": "Distinct manuscript-edited Kazakh edition of Nawawi 1–42 and explicitly credited Ibn Rajab extension 43–50. 50 verified nonempty edition memberships.",
+      "status": "measured",
+      "upstream": [
+        "https://a-alqasim.com/books/kk_40nawaweih/",
+        "https://l.islamhouse.com/kk/books/2840923"
+      ],
+      "access": "First-party PDF reader link permitted unauthenticated file retrieval. Publisher download host returned HTTP 403, and the IslamHouse attachment host timed out in TLS.",
+      "maintenance": "Institute edition cataloged by IslamHouse 2025-07-20. Publisher identification on the closing page and rights-reserved site footer. No translation credit or edition update feed verified.",
+      "artifacts": [
+        {
+          "path": "raw/qasim-publisher-view.pdf",
+          "url": "https://a-alqasim.com/pdf-view/books/KK/kk_40nawaweih.pdf",
+          "version": "First-party 65-page PDF, inspected 2026-11-29",
+          "sha256": "16d126dfca09d22bb6282f073281308fe4aba17899b03e066f8bc25ffbc5e13a"
+        },
+        {
+          "path": "raw/qasim-publisher-view.txt",
+          "url": "https://a-alqasim.com/pdf-view/books/KK/kk_40nawaweih.pdf",
+          "version": "Private Poppler -layout audit text derived from pinned PDF",
+          "sha256": "a4bacb82cb8edf126fe80387002302067b26117d04cd12cee60ade9b22226702",
+          "poppler_layout_input": "raw/qasim-publisher-view.pdf"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://a-alqasim.com/books/kk_40nawaweih/",
+          "https://a-alqasim.com/pdf-view/books/KK/kk_40nawaweih.pdf"
+        ]
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "islamhouse-nauan-riyadh",
+      "name": "Nauan Hazret Central Mosque Kazakh Riyadh al-Salihin",
+      "scope": "Kazakh Riyadh after Nirsha's Russian. Combined edition through ordinal 1896. 1893 nonempty occurrences with 1888 printed labels and 1884 exact unique passage blocks.",
+      "status": "measured",
+      "upstream": [
+        "https://l.islamhouse.com/kk/books/2777936",
+        "https://islamcontent.com/kk/content/499",
+        "https://islamic.kz/p_440/"
+      ],
+      "access": "Public DOCX with 1893 recoverable indexed entries. Main PDF has 1573 pages. Three other attachments are image-only 76-page PDFs. Rendered and DOCX editions must not be summed.",
+      "maintenance": "Site publication 2015-10-28, attachments dated 2019-05-02. No change feed. Original and relay translator/publisher rights need edition-level verification.",
+      "artifacts": [
+        {
+          "path": "raw/islamcontent-riyadh.docx",
+          "url": "https://islamcontent.com/storage/contents/499/kk_01_Takualardyn_baktary.docx",
+          "version": "item 499 combined Kazakh DOCX, corresponding to 2015 release",
+          "sha256": "1834a2ce16e09741f6b1846f6b0481cabccdd779921af11baaf2e7178a4ecd59"
+        },
+        {
+          "path": "raw/islamcontent-riyadh-1.pdf",
+          "url": "https://islamcontent.com/storage/contents/499/kk_01_Takualardyn_baktary.pdf",
+          "version": "item 499 published 2015-10-28, attachment posted 2019-05-02",
+          "sha256": "bcff2e357226f5da3525f5bfd0c976447e257898c64200cfe43b22d9f23aea47"
+        },
+        {
+          "path": "raw/islamcontent-riyadh-2.pdf",
+          "url": "https://islamcontent.com/storage/contents/499/kk_02_Takualardyn_baktary.pdf",
+          "version": "item 499 published 2015-10-28, attachment posted 2019-05-02",
+          "sha256": "803019b3882fda1f41599cde05a082ff8fbebafdda811260b582f2576c747ff7"
+        },
+        {
+          "path": "raw/islamcontent-riyadh-3.pdf",
+          "url": "https://islamcontent.com/storage/contents/499/kk_03_Takualardyn_baktary.pdf",
+          "version": "item 499 published 2015-10-28, attachment posted 2019-05-02",
+          "sha256": "471c3dc66b61b485a15b52e9055d5485283281dadc3109d1123cbf5cfe1dbcf1"
+        },
+        {
+          "path": "raw/islamcontent-riyadh-4.pdf",
+          "url": "https://islamcontent.com/storage/contents/499/kk_04_Takualardyn_baktary.pdf",
+          "version": "item 499 published 2015-10-28, attachment posted 2019-05-02",
+          "sha256": "f9230c2b1e72f81165ceb7f62a2741fe22528afcf8636455a929397cb5e43209"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://islamhouse-api.github.io/multilingual-quran-hadith-islamic-content-database-api-hub/",
+          "https://d1.islamhouse.com/html/faq.htm",
+          "https://l.islamhouse.com/kk/books/2777936",
+          "https://islamcontent.com/storage/contents/499/kk_01_Takualardyn_baktary.pdf"
+        ]
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "islamhouse-qmdb-bukhari-2005",
+      "name": "IslamHouse-linked QMDB Sahih al-Bukhari Kazakh PDFs",
+      "scope": "Two printed Kazakh/Arabic volumes ending in pilgrimage. Catalog calls them al-Zubaydi's abridgment, volume-one colophon credits Bukhari, QMDB, and translator Doskeldi Qozhatayuly.",
+      "status": "sampled",
+      "upstream": [
+        "https://l.islamhouse.com/kk/books/2780769",
+        "https://islamcontent.com/kk/content/18710",
+        "https://www.islamland.com/uploads/books/kk_01_mokhtasar_sa7e7_elbokhari.pdf"
+      ],
+      "access": "Received and checksummed both PDF attachments. The first contains both volumes. PyPDF text matched all 442 pages of the second attachment to the tail of the first. Fonts tested on the first narration page have no ToUnicode or cmap. Poppler drops most text and PyPDF emits corrupted glyph codes. A complete count and alignment remain unverified.",
+      "maintenance": "Almaty 2005 in PDF. Catalog posted 2015-11-14. No version feed or publisher-supplied text identified.",
+      "artifacts": [
+        {
+          "path": "raw/islamcontent-bukhari-1.pdf",
+          "url": "https://islamcontent.com/storage/contents/18710/kk_01_mokhtasar_sa7e7_elbokhari.pdf",
+          "version": "Almaty 2005 title page, item 18710 corresponding to Nov 2015 IslamHouse post",
+          "sha256": "abcc4eea02527741c76c5f8c7589f775f0f521797195d59034d65eccd8267cbb"
+        },
+        {
+          "path": "raw/islamcontent-bukhari-2.pdf",
+          "url": "https://islamcontent.com/storage/contents/18710/kk_02_mokhtasar_sa7e7_elbokhari.pdf",
+          "version": "Almaty 2005 title page, item 18710 corresponding to Nov 2015 IslamHouse post",
+          "sha256": "c12c5d6e27e719901b644763473b5d8d0d17f83ca3e18078de656ce151e2383b"
+        }
+      ],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://islamhouse-api.github.io/multilingual-quran-hadith-islamic-content-database-api-hub/",
+          "https://d1.islamhouse.com/html/faq.htm",
+          "https://l.islamhouse.com/kk/books/2780769",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "tanym-sunnet-encyclopedia",
+      "name": "Tanım / Visionkitap Kazakh Sunnah Encyclopedia",
+      "scope": "12-volume thematic collection with commentary citing the six books. Complete inventory and per-work coverage unavailable.",
+      "status": "blocked",
+      "upstream": [
+        "https://books.yandex.ru/books/TzdEjMPr/read-online",
+        "https://audio.kitapal.kz/book/sunnet-entsiklopediyasy-kutub-sitta-khadisteri-tusindirmesimen-birge-12-tom",
+        "https://kitap-palatasy.gov.kz/docs/files/2020.pdf",
+        "https://books.yandex.ru/authors/rauan-chinguzhanov-LtI1CZsO"
+      ],
+      "access": "Authorized preview supplies copyright and credits. The licensed KitapAL ebook is paid, login/app-only, and excludes all file export. No publisher export found.",
+      "maintenance": "Match the intended volume against original Visionkitap publications and later Tanım colophon (vol. 1 in 2023). Confirm chain with Tanım and credited contributors.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://books.yandex.ru/books/TzdEjMPr/read-online",
+          "https://audio.kitapal.kz/book/sunnet-entsiklopediyasy-kutub-sitta-khadisteri-tusindirmesimen-birge-12-tom",
+          "https://kitap-palatasy.gov.kz/docs/files/2020.pdf",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "tanym-akimkhanov-riyadh",
+      "name": "Tanım / A.B. Akimkhanov Kazakh Riyadh al-Salihin",
+      "scope": "Separate Kazakh Riyadh translation from Tanım, with multiple printings. Count of available entries unverified.",
+      "status": "blocked",
+      "upstream": [
+        "https://kitap-palatasy.gov.kz/docs/files/2021%20%D0%B6%D0%B0%D2%A3%D0%B0.pdf",
+        "https://books.yandex.kz/books/wVKQftSI/read-online",
+        "https://kitapal.kz/book/khadister-dginaghy-riyadus-salikhin"
+      ],
+      "access": "Licensed Yandex short preview, retail listing, no authorized full digital file or dataset identified.",
+      "maintenance": "2021 Kazakh Book Chamber entry ISBN 978-601-7271-71-8 and later printings. Confirm current digital source with Tanım and Akimkhanov.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://books.yandex.kz/books/wVKQftSI/read-online",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "muftiyat-berdimuratuly-forty",
+      "name": "Muftiyat / Bekbolat Berdimuratuly Kazakh Forty Hadith",
+      "scope": "Separate Kazakh translation, 64-page 2021 edition ISBN 978-601-06-7284-0.",
+      "status": "blocked",
+      "upstream": [
+        "https://kitapal.kz/book/imam-nauaui-dginaqtaghan-qyryq-khadis",
+        "https://kitap.muftyat.kz/kk/category/muftiyat-books/",
+        "https://journal.nmu.edu.kz/index.php/ris/issue/download/41/7"
+      ],
+      "access": "A retailer confirms paper edition and translator. No full digital edition or documented row export located in QMDB's public e-library.",
+      "maintenance": "Ask Muftiyat Publishing and the named translator for current edition and rights chain.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://kitapal.kz/book/imam-nauaui-dginaqtaghan-qyryq-khadis",
+          "https://kitap.muftyat.kz/kk/category/muftiyat-books/",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "qasiet-qaz-zubaydi-2024",
+      "name": "Qasiet Qaz / al-Zubaydi Mukhtasar Sahih Bukhari",
+      "scope": "Kazakh 2024 al-Zubaydi abridgment, 1144 pages, ISBN 978-601-278-956-0.",
+      "status": "blocked",
+      "upstream": [
+        "https://www.gov.kz/org/din/documents/details/870286?lang=ru",
+        "https://kitapal.kz/book/mukhtasar-sakhikh-al-bukhari"
+      ],
+      "access": "Official Kazakh religious-review register and retail entry identify edition. Listed as print. No authorized digital file or dataset found.",
+      "maintenance": "2024 local edition, Qasiet Qaz is publication lead. Translation identity and equivalence to earlier PDFs unverified.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://www.gov.kz/org/din/documents/details/870286?lang=ru",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "nurmubarak-zhamashev-hadith",
+      "name": "Nur-Mubarak / QMDB Hadis Gylym Bulagy",
+      "scope": "Hadith compilation by A. Zhamashev for QMDB, 2020, 464 pages, ISBN 978-601-7071-57-8.",
+      "status": "blocked",
+      "upstream": [
+        "https://kitap-palatasy.gov.kz/docs/files/2020.pdf",
+        "https://ummet.kz/news-kz/almaty-zhamagat-arasynda-kitap-oku-saiysy-otti.html"
+      ],
+      "access": "State bibliographic entry and QMDB-affiliated reader event. No authorized downloadable source or record total verified.",
+      "maintenance": "Nur-Mubarak Publishing and QMDB/compiling author can identify source files and rights.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://kitap-palatasy.gov.kz/docs/files/2020.pdf",
+          "https://adilet.zan.kz/kaz/docs/Z960000006_"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "muftiyat-mansurov-hadith-proverbs",
+      "name": "Muftiyat / Batyrzhan Mansurov Prophetic Hadith and Kazakh Proverbs",
+      "scope": "2023 Kazakh thematic comparative monograph quoting authors of the six books and others.",
+      "status": "blocked",
+      "upstream": [
+        "https://www.muftyat.kz/kk/news/qmdb/2023-04-24/41979-paigambar-khadisteri-men-kazak-makal-mtelderi-kitaby-zharyk-kordi-foto/",
+        "https://kitap.muftyat.kz/kk/read/205/"
+      ],
+      "access": "Publisher announcement and catalog only. No actual corpus inventory or export found.",
+      "maintenance": "Muftiyat Publishing and author Batyrzhan Mansurov named directly in its publication announcement.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://www.muftyat.kz/kk/news/qmdb/2023-04-24/41979-paigambar-khadisteri-men-kazak-makal-mtelderi-kitaby-zharyk-kordi-foto/"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "semser",
+      "name": "Semser Kazakh hadith app",
+      "scope": "iOS publisher claims 1663 selected passages from Kutub Sitta plus Riyadh and Nawawi content. Total and translation pedigree unverified.",
+      "status": "wrapper",
+      "upstream": [
+        "https://apps.apple.com/app/id6829626307",
+        "https://play.google.com/store/apps/details?id=kz.semser.kz"
+      ],
+      "access": "Consumer app with offline support and copy-with-source. No export, API, translation credits, or licensing grant identified.",
+      "maintenance": "Maintained as an app. Contact publisher for data inventory and upstream translation authority.",
+      "artifacts": [],
+      "rights": {
+        "native_display": "unknown",
+        "public_web": "unknown",
+        "commercial_display": "unknown",
+        "offline_redistribution": "unknown",
+        "adaptation": "unknown",
+        "ai_assist": "unknown",
+        "ai_training": "unknown",
+        "evidence": [
+          "https://apps.apple.com/app/id6829626307",
+          "https://play.google.com/store/apps/details?id=kz.semser.kz"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    }
+  ]
+}
