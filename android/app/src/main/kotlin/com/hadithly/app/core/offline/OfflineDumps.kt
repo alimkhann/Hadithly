@@ -232,7 +232,7 @@ object OfflineDumps {
         ) {
             throw OfflineDumpException("bad_reference", "manifest kind")
         }
-        if (manifest.schemaVersion == 2.0) {
+        if (manifest.schemaVersion == 2.0 && manifest.collectionSlug == DevelopmentContent.SLUG) {
             validateDevelopmentManifest(manifest)
             return
         }
