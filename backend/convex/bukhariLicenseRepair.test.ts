@@ -1,11 +1,20 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, expect, test, vi } from "vitest";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { normalizeHadith } from "./lib/sunnahNow";
 
-afterEach(() => vi.unstubAllEnvs());
+const generateContent = vi.hoisted(() => vi.fn());
+vi.mock("@google/genai", async importOriginal => {
+  const actual = await importOriginal<typeof import("@google/genai")>();
+  return { ...actual, GoogleGenAI: class { models = { generateContent }; } };
+});
+
+afterEach(() => {
+  generateContent.mockReset();
+  vi.unstubAllEnvs();
+});
 async function fixture() {
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
   const t = convexTest(schema, import.meta.glob("./**/*.ts"));
@@ -31,6 +40,48 @@ test.each(["missing", "dangling"])("repairs a %s link and admits generation once
   expect(await t.mutation(internal.migrations.repairBukhariSevenLicense, {})).toBe("already_linked");
   expect(await t.query(internal.migrations.inspectBukhariSevenLicense, {})).toMatchObject({ pointer: "linked", linkedSourceKey: "sunnah_now", linkedTermsKind: "verified", matchesCanonicalSourceLicense: true });
   expect(await t.mutation(internal.quotas.admit, { hadithId, language: "ru", signal: "service" })).toMatchObject({ kind: "claimed", references: [] });
+});
+
+test("Russian Bukhari 7 generation preserves Free allowance until the source link is repaired", async () => {
+  vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+  vi.stubEnv("GEMINI_API_KEY", "fixture-not-real");
+  const { t, hadithId } = await fixture();
+  const free = t.withIdentity({ subject: "bukhari-license-free", tokenIdentifier: "fixture:bukhari-license-free" });
+  await free.mutation(api.users.ensureCurrentUser, {});
+  await t.run(ctx => ctx.db.patch(hadithId, { licenseRecordId: undefined }));
+
+  const input = { hadithInternalId: "sunnah_now:bukhari:7", targetLanguage: "ru" };
+  const read = (language: string) =>
+    t.query(api.translations.getReaderDefaults, { hadithInternalIds: [input.hadithInternalId], language });
+  const allowance = () => free.query(api.quotas.getTranslationAllowance, {});
+  const generate = async () => {
+    const { challengeId } = await free.mutation(api.generationIntegrity.beginChallenge, input);
+    return free.action(api.actions.ai.translateHadith, { ...input, challengeId, proof: { kind: "unavailable" } });
+  };
+
+  expect(await read("ru")).toEqual([{ hadithInternalId: input.hadithInternalId, translation: null }]);
+  await expect(t.action(api.actions.ai.translateHadith, input)).rejects.toThrow("Unauthenticated");
+  await expect(free.action(api.actions.ai.translateHadith, input)).rejects.toThrow("AI_INTEGRITY_REQUIRED");
+  await expect(generate()).rejects.toThrow("AI_SOURCE_UNAVAILABLE");
+  expect(generateContent).not.toHaveBeenCalled();
+  expect(await allowance()).toMatchObject({ limit: 5, used: 0, reserved: 0, remaining: 5 });
+
+  expect(await t.mutation(internal.migrations.repairBukhariSevenLicense, {})).toBe("repaired");
+  generateContent.mockResolvedValue({
+    text: JSON.stringify({
+      translation: "Тестовый перевод.", confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds: [],
+    }),
+    usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 },
+  });
+  const generated = await generate();
+  expect(generated).toMatchObject({ cached: false, translation: "Тестовый перевод." });
+  expect(await read("ru")).toMatchObject([{ translation: { _id: generated.translationId, language: "ru" } }]);
+  expect(await read("ur")).toEqual([{ hadithInternalId: input.hadithInternalId, translation: null }]);
+  expect(await free.action(api.actions.ai.translateHadith, input)).toMatchObject({
+    cached: true, translationId: generated.translationId,
+  });
+  expect(generateContent).toHaveBeenCalledTimes(1);
+  expect(await allowance()).toMatchObject({ limit: 5, used: 1, reserved: 0, remaining: 4 });
 });
 
 test("refuses to replace a valid different binding", async () => {
