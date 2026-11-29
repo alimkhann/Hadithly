@@ -348,6 +348,7 @@ def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -
     passed = checks(
         [
             (ROOT, ["actionlint"]),
+            (ROOT, [sys.executable, "scripts/test_local_ci.py"]),
             (ROOT, ["bash", "scripts/check-app-store-metadata.sh"]),
             (ROOT, ["bash", "scripts/check-launch-site.sh", "--source"]),
             (ROOT, [sys.executable, "scripts/localization_audit.py", "--allow-drafts"]),

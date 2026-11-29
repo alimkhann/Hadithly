@@ -30,8 +30,8 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 - Reproduce before editing. Verify the actual journey on each affected app.
   Use the same workload for cost and performance comparisons. State which
   environments, devices, languages, and accessibility checks passed.
-- Move the issue to **In Review** when the implementation is ready for review
-  or acceptance. Mark it **Done** after verified integration and issue acceptance.
+- Use **In Review** when approval or acceptance is pending. Mark the issue
+  **Done** after verified integration and issue acceptance.
   Keep any separate production, store, device, or language gates open on a named
   issue. Keep private evidence in Linear or in the owner's local artifact folder.
 - Close a rights-acquisition task when the owner confirms permission for its
@@ -51,38 +51,23 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 
 ## Integrate through main
 
-1. Run the relevant [local quality checks](../CODE_GUIDE.md#run-the-quality-checks)
-   and verify the actual entry point. Have an independent reviewer check the
-   standards and the issue requirements. Resolve findings or record the
-   agreed disposition with the checks and open acceptance criteria.
-2. Inspect outgoing commits for secrets, private artifacts, and unlicensed
-   content. Push the issue branch to Hadithly's GitHub remote and open a PR
-   against `main`. Put the HAD ID in the PR title and attach the PR and
-   evidence to Linear. Use a draft while the change is incomplete or the
-   owner has asked to review the integration result. Keep private issue
-   details and evidence out of the public PR.
-3. Fetch `origin/main` again. Bring the latest main into the issue branch
-   with a normal merge if needed. Resolve overlapping edits by reading both
-   issues and preserving their verified behavior. Inspect the combined
-   diff, including CI and deployment configuration, and rerun relevant
-   checks after any update. Run [local CI](../CODE_GUIDE.md#run-local-ci-for-a-pull-request)
-   on the exact PR head. Require its green GitHub status and resolve review
-   threads before merging.
-4. For a routine, low-risk PR with independent review and local evidence,
-   use GitHub squash merge with the reviewed head SHA or enable auto-merge
-   on that PR while local CI runs.
-   Before either merge path, check for stacked PRs and confirm the head branch
-   can be deleted. Preserve required source and evidence refs first.
-   Before enabling auto-merge, confirm the current head, target, approval scope and
-   required status on GitHub. Strict required checks serialize competing
-   PRs. After another PR lands, bring the stale PR up to date and review
-   the new combined diff before it merges. Disable auto-merge before another
-   push or branch update and whenever approval conditions change. Re-enable it
-   only for the freshly reviewed head.
-5. Fetch the merged `origin/main`, verify the squash commit and its checks,
-   and recheck the affected entry point where needed. Record the merged SHA,
-   PR, test results and remaining gates in Linear. Follow the
-   [cleanup procedure](#clean-up-a-merged-branch) for branches and worktrees.
+1. Review the combined diff against the issue and run the smallest checks
+   that cover the change. Inspect outgoing commits for secrets, private
+   artifacts and unlicensed content. Push the branch and open a ready PR
+   against `main`. Put the HAD ID in the title and link it in Linear. Use a
+   draft for incomplete work or work waiting on an owner decision.
+2. Fetch `origin/main` and synchronize the branch. Resolve overlaps by
+   preserving verified behavior. Repeat the diff review and run
+   [local CI](../CODE_GUIDE.md#run-local-ci-for-a-pull-request) on the pushed
+   head. Confirm the required status is green and review threads are resolved.
+3. Check for stacked PRs and preserve required source and evidence refs.
+   Squash-merge routine PRs using the reviewed head SHA. Strict status checks
+   require a current base. If another PR lands first, update the branch and
+   repeat review and checks. Use per-PR auto-merge only for a reviewed head
+   and disable it before changing that head.
+4. Fetch the merged result. Compare its tree with the tested head and record
+   the merge SHA, PR, checks and open acceptance in Linear. Run the
+   [cleanup procedure](#clean-up-a-merged-branch).
 
 ### Clean up a merged branch
 
@@ -100,26 +85,20 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    source commit must remain addressable after a squash.
 4. GitHub automatically deletes eligible merged PR head branches. Verify the
    result before deleting a local branch. Remove clean, inactive worktrees
-   and manually delete verified redundant refs only with cleanup approval.
-   Recheck the remote tips before manual deletion. Leave unresolved cases
-   in the Linear handoff.
+   and verified redundant issue refs as part of routine integration.
+   Recheck remote tips before manual deletion. Ask before deleting anything
+   with unique work, unpreserved evidence, or uncertain ownership.
 
 ### Merge authority
 
-Routine merges cover bounded fixes, tests, and documentation within existing
-contracts. Obtain owner approval tied to the final PR head before merging
-significant architecture, shared API or schema contracts, auth or account
-behavior, access controls, privacy, content rights, credentials, release or
-deployment wiring, and changes to the merge gates. Record approval in Linear.
-Treat an unclear classification as an owner decision. Obtain separate
-approval at the action boundary for destructive operations and production
-deployments or migrations. A PR merge grants no deployment authority.
-GitHub enforces the PR and check requirements for every writer. The reviewer
-and merger enforce the issue-specific owner approval rule.
+An instruction to implement an issue authorizes its routine implementation,
+review, testing, PR, merge and safe cleanup. Use your own diff review for routine
+changes. Use independent review when requested or when the risk warrants it.
 
-A PR that waits for CI, approval, or a merge stays in handoff with its URL,
-head SHA, next action, and open gates. Keep issue implementation and release
-acceptance visible in Linear through the merge.
+Ask only when the work needs a significant architectural decision, breaking
+change, security-sensitive change, destructive operation or spending outside
+the owner's authorization. Record the approved scope in Linear. Obtain
+separate approval before a production deployment or migration.
 
 Use [the product-slice skill](../../.agents/skills/hadithly-product-slice/SKILL.md)
 for unclear or broad work. Use [the code guide](../CODE_GUIDE.md) for commands and

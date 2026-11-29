@@ -9,9 +9,18 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from quality import GENERATED_FILES, GENERATED_WIRE_PATH
+
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "alimkhann/Hadithly"
 STATUS = "Hadithly local quality"
+CHECKS = {
+    "docs": "Documentation-only diff and whitespace checks",
+    "android": "Android build, lint and unit tests",
+    "ios": "iOS build, lint and tests",
+    "all": "Backend, shared, Android and iOS checks",
+}
+REGULAR_MODES = {"000000", "100644", "100755"}
 
 
 def run(*command, capture=False, env=None):
@@ -58,15 +67,44 @@ def publish(head, state, description):
     )
 
 
-def configure_fixtures():
-    for name in (
-        "android/production.secrets.properties",
-        "android/app/google-services.json",
-        "ios/ProductionSecrets.xcconfig",
-    ):
+def check_scope(base, head):
+    raw = run("git", "diff", "--raw", "--no-renames", "-z", base, head, capture=True)
+    if not raw:
+        raise ValueError("The PR has no changes against main.")
+    fields = raw.removesuffix("\0").split("\0")
+    platforms = set()
+    for details, path in zip(fields[::2], fields[1::2], strict=True):
+        modes = set(details.removeprefix(":").split()[:2])
+        if not modes <= REGULAR_MODES or path in GENERATED_FILES or path == GENERATED_WIRE_PATH:
+            return "all"
+        if (
+            path.endswith(".md")
+            and "100755" not in modes
+            and ("/" not in path or path.startswith(("docs/", ".agents/skills/")))
+        ):
+            continue
+        platform = path.partition("/")[0]
+        if platform not in {"android", "ios"}:
+            return "all"
+        platforms.add(platform)
+    if not platforms:
+        return "docs"
+    return platforms.pop() if len(platforms) == 1 else "all"
+
+
+def configure_fixtures(scope):
+    fixtures = []
+    blocked = []
+    if scope in {"all", "android"}:
+        fixtures.append("android/secrets.properties")
+        blocked.extend(("android/production.secrets.properties", "android/app/google-services.json"))
+    if scope in {"all", "ios"}:
+        fixtures.append("ios/Secrets.xcconfig")
+        blocked.append("ios/ProductionSecrets.xcconfig")
+    for name in blocked:
         if (ROOT / name).exists():
             raise ValueError(f"Use a fixture-only issue worktree without {name}.")
-    for name in ("android/secrets.properties", "ios/Secrets.xcconfig"):
+    for name in fixtures:
         target = ROOT / name
         example = target.with_name(f"{target.name}.example")
         if target.exists():
@@ -76,48 +114,64 @@ def configure_fixtures():
             shutil.copyfile(example, target)
 
 
+def run_quality(scope, base, args):
+    if scope in {"all", "ios"} and not args.ios_simulator:
+        raise ValueError("Pass --ios-simulator for iOS and full quality checks.")
+    lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    with (lock_dir / "local-ci.lock").open("a") as file:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        configure_fixtures(scope)
+        build_variables = (
+            "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+            "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
+        )
+        env = {key: os.environ[key] for key in build_variables if key in os.environ}
+        command = ["uv", "run", "--script", "scripts/quality.py", scope, "--base", base]
+        if scope in {"all", "android"}:
+            env["JAVA_HOME"] = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
+        if scope in {"all", "ios"}:
+            command.extend(["--ios-simulator", args.ios_simulator])
+            if args.ios_derived_data:
+                command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
+        if scope == "all":
+            run("npm", "ci", "--prefix", "backend", env=env)
+        else:
+            run("python3", "scripts/localization_audit.py", "--allow-drafts", env=env)
+        run(*command, env=env)
+
+
 def verify(args):
     head, base = read_candidate(args.pr)
-    configure_fixtures()
-    java_home = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
-    build_variables = (
-        "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
-        "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
-    )
-    env = {key: os.environ[key] for key in build_variables if key in os.environ}
-    env["JAVA_HOME"] = java_home
-    command = [
-        "uv", "run", "--script", "scripts/quality.py", "--base", base,
-        "--ios-simulator", args.ios_simulator,
-    ]
-    if args.ios_derived_data:
-        command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
+    scope = check_scope(base, head)
+    if args.full:
+        scope = "all"
+    description = CHECKS[scope]
+    print(f"Running {description} for {head} against {base}.", flush=True)
 
-    publish(head, "pending", "Checking the current PR head locally.")
+    publish(head, "pending", f"{description} running locally.")
     try:
-        run("npm", "ci", "--prefix", "backend", env=env)
-        run(*command, env=env)
+        run("git", "diff", "--check", base, head)
+        if scope != "docs":
+            run_quality(scope, base, args)
         if read_candidate(args.pr) != (head, base):
             raise ValueError("The PR head or main changed during verification.")
     except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
         publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
         raise
-    publish(head, "success", "Backend, shared, Android and iOS checks passed locally.")
+    publish(head, "success", f"{description} passed locally.")
     print(f"Reported {STATUS} for {head} against {base}.", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pr", type=int, required=True, help="GitHub pull request number")
-    parser.add_argument("--ios-simulator", required=True, help="iPhone 18 Pro simulator UDID")
+    parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
+    parser.add_argument("--full", action="store_true", help="Run the full quality suite")
     parser.add_argument("--ios-derived-data", type=Path, help="Optional local Xcode build cache")
     args = parser.parse_args()
     try:
-        lock_dir = Path.home() / "Library" / "Caches" / "Hadithly"
-        lock_dir.mkdir(parents=True, exist_ok=True)
-        with (lock_dir / "local-ci.lock").open("a") as file:
-            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            verify(args)
+        verify(args)
     except BlockingIOError:
         parser.exit(1, "Another Hadithly local quality run holds the device lock.\n")
     except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt) as error:

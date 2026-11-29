@@ -63,23 +63,28 @@ See the [architecture map](ARCHITECTURE.md) for the current owners.
 
 ## Run local CI for a pull request
 
-Use the verification Mac and an isolated worktree containing the pushed PR
-head. Select the retained iPhone 18 Pro simulator and authenticate `gh` with
-write access to Hadithly. Inspect the outgoing Git diff before running code from
-a PR. Use the local publisher for trusted branches in this repository.
+Run the local publisher from a clean worktree at the pushed PR head. Use a
+trusted Hadithly branch and authenticate `gh` with write access.
 
 ```sh
-python3 scripts/local-ci.py --pr <number> --ios-simulator <simulator-udid>
+python3 scripts/local-ci.py --pr <number>
 ```
 
-The runner serializes checks for the current Mac user, uses the checked-in placeholder
-configuration, and runs the existing shared, Android and iOS quality suite.
-Use `--ios-derived-data` to reuse a local Xcode cache. The runner reports
-`Hadithly local quality` only for the tested PR head and only when that head
-contains the current main. Read the result on GitHub and keep detailed logs
-and any private evidence in Linear or the local artifact folder. Repeat the
-check after a head or base change. Keep focused device and release acceptance
-checks in the issue.
+The runner selects checks from the committed diff against current main:
+
+- Markdown-only changes to repository guides and skills get the diff and
+  whitespace check. Review changed links and examples in the PR.
+- Changes isolated to Android or iOS get that app's build, tests and lint plus
+  the localization audit. Add `--ios-simulator <udid>` for iOS.
+- Backend, shared contracts, tooling, mixed-platform and unknown changes get
+  the full suite. Pass the iOS simulator ID and use Node 22 for this run.
+  Use `--full` when a change needs broader verification.
+
+Native checks use placeholder configuration and a per-Mac-user lock.
+`--ios-derived-data` reuses the local Xcode cache. The `Hadithly local quality`
+status names the checks that ran. It applies to the exact PR head and current
+main. Repeat it after a head or base change, and record any focused device or
+release acceptance separately.
 
 ## Integration pitfalls
 

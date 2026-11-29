@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Verify that local CI selects and reports the required scope."""
+
+import argparse
+import importlib.util
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, call, patch
+
+spec = importlib.util.spec_from_file_location("local_ci", Path(__file__).with_name("local-ci.py"))
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+class ScopeTests(unittest.TestCase):
+    def classify(self, *paths):
+        raw = "".join(f":100644 100644 abcd123 abcd456 M\0{path}\0" for path in paths)
+        with patch.object(runner, "run", return_value=raw) as git:
+            scope = runner.check_scope("base", "head")
+        git.assert_called_once_with("git", "diff", "--raw", "--no-renames", "-z", "base", "head", capture=True)
+        return scope
+
+    def test_docs_only(self):
+        self.assertEqual(self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md"), "docs")
+
+    def test_one_native_app_with_docs(self):
+        self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
+        self.assertEqual(self.classify("ios/Hadithly/Reader.swift"), "ios")
+
+    def test_full_for_shared_or_unfamiliar_changes(self):
+        for paths in (
+            ("ios/Hadithly/Reader.swift", "android/app/build.gradle.kts"),
+            ("backend/convex/schema.ts",),
+            ("scripts/local-ci.py",),
+            ("site/changelog.md",),
+            ("docs/fixture.json",),
+            (runner.GENERATED_WIRE_PATH,),
+            (next(iter(runner.GENERATED_FILES)),),
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(self.classify(*paths), "all")
+
+    def test_symlink_diff_needs_full_checks(self):
+        raw = ":000000 120000 0000000 abcd123 A\0docs/link.md\0"
+        with patch.object(runner, "run", return_value=raw):
+            self.assertEqual(runner.check_scope("base", "head"), "all")
+
+    def test_empty_diff_cannot_pass(self):
+        with patch.object(runner, "run", return_value=""), self.assertRaises(ValueError):
+            runner.check_scope("base", "head")
+
+
+class StatusTests(unittest.TestCase):
+    def setUp(self):
+        self.args = argparse.Namespace(pr=3, full=False)
+        self.read = Mock(return_value=("head", "base"))
+        self.commands = Mock()
+        self.status = Mock()
+        self.quality = Mock()
+        for name, mock in (
+            ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
+            ("run_quality", self.quality), ("check_scope", Mock(return_value="docs")),
+        ):
+            patcher = patch.object(runner, name, mock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_docs_runs_without_native_tools_and_reports_actual_checks(self):
+        runner.verify(self.args)
+        self.commands.assert_called_once_with("git", "diff", "--check", "base", "head")
+        self.quality.assert_not_called()
+        self.assertEqual(self.status.call_args_list, [
+            call("head", "pending", "Documentation-only diff and whitespace checks running locally."),
+            call("head", "success", "Documentation-only diff and whitespace checks passed locally."),
+        ])
+
+    def test_moved_base_fails(self):
+        self.read.side_effect = [("head", "base"), ("head", "new-base")]
+        with self.assertRaises(ValueError):
+            runner.verify(self.args)
+        self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
+
+    def test_failed_check_never_publishes_success(self):
+        self.commands.side_effect = subprocess.CalledProcessError(1, "git diff --check")
+        with self.assertRaises(subprocess.CalledProcessError):
+            runner.verify(self.args)
+        self.assertEqual(self.status.call_args.args[:2], ("head", "failure"))
+
+    def test_full_flag_can_only_increase_scope(self):
+        self.args.full = True
+        runner.verify(self.args)
+        self.quality.assert_called_once_with("all", "base", self.args)
+
+
+if __name__ == "__main__":
+    unittest.main()
