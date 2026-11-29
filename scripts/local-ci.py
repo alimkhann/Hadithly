@@ -21,6 +21,7 @@ CHECKS = {
     "docs": "Docs diff, whitespace and new local links passed. App builds, unit and simulator tests skipped for documentation.",
     "instructions": "Instruction consistency passed. App builds, unit and simulator tests skipped for instructions.",
     "workflow": "Workflow links, lint, runner tests and GitHub gate passed. App and simulator checks skipped for local tooling.",
+    "corpus-audit": "Corpus audit fixtures, matrix consistency, lint and GitHub gate passed. Native and backend builds skipped for research only.",
     "backend-tests": "Selected backend regressions and typecheck passed. Native suites skipped because only backend tests changed.",
     "android": "Android quality, localization and privacy guard passed. iOS and full backend suites skipped for Android-only scope.",
     "ios": "iOS quality, localization and privacy guard passed. Android and full backend suites skipped for iOS-only scope.",
@@ -28,6 +29,15 @@ CHECKS = {
 }
 DOC_READMES = {"backend/README.md", "backend/evidence_processor/README.md"}
 WORKFLOW_FILES = {"scripts/local-ci.py", "scripts/test_local_ci.py"}
+CORPUS_AUDIT_ROOT = "docs/evidence/HAD-57/"
+CORPUS_AUDIT_SCRIPTS = {
+    "audit.py", "baseline.py", "download.py", "test_audit.py", "convert_quranlab.py",
+    "extract_books.py", "extract_wrappers.py", "extract_regional.py", "extract_graph.py",
+}
+CORPUS_AUDIT_EVIDENCE = {
+    "books.json", "wrappers.json", "regional.json", "graph.json", "coverage.json",
+    "language-collection.csv",
+}
 SENSITIVE_PATH_TERMS = (
     "auth", "clerk", "session", "account", "privacy", "entitlement", "offline",
     "evidence", "license", "payment", "purchase", "release", "signing", "androidmanifest",
@@ -105,6 +115,12 @@ def check_scope(base, head):
             scopes.add("workflow")
             continue
         if (
+            path.startswith(CORPUS_AUDIT_ROOT) and new_mode == "100644" and change in {"A", "M"}
+            and path.removeprefix(CORPUS_AUDIT_ROOT) in CORPUS_AUDIT_SCRIPTS | CORPUS_AUDIT_EVIDENCE
+        ):
+            scopes.add("corpus-audit")
+            continue
+        if (
             path.endswith(".md")
             and "100755" not in modes
             and ("/" not in path or path.startswith(("docs/", ".agents/skills/")) or path in DOC_READMES)
@@ -122,6 +138,8 @@ def check_scope(base, head):
         scopes.add(platform)
     if not scopes:
         return "instructions" if instructions else "docs"
+    if "corpus-audit" in scopes and scopes <= {"workflow", "corpus-audit"}:
+        return "corpus-audit"
     return scopes.pop() if len(scopes) == 1 else "all"
 
 
@@ -189,6 +207,16 @@ def run_backend_regressions(base, head):
     run("npm", "--prefix", "backend", "test", "--", *tests, env=env)
 
 
+def run_corpus_audit_checks():
+    run_workflow_checks()
+    env = check_environment()
+    run("python3", "-B", f"{CORPUS_AUDIT_ROOT}test_audit.py", env=env)
+    run(
+        "uvx", "--from", "ruff==0.14.14", "ruff", "check", "--select", "E4,E7,E9,F,I",
+        *(f"{CORPUS_AUDIT_ROOT}{name}" for name in sorted(CORPUS_AUDIT_SCRIPTS)), env=env,
+    )
+
+
 def configure_fixtures(scope):
     fixtures = []
     blocked = []
@@ -249,7 +277,8 @@ def run_quality(scope, base, args):
 
 def verify(args):
     head, base = read_candidate(args.pr)
-    scope = check_scope(base, head)
+    changed_scope = check_scope(base, head)
+    scope = changed_scope
     if args.full:
         scope = "all"
     description = CHECKS[scope]
@@ -261,11 +290,16 @@ def verify(args):
             check_document_links(base, head)
             if scope == "workflow":
                 run_workflow_checks()
+            elif scope == "corpus-audit":
+                run_corpus_audit_checks()
             elif scope == "backend-tests":
                 run_backend_regressions(base, head)
             elif scope in {"all", "android", "ios"}:
                 if scope == "all":
-                    run_workflow_checks()
+                    if changed_scope == "corpus-audit":
+                        run_corpus_audit_checks()
+                    else:
+                        run_workflow_checks()
                 run_quality(scope, base, args)
             if read_candidate(args.pr) != (head, base):
                 raise ValueError("The PR head or main changed during verification.")
