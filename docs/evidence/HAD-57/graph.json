@@ -1,0 +1,214 @@
+{
+  "sources": [
+    {
+      "id": "sunnah-com",
+      "name": "Sunnah.com official API",
+      "scope": "Public SQL development fixture only",
+      "status": "sampled",
+      "upstream": [],
+      "access": "Unauthenticated GET https://api.sunnah.com/v1/collections returned HTTP 403. Developers page requires a key by GitHub request and says the official offline dump is not available yet. Downloaded the official source repository SQL fixture only. Website policy bars scraping and mass reproduction. Derivative snapshots do not supply official current coverage or rights.",
+      "maintenance": "Published site is continuously corrected. Fixture pinned to code commit; production API is a subset and availability with credentials is unmeasured.",
+      "artifacts": [
+        {
+          "path": "sunnah-fixture.sql",
+          "url": "https://raw.githubusercontent.com/sunnah-com/api/8fdbe7afcaa37abaf20e3d507522ce6c347acd2d/db/00-samplegitdb.sql",
+          "version": "8fdbe7afcaa37abaf20e3d507522ce6c347acd2d"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://sunnah.com/developers",
+          "https://sunnah.com/about#reproduction"
+        ],
+        "public_web": "mass-reproduction-prohibited",
+        "offline_redistribution": "no-affirmative-dump-redistribution-grant"
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "mhashim6",
+      "name": "mhashim6 Open Hadith Data",
+      "scope": "Nine Arabic collection dumps in two formatting layers, with commentary in seven vocalized files",
+      "status": "measured",
+      "upstream": [
+        "hadith-islamware"
+      ],
+      "access": "Public uncredentialed Git archive. No hosted content API was located.",
+      "maintenance": "Pinned Git snapshot, no tagged release. Regenerate by replacing the whole snapshot and diffing IDs and content.",
+      "artifacts": [
+        {
+          "path": "mhashim.zip",
+          "url": "https://codeload.github.com/mhashim6/Open-Hadith-Data/zip/1515f6cba21efed20d8916bf55acef1dffa0d2d5",
+          "version": "1515f6cba21efed20d8916bf55acef1dffa0d2d5"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://github.com/mhashim6/Open-Hadith-Data/blob/1515f6cba21efed20d8916bf55acef1dffa0d2d5/LICENSE",
+          "https://opendatacommons.org/licenses/odbl/1-0/",
+          "https://opendatacommons.org/licenses/dbcl/1-0/"
+        ],
+        "native_display": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "public_web": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "commercial_display": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "offline_redistribution": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "adaptation": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "ai_assist": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified",
+        "ai_training": "odbl-dbcl-repository-grant-underlying-modern-edition-and-commentary-unverified"
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "lk-corpus",
+      "name": "Leeds and King Saud University Hadith Corpus",
+      "scope": "Bilingual Arabic-English six-book research corpus with segmentation",
+      "status": "measured",
+      "upstream": [
+        "sunnah-com",
+        "LK author corrections and some supplied English"
+      ],
+      "access": "Public Git snapshot. Article describes Sunnah.com extraction and research annotations. No dataset-specific reuse license was present in this snapshot.",
+      "maintenance": "Chapter CSVs pinned by commit. Paper documents print checking for Bukhari and automatic segmentation elsewhere. No hosted API.",
+      "artifacts": [
+        {
+          "path": "lk.zip",
+          "url": "https://codeload.github.com/ShathaTm/LK-Hadith-Corpus/zip/c45fa64aa40bf1d4a34b9b35359640a583b02881",
+          "version": "c45fa64aa40bf1d4a34b9b35359640a583b02881"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://aclanthology.org/2020.lrec-1.415/",
+          "https://github.com/ShathaTm/LK-Hadith-Corpus/tree/c45fa64aa40bf1d4a34b9b35359640a583b02881"
+        ]
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "samt",
+      "name": "Samt Open Hadith Data",
+      "scope": "27 Arabic print-based collection releases, one Arabic layer per edition",
+      "status": "measured",
+      "upstream": [
+        "al-Maktaba al-Shamela via Turath",
+        "independent edition witnesses",
+        "fawaz (cross-check for six books)"
+      ],
+      "access": "Public versioned release ZIP with JSONL.gz, CSV.gz and FTS5 SQLite. Audited JSONL and compared every member used against publisher SHA-256.",
+      "maintenance": "Tagged release and checksummed manifest. Upstream publishes provenance, change decisions and build scripts. No hosted content API was located.",
+      "artifacts": [
+        {
+          "path": "samt.zip",
+          "url": "https://github.com/samt-qa/open-hadith-data/releases/download/v0.1.0/open-hadith-data-0.1.0.zip",
+          "version": "v0.1.0"
+        },
+        {
+          "path": "samt-manifest.json",
+          "url": "https://github.com/samt-qa/open-hadith-data/releases/download/v0.1.0/manifest.json",
+          "version": "v0.1.0"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://github.com/samt-qa/open-hadith-data/releases/tag/v0.1.0",
+          "https://github.com/samt-qa/open-hadith-data/blob/715c06cf3234bfe78f3ac2ff5da9c142920dbbf6/LICENSE-DATA.md",
+          "https://creativecommons.org/licenses/by/4.0/legalcode"
+        ],
+        "native_display": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "public_web": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "commercial_display": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "offline_redistribution": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "adaptation": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "ai_assist": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material",
+        "ai_training": "cc-by-4.0-for-released-plain-text-and-annotations-as-licensed-excludes-modern-editor-material"
+      },
+      "publication_disposition": "candidate_release_layer_conditional"
+    },
+    {
+      "id": "hadith-kg",
+      "name": "al-Jami Hadith Knowledge Graph",
+      "scope": "Arabic canonical relational SQLite, chains, narrator judgments, meaning groups, topics",
+      "status": "measured",
+      "upstream": [
+        "2017-10-12 hadithdb/hadith MongoDB dump and rawa_cat.csv (original rights and identity unverified)"
+      ],
+      "access": "Public, no auth, Hugging Face dataset. Audited relational database. The application DB and embedding stores are derivatives, not additional translations.",
+      "maintenance": "Hugging Face commit pins full SQLite replacement. Project publishes localhost API and no hosted SLA verified. Revalidate source and graph identifiers on update.",
+      "artifacts": [
+        {
+          "path": "hadith-kg.db",
+          "url": "https://huggingface.co/datasets/emadjumaah/hadith-kg/resolve/8ae7e3d5be284a6b32a989cd41866343fc19501c/hadith-kg.db",
+          "version": "8ae7e3d5be284a6b32a989cd41866343fc19501c"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://huggingface.co/datasets/emadjumaah/hadith-kg/tree/8ae7e3d5be284a6b32a989cd41866343fc19501c",
+          "https://github.com/developers365/hadith-data/tree/b5a0cf235684bdf92aa807051735fab0f5970fc1",
+          "https://creativecommons.org/licenses/by/4.0/legalcode"
+        ],
+        "native_display": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "public_web": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "commercial_display": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "offline_redistribution": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "adaptation": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "ai_assist": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified",
+        "ai_training": "cc-by-4.0-on-published-graph-upstream-text-and-modern-editor-rights-unverified"
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    },
+    {
+      "id": "developers365",
+      "name": "developers365/hadith-data",
+      "scope": "Code fork linking the same published database",
+      "status": "wrapper",
+      "upstream": [
+        "hadith-kg",
+        "emadjumaah/hadith"
+      ],
+      "access": "GitHub identifies fork parent emadjumaah/hadith. The code links the exact same Hugging Face database. No separate passage inventory.",
+      "maintenance": "Pinned code fork has independent commits. No extra data release or service checked.",
+      "artifacts": [],
+      "rights": {
+        "evidence": [
+          "https://github.com/developers365/hadith-data/tree/b5a0cf235684bdf92aa807051735fab0f5970fc1"
+        ]
+      },
+      "publication_disposition": "reference_or_research_only"
+    },
+    {
+      "id": "sanadset",
+      "name": "Sanadset 650K",
+      "scope": "Arabic annotated research archive with raw book labels and tagged chain extraction",
+      "status": "measured",
+      "upstream": [
+        "scraped historical Arabic books on unnamed websites"
+      ],
+      "access": "Mendeley v5 public files endpoint and CSV, uncredentialed. Any separate author-supplied English sample file is a sample and excluded from book coverage.",
+      "maintenance": "DOI/versioned CSV with publisher SHA-256. No production API. Re-ingest full snapshot or diff offline.",
+      "artifacts": [
+        {
+          "path": "sanadset.csv",
+          "url": "https://data.mendeley.com/public-files/datasets/5xth87zwb5/files/fe0857fa-73af-4873-b652-60eb7347b811/file_downloaded",
+          "version": "10.17632/5xth87zwb5.5",
+          "publisher_sha256": "bbe4fd3d9ef797a78c9ddfdc7d31a9d2185c2f7efa0ecee75c9fc46b6dcfb5b3"
+        }
+      ],
+      "rights": {
+        "evidence": [
+          "https://data.mendeley.com/datasets/5xth87zwb5/5",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC9440281/",
+          "https://creativecommons.org/licenses/by/4.0/legalcode"
+        ],
+        "native_display": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "public_web": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "commercial_display": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "offline_redistribution": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "adaptation": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "ai_assist": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified",
+        "ai_training": "cc-by-4.0-on-published-research-dataset-upstream-digital-editions-unverified"
+      },
+      "publication_disposition": "edition_permissions_unresolved"
+    }
+  ]
+}

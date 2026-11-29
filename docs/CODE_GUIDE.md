@@ -76,6 +76,9 @@ The runner selects checks from the committed diff against current main.
   link checks. They skip app builds, unit tests and simulator tests.
 - Local CI publisher changes get those consistency checks, runner tests,
   Ruff and a live read of the required GitHub status policy.
+- The allowlisted HAD-57 corpus audit gets workflow checks, audit fixtures, and
+  matrix consistency checks. Replay the pinned datasets separately using the
+  [corpus audit instructions](evidence/HAD-57/REPRODUCE.md).
 - A diff limited to ordinary backend test files runs those tests and backend
   type checking. A one-app diff gets that app's build, tests and lint plus
   the localization audit and consumer privacy guard.
