@@ -1,6 +1,6 @@
 # HAD-58 HadeethEnc expansion
 
-This is the development vertical slice following the [three-entry pilot](HAD-45_CONTENT_PILOT.md). It uses the existing Reader, Saved links, and offline installer with publisher data in a private local artifact directory. The backend and clients enable it only in their local development setup. [Linear issue](https://linear.app/hadithly/issue/HAD-58)
+The [three-entry pilot](HAD-45_CONTENT_PILOT.md) grew into a grant-bound catalog that uses the existing Reader, Saved links, and offline installer. The releases in this record were served from an isolated local environment. Delivery defaults to disabled and requires an approved origin. [Linear issue](https://linear.app/hadithly/issue/HAD-58)
 
 ## Editions and permitted use
 
@@ -97,9 +97,8 @@ manifest, and verify it before switching the pointer. Keep the preceding
 manifest and immutable files available during validation. Roll back by
 reselecting a verified preceding manifest or by using the previously verified
 installed pack when the active file fails verification. Set the local manifest
-to `withdrawn` to simulate confirmed withdrawal. A disconnected device uses
-its last verified grant. A time-bound policy for disconnected devices is a
-release decision.
+to `withdrawn` to simulate confirmed withdrawal. The compatibility fixture can read with its last verified
+grant while disconnected. Published releases enforce the deadline described below.
 
 ## Stage and switch catalog releases
 
@@ -142,9 +141,27 @@ installed-access response was 228 bytes with three document reads for
 either collection. An unknown version read zero documents. The disabled
 catalog also read zero documents.
 
-The native Reader continues to use the compatible development manifest.
-Connecting these queries to the native catalog and enforcing the exact
-installed deadline in both offline stores are the next integration step.
+Both apps discover published collections by catalog page. Opening a collection
+loads its own manifest and verified index. The Reader binds every passage
+to the approved publisher edition revision. Permanent downloads use the
+existing installer and indexed byte-range reads. The store checks the
+deadline before a read and keeps confirmed denials across app restarts.
+While reading, the client subscribes to that exact version's access receipt
+and stops displaying its text on confirmed withdrawal. A deadline also
+ends reading when the client is disconnected.
+
+The portable origin serves the same bytes for each deployment. To preserve
+existing Saved keys, generate the ordered references against the target
+Convex deployment and retain the index digest in the reference document.
+On an authorized deployment, call the internal
+`prepareSavedReferenceUpload` mutation and upload the decoded JSON as
+`application/json`. Attach the returned storage ID, decoded byte count and
+SHA-256 to the staged release as `savedReferences`. The operator verifies the
+storage file before staging. Both apps accept its URL only from the
+configured Convex origin and verify the checksum and index binding.
+The isolated rehearsal served 3,581 ordered references in 125,425 bytes.
+The files contain public content reference IDs. Saved items, notes and
+reading positions remain in the existing private account store.
 
 ## Measurements and release steps
 

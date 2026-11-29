@@ -43,6 +43,17 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testPublishedCatalogOpensBothCollections() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_PUBLISHED_CONTENT"] == "1")
+        for collection in [slug, "synthetic-catalog-fixture"] {
+            let app = openReader(collection: collection)
+            let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+            XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+            XCTAssertFalse(arabic.label.isEmpty)
+            app.terminate()
+        }
+    }
+
     func testContentsJumpsToUncachedEntry() {
         let app = openReader()
         jump(in: app, to: ProcessInfo.processInfo.environment["HAD58_LATE_ENTRY"] ?? "4560")
@@ -109,7 +120,29 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(exact.waitForExistence(timeout: 15))
     }
 
+    func testPublishedWithdrawalRemovesVisiblePassage() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_WITHDRAWAL"] == "1")
+        let app = openReader(collection: "synthetic-catalog-fixture")
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 18))
+        print("HAD58_IOS_READY_FOR_WITHDRAWAL")
+        XCTAssertTrue(arabic.waitForNonExistence(timeout: 100))
+        app.terminate()
+    }
+
+    func testPublishedPermanentDownload() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_PUBLISHED_CONTENT"] == "1")
+        downloadCollection("synthetic-catalog-fixture")
+        let app = openReader(collection: "synthetic-catalog-fixture")
+        XCTAssertTrue(app.staticTexts.matching(identifier: "reader.arabic").firstMatch.waitForExistence(timeout: 15))
+        app.terminate()
+    }
+
     func testPermanentDownload() {
+        downloadCollection(slug)
+    }
+
+    private func downloadCollection(_ slug: String) {
         let app = launch()
         app.tabBars.buttons["Settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
@@ -129,10 +162,11 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
-    private func openReader() -> XCUIApplication {
+    private func openReader(collection: String? = nil) -> XCUIApplication {
         let app = launch()
         app.tabBars.buttons["Library"].tap()
-        let row = app.buttons["library.collection.\(slug)"]
+        let row = app.buttons["library.collection.\(collection ?? slug)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
         reveal(row, in: app)
         row.tap()
         return app

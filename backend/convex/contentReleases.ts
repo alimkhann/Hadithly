@@ -37,6 +37,12 @@ async function releaseLicense(ctx: QueryCtx, release: Release) {
   return releaseHasGrant(release, grant, license) ? license : null;
 }
 
+export const prepareSavedReferenceUpload = internalMutation({
+  args: {},
+  returns: v.string(),
+  handler: ctx => ctx.storage.generateUploadUrl(),
+});
+
 export const stage = internalMutation({
   args: { release: contentReleaseInput },
   returns: v.id("contentReleases"),
@@ -50,6 +56,15 @@ export const stage = internalMutation({
       return _id;
     }
     if (!await releaseLicense(ctx, release)) throw new Error("CONTENT_RELEASE_GRANT_MISMATCH");
+    if (release.savedReferences) {
+      const { storageId, byteSize, sha256 } = release.savedReferences;
+      const file = await ctx.db.system.get("_storage", storageId);
+      const base64 = btoa(sha256.replace(/[0-9a-f]{2}/g, byte => String.fromCharCode(Number.parseInt(byte, 16))));
+      if (!file || file.sha256 !== base64 || file.size !== byteSize ||
+        file.contentType !== undefined && file.contentType !== "application/json") {
+        throw new Error("CONTENT_SAVED_REFERENCE_MISMATCH");
+      }
+    }
     return await ctx.db.insert("contentReleases", release);
   },
 });
@@ -64,7 +79,10 @@ export const activate = internalMutation({
       throw new Error("CONTENT_RELEASE_UNAVAILABLE");
     }
     const license = await releaseLicense(ctx, release);
-    if (!license || !authorizedReleaseManifest(release, license, origin)) throw new Error("CONTENT_RELEASE_UNAVAILABLE");
+    if (!license || !authorizedReleaseManifest(release, license, origin) ||
+      release.savedReferences && !await ctx.storage.getUrl(release.savedReferences.storageId)) {
+      throw new Error("CONTENT_RELEASE_UNAVAILABLE");
+    }
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) return null;
     const current = pointer?.releaseId ? await ctx.db.get("contentReleases", pointer.releaseId) : null;
@@ -122,7 +140,15 @@ async function verifyPointer(ctx: QueryCtx, origin: string, releaseId: Id<"conte
 async function readManifest(ctx: QueryCtx, collectionSlug: string, origin: string | null) {
   if (!origin || !isContentReleaseSlug(collectionSlug)) return null;
   const pointer = await findPointer(ctx, collectionSlug);
-  return pointer?.releaseId ? await verifyPointer(ctx, origin, pointer.releaseId) : null;
+  if (!pointer?.releaseId) return null;
+  const release = await ctx.db.get("contentReleases", pointer.releaseId);
+  if (!release) return null;
+  const license = await releaseLicense(ctx, release);
+  const manifest = license ? authorizedReleaseManifest(release, license, origin) : null;
+  if (!manifest || !release.savedReferences) return manifest;
+  const { storageId, sha256, byteSize } = release.savedReferences;
+  const downloadUrl = await ctx.storage.getUrl(storageId);
+  return downloadUrl ? { ...manifest, savedReferences: { sha256, byteSize, downloadUrl } } : null;
 }
 
 const manifestArgs = { collectionSlug: v.string() };

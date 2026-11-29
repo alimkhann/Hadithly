@@ -11,8 +11,11 @@ import com.hadithly.app.core.data.LibrarySync
 import com.hadithly.app.core.data.SavedSafetyPreferences
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.purchases.PurchaseManager
@@ -168,6 +171,31 @@ class HadithlyApplication : Application() {
             root = java.io.File(filesDir, "offline"),
             appVersion = BuildConfig.VERSION_NAME,
             chunkDirectory = java.io.File(cacheDir, "reading-cache"),
+            contentControlPlane = BuildConfig.CONVEX_URL,
+            publishedContentProvider = PublishedContentProvider(
+                catalog = { after ->
+                    withContext(Dispatchers.IO) {
+                        repository.subscribe<PublishedContentCatalog>(
+                            "contentReleases:listPublishedCatalog",
+                            after?.let { mapOf("after" to it) }.orEmpty()
+                        ).first()
+                    }
+                },
+                manifest = { slug ->
+                    withContext(Dispatchers.IO) {
+                        repository.subscribe<OfflineManifest?>(
+                            "contentReleases:getPublishedManifest",
+                            mapOf("collectionSlug" to slug)
+                        ).first()
+                    }
+                },
+                installedAccess = { slug, version ->
+                    repository.subscribe<InstalledContentAccess?>(
+                        "contentReleases:getInstalledAccess",
+                        mapOf("collectionSlug" to slug, "contentVersion" to version)
+                    )
+                }
+            ),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },
             developmentManifestProvider = if (BuildConfig.DEBUG &&
                 DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL)
@@ -188,6 +216,7 @@ class HadithlyApplication : Application() {
             offline.analytics = analytics
             offline.setAnchorProvider(slug) { offlineAnchors(slug) }
         }
+        offline.publishedAnchorProvider = ::offlineAnchors
         session = SessionManager(
             context = this,
             scope = appScope,
@@ -253,10 +282,11 @@ class HadithlyApplication : Application() {
     private fun offlineAnchors(slug: String): Set<String> {
         if (!::library.isInitialized) return emptySet()
         val anchors = mutableSetOf<String>()
+        val content = offline.installedCuratedManifest(slug)
         fun canonicalId(collectionSlug: String, hadithNumber: String?): String? {
             if (collectionSlug != slug || hadithNumber.isNullOrBlank()) return null
-            if (slug == DevelopmentContent.SLUG) {
-                return offline.developmentManifest?.chunks?.firstOrNull {
+            if (content != null) {
+                return content.chunks.firstOrNull {
                     it.number == hadithNumber
                 }?.canonicalId
             }
@@ -274,7 +304,7 @@ class HadithlyApplication : Application() {
             if (entry.collectionSlug != slug) continue
             val position = entry.position
             if (position != null) {
-                if (slug == DevelopmentContent.SLUG) {
+                if (content != null) {
                     canonicalId(slug, position.anchor.providerHadithId)?.let { anchors.add(it) }
                 } else {
                     anchors.add(

@@ -4,6 +4,11 @@ import { licenseRecordDescriptorValidator } from "./contentLicense";
 import { canonicalJson } from "./offlineDumps";
 
 const objectReceipt = v.object({ sha256: v.string(), byteSize: v.number() });
+const savedReferenceReceipt = v.object({
+  storageId: v.id("_storage"),
+  sha256: v.string(),
+  byteSize: v.number(),
+});
 const membershipReceipt = v.object({ sha256: v.string(), byteSize: v.number(), count: v.number() });
 const editionScope = v.object({
   locale: v.string(),
@@ -31,6 +36,7 @@ export const contentReleaseFields = {
   minAppVersion: v.string(),
   pack: objectReceipt,
   index: membershipReceipt,
+  savedReferences: v.optional(savedReferenceReceipt),
   editions: v.array(editionScope),
   licenseSourceKey: v.string(),
   grantId: v.id("contentReleaseGrants"),
@@ -55,6 +61,7 @@ export const contentReleaseManifest = v.object({
   index: v.object({
     sha256: v.string(), byteSize: v.number(), count: v.number(), downloadUrl: v.string(),
   }),
+  savedReferences: v.optional(v.object({ sha256: v.string(), byteSize: v.number(), downloadUrl: v.string() })),
   editions: v.array(editionScope),
   locales: v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() })),
   compatiblePacks: v.array(v.string()),
@@ -81,6 +88,8 @@ export function assertContentRelease(input: ContentReleaseInput) {
     input.offlineAccessUntil <= input.generatedAt ||
     !sha256.test(input.pack.sha256) || !positiveInteger(input.pack.byteSize, 96_000_000) ||
     !sha256.test(input.index.sha256) || !positiveInteger(input.index.byteSize, 2_097_152) ||
+    input.savedReferences !== undefined && (!sha256.test(input.savedReferences.sha256) ||
+      !positiveInteger(input.savedReferences.byteSize, 300_000)) ||
     !positiveInteger(count, 4096) || input.editions.length > 80 ||
     !input.editions.every(edition => locale.test(edition.locale) && version.test(edition.edition) &&
       version.test(edition.version) && sha256.test(edition.snapshotSHA256) && positiveInteger(edition.count, count)) ||

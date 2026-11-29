@@ -224,15 +224,54 @@ final class AppEnvironment {
                     return response
                 }
                 throw OfflineDownloadError.noData
-            }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider)
+            }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider,
+            publishedContentProvider: isolatedReaderFixture
+                ? nil
+                : PublishedContentProvider(
+                    catalog: { after in
+                        var args: [String: ConvexEncodable?] = [:]
+                        if let after { args["after"] = after }
+                        for try await page in client.subscribe(
+                            to: "contentReleases:listPublishedCatalog", with: args,
+                            yielding: PublishedContentCatalog.self
+                        ).values { return page }
+                        throw OfflineDownloadError.noData
+                    },
+                    manifest: { slug in
+                        for try await manifest in client.subscribe(
+                            to: "contentReleases:getPublishedManifest", with: ["collectionSlug": slug],
+                            yielding: Optional<OfflineManifest>.self
+                        ).values { return manifest }
+                        throw OfflineDownloadError.noData
+                    },
+                    installedAccess: { slug, version in
+                        AsyncThrowingStream { continuation in
+                            let task = Task {
+                                do {
+                                    for try await grant in client.subscribe(
+                                        to: "contentReleases:getInstalledAccess",
+                                        with: ["collectionSlug": slug, "contentVersion": version],
+                                        yielding: Optional<InstalledContentAccess>.self
+                                    ).values {
+                                        continuation.yield(grant)
+                                    }
+                                    continuation.finish()
+                                } catch { continuation.finish(throwing: error) }
+                            }
+                            continuation.onTermination = { _ in task.cancel() }
+                        }
+                    }))
         let library = self.library
         let offline = self.offline
         offline.analytics = analytics
         for slug in ReaderModels.collections.map(\.slug) + [DevelopmentContent.slug] {
             offline.setAnchorProvider(for: slug) { [weak library, weak offline] in
-                let content = slug == DevelopmentContent.slug ? offline?.developmentManifest : nil
+                let content = offline?.installedCuratedManifest(for: slug)
                 return Self.offlineAnchors(for: slug, library: library, content: content)
             }
+        }
+        offline.publishedAnchorProvider = { [weak library, weak offline] slug in
+            Self.offlineAnchors(for: slug, library: library, content: offline?.installedCuratedManifest(for: slug))
         }
         self.push = PushNotificationManager.shared
         if !isolatedReaderFixture { self.widgetProgress.start(convex: convex) }
@@ -474,8 +513,8 @@ final class AppEnvironment {
         var anchors = Set<String>()
         func canonicalId(collectionSlug: String, hadithNumber: String?) -> String? {
             guard collectionSlug == slug, let hadithNumber, !hadithNumber.isEmpty else { return nil }
-            if slug == DevelopmentContent.slug {
-                return content?.chunks.first { $0.number == hadithNumber }?.canonicalId
+            if let content {
+                return content.chunks.first { $0.number == hadithNumber }?.canonicalId
             }
             return "sunnah_now:\(slug):\(hadithNumber)"
         }
@@ -491,7 +530,7 @@ final class AppEnvironment {
         }
         for entry in library.progress where entry.collectionSlug == slug {
             if let position = entry.position {
-                if slug == DevelopmentContent.slug {
+                if content != nil {
                     if let id = canonicalId(collectionSlug: slug, hadithNumber: position.anchor.providerHadithId) {
                         anchors.insert(id)
                     }

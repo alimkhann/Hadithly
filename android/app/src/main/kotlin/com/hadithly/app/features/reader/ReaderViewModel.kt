@@ -98,7 +98,8 @@ class ReaderViewModel(
         connectivity == null || connectivity.activeNetwork != null
     }
 ) : ViewModel() {
-    private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG
+    private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG ||
+        offlineStore.isPublishedCollection(collectionSlug)
     private var developmentManifest: OfflineManifest? = null
     val publishedTranslationLocales: List<String>?
         get() = developmentManifest?.locales?.map { it.locale }
@@ -503,6 +504,8 @@ class ReaderViewModel(
     }
 
     private var outlineJob: Job? = null
+    private var curatedAccessDeadlineJob: Job? = null
+    private var curatedAccessJob: Job? = null
     private var pageJob: Job? = null
     private sealed interface PageLoadOperation {
         data class Page(val index: Int, val volume: String, val target: String?) : PageLoadOperation
@@ -792,6 +795,44 @@ class ReaderViewModel(
      * fetch races a bounded timeout; the timeout falls into the same
      * offline-fallback path as any other fetch failure.
      */
+    private fun scheduleCuratedAccessDeadline(manifest: OfflineManifest) {
+        curatedAccessDeadlineJob?.cancel()
+        val cutoff = manifest.offlineAccessUntil ?: return
+        curatedAccessDeadlineJob = viewModelScope.launch {
+            while (manifest.isWithinOfflineAccessWindow()) {
+                kotlinx.coroutines.delay(
+                    (cutoff - System.currentTimeMillis()).toLong().coerceAtLeast(1)
+                )
+            }
+            if (developmentManifest?.contentVersion != manifest.contentVersion) return@launch
+            closeCuratedReading()
+        }
+    }
+
+    private fun watchCuratedAccess(manifest: OfflineManifest) {
+        curatedAccessJob?.cancel()
+        if (manifest.offlineAccessUntil == null) return
+        curatedAccessJob = viewModelScope.launch {
+            if (offlineStore.awaitPublishedDenial(manifest) &&
+                developmentManifest?.contentVersion == manifest.contentVersion
+            ) {
+                closeCuratedReading()
+            }
+        }
+    }
+
+    private fun closeCuratedReading() {
+        outlineJob?.cancel()
+        pageJob?.cancel()
+        turnJob?.cancel()
+        translationJob?.cancel()
+        curatedAccessDeadlineJob?.cancel()
+        curatedAccessJob?.cancel()
+        _state.update { state ->
+            state.copy(phase = Phase.Failed(OpeningFailure.Connection), pages = emptyList())
+        }
+    }
+
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
             if (!isDevelopmentContent && !hasDefaultNetwork()) {
@@ -802,10 +843,20 @@ class ReaderViewModel(
             }
             try {
                 val result = if (isDevelopmentContent) {
-                    offlineStore.refreshDevelopmentManifest()
-                    val manifest = offlineStore.developmentReaderManifest()
-                        ?: throw java.io.IOException("Content manifest unavailable")
+                    val published = offlineStore.publishedReaderManifest(collectionSlug)
+                    val available = if (published != null ||
+                        offlineStore.isPublishedCollection(collectionSlug)
+                    ) {
+                        published
+                    } else {
+                        offlineStore.refreshDevelopmentManifest()
+                        offlineStore.developmentReaderManifest()
+                    }
+                    val manifest =
+                        available ?: throw java.io.IOException("Content manifest unavailable")
                     developmentManifest = manifest
+                    scheduleCuratedAccessDeadline(manifest)
+                    watchCuratedAccess(manifest)
                     DevelopmentContent.outline(
                         manifest.chunks.size,
                         manifest.developmentDisplayName

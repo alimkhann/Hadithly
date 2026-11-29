@@ -586,9 +586,7 @@ private fun OfflineStorageDestination() {
     }
 
     val collections = remember(revision) {
-        Collections.all + listOfNotNull(
-            store.developmentManifest?.let { it.collectionSlug to it.developmentDisplayName }
-        )
+        Collections.all + store.curatedCollections()
     }
     key(revision) {
     ScrollColumn {
@@ -697,6 +695,7 @@ private fun OfflineCollectionRow(
     val app = rememberApp()
     val store = app.offline
     val resources = androidx.compose.ui.platform.LocalResources.current
+    val scope = rememberCoroutineScope()
     val status = store.status(slug, locale)
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
@@ -721,9 +720,19 @@ private fun OfflineCollectionRow(
                 is OfflineCollectionStatus.NotInstalled -> {
                     TextButton(
                         onClick = {
-                            when (val result = store.enqueue(slug, "base", locale)) {
-                                is OfflineEnqueueResult.Blocked -> onNotice(resources.offlineNoticeText(result.reason))
-                                else -> Unit
+                            scope.launch {
+                                if (store.isPublishedCollection(
+                                        slug
+                                    )
+                                ) {
+                                    store.refreshPublishedManifest(slug)
+                                }
+                                when (val result = store.enqueue(slug, "base", locale)) {
+                                    is OfflineEnqueueResult.Blocked -> onNotice(
+                                        resources.offlineNoticeText(result.reason)
+                                    )
+                                    else -> Unit
+                                }
                             }
                         },
                         modifier = Modifier.testTag("settings.offline.$slug.download"),
@@ -765,7 +774,17 @@ private fun OfflineCollectionRow(
                 is OfflineCollectionStatus.Active -> {
                     if (status.updateAvailable) {
                         TextButton(
-                            onClick = { store.update(slug, locale) },
+                            onClick = {
+                                scope.launch {
+                                    if (store.isPublishedCollection(
+                                            slug
+                                        )
+                                    ) {
+                                        store.refreshPublishedManifest(slug)
+                                    }
+                                    store.update(slug, locale)
+                                }
+                            },
                             modifier = Modifier.testTag("settings.offline.$slug.update"),
                         ) { Text(nativeText("Update"), color = colors.accent) }
                     } else if (store.packManifest(slug, locale) != null &&

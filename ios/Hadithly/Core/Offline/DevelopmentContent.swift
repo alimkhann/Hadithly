@@ -62,9 +62,29 @@ struct DevelopmentSavedReferences: Codable, Equatable, Sendable {
     let byteSize: Int
     let downloadUrl: String
 
+    private var isLegacyLoopback: Bool {
+        downloadUrl == "\(DevelopmentContent.referenceOrigin)/references-\(sha256).json"
+    }
+
+    private var storageURL: URLComponents? {
+        guard let url = URLComponents(string: downloadUrl),
+            url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+            url.host != nil,
+            url.scheme == "https" || DevelopmentContent.isLocalBackend(url.url),
+            url.percentEncodedPath.wholeMatch(of: /^\/api\/storage\/[A-Za-z0-9_-]{20,}$/) != nil
+        else { return nil }
+        return url
+    }
+
     var isValid: Bool {
         (1...300_000).contains(byteSize) && OfflineDumpValidation.validSHA256(sha256)
-            && downloadUrl == "\(DevelopmentContent.referenceOrigin)/references-\(sha256).json"
+            && (isLegacyLoopback || storageURL != nil)
+    }
+
+    func isAllowed(on controlPlane: URL?) -> Bool {
+        if isLegacyLoopback { return DevelopmentContent.isLocalBackend(controlPlane) }
+        guard let controlPlane, let url = storageURL else { return false }
+        return url.scheme == controlPlane.scheme && url.host == controlPlane.host && url.port == controlPlane.port
     }
 
     func ids(from bytes: Data, for index: DevelopmentContentIndex) throws -> [String] {
@@ -84,6 +104,57 @@ struct DevelopmentContentLocale: Codable, Equatable, Sendable {
     let locale: String
     let version: String
     let count: Int
+}
+
+struct PublishedContentCollection: Codable, Equatable, Sendable {
+    let collectionSlug: String
+    let collectionName: String
+    let contentVersion: String
+    let passageCount: Int
+    let byteSize: Double
+    let offlineAccessUntil: Double
+    let locales: [DevelopmentContentLocale]
+
+    var isAvailable: Bool {
+        OfflineDumpValidation.validCollectionSlug(collectionSlug)
+            && Date.now.timeIntervalSince1970 * 1_000 < offlineAccessUntil
+    }
+}
+
+struct PublishedContentCatalog: Decodable, Sendable {
+    let items: [PublishedContentCollection]
+    let next: String?
+}
+
+struct PublishedContentProvider: Sendable {
+    let catalog: @Sendable (String?) async throws -> PublishedContentCatalog
+    let manifest: @Sendable (String) async throws -> OfflineManifest?
+    let installedAccess: @Sendable (String, String) -> AsyncThrowingStream<InstalledContentAccess?, Error>
+}
+
+struct ContentReleaseEdition: Codable, Equatable, Sendable {
+    let locale: String
+    let edition: String
+    let version: String
+    let snapshotSHA256: String
+    let count: Int
+
+    func permits(_ translation: PublisherEdition, rightsId: String) -> Bool {
+        translation.source.edition == edition && translation.source.version == version
+            && translation.source.snapshotSHA256 == snapshotSHA256
+            && translation.isValid(locale: locale, rightsId: rightsId)
+    }
+}
+
+struct InstalledContentAccess: Codable, Equatable, Sendable {
+    let indexSHA256: String
+    let packSHA256: String
+    let offlineAccessUntil: Double
+
+    func matches(_ manifest: OfflineManifest) -> Bool {
+        indexSHA256 == manifest.index?.sha256 && packSHA256 == manifest.sha256
+            && offlineAccessUntil == manifest.offlineAccessUntil
+    }
 }
 
 struct DevelopmentPackRecord: Codable, Equatable, Sendable {

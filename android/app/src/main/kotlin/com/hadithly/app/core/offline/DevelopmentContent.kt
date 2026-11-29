@@ -5,12 +5,14 @@ import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
+import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 
 internal object DevelopmentContent {
     const val SLUG = "hadeethenc-pilot"
     const val NAME = "HadeethEnc · Curated pilot"
     const val RIGHTS_ID = "hadeethenc-free-pilot-2026-11-29"
+    val collectionSlug = Regex("[a-z][a-z0-9-]{1,31}")
     val identity = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     val digest = Regex("[0-9a-f]{64}")
     val version = Regex("od2:[0-9a-f]{64}")
@@ -80,14 +82,85 @@ data class DevelopmentSavedReferences(
     @Serializable
     data class Payload(val indexSHA256: String, val ids: List<String>)
 
+    private val isLegacyLoopback: Boolean
+        get() = downloadUrl == "http://127.0.0.1:8746/references-$sha256.json"
+
+    private fun storageUrl(): java.net.URI? {
+        val url = runCatching { java.net.URI(downloadUrl) }.getOrNull() ?: return null
+        val isLoopback =
+            url.scheme == "http" && (url.host == "127.0.0.1" || url.host == "localhost")
+        return url.takeIf {
+            (url.scheme == "https" || isLoopback) && url.host != null &&
+                url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null &&
+                url.rawPath.orEmpty().matches(Regex("/api/storage/[A-Za-z0-9_-]{20,}"))
+        }
+    }
+
     val isValid: Boolean
         get() = byteSize in 1.0..300_000.0 && byteSize % 1.0 == 0.0 &&
-            DevelopmentContent.digest.matches(sha256) &&
-            downloadUrl == "http://127.0.0.1:8746/references-$sha256.json"
+            DevelopmentContent.digest.matches(sha256) && (isLegacyLoopback || storageUrl() != null)
+
+    fun isAllowedOn(controlPlane: String?): Boolean {
+        if (isLegacyLoopback) return controlPlane?.let(DevelopmentContent::isLocalBackend) == true
+        val control =
+            controlPlane?.let { runCatching { java.net.URI(it) }.getOrNull() } ?: return false
+        val url = storageUrl() ?: return false
+        return url.scheme == control.scheme && url.host == control.host && url.port == control.port
+    }
 }
 
 @Serializable
 data class DevelopmentContentLocale(val locale: String, val version: String, val count: Double)
+
+@Serializable
+data class PublishedContentCollection(
+    val collectionSlug: String,
+    val collectionName: String,
+    val contentVersion: String,
+    val passageCount: Double,
+    val byteSize: Double,
+    val offlineAccessUntil: Double,
+    val locales: List<DevelopmentContentLocale>
+) {
+    val isAvailable: Boolean
+        get() = DevelopmentContent.collectionSlug.matches(collectionSlug) &&
+            System.currentTimeMillis() < offlineAccessUntil
+}
+
+@Serializable
+data class PublishedContentCatalog(val items: List<PublishedContentCollection>, val next: String?)
+
+data class PublishedContentProvider(
+    val catalog: suspend (String?) -> PublishedContentCatalog,
+    val manifest: suspend (String) -> OfflineManifest?,
+    val installedAccess: (String, String) -> Flow<InstalledContentAccess?>
+)
+
+@Serializable
+data class ContentReleaseEdition(
+    val locale: String,
+    val edition: String,
+    val version: String,
+    val snapshotSHA256: String,
+    val count: Double
+) {
+    fun permits(translation: PublisherEdition, rightsId: String): Boolean =
+        translation.source.edition == edition &&
+            translation.source.version == version &&
+            translation.source.snapshotSHA256 == snapshotSHA256 &&
+            translation.isValid(locale, rightsId)
+}
+
+@Serializable
+data class InstalledContentAccess(
+    val indexSHA256: String,
+    val packSHA256: String,
+    val offlineAccessUntil: Double
+) {
+    fun matches(manifest: OfflineManifest): Boolean = indexSHA256 == manifest.index?.sha256 &&
+        packSHA256 == manifest.sha256 &&
+        offlineAccessUntil == manifest.offlineAccessUntil
+}
 
 @Serializable
 data class PublisherEdition(

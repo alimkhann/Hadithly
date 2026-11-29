@@ -51,6 +51,34 @@ final class OfflineDumpsTests: XCTestCase {
             OfflineManifest.self, from: Data(manifestJSON(sha: sha, byteSize: byteSize).utf8))
     }
 
+    func testPublishedGrantBindsTheIndexPackAndDeadline() throws {
+        let hash = String(repeating: "a", count: 64)
+        let origin = "https://content.example.test"
+        let license = Self.license.replacingOccurrences(
+            of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let json = """
+            {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"curated-fixture",
+            "contentVersion":"od2:\(hash)","byteSize":500,"sha256":"\(hash)","minAppVersion":"0.1.0",
+            "generatedAt":1700000000000,"offlineAccessUntil":1800000000000,"license":\(license),"compatiblePacks":[],
+            "downloadUrl":"\(origin)/pack-\(hash).json",
+            "index":{"byteSize":200,"sha256":"\(hash)","count":1,"downloadUrl":"\(origin)/index-\(hash).json"},
+            "editions":[{"locale":"ar","edition":"fixture-ar","version":"v1","snapshotSHA256":"\(hash)","count":1}],
+            "locales":[{"locale":"ar","version":"v1","count":1}]}
+            """
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data(json.utf8))
+        let access = InstalledContentAccess(indexSHA256: hash, packSHA256: hash, offlineAccessUntil: 1_800_000_000_000)
+        XCTAssertTrue(access.matches(manifest))
+        let wrongIndex = InstalledContentAccess(
+            indexSHA256: String(repeating: "b", count: 64), packSHA256: hash,
+            offlineAccessUntil: 1_800_000_000_000)
+        XCTAssertFalse(wrongIndex.matches(manifest))
+        XCTAssertTrue(manifest.isWithinOfflineAccessWindow(at: Date(timeIntervalSince1970: 1_799_999_999)))
+        XCTAssertFalse(manifest.isWithinOfflineAccessWindow(at: Date(timeIntervalSince1970: 1_800_000_000)))
+        let inconsistent = json.replacingOccurrences(
+            of: "\"edition\":\"fixture-ar\",\"version\":\"v1\"", with: "\"edition\":\"fixture-ar\",\"version\":\"v2\"")
+        XCTAssertThrowsError(try JSONDecoder().decode(OfflineManifest.self, from: Data(inconsistent.utf8)))
+    }
+
     func testDecodesGoldenBaseDump() throws {
         let dump = try JSONDecoder().decode(
             OfflineBaseDump.self, from: Data(Self.baseDumpJSON.utf8))

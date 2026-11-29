@@ -114,13 +114,11 @@ struct OfflineDumpHadith: Codable, Equatable, Sendable {
         authenticity = try container.decode(OfflineAuthenticity.self, forKey: .authenticity)
         sourceEditions = try container.decodeIfPresent([String: [PublisherEdition]].self, forKey: .sourceEditions)
         let legacyIdentity = canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)"
-        let pilotIdentity =
-            provider == "local_dump" && collectionSlug == DevelopmentContent.slug
-            && UUID(uuidString: canonicalId) != nil
+        let curatedIdentity = provider == "local_dump" && UUID(uuidString: canonicalId) != nil
         guard ["sunnah_now", "sunnah_com", "local_dump"].contains(provider),
             OfflineDumpValidation.validCollectionSlug(collectionSlug),
             OfflineDumpValidation.validProviderHadithId(providerHadithId),
-            sourceEditions == nil ? legacyIdentity : pilotIdentity,
+            sourceEditions == nil ? legacyIdentity : curatedIdentity,
             !arabicText.isEmpty
         else {
             throw OfflineDumpError.badReference("drifted identity for \(providerHadithId)")
@@ -155,9 +153,9 @@ struct OfflineBaseDump: Codable, Equatable, Sendable {
         let supported: Bool
         if schemaVersion == 2 {
             supported =
-                format == "hadithly-content" && collectionSlug == DevelopmentContent.slug
+                format == "hadithly-content"
                 && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
-                && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
+                && license.permitsOfflineUse && license.terms.permitsRedistribution == true
                 && !hadiths.isEmpty && Set(hadiths.map(\.canonicalId)).count == hadiths.count
                 && hadiths.allSatisfy { row in
                     guard let editions = row.sourceEditions, editions["ar"]?.count == 1 else { return false }
@@ -249,6 +247,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     let index: DevelopmentContentIndex?
     let locales: [DevelopmentContentLocale]?
     let savedReferences: DevelopmentSavedReferences?
+    let offlineAccessUntil: Double?
+    let editions: [ContentReleaseEdition]?
     private(set) var chunks: [DevelopmentContentChunk]
 
     var developmentDisplayName: String { collectionName ?? DevelopmentContent.name }
@@ -314,10 +314,45 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         return true
     }
 
+    func isWithinOfflineAccessWindow(at date: Date = .now) -> Bool {
+        offlineAccessUntil.map { date.timeIntervalSince1970 * 1_000 < $0 } ?? true
+    }
+
+    func permitsReleaseEditions(in row: OfflineDumpHadith) -> Bool {
+        guard let editions else { return true }
+        guard let available = row.sourceEditions, available["ar"]?.count == 1,
+            row.volumeId == "1", row.englishText == nil
+        else { return false }
+        return available.allSatisfy { locale, variants in
+            guard let allowed = editions.first(where: { $0.locale == locale }) else { return false }
+            return variants.count == 1 && variants.allSatisfy { allowed.permits($0, rightsId: license.sourceKey) }
+        }
+    }
+
+    private func validContentGrant() -> Bool {
+        guard let until = offlineAccessUntil else {
+            return editions == nil && collectionSlug == DevelopmentContent.slug
+                && license.sourceKey == DevelopmentContent.rightsId
+        }
+        guard until.isFinite, until.rounded() == until, generatedAt > 0, until > generatedAt,
+            let index, (1...4096).contains(index.count),
+            let editions, let locales, (1...80).contains(editions.count),
+            Set(editions.map(\.locale)).count == editions.count,
+            editions.first(where: { $0.locale == "ar" })?.count == index.count
+        else { return false }
+        return locales
+            == editions.map { DevelopmentContentLocale(locale: $0.locale, version: $0.version, count: $0.count) }
+            && editions.allSatisfy {
+                $0.locale.wholeMatch(of: /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/) != nil
+                    && !$0.edition.isEmpty && !$0.version.isEmpty && (1...index.count).contains($0.count)
+                    && OfflineDumpValidation.validSHA256($0.snapshotSHA256)
+            }
+    }
+
     private func validDevelopmentManifest() -> Bool {
-        guard kind == "base", collectionSlug == DevelopmentContent.slug,
+        guard kind == "base", validContentGrant(),
             contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil,
-            license.sourceKey == DevelopmentContent.rightsId, license.permitsOfflineUse,
+            license.permitsOfflineUse, byteSize.rounded() == byteSize,
             license.terms.permitsRedistribution == true,
             let origin = DevelopmentContent.objectOrigin(downloadUrl, kind: "pack", hash: sha256)
         else { return false }
@@ -351,6 +386,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         index = try container.decodeIfPresent(DevelopmentContentIndex.self, forKey: .index)
         locales = try container.decodeIfPresent([DevelopmentContentLocale].self, forKey: .locales)
         savedReferences = try container.decodeIfPresent(DevelopmentSavedReferences.self, forKey: .savedReferences)
+        offlineAccessUntil = try container.decodeIfPresent(Double.self, forKey: .offlineAccessUntil)
+        editions = try container.decodeIfPresent([ContentReleaseEdition].self, forKey: .editions)
         chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
         let supported: Bool
         if schemaVersion == 2 {
@@ -359,6 +396,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
             supported =
                 schemaVersion == OfflineDumpValidation.schemaVersion
                 && OfflineDumpValidation.validContentVersion(contentVersion) && chunks.isEmpty && savedReferences == nil
+                && offlineAccessUntil == nil && editions == nil
         }
         guard supported, format == OfflineDumpValidation.manifestFormat,
             kind == "base" || kind == "pack",

@@ -1,5 +1,6 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.OfflineBaseDump
 import com.hadithly.app.core.offline.OfflineDumpException
 import com.hadithly.app.core.offline.OfflineDumps
@@ -8,6 +9,7 @@ import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflineTranslationPack
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -73,6 +75,38 @@ class OfflineDumpsTest {
             return
         }
         fail("expected OfflineDumpException $code")
+    }
+
+    @Test
+    fun `published grant binds the index pack and deadline`() {
+        val hash = "a".repeat(64)
+        val origin = "https://content.example.test"
+        val redistributableLicense = license().replace(
+            "\"permitsRedistribution\":false",
+            "\"permitsRedistribution\":true"
+        )
+        val manifestJson = """
+            {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"curated-fixture",
+            "contentVersion":"od2:$hash","byteSize":500,"sha256":"$hash","minAppVersion":"0.1.0",
+            "generatedAt":1700000000000,"offlineAccessUntil":1800000000000,"license":$redistributableLicense,"compatiblePacks":[],
+            "downloadUrl":"$origin/pack-$hash.json",
+            "index":{"byteSize":200,"sha256":"$hash","count":1,"downloadUrl":"$origin/index-$hash.json"},
+            "editions":[{"locale":"ar","edition":"fixture-ar","version":"v1","snapshotSHA256":"$hash","count":1}],
+            "locales":[{"locale":"ar","version":"v1","count":1}]}
+        """.trimIndent()
+        val manifest = json.decodeFromString<OfflineManifest>(manifestJson)
+        OfflineDumps.validateManifest(manifest)
+        val access = InstalledContentAccess(hash, hash, 1_800_000_000_000.0)
+        assertTrue(access.matches(manifest))
+        assertFalse(access.copy(indexSHA256 = "b".repeat(64)).matches(manifest))
+        assertTrue(manifest.isWithinOfflineAccessWindow(1_799_999_999_000))
+        assertFalse(manifest.isWithinOfflineAccessWindow(1_800_000_000_000))
+        val inconsistent = manifest.copy(
+            editions = manifest.editions!!.map {
+                it.copy(version = "v2")
+            }
+        )
+        expectCode("bad_reference") { OfflineDumps.validateManifest(inconsistent) }
     }
 
     @Test

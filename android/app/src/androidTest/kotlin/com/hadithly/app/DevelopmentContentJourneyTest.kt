@@ -79,6 +79,33 @@ class DevelopmentContentJourneyTest {
         compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun publishedCatalogOpensSyntheticCollection() {
+        assumeTrue(
+            "Requires the isolated two-collection fixture",
+            BuildConfig.CONVEX_URL.endsWith(":3266")
+        )
+        val application = compose.activity.application as HadithlyApplication
+        openReader(application, "synthetic-catalog-fixture", 1)
+        waitFor("reader.hadithLabel")
+    }
+
+    @Test fun publishedWithdrawalRemovesVisiblePassage() {
+        assumeTrue(
+            "Requires the isolated two-collection fixture",
+            BuildConfig.CONVEX_URL.endsWith(":3266")
+        )
+        val application = compose.activity.application as HadithlyApplication
+        openReader(application, "synthetic-catalog-fixture", 1)
+        waitFor("reader.hadithLabel")
+        android.util.Log.i("HadithlyCatalogTest", "HAD58_ANDROID_READY_FOR_WITHDRAWAL")
+        compose.waitUntil(100_000) {
+            compose.onAllNodesWithTag(
+                "reader.hadithLabel",
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test fun contentsJumpsToUncachedEntry() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         openReader()
@@ -112,22 +139,25 @@ class DevelopmentContentJourneyTest {
         }
         compose.runOnIdle {
             assertEquals(
-                app.offline.developmentManifest?.contentVersion,
+                app.offline.curatedManifest(DevelopmentContent.SLUG)?.contentVersion,
                 app.offline.recordFor(DevelopmentContent.SLUG).activeBase
             )
         }
     }
 
-    private fun openReader() {
-        val app = compose.activity.application as HadithlyApplication
+    private fun openReader(
+        app: HadithlyApplication = compose.activity.application as HadithlyApplication,
+        slug: String = DevelopmentContent.SLUG,
+        extraIndex: Int = 0
+    ) {
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
-        compose.waitUntil(15_000) { app.offline.developmentManifest != null }
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
         compose.onNode(
             hasScrollToIndexAction()
-        ).performScrollToIndex(com.hadithly.app.core.data.Collections.all.size)
-        waitFor("library.collection.${DevelopmentContent.SLUG}")
-        compose.onNodeWithTag("library.collection.${DevelopmentContent.SLUG}").performClick()
+        ).performScrollToIndex(com.hadithly.app.core.data.Collections.all.size + extraIndex)
+        waitFor("library.collection.$slug")
+        compose.onNodeWithTag("library.collection.$slug").performClick()
     }
 
     private fun openReaderMenu() {

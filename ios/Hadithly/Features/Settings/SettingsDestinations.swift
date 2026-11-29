@@ -435,7 +435,7 @@ struct OfflineStorageView: View {
 
     private var offlineCollections: [(slug: String, name: String)] {
         ReaderModels.collections
-            + (environment.offline.developmentManifest.map { [($0.collectionSlug, $0.developmentDisplayName)] } ?? [])
+            + environment.offline.curatedCollections
     }
 
     var body: some View {
@@ -479,6 +479,7 @@ struct OfflineStorageView: View {
                         locale: locale,
                         onNotice: { actionNotice = $0 }
                     )
+                    .task { await environment.offline.loadMoreContentCollections(after: collection.slug) }
                 }
             }
 
@@ -653,7 +654,10 @@ struct OfflineCollectionRow: View {
         switch status {
         case .notInstalled:
             Button("Download") {
-                report(store.enqueue(slug: slug, kind: "base", locale: locale))
+                Task {
+                    if store.isPublishedCollection(slug) { await store.refreshPublishedManifest(slug) }
+                    report(store.enqueue(slug: slug, kind: "base", locale: locale))
+                }
             }
             .accessibilityIdentifier("settings.offline.\(slug).download")
         case .queued, .downloading:
@@ -684,7 +688,12 @@ struct OfflineCollectionRow: View {
         case .active(_, let updateAvailable, _):
             HStack {
                 if updateAvailable {
-                    Button("Update") { store.update(slug: slug, translationLocale: locale) }
+                    Button("Update") {
+                        Task {
+                            if store.isPublishedCollection(slug) { await store.refreshPublishedManifest(slug) }
+                            store.update(slug: slug, translationLocale: locale)
+                        }
+                    }
                         .accessibilityIdentifier("settings.offline.\(slug).update")
                 } else if store.packManifest(for: slug, locale: locale) != nil,
                           store.registry.record(for: slug).activePacks[locale] == nil

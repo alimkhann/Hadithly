@@ -34,7 +34,7 @@ struct LibraryView: View {
 
     private var collections: [(slug: String, name: String)] {
         ReaderModels.collections
-            + (environment.offline.developmentManifest.map { [($0.collectionSlug, $0.developmentDisplayName)] } ?? [])
+            + environment.offline.curatedCollections
     }
 
     var body: some View {
@@ -48,12 +48,18 @@ struct LibraryView: View {
                         LazyVGrid(columns: columns, spacing: 24) {
                             ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
+                                    .task {
+                                        await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                    }
                             }
                         }
                     case .list:
                         LazyVStack(spacing: 12) {
                             ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
+                                    .task {
+                                        await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                    }
                             }
                         }
                     }
@@ -78,7 +84,7 @@ struct LibraryView: View {
 #if DEBUG
             if isPreview { return }
             #endif
-            await environment.offline.refreshDevelopmentManifest()
+            await environment.offline.refreshContentCatalog()
             library.refresh()
             model.start(convex: environment.convex)
             ReaderPrefetch.warmEntry(
