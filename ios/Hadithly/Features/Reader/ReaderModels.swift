@@ -346,7 +346,10 @@ enum ReaderShare {
     }
 
     static func canonicalURL(for hadith: ReaderHadith) -> URL? {
-        canonicalURL(
+        if let source = hadith.sourceEditions?["ar"]?.first?.source {
+            return URL(string: source.url)
+        }
+        return canonicalURL(
             collectionSlug: hadith.collectionSlug,
             providerHadithId: hadith.providerHadithId
         )
@@ -368,7 +371,8 @@ enum ReaderShare {
         translationVisible: Bool,
         translationText: String?,
         translationIsAI: Bool,
-        locale: Locale
+        locale: Locale,
+        translationEdition: String? = nil
     ) -> String {
         var parts: [String] = []
         if arabicVisible {
@@ -381,7 +385,17 @@ enum ReaderShare {
         }
         let translationIncluded = translationVisible
             && !(translationText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        let sourceLine = CopyAttribution.line(collection: hadith.collectionName, id: hadith.providerHadithId, source: hadith.authenticity.sourceName, isAI: translationIncluded && translationIsAI, locale: locale)
+        let source =
+            if let translationEdition, translationIncluded {
+                arabicVisible
+                    ? [hadith.authenticity.sourceName, translationEdition].joined(separator: " · ") : translationEdition
+            } else {
+                hadith.authenticity.sourceName
+            }
+        let sourceLine = CopyAttribution.line(
+            collection: hadith.collectionName, id: hadith.providerHadithId,
+            source: source, isAI: translationIncluded && translationIsAI, locale: locale
+        )
         if parts.isEmpty { return sourceLine }
         return parts.joined(separator: "\n\n") + "\n\n" + sourceLine
     }
@@ -414,6 +428,7 @@ enum ReaderModels {
     /// collection's display name.
     static func collectionSlug(forName name: String?) -> String {
         guard let name else { return "bukhari" }
+        if name == DevelopmentContent.name { return DevelopmentContent.slug }
         return collections.first {
             $0.name.caseInsensitiveCompare(name) == .orderedSame
         }?.slug ?? "bukhari"

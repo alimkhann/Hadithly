@@ -33,7 +33,9 @@ struct LibraryView: View {
     }
 
     private var collections: [(slug: String, name: String)] {
-        ReaderModels.collections + (environment.offline.developmentManifest == nil ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
+        ReaderModels.collections
+            + (environment.offline.developmentManifest == nil
+                ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
     }
 
     var body: some View {
@@ -76,7 +78,7 @@ struct LibraryView: View {
         .task {
 #if DEBUG
             if isPreview { return }
-#endif
+            #endif
             await environment.offline.refreshDevelopmentManifest()
             library.refresh()
             model.start(convex: environment.convex)

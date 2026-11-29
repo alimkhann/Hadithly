@@ -69,7 +69,9 @@ final class OfflineStore {
         let base = rootURL ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("offline", isDirectory: true)
         self.rootURL = base
-        self.chunkDirectory = chunkDirectory ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        self.chunkDirectory =
+            chunkDirectory
+            ?? fileManager.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("reading-cache", isDirectory: true)
         self.transport = transport
         self.appVersion = appVersion
@@ -79,7 +81,8 @@ final class OfflineStore {
         self.registry = OfflineRegistry.empty()
         try? fileManager.createDirectory(at: base, withIntermediateDirectories: true)
         if developmentManifestProvider != nil, let bytes = try? Data(contentsOf: developmentManifestURL),
-           let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: bytes), manifest.schemaVersion == 2 {
+            let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: bytes), manifest.schemaVersion == 2
+        {
             developmentManifest = manifest
             bases[DevelopmentContent.slug] = manifest
         }
@@ -107,15 +110,14 @@ final class OfflineStore {
         registry = decoded
     }
 
-    private func saveRegistry() {
-        guard let data = try? JSONEncoder().encode(registry) else { return }
-        let tmp = registryURL.appendingPathExtension("tmp")
+    @discardableResult
+    private func saveRegistry() -> Bool {
         do {
-            try data.write(to: tmp, options: .atomic)
-            _ = try? fileManager.removeItem(at: registryURL)
-            try fileManager.moveItem(at: tmp, to: registryURL)
+            let data = try JSONEncoder().encode(registry)
+            try data.write(to: registryURL, options: .atomic)
+            return true
         } catch {
-            try? fileManager.removeItem(at: tmp)
+            return false
         }
     }
 
@@ -246,7 +248,8 @@ final class OfflineStore {
     }
 
     func readingCacheBytes() -> Int64 {
-        let files = (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        let files =
+            (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
@@ -259,13 +262,21 @@ final class OfflineStore {
             guard generation == developmentRefreshGeneration, !Task.isCancelled else { return }
             let slug = DevelopmentContent.slug
             if let manifest, manifest.schemaVersion == 2 {
+                if let previous = developmentManifest {
+                    let known = Dictionary(uniqueKeysWithValues: previous.chunks.map { ($0.number, $0.canonicalId) })
+                    guard manifest.chunks.allSatisfy({ known[$0.number] == nil || known[$0.number] == $0.canonicalId })
+                    else {
+                        return
+                    }
+                }
                 let data = try JSONEncoder().encode(manifest)
                 try data.write(to: developmentManifestURL, options: .atomic)
                 developmentManifest = manifest
                 bases[slug] = manifest
                 let keep = Set(manifest.chunks.map(\.sha256))
-                for url in (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: nil)) ?? []
-                    where !keep.contains(url.lastPathComponent) {
+                for url in (try? fileManager.contentsOfDirectory(at: chunkDirectory, includingPropertiesForKeys: nil))
+                    ?? []
+                where !keep.contains(url.lastPathComponent) {
                     try? fileManager.removeItem(at: url)
                 }
             } else {
@@ -289,40 +300,62 @@ final class OfflineStore {
         return developmentManifest
     }
 
-    func developmentPage(manifest: OfflineManifest, volume: String, index: Int, target: String?) async throws -> ReaderPageResult {
+    func developmentPage(manifest: OfflineManifest, volume: String, index: Int, target: String?) async throws
+        -> ReaderPageResult
+    {
         guard developmentManifest != nil, volume == "1" else { throw OfflineDownloadError.noData }
         let pageIndex = target == nil ? index : manifest.chunks.firstIndex { $0.number == target } ?? -1
         guard manifest.chunks.indices.contains(pageIndex) else { throw OfflineDownloadError.noData }
         let chunk = manifest.chunks[pageIndex]
-        if let dump = loadActiveDump(slug: DevelopmentContent.slug), dump.contentVersion == manifest.contentVersion,
-           let row = dump.hadiths.first(where: { $0.canonicalId == chunk.canonicalId }) {
-            return DevelopmentContent.page(readerHadith(from: row, packContent: nil), at: pageIndex, manifest: manifest)
+        let slug = DevelopmentContent.slug
+        let active = loadActiveDump(slug: slug)
+        let previous = registry.record(for: slug).previousBase
+        let installed =
+            active?.contentVersion == manifest.contentVersion
+            ? active
+            : previous == manifest.contentVersion ? readBaseDump(slug: slug, version: manifest.contentVersion) : nil
+        if let installed, let row = installed.hadiths.first(where: { $0.canonicalId == chunk.canonicalId }) {
+            return DevelopmentContent.page(
+                readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+                manifest: manifest)
         }
         let path = chunkDirectory.appendingPathComponent(chunk.sha256)
-        if let bytes = try? Data(contentsOf: path), let row = try? developmentRow(bytes, manifest: manifest, chunk: chunk) {
-            return DevelopmentContent.page(readerHadith(from: row, packContent: nil), at: pageIndex, manifest: manifest)
+        if let bytes = try? Data(contentsOf: path),
+            let row = try? developmentRow(bytes, manifest: manifest, chunk: chunk)
+        {
+            return DevelopmentContent.page(
+                readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+                manifest: manifest)
         }
-        guard developmentManifest?.contentVersion == manifest.contentVersion, let url = URL(string: chunk.downloadUrl) else {
+        guard let url = URL(string: chunk.downloadUrl) else {
             throw OfflineDownloadError.noData
         }
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         let (bytes, response) = try await Self.developmentSession.data(for: request)
         guard let response = response as? HTTPURLResponse, response.statusCode == 200, response.url == url,
-              developmentManifest?.contentVersion == manifest.contentVersion else { throw OfflineDownloadError.noData }
+            developmentManifest != nil
+        else { throw OfflineDownloadError.noData }
         let row = try developmentRow(bytes, manifest: manifest, chunk: chunk)
-        try? fileManager.createDirectory(at: chunkDirectory, withIntermediateDirectories: true)
-        try? bytes.write(to: path, options: .atomic)
-        return DevelopmentContent.page(readerHadith(from: row, packContent: nil), at: pageIndex, manifest: manifest)
+        if developmentManifest?.contentVersion == manifest.contentVersion {
+            try? fileManager.createDirectory(at: chunkDirectory, withIntermediateDirectories: true)
+            try? bytes.write(to: path, options: .atomic)
+        }
+        return DevelopmentContent.page(
+            readerHadith(from: row, packContent: nil, savedHadithId: chunk.savedHadithId), at: pageIndex,
+            manifest: manifest)
     }
 
-    private func developmentRow(_ bytes: Data, manifest: OfflineManifest, chunk: DevelopmentContentChunk) throws -> OfflineDumpHadith {
+    private func developmentRow(_ bytes: Data, manifest: OfflineManifest, chunk: DevelopmentContentChunk) throws
+        -> OfflineDumpHadith
+    {
         guard bytes.count == chunk.byteSize, OfflineDumpValidation.sha256Hex(bytes) == chunk.sha256 else {
             throw OfflineDumpError.checksumMismatch("content chunk")
         }
         let dump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
         guard dump.schemaVersion == 2, dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
-              dump.hadiths.count == 1, let row = dump.hadiths.first,
-              row.canonicalId == chunk.canonicalId, row.providerHadithId == chunk.number else {
+            dump.hadiths.count == 1, let row = dump.hadiths.first,
+            row.canonicalId == chunk.canonicalId, row.providerHadithId == chunk.number
+        else {
             throw OfflineDumpError.badReference("content chunk")
         }
         return row
@@ -332,9 +365,10 @@ final class OfflineStore {
         let dump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
         if manifest.schemaVersion == 2 {
             guard dump.schemaVersion == 2, dump.collectionSlug == manifest.collectionSlug,
-                  dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
-                  dump.hadiths.map(\.canonicalId) == manifest.chunks.map(\.canonicalId),
-                  dump.hadiths.map(\.providerHadithId) == manifest.chunks.map(\.number) else {
+                dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
+                dump.hadiths.map(\.canonicalId) == manifest.chunks.map(\.canonicalId),
+                dump.hadiths.map(\.providerHadithId) == manifest.chunks.map(\.number)
+            else {
                 throw OfflineDumpError.badReference("content pack")
             }
         } else if dump.schemaVersion != 1 {
@@ -413,7 +447,11 @@ final class OfflineStore {
             at: rootURL, includingPropertiesForKeys: [.fileSizeKey]
         ) else { return 0 }
         for case let url as URL in enumerator {
-            if url.pathExtension == "tmp" || ["registry.json", "development-content.json"].contains(url.lastPathComponent) { continue }
+            if url.pathExtension == "tmp"
+                || ["registry.json", "development-content.json"].contains(url.lastPathComponent)
+            {
+                continue
+            }
             total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         return total
@@ -856,8 +894,12 @@ final class OfflineStore {
             packCache.removeValue(forKey: "\(slug)#\(locale)")
         }
         record.stagedPacks = [:]
+        let oldRegistry = registry
         registry.collections[slug] = record
-        saveRegistry()
+        guard saveRegistry() else {
+            registry = oldRegistry
+            return
+        }
         // Keep the previous version on disk for rollback; only generations
         // older than both are pruned.
         var keep = [record.activeBase].compactMap { $0 }
@@ -926,7 +968,8 @@ final class OfflineStore {
     private func recoverDevelopmentPack(excluding version: String) -> OfflineBaseDump? {
         let slug = DevelopmentContent.slug
         guard let previousVersion = registry.record(for: slug).previousBase, previousVersion != version,
-              let previous = readBaseDump(slug: slug, version: previousVersion) else { return nil }
+            let previous = readBaseDump(slug: slug, version: previousVersion)
+        else { return nil }
         setRecord(slug) {
             $0.activeBase = previous.contentVersion
             $0.activeBaseGeneratedAt = previous.generatedAt
@@ -961,9 +1004,9 @@ final class OfflineStore {
         return readerHadith(from: row, packContent: locale.flatMap { translation(for: canonicalId, slug: slug, locale: $0) })
     }
 
-    func readerHadith(from row: OfflineDumpHadith, packContent: String?) -> ReaderHadith {
+    func readerHadith(from row: OfflineDumpHadith, packContent: String?, savedHadithId: String? = nil) -> ReaderHadith {
         ReaderHadith(
-            _id: row.canonicalId,
+            _id: savedHadithId ?? row.canonicalId,
             provider: row.provider,
             canonicalId: row.canonicalId,
             providerHadithId: row.providerHadithId,

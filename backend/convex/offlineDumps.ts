@@ -3,7 +3,9 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { findBaseManifest, listBaseManifests } from "./lib/offlineManifestQueries";
 import type { OfflineManifestView } from "./lib/offlineManifestContract";
-import { developmentContentManifest, developmentContentManifestValidator } from "./lib/developmentContent";
+import {
+  developmentContentManifest, developmentContentManifestValidator, findDevelopmentReference, isLocalContentBackend,
+} from "./lib/developmentContent";
 
 export const getBaseManifest = query({
   args: { collectionSlug: v.string() },
@@ -27,7 +29,41 @@ export const getOfflineManifests = query({
 export const getDevelopmentContentManifest = query({
   args: {},
   returns: v.union(v.null(), developmentContentManifestValidator),
-  handler: () => developmentContentManifest(process.env.CONVEX_CLOUD_URL, process.env.HADITHLY_DEVELOPMENT_CONTENT),
+  handler: async (ctx) => {
+    const backend = process.env.CONVEX_CLOUD_URL;
+    const input = process.env.HADITHLY_DEVELOPMENT_CONTENT;
+    if (!isLocalContentBackend(backend) || input === "withdrawn") return null;
+    const manifest = developmentContentManifest(backend, input);
+    if (!manifest) throw new Error("Local content manifest unavailable");
+    const chunks = await Promise.all(manifest.chunks.map(async chunk => {
+      const ref = await findDevelopmentReference(ctx, manifest.collectionSlug, chunk.number);
+      if (!ref || ref.canonicalId !== chunk.canonicalId) throw new Error("Local content reference unavailable");
+      return { ...chunk, savedHadithId: ref._id };
+    }));
+    return { ...manifest, chunks };
+  },
+});
+
+export const prepareDevelopmentContentReferences = internalMutation({
+  args: {},
+  returns: v.array(v.id("hadiths")),
+  handler: async (ctx) => {
+    const manifest = developmentContentManifest(process.env.CONVEX_CLOUD_URL, process.env.HADITHLY_DEVELOPMENT_CONTENT);
+    if (!manifest) throw new Error("Local content manifest unavailable");
+    return await Promise.all(manifest.chunks.map(async chunk => {
+      const current = await findDevelopmentReference(ctx, manifest.collectionSlug, chunk.number);
+      if (current) {
+        if (current.canonicalId !== chunk.canonicalId) throw new Error("Local content identity has changed");
+        return current._id;
+      }
+      return await ctx.db.insert("hadiths", {
+        provider: "local_dump", canonicalId: chunk.canonicalId, providerHadithId: chunk.number,
+        collectionSlug: manifest.collectionSlug, collectionName: manifest.collectionName, volumeId: "1",
+        referenceDisplay: `${manifest.license.sourceName} #${chunk.number}`,
+        arabicText: "", createdAt: Date.now(),
+      });
+    }));
+  },
 });
 
 /**

@@ -434,7 +434,9 @@ struct OfflineStorageView: View {
     }
 
     private var offlineCollections: [(slug: String, name: String)] {
-        ReaderModels.collections + (environment.offline.developmentManifest == nil ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
+        ReaderModels.collections
+            + (environment.offline.developmentManifest == nil
+                ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
     }
 
     var body: some View {
@@ -470,7 +472,7 @@ struct OfflineStorageView: View {
             }
 
             Section("Collections") {
-            ForEach(Array(offlineCollections.enumerated()), id: \.element.slug) { index, collection in
+                ForEach(Array(offlineCollections.enumerated()), id: \.element.slug) { index, collection in
                     OfflineCollectionRow(
                         slug: collection.slug,
                         name: collection.name,

@@ -45,7 +45,7 @@ class OfflineStore(
     private val manifestProvider: (suspend (String?) -> OfflineManifestsResponse)? = null,
     private val developmentManifestProvider: (suspend () -> OfflineManifest?)? = null,
     private val chunkDirectory: File = File(root, "reading-cache"),
-    private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 ) {
     var analytics: com.hadithly.app.core.analytics.UsageStatistics? = null
     private var developmentRefreshGeneration = 0
@@ -115,15 +115,12 @@ class OfflineStore(
         rebuildRegistryByScanning()
     }
 
-    private fun saveRegistry() {
-        val tmp = File(root, "registry.json.tmp")
-        runCatching {
-            tmp.writeText(json.encodeToString(OfflineRegistry.serializer(), registry))
-            val target = registryFile()
-            target.delete()
-            tmp.renameTo(target)
-        }.onFailure { tmp.delete() }
-    }
+    private fun saveRegistry(): Boolean = runCatching {
+        writeAtomically(
+            registryFile(),
+            json.encodeToString(OfflineRegistry.serializer(), registry).encodeToByteArray()
+        )
+    }.isSuccess
 
     private fun updateRecord(slug: String, update: (OfflineCollectionRecord) -> OfflineCollectionRecord) {
         val current = registry.collections[slug] ?: OfflineCollectionRecord()
@@ -270,7 +267,19 @@ class OfflineStore(
             if (manifest != null) {
                 OfflineDumps.validateManifest(manifest)
                 require(manifest.schemaVersion == 2.0)
-                writeAtomically(developmentManifestFile, json.encodeToString(OfflineManifest.serializer(), manifest).encodeToByteArray())
+                val known = developmentManifest?.chunks?.associate {
+                    it.number to it.canonicalId
+                }.orEmpty()
+                require(
+                    manifest.chunks.all {
+                        known[it.number] == null ||
+                            known[it.number] == it.canonicalId
+                    }
+                )
+                writeAtomically(
+                    developmentManifestFile,
+                    json.encodeToString(OfflineManifest.serializer(), manifest).encodeToByteArray()
+                )
                 developmentManifest = manifest
                 bases = bases + (slug to manifest)
                 val keep = manifest.chunks.mapTo(mutableSetOf()) { it.sha256 }
@@ -287,8 +296,9 @@ class OfflineStore(
             // Offline access retains the last verified decision.
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             // A failed response does not replace the cached manifest.
+            android.util.Log.d("DevelopmentContent", "Could not refresh the local manifest", error)
         }
     }
 
@@ -298,14 +308,36 @@ class OfflineStore(
         return stagedManifest(DevelopmentContent.SLUG, "base", installed.contentVersion, null)
     }
 
-    suspend fun developmentPage(manifest: OfflineManifest, volume: String, index: Int, target: String?): ReaderPageResult {
+    suspend fun developmentPage(
+        manifest: OfflineManifest,
+        volume: String,
+        index: Int,
+        target: String?
+    ): ReaderPageResult {
         require(developmentManifest != null && volume == "1")
-        val pageIndex = if (target == null) index else manifest.chunks.indexOfFirst { it.number == target }
-        val chunk = manifest.chunks.getOrNull(pageIndex) ?: throw java.io.IOException("No content chunk")
-        val dump = loadActiveDump(DevelopmentContent.SLUG)
-        if (dump?.contentVersion == manifest.contentVersion) {
-            dump.hadiths.firstOrNull { it.canonicalId == chunk.canonicalId }?.let {
-                return DevelopmentContent.page(readerHadith(it, null), pageIndex, manifest)
+        val pageIndex = if (target ==
+            null
+        ) {
+            index
+        } else {
+            manifest.chunks.indexOfFirst { it.number == target }
+        }
+        val chunk =
+            manifest.chunks.getOrNull(pageIndex) ?: throw java.io.IOException("No content chunk")
+        val slug = DevelopmentContent.SLUG
+        val active = loadActiveDump(slug)
+        val installed = when (manifest.contentVersion) {
+            active?.contentVersion -> active
+            recordFor(slug).previousBase -> readBaseDump(slug, manifest.contentVersion)
+            else -> null
+        }
+        if (installed != null) {
+            installed.hadiths.firstOrNull { it.canonicalId == chunk.canonicalId }?.let {
+                return DevelopmentContent.page(
+                    readerHadith(it, null, chunk.savedHadithId),
+                    pageIndex,
+                    manifest
+                )
             }
         }
         val file = File(chunkDirectory, chunk.sha256)
@@ -313,27 +345,51 @@ class OfflineStore(
             runCatching { developmentRow(file.readBytes(), manifest, chunk) }.getOrNull()
         }
         check(developmentManifest != null)
-        if (cached != null) return DevelopmentContent.page(readerHadith(cached, null), pageIndex, manifest)
-        check(developmentManifest?.contentVersion == manifest.contentVersion)
+        if (cached !=
+            null
+        ) {
+            return DevelopmentContent.page(
+                readerHadith(cached, null, chunk.savedHadithId),
+                pageIndex,
+                manifest
+            )
+        }
         val bytes = withContext(Dispatchers.IO) { fetchDevelopmentChunk(chunk) }
-        check(developmentManifest?.contentVersion == manifest.contentVersion)
+        check(developmentManifest != null)
         val row = developmentRow(bytes, manifest, chunk)
-        runCatching { writeAtomically(file, bytes) }
-        return DevelopmentContent.page(readerHadith(row, null), pageIndex, manifest)
+        if (developmentManifest?.contentVersion == manifest.contentVersion) {
+            runCatching { writeAtomically(file, bytes) }
+        }
+        return DevelopmentContent.page(
+            readerHadith(row, null, chunk.savedHadithId),
+            pageIndex,
+            manifest
+        )
     }
 
-    private fun developmentRow(bytes: ByteArray, manifest: OfflineManifest, chunk: DevelopmentContentChunk): OfflineDumpHadith {
-        require(bytes.size.toDouble() == chunk.byteSize && OfflineDumps.sha256Hex(bytes) == chunk.sha256)
+    private fun developmentRow(
+        bytes: ByteArray,
+        manifest: OfflineManifest,
+        chunk: DevelopmentContentChunk
+    ): OfflineDumpHadith {
+        require(
+            bytes.size.toDouble() == chunk.byteSize && OfflineDumps.sha256Hex(bytes) == chunk.sha256
+        )
         val dump = json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
         OfflineDumps.validateBaseDump(dump)
         val row = dump.hadiths.single()
-        require(dump.schemaVersion == 2.0 && dump.contentVersion == manifest.contentVersion && dump.license == manifest.license &&
-            row.canonicalId == chunk.canonicalId && row.providerHadithId == chunk.number)
+        require(
+            dump.schemaVersion == 2.0 && dump.contentVersion == manifest.contentVersion &&
+                dump.license == manifest.license &&
+                row.canonicalId == chunk.canonicalId && row.providerHadithId == chunk.number
+        )
         return row
     }
 
     private fun fetchDevelopmentChunk(chunk: DevelopmentContentChunk): ByteArray {
-        val connection = java.net.URI(chunk.downloadUrl).toURL().openConnection() as java.net.HttpURLConnection
+        val connection = java.net.URI(
+            chunk.downloadUrl
+        ).toURL().openConnection() as java.net.HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 4_000
@@ -341,7 +397,13 @@ class OfflineStore(
             connection.setRequestProperty("Accept-Encoding", "gzip")
             check(connection.responseCode == 200)
             val body = connection.inputStream
-            val decoded = if (connection.contentEncoding == "gzip") java.util.zip.GZIPInputStream(body) else body
+            val decoded = if (connection.contentEncoding ==
+                "gzip"
+            ) {
+                java.util.zip.GZIPInputStream(body)
+            } else {
+                body
+            }
             return java.io.DataInputStream(decoded).use { stream ->
                 ByteArray(chunk.byteSize.toInt()).also {
                     stream.readFully(it)
@@ -360,8 +422,10 @@ class OfflineStore(
         try {
             tmp.writeBytes(bytes)
             java.nio.file.Files.move(
-                tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                tmp.toPath(),
+                file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING
             )
         } finally {
             tmp.delete()
@@ -373,9 +437,13 @@ class OfflineStore(
         OfflineDumps.validateBaseDump(dump)
         require(dump.schemaVersion == manifest.schemaVersion)
         if (dump.schemaVersion == 2.0) {
-            require(dump.collectionSlug == manifest.collectionSlug && dump.contentVersion == manifest.contentVersion &&
-                dump.license == manifest.license && dump.hadiths.map { it.canonicalId } == manifest.chunks.map { it.canonicalId } &&
-                dump.hadiths.map { it.providerHadithId } == manifest.chunks.map { it.number })
+            require(
+                dump.collectionSlug == manifest.collectionSlug &&
+                    dump.contentVersion == manifest.contentVersion &&
+                    dump.license == manifest.license &&
+                    dump.hadiths.map { it.canonicalId } == manifest.chunks.map { it.canonicalId } &&
+                    dump.hadiths.map { it.providerHadithId } == manifest.chunks.map { it.number }
+            )
         }
         return dump
     }
@@ -424,9 +492,11 @@ class OfflineStore(
 
     // MARK: - Storage accounting
 
-    fun offlineBytes(): Long =
-        root.walkTopDown().filter { it.isFile && it.extension != "tmp" && it.name !in setOf("registry.json", "development-content.json") }
-            .sumOf { it.length() }
+    fun offlineBytes(): Long = root.walkTopDown().filter {
+        it.isFile && it.extension != "tmp" &&
+            it.name !in setOf("registry.json", "development-content.json")
+    }
+        .sumOf { it.length() }
 
     fun freeBytes(): Long = root.usableSpace
 
@@ -908,8 +978,10 @@ class OfflineStore(
             val generatedAt = bases[slug]?.takeIf { it.contentVersion == staged }?.generatedAt
                 ?: stagedManifest(slug, "base", staged, null)?.generatedAt
             next = next.copy(
-                activeBase = staged, activeBaseGeneratedAt = generatedAt, stagedBase = null,
-                previousBase = previousBase.takeIf { slug == DevelopmentContent.SLUG },
+                activeBase = staged,
+                activeBaseGeneratedAt = generatedAt,
+                stagedBase = null,
+                previousBase = previousBase.takeIf { slug == DevelopmentContent.SLUG }
             )
             dumpCache.remove(slug)
         }
@@ -920,8 +992,12 @@ class OfflineStore(
             )
             record.stagedPacks.keys.forEach { packCache.remove("$slug#$it") }
         }
+        val oldRegistry = registry
         registry = registry.copy(collections = registry.collections + (slug to next))
-        saveRegistry()
+        if (!saveRegistry()) {
+            registry = oldRegistry
+            return
+        }
         val keep = buildSet {
             next.activeBase?.let { add(it) }
             if (previousBase != null && previousBase != next.activeBase) add(previousBase)
@@ -995,7 +1071,11 @@ class OfflineStore(
         val version = recordFor(slug).previousBase?.takeUnless { it == excluding } ?: return null
         val previous = readBaseDump(slug, version) ?: return null
         updateRecord(slug) {
-            it.copy(activeBase = previous.contentVersion, activeBaseGeneratedAt = previous.generatedAt, previousBase = null)
+            it.copy(
+                activeBase = previous.contentVersion,
+                activeBaseGeneratedAt = previous.generatedAt,
+                previousBase = null
+            )
         }
         return previous
     }
@@ -1023,33 +1103,36 @@ class OfflineStore(
         return readerHadith(row, locale?.let { translation(canonicalId, slug, it) })
     }
 
-    private fun readerHadith(row: OfflineDumpHadith, packContent: String?): ReaderHadith =
-        ReaderHadith(
-            _id = row.canonicalId,
-            provider = row.provider,
-            canonicalId = row.canonicalId,
-            providerHadithId = row.providerHadithId,
-            collectionSlug = row.collectionSlug,
-            volumeId = row.volumeId,
-            chapterId = row.chapterId,
-            arabicText = row.arabicText,
-            englishText = packContent ?: row.englishText,
-            narrator = row.narrator,
-            narratorAr = row.narratorAr,
-            referenceDisplay = row.referenceDisplay,
-            collectionName = row.collectionName,
-            chapterName = row.chapterName,
-            authenticity = AuthenticityClaim(
-                kind = row.authenticity.kind,
-                normalizedGrade = row.authenticity.normalizedGrade,
-                claimScope = row.authenticity.claimScope,
-                sourceLabel = row.authenticity.sourceLabel,
-                sourceName = row.authenticity.sourceName,
-                sourceUrl = row.authenticity.sourceUrl,
-                verificationMethod = row.authenticity.verificationMethod,
-            ),
-            sourceEditions = row.sourceEditions,
-        )
+    private fun readerHadith(
+        row: OfflineDumpHadith,
+        packContent: String?,
+        savedHadithId: String? = null
+    ): ReaderHadith = ReaderHadith(
+        _id = savedHadithId ?: row.canonicalId,
+        provider = row.provider,
+        canonicalId = row.canonicalId,
+        providerHadithId = row.providerHadithId,
+        collectionSlug = row.collectionSlug,
+        volumeId = row.volumeId,
+        chapterId = row.chapterId,
+        arabicText = row.arabicText,
+        englishText = packContent ?: row.englishText,
+        narrator = row.narrator,
+        narratorAr = row.narratorAr,
+        referenceDisplay = row.referenceDisplay,
+        collectionName = row.collectionName,
+        chapterName = row.chapterName,
+        authenticity = AuthenticityClaim(
+            kind = row.authenticity.kind,
+            normalizedGrade = row.authenticity.normalizedGrade,
+            claimScope = row.authenticity.claimScope,
+            sourceLabel = row.authenticity.sourceLabel,
+            sourceName = row.authenticity.sourceName,
+            sourceUrl = row.authenticity.sourceUrl,
+            verificationMethod = row.authenticity.verificationMethod
+        ),
+        sourceEditions = row.sourceEditions
+    )
 
     /**
      * Offline page with the same content-sized chunking as the server, over

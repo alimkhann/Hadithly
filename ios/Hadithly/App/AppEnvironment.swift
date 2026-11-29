@@ -194,38 +194,44 @@ final class AppEnvironment {
             ? FileManager.default.temporaryDirectory.appendingPathComponent(fixtureNamespace, isDirectory: true)
             : nil
         let developmentProvider: (@Sendable () async throws -> OfflineManifest?)?
-#if DEBUG
+        #if DEBUG
         if DevelopmentContent.isLocalBackend(probeURL) {
             developmentProvider = {
                 for try await manifest in client.subscribe(
-                    to: "offlineDumps:getDevelopmentContentManifest", with: [:], yielding: Optional<OfflineManifest>.self
+                    to: "offlineDumps:getDevelopmentContentManifest", with: [:],
+                    yielding: Optional<OfflineManifest>.self
                 ).values { return manifest }
                 throw OfflineDownloadError.noData
             }
-        } else { developmentProvider = nil }
-#else
+        } else {
+            developmentProvider = nil
+        }
+        #else
         developmentProvider = nil
-#endif
-        self.offline = OfflineStore(rootURL: fixtureOfflineRoot, manifestProvider: { locale in
-            var args: [String: ConvexEncodable?] = [:]
-            if let locale {
-                args["translationLocale"] = locale as ConvexEncodable?
-            }
-            for try await response in client.subscribe(
-                to: "offlineDumps:getOfflineManifests",
-                with: args,
-                yielding: OfflineManifestsResponse.self
-            ).values {
-                return response
-            }
-            throw OfflineDownloadError.noData
-        }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider)
+        #endif
+        self.offline = OfflineStore(
+            rootURL: fixtureOfflineRoot,
+            manifestProvider: { locale in
+                var args: [String: ConvexEncodable?] = [:]
+                if let locale {
+                    args["translationLocale"] = locale as ConvexEncodable?
+                }
+                for try await response in client.subscribe(
+                    to: "offlineDumps:getOfflineManifests",
+                    with: args,
+                    yielding: OfflineManifestsResponse.self
+                ).values {
+                    return response
+                }
+                throw OfflineDownloadError.noData
+            }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider)
         let library = self.library
         let offline = self.offline
         offline.analytics = analytics
         for slug in ReaderModels.collections.map(\.slug) + [DevelopmentContent.slug] {
-            offline.setAnchorProvider(for: slug) { [weak library] in
-                Self.offlineAnchors(for: slug, library: library)
+            offline.setAnchorProvider(for: slug) { [weak library, weak offline] in
+                let content = slug == DevelopmentContent.slug ? offline?.developmentManifest : nil
+                return Self.offlineAnchors(for: slug, library: library, content: content)
             }
         }
         self.push = PushNotificationManager.shared
@@ -461,11 +467,16 @@ final class AppEnvironment {
     }
 
     /// Saved and reading position anchors that a base update protects when the installed version covers them.
-    private static func offlineAnchors(for slug: String, library: UserLibraryModel?) -> Set<String> {
+    private static func offlineAnchors(for slug: String, library: UserLibraryModel?, content: OfflineManifest?) -> Set<
+        String
+    > {
         guard let library else { return [] }
         var anchors = Set<String>()
         func canonicalId(collectionSlug: String, hadithNumber: String?) -> String? {
             guard collectionSlug == slug, let hadithNumber, !hadithNumber.isEmpty else { return nil }
+            if slug == DevelopmentContent.slug {
+                return content?.chunks.first { $0.number == hadithNumber }?.canonicalId
+            }
             return "sunnah_now:\(slug):\(hadithNumber)"
         }
         for item in library.savedItems {
@@ -480,7 +491,13 @@ final class AppEnvironment {
         }
         for entry in library.progress where entry.collectionSlug == slug {
             if let position = entry.position {
-                anchors.insert("\(position.anchor.provider):\(slug):\(position.anchor.providerHadithId)")
+                if slug == DevelopmentContent.slug {
+                    if let id = canonicalId(collectionSlug: slug, hadithNumber: position.anchor.providerHadithId) {
+                        anchors.insert(id)
+                    }
+                } else {
+                    anchors.insert("\(position.anchor.provider):\(slug):\(position.anchor.providerHadithId)")
+                }
             } else if let hadith = entry.hadith,
                       let id = canonicalId(collectionSlug: slug, hadithNumber: hadith.hadithNumber)
             {

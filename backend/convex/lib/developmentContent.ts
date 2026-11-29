@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import type { Infer } from "convex/values";
+import type { QueryCtx } from "../_generated/server";
 
 import { licenseRecordDescriptorValidator } from "./contentLicense";
 
@@ -9,6 +10,7 @@ const chunkValidator = v.object({
   byteSize: v.number(),
   sha256: v.string(),
   downloadUrl: v.string(),
+  savedHadithId: v.optional(v.id("hadiths")),
 });
 
 export const developmentContentManifestValidator = v.object({
@@ -28,12 +30,13 @@ export const developmentContentManifestValidator = v.object({
   chunks: v.array(chunkValidator),
 });
 
-type Manifest = Infer<typeof developmentContentManifestValidator>;
+export type DevelopmentContentManifest = Infer<typeof developmentContentManifestValidator>;
 const slug = "hadeethenc-pilot";
 const sourceKey = "hadeethenc-free-pilot-2026-11-29";
 const terms = "https://hadeethenc.com/en/home";
 const origin = "http://127.0.0.1:8745";
 const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
+export const isLocalContentBackend = (url: string | undefined): boolean => url !== undefined && loopback.test(url);
 const hex = /^[0-9a-f]{64}$/;
 const identity = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const pilotNumbers = ["1751", "4303", "4560"];
@@ -52,8 +55,8 @@ function objectUrl(value: Record<string, unknown>, field: string, kind: "pack" |
 }
 
 /** A local operator supplies the generated manifest. Cloud deployments cannot enable it. */
-export function developmentContentManifest(cloudUrl: string | undefined, input: string | undefined): Manifest | null {
-  if (!cloudUrl || !loopback.test(cloudUrl) || !input || input.length > 8192) return null;
+export function developmentContentManifest(cloudUrl: string | undefined, input: string | undefined): DevelopmentContentManifest | null {
+  if (!isLocalContentBackend(cloudUrl) || !input || input.length > 8192) return null;
   let wire: unknown;
   try {
     wire = JSON.parse(input);
@@ -77,7 +80,7 @@ export function developmentContentManifest(cloudUrl: string | undefined, input: 
 
   const downloadUrl = objectUrl(wire, "packPath", "pack");
   if (!downloadUrl) return null;
-  const chunks: Manifest["chunks"] = [];
+  const chunks: DevelopmentContentManifest["chunks"] = [];
   for (const [index, chunk] of wire.chunks.entries()) {
     if (!isObject(chunk) || typeof chunk.number !== "string" || chunk.number !== pilotNumbers[index] ||
       typeof chunk.canonicalId !== "string" || !identity.test(chunk.canonicalId) ||
@@ -99,4 +102,10 @@ export function developmentContentManifest(cloudUrl: string | undefined, input: 
         permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: grant.verifiedAt },
     },
   };
+}
+
+export async function findDevelopmentReference(ctx: QueryCtx, collectionSlug: string, number: string) {
+  return await ctx.db.query("hadiths").withIndex("by_provider_ref", q =>
+    q.eq("provider", "local_dump").eq("collectionSlug", collectionSlug).eq("providerHadithId", number),
+  ).unique();
 }

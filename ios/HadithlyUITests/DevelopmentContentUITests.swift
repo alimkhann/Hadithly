@@ -5,8 +5,9 @@ final class DevelopmentContentUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD45_CONTENT_PILOT"] == "1",
-                          "Requires the isolated HAD-45 manifest and origin")
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD45_CONTENT_PILOT"] == "1",
+            "Requires the isolated HAD-45 manifest and origin")
     }
 
     func testColdReader() {
@@ -30,10 +31,17 @@ final class DevelopmentContentUITests: XCTestCase {
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
+        let row = app.descendants(matching: .any)["settings.offline.\(slug).row"]
+        reveal(row, in: app)
         let download = app.buttons["settings.offline.\(slug).download"]
-        reveal(download, in: app)
-        download.tap()
-        XCTAssertTrue(app.buttons["settings.offline.\(slug).delete"].waitForExistence(timeout: 25))
+        let update = app.buttons["settings.offline.\(slug).update"]
+        let remove = app.buttons["settings.offline.\(slug).delete"]
+        let action = remove.exists ? update : download
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        action.tap()
+        XCTAssertTrue(remove.waitForExistence(timeout: 25))
+        let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: update)
+        XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 25), .completed)
         app.terminate()
     }
 

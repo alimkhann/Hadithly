@@ -2942,7 +2942,8 @@ struct HadithBlock: View {
             translationVisible: preferences.translationVisible,
             translationText: displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
-            locale: locale
+            locale: locale,
+            translationEdition: hadith.sourceEditions?[language]?.first?.source.label
         )
     }
 

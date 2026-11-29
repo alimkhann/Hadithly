@@ -586,6 +586,13 @@ private fun OfflineStorageDestination() {
         runCatching { store.refresh(locale) }
     }
 
+    val collections = remember(revision) {
+        if (store.developmentManifest == null) {
+            Collections.all
+        } else {
+            Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)
+        }
+    }
     key(revision) {
     ScrollColumn {
         CardColumn {
@@ -618,20 +625,18 @@ private fun OfflineStorageDestination() {
         }
         CardColumn {
             Text(nativeText("Collections"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
-            val collections = if (store.developmentManifest == null) Collections.all
-                else Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)
-            collections.forEachIndexed { index, (slug, name) ->
-                OfflineCollectionRow(
-                    slug = slug,
-                    name = name,
-                    locale = locale,
-                    progressMap = progressMap,
-                    onNotice = { actionNotice = it },
-                )
-                if (index < collections.lastIndex) {
-                    HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
+                collections.forEachIndexed { index, (slug, name) ->
+                    OfflineCollectionRow(
+                        slug = slug,
+                        name = name,
+                        locale = locale,
+                        progressMap = progressMap,
+                        onNotice = { actionNotice = it }
+                    )
+                    if (index < collections.lastIndex) {
+                        HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
+                    }
                 }
-            }
         }
         CardColumn {
             Row(verticalAlignment = Alignment.CenterVertically) {

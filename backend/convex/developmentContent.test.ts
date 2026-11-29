@@ -1,4 +1,9 @@
-import { describe, expect, test } from "vitest";
+/// <reference types="vite/client" />
+
+import { convexTest } from "convex-test";
+import { describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import schema from "./schema";
 import { developmentContentManifest } from "./lib/developmentContent";
 
 const endpoint = "http://127.0.0.1:3210";
@@ -46,4 +51,41 @@ describe("development manifest authorization", () => {
     valid.chunks[1].canonicalId = valid.chunks[0].canonicalId;
     expect(developmentContentManifest(endpoint, JSON.stringify(valid))).toBeNull();
   });
+});
+
+test("the existing private library uses pilot references without storing passage text", async () => {
+  vi.stubEnv("CONVEX_CLOUD_URL", endpoint);
+  vi.stubEnv("HADITHLY_DEVELOPMENT_CONTENT", JSON.stringify(fixture()));
+  try {
+    const deployment = convexTest(schema, import.meta.glob("./**/*.ts"));
+    await expect(deployment.query(api.offlineDumps.getDevelopmentContentManifest, {})).rejects.toThrow("reference unavailable");
+    const seeded = await deployment.mutation(internal.offlineDumps.prepareDevelopmentContentReferences, {});
+    expect(await deployment.mutation(internal.offlineDumps.prepareDevelopmentContentReferences, {})).toEqual(seeded);
+    const manifest = await deployment.query(api.offlineDumps.getDevelopmentContentManifest, {});
+    expect(manifest?.chunks.map(chunk => chunk.savedHadithId)).toEqual(seeded);
+    const reader = deployment.withIdentity({ subject: "first-owner", tokenIdentifier: "test:first-owner" });
+    const other = deployment.withIdentity({ subject: "other-owner", tokenIdentifier: "test:other-owner" });
+    await reader.mutation(api.users.ensureCurrentUser, {});
+    await other.mutation(api.users.ensureCurrentUser, {});
+    await reader.mutation(api.library.toggleSavedBookmark, { hadithId: seeded[1] });
+    await reader.mutation(api.library.saveReadingProgress, { position: {
+      schemaVersion: 1,
+      anchor: { provider: "local_dump", collectionSlug: "hadeethenc-pilot", providerHadithId: "4303" },
+      contentVersion: "cv1:pilot", pageKey: "pg1:two", volumeId: "1", displayPageIndex: 2,
+      rawPageOffset: 5, normalizedOffset: 0.2, layoutSignature: "ls1:pilot", updatedAt: 100,
+    } });
+    expect(JSON.stringify(await reader.query(api.library.listSavedSnapshot, {}))).toContain(seeded[1]);
+    expect(JSON.stringify(await reader.query(api.library.listReadingProgressDetailed, {}))).toContain("4303");
+    expect(JSON.stringify(await other.query(api.library.listSavedSnapshot, {}))).not.toContain(seeded[1]);
+    expect(JSON.stringify(await other.query(api.library.listReadingProgressDetailed, {}))).not.toContain("4303");
+    const stored = await deployment.run(async ctx => await ctx.db.get(seeded[1]));
+    expect(stored?.canonicalId).toBe(manifest?.chunks[1].canonicalId);
+    expect(stored?.arabicText).toBe("");
+    vi.stubEnv("HADITHLY_DEVELOPMENT_CONTENT", "broken");
+    await expect(deployment.query(api.offlineDumps.getDevelopmentContentManifest, {})).rejects.toThrow("manifest unavailable");
+    vi.stubEnv("HADITHLY_DEVELOPMENT_CONTENT", "withdrawn");
+    expect(await deployment.query(api.offlineDumps.getDevelopmentContentManifest, {})).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

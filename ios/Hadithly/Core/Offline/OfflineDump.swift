@@ -114,12 +114,14 @@ struct OfflineDumpHadith: Codable, Equatable, Sendable {
         authenticity = try container.decode(OfflineAuthenticity.self, forKey: .authenticity)
         sourceEditions = try container.decodeIfPresent([String: [PublisherEdition]].self, forKey: .sourceEditions)
         let legacyIdentity = canonicalId == "\(provider):\(collectionSlug):\(providerHadithId)"
-        let pilotIdentity = provider == "local_dump" && collectionSlug == DevelopmentContent.slug && UUID(uuidString: canonicalId) != nil
+        let pilotIdentity =
+            provider == "local_dump" && collectionSlug == DevelopmentContent.slug
+            && UUID(uuidString: canonicalId) != nil
         guard ["sunnah_now", "sunnah_com", "local_dump"].contains(provider),
-              OfflineDumpValidation.validCollectionSlug(collectionSlug),
-              OfflineDumpValidation.validProviderHadithId(providerHadithId),
-              sourceEditions == nil ? legacyIdentity : pilotIdentity,
-              !arabicText.isEmpty
+            OfflineDumpValidation.validCollectionSlug(collectionSlug),
+            OfflineDumpValidation.validProviderHadithId(providerHadithId),
+            sourceEditions == nil ? legacyIdentity : pilotIdentity,
+            !arabicText.isEmpty
         else {
             throw OfflineDumpError.badReference("drifted identity for \(providerHadithId)")
         }
@@ -152,23 +154,28 @@ struct OfflineBaseDump: Codable, Equatable, Sendable {
         hadiths = try container.decode([OfflineDumpHadith].self, forKey: .hadiths)
         let supported: Bool
         if schemaVersion == 2 {
-            supported = format == "hadithly-content" && collectionSlug == DevelopmentContent.slug
+            supported =
+                format == "hadithly-content" && collectionSlug == DevelopmentContent.slug
                 && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
                 && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
                 && !hadiths.isEmpty && Set(hadiths.map(\.canonicalId)).count == hadiths.count
                 && hadiths.allSatisfy { row in
                     guard let editions = row.sourceEditions, editions["ar"]?.count == 1 else { return false }
-                    return row.volumeId == "1" && row.englishText == nil && editions.allSatisfy { locale, variants in
-                        !variants.isEmpty && variants.allSatisfy { $0.isValid(locale: locale, number: row.providerHadithId) }
-                    }
+                    return row.volumeId == "1" && row.englishText == nil
+                        && editions.allSatisfy { locale, variants in
+                            !variants.isEmpty
+                                && variants.allSatisfy { $0.isValid(locale: locale, rightsId: license.sourceKey) }
+                        }
                 }
         } else {
-            supported = format == OfflineDumpValidation.baseFormat && schemaVersion == OfflineDumpValidation.schemaVersion
-                && OfflineDumpValidation.validContentVersion(contentVersion) && hadiths.allSatisfy { $0.sourceEditions == nil }
+            supported =
+                format == OfflineDumpValidation.baseFormat && schemaVersion == OfflineDumpValidation.schemaVersion
+                && OfflineDumpValidation.validContentVersion(contentVersion)
+                && hadiths.allSatisfy { $0.sourceEditions == nil }
         }
         guard supported,
-              OfflineDumpValidation.validCollectionSlug(collectionSlug),
-              hadiths.allSatisfy({ $0.collectionSlug == collectionSlug })
+            OfflineDumpValidation.validCollectionSlug(collectionSlug),
+            hadiths.allSatisfy({ $0.collectionSlug == collectionSlug })
         else {
             throw OfflineDumpError.badReference("base dump envelope for \(collectionSlug)")
         }
@@ -259,27 +266,31 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
         let supported: Bool
         if schemaVersion == 2 {
-            supported = kind == "base" && collectionSlug == DevelopmentContent.slug
+            supported =
+                kind == "base" && collectionSlug == DevelopmentContent.slug
                 && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
                 && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
                 && license.terms.permitsRedistribution == true && byteSize <= 1_000_000
                 && DevelopmentContent.objectURL(downloadUrl, kind: "pack", hash: sha256)
-                && chunks.map(\.number) == ["1751", "4303", "4560"]
+                && (1...128).contains(chunks.count)
+                && Set(chunks.map(\.number)).count == chunks.count
                 && Set(chunks.map(\.canonicalId)).count == chunks.count
                 && chunks.allSatisfy {
-                    OfflineDumpValidation.validSHA256($0.sha256) && (1...256_000).contains($0.byteSize)
+                    OfflineDumpValidation.validProviderHadithId($0.number)
+                        && OfflineDumpValidation.validSHA256($0.sha256) && (1...256_000).contains($0.byteSize)
                         && UUID(uuidString: $0.canonicalId) != nil
                         && DevelopmentContent.objectURL($0.downloadUrl, kind: "chunk", hash: $0.sha256)
                 }
         } else {
-            supported = schemaVersion == OfflineDumpValidation.schemaVersion
+            supported =
+                schemaVersion == OfflineDumpValidation.schemaVersion
                 && OfflineDumpValidation.validContentVersion(contentVersion) && chunks.isEmpty
         }
         guard supported, format == OfflineDumpValidation.manifestFormat,
-              kind == "base" || kind == "pack",
-              OfflineDumpValidation.validCollectionSlug(collectionSlug),
-              OfflineDumpValidation.validSHA256(sha256),
-              byteSize > 0
+            kind == "base" || kind == "pack",
+            OfflineDumpValidation.validCollectionSlug(collectionSlug),
+            OfflineDumpValidation.validSHA256(sha256),
+            byteSize > 0
         else {
             throw OfflineDumpError.badReference("manifest envelope for \(collectionSlug)")
         }

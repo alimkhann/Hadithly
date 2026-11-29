@@ -32,7 +32,7 @@ struct OfflineCollectionRecord: Codable, Equatable, Sendable {
     var activeBase: String?
     var activeBaseGeneratedAt: Double?
     var previousBase: String? = nil
-    var activePacks: [String: String] // locale -> contentVersion
+    var activePacks: [String: String]  // locale -> contentVersion
     var stagedBase: String?
     var stagedPacks: [String: String]
     var download: OfflineDownloadRecord?

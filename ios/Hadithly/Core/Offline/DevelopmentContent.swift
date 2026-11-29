@@ -36,6 +36,7 @@ struct DevelopmentContentChunk: Codable, Equatable, Sendable {
     let byteSize: Int
     let sha256: String
     let downloadUrl: String
+    let savedHadithId: String?
 }
 
 struct PublisherEdition: Codable, Equatable, Sendable {
@@ -72,17 +73,20 @@ struct PublisherEdition: Codable, Equatable, Sendable {
     let rights: Rights
     let grades: [Grade]
 
-    func isValid(locale: String, number: String) -> Bool {
-        source.publisher == "HadeethEnc.com" && source.edition == "hadeethenc-\(locale)"
-            && source.collection == "encyclopedia" && source.number == number
-            && source.version.wholeMatch(of: /^v[0-9]+\.[0-9]+\.[0-9]+$/) != nil
-            && source.url == "https://hadeethenc.com/\(locale)/browse/hadith/\(number)"
-            && source.snapshotUrl == "https://hadeethenc.com/downloads/sqlite/\(locale).sqlite.zip"
+    func isValid(locale: String, rightsId: String) -> Bool {
+        locale.wholeMatch(of: /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/) != nil
+            && [source.publisher, source.edition, source.collection, source.number, source.version].allSatisfy {
+                !$0.isEmpty
+            }
+            && [source.url, source.snapshotUrl, rights.terms, rights.policy].allSatisfy {
+                guard let url = URL(string: $0) else { return false }
+                return url.scheme == "https" && url.host != nil
+            }
             && OfflineDumpValidation.validSHA256(source.snapshotSHA256)
-            && rights.id == DevelopmentContent.rightsId && rights.display && rights.offline && rights.freeAccess
-            && rights.terms == "https://hadeethenc.com/en/home" && rights.policy.hasPrefix("https://github.com/IslamHouse-API/")
-            && !grades.isEmpty && grades.allSatisfy {
-                $0.scope == "editorial-entry" && !$0.label.isEmpty && $0.attributedTo == source.publisher
+            && rights.id == rightsId && rights.display && rights.offline && rights.freeAccess
+            && !grades.isEmpty
+            && grades.allSatisfy {
+                !$0.scope.isEmpty && !$0.label.isEmpty && !$0.attributedTo.isEmpty
             }
             && (locale == "ar" ? text == nil : text?.isEmpty == false)
     }

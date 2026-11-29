@@ -2,37 +2,37 @@ package com.hadithly.app
 
 import android.app.Application
 import com.clerk.api.Clerk
+import com.google.firebase.FirebaseApp
+import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ConvexRepository
 import com.hadithly.app.core.data.GuestDataStore
+import com.hadithly.app.core.data.LibrarySync
+import com.hadithly.app.core.data.SavedSafetyPreferences
 import com.hadithly.app.core.data.UserLibraryModel
-import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineStore
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import com.hadithly.app.core.data.SavedSafetyPreferences
-import com.hadithly.app.core.session.SessionManager
-import com.hadithly.app.core.session.currentLibrarySession
-import com.hadithly.app.core.data.LibrarySync
 import com.hadithly.app.core.preferences.PreferencesStore
-import com.hadithly.app.core.settings.AppSettings
+import com.hadithly.app.core.preferences.toWireMap
+import com.hadithly.app.core.purchases.PurchaseManager
 import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.push.PushNotificationManager
-import com.hadithly.app.core.purchases.PurchaseManager
+import com.hadithly.app.core.session.SessionManager
+import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.core.settings.AppSettings
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.widgets.refreshContinueWidgets
 import com.hadithly.app.features.widgets.refreshDailyWidgets
-import com.google.firebase.FirebaseApp
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
-import com.hadithly.app.core.preferences.toWireMap
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Process-wide dependency graph. Views observe auth through Clerk flows;
@@ -169,14 +169,20 @@ class HadithlyApplication : Application() {
             appVersion = BuildConfig.VERSION_NAME,
             chunkDirectory = java.io.File(cacheDir, "reading-cache"),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },
-            developmentManifestProvider = if (BuildConfig.DEBUG && DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL)) {
+            developmentManifestProvider = if (BuildConfig.DEBUG &&
+                DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL)
+            ) {
                 {
                     withContext(Dispatchers.IO) {
-                        repository.subscribe<OfflineManifest?>("offlineDumps:getDevelopmentContentManifest").first()
+                        repository.subscribe<OfflineManifest?>(
+                            "offlineDumps:getDevelopmentContentManifest"
+                        ).first()
                     }
                 }
-            } else null,
-            ioScope = appScope,
+            } else {
+                null
+            },
+            ioScope = appScope
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics
@@ -249,6 +255,11 @@ class HadithlyApplication : Application() {
         val anchors = mutableSetOf<String>()
         fun canonicalId(collectionSlug: String, hadithNumber: String?): String? {
             if (collectionSlug != slug || hadithNumber.isNullOrBlank()) return null
+            if (slug == DevelopmentContent.SLUG) {
+                return offline.developmentManifest?.chunks?.firstOrNull {
+                    it.number == hadithNumber
+                }?.canonicalId
+            }
             return "sunnah_now:$slug:$hadithNumber"
         }
         for (item in library.savedItems.value) {
@@ -263,7 +274,13 @@ class HadithlyApplication : Application() {
             if (entry.collectionSlug != slug) continue
             val position = entry.position
             if (position != null) {
-                anchors.add("${position.anchor.provider}:$slug:${position.anchor.providerHadithId}")
+                if (slug == DevelopmentContent.SLUG) {
+                    canonicalId(slug, position.anchor.providerHadithId)?.let { anchors.add(it) }
+                } else {
+                    anchors.add(
+                        "${position.anchor.provider}:$slug:${position.anchor.providerHadithId}"
+                    )
+                }
             } else {
                 canonicalId(slug, entry.hadith?.hadithNumber)?.let { anchors.add(it) }
             }

@@ -847,9 +847,9 @@ final class ReaderModel {
                 result = DevelopmentContent.outline(manifest.chunks.count)
             } else {
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
-#if DEBUG
+                    #if DEBUG
                     if let fetch = await self.outlineFetchForUITest { return try await fetch() }
-#endif
+                    #endif
                     return try await self.convex.action(
                         "actions/hadithData:getCollectionOutline",
                         with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
@@ -902,8 +902,8 @@ final class ReaderModel {
     private func useOfflineOutline() async -> Bool {
         usedOfflineForEntry = true
         guard collectionSlug != DevelopmentContent.slug, let store = offlineStore,
-              let outline = store.offlineOutline(slug: collectionSlug),
-              !outline.volumes.isEmpty
+            let outline = store.offlineOutline(slug: collectionSlug),
+            !outline.volumes.isEmpty
         else { return false }
         volumes = outline.volumes
         let target = ReaderTargetResolver.resolve(.init(
@@ -1101,12 +1101,17 @@ final class ReaderModel {
         let request = ReaderPageContentStore.Request(collection: collectionSlug, volume: volumeId,
             index: index, target: targetHadithNumber)
         if collectionSlug == DevelopmentContent.slug {
-            guard let manifest = developmentManifest, let store = offlineStore else { throw OfflineDownloadError.noData }
-            return try await pageStore.load(request, fetch: { request in
-                try await store.developmentPage(manifest: manifest, volume: request.volume, index: request.index, target: request.target)
-            })
+            guard let manifest = developmentManifest, let store = offlineStore else {
+                throw OfflineDownloadError.noData
+            }
+            return try await pageStore.load(
+                request,
+                fetch: { request in
+                    try await store.developmentPage(
+                        manifest: manifest, volume: request.volume, index: request.index, target: request.target)
+                })
         }
-#if DEBUG
+        #if DEBUG
         if let pageFetchForUITest {
             return try await pageStore.load(request, fetch: { request in
                 try await pageFetchForUITest(request.index, request.volume, request.target)
@@ -1214,6 +1219,11 @@ final class ReaderModel {
 #endif
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ReaderShare.isValidReferenceNumber(trimmed) else { return false }
+        if collectionSlug == DevelopmentContent.slug {
+            guard developmentManifest?.chunks.contains(where: { $0.number == trimmed }) == true else { return false }
+            jumpToHadith(volumeId: "1", hadithNumber: trimmed)
+            return true
+        }
         collapseToFocused()
         if let volume = Self.volumeId(forHadithNumber: trimmed, in: volumes) {
             selectedVolumeId = volume
@@ -1456,8 +1466,9 @@ final class ReaderModel {
 
     private func offlinePayload(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> ReaderPageResult? {
         guard collectionSlug != DevelopmentContent.slug, let store = offlineStore else { return nil }
-        return store.offlinePage(slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
-                                 targetHadith: jumpToHadithNumber)
+        return store.offlinePage(
+            slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
+            targetHadith: jumpToHadithNumber)
     }
 
     private func emptyPage() -> ReaderPageResult {
@@ -1523,7 +1534,9 @@ final class ReaderModel {
         guard !hadiths.isEmpty else { return }
         if collectionSlug == DevelopmentContent.slug {
             for hadith in hadiths {
-                if let translation = hadith.sourceEditions?[language]?.first?.translation(canonicalId: hadith.canonicalId) {
+                if let translation = hadith.sourceEditions?[language]?.first?.translation(
+                    canonicalId: hadith.canonicalId)
+                {
                     translations[hadith.internalId] = .loaded(translation)
                 }
             }
@@ -1554,7 +1567,7 @@ final class ReaderModel {
 
     private func generateTranslation(_ hadith: ReaderHadith, requestedLanguage: String) async {
         guard hadith.sourceEditions == nil else { return }
-#if DEBUG
+        #if DEBUG
         if let translationFixture {
             translations[hadith.internalId] = .loading
             if let (state, allowance) = try? await translationFixture(hadith),
@@ -1694,7 +1707,7 @@ final class ReaderModel {
 
     // MARK: - Translation contributions
 
-    var canContribute: Bool { isSignedIn() }
+    var canContribute: Bool { collectionSlug != DevelopmentContent.slug && isSignedIn() }
 
     func reportTranslation(_ translation: ReaderTranslation, reason: String) async throws {
         let _: TranslationReportResult = try await convex.action(

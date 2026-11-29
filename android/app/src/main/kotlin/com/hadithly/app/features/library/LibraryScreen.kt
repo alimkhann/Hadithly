@@ -1,9 +1,5 @@
 package com.hadithly.app.features.library
 
-import com.hadithly.app.core.preferences.nativeText
-
-import com.hadithly.app.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
@@ -35,33 +29,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hadithly.app.R
+import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
-import com.hadithly.app.core.data.CollectionProgressSummary
+import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
-import com.hadithly.app.core.offline.DevelopmentContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
@@ -90,9 +89,14 @@ internal fun LibraryContent(
     summaries: Map<String, CollectionProgressSummary>,
     loading: Boolean,
     showPilot: Boolean = false,
-    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit,
+    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
-    val collections = if (showPilot) Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME) else Collections.all
+    val collections = if (showPilot) {
+        Collections.all +
+            (DevelopmentContent.SLUG to DevelopmentContent.NAME)
+    } else {
+        Collections.all
+    }
     val colors = LocalHadithlyColors.current
     var grid by rememberSaveable { mutableStateOf(true) }
 
@@ -120,8 +124,24 @@ internal fun LibraryContent(
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                gridItemsIndexed(collections, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                    GridCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), largeText = largeText, onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
+                gridItemsIndexed(collections, key = { _, collection ->
+                    collection.first
+                }) { index, (slug, name) ->
+                    GridCollection(
+                        position = index + 1,
+                        name = name,
+                        loading = loading,
+                        summary = summaryFor(
+                            slug,
+                            summaries[slug],
+                            progress
+                        ),
+                        largeText = largeText,
+                        onClick = {
+                            onOpenCollection(slug, name, it)
+                        },
+                        modifier = Modifier.testTag("library.collection.$slug")
+                    )
                 }
             }
         } else {
@@ -130,8 +150,23 @@ internal fun LibraryContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                listItemsIndexed(collections, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                    ListCollection(position = index + 1, name = name, loading = loading, summary = summaryFor(slug, summaries[slug], progress), onClick = { onOpenCollection(slug, name, it) }, modifier = Modifier.testTag("library.collection.$slug"))
+                listItemsIndexed(collections, key = { _, collection ->
+                    collection.first
+                }) { index, (slug, name) ->
+                    ListCollection(
+                        position = index + 1,
+                        name = name,
+                        loading = loading,
+                        summary = summaryFor(
+                            slug,
+                            summaries[slug],
+                            progress
+                        ),
+                        onClick = {
+                            onOpenCollection(slug, name, it)
+                        },
+                        modifier = Modifier.testTag("library.collection.$slug")
+                    )
                 }
             }
         }

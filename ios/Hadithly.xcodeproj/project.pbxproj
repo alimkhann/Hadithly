@@ -400,8 +400,8 @@
 		FBD00493F3B0CA46FF1DDAB8 /* Amiri-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Amiri-OFL.txt"; sourceTree = "<group>"; };
 		FEE2EDCE1837EFE09808E544 /* PurchaseQ2LiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseQ2LiveTests.swift; sourceTree = "<group>"; };
 		FFA2FD4D05F733D974EA4AE7 /* EvidenceProcessingLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvidenceProcessingLiveTests.swift; sourceTree = "<group>"; };
-		"TEMP_34E5F58A-910B-4D7E-BA1B-D4AE9510421B" /* Production.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Production.xcconfig; sourceTree = "<group>"; };
-		"TEMP_B480877E-0E7A-4F1D-8E4A-3897FBA5FFE6" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		"TEMP_44FF5549-6664-434F-9D3F-7CB99F23AF60" /* Secrets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Secrets.xcconfig; sourceTree = "<group>"; };
+		"TEMP_676A6B45-0265-4244-A07F-E1D64B8468F7" /* Production.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Production.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -892,11 +892,11 @@
 			);
 			sourceTree = "<group>";
 		};
-		"TEMP_5805E9FF-420F-4669-BC55-1D600380A850" /* ios */ = {
+		"TEMP_33828A9B-110A-45DF-811C-0FC9B10A67E0" /* ios */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_B480877E-0E7A-4F1D-8E4A-3897FBA5FFE6" /* Secrets.xcconfig */,
-				"TEMP_34E5F58A-910B-4D7E-BA1B-D4AE9510421B" /* Production.xcconfig */,
+				"TEMP_44FF5549-6664-434F-9D3F-7CB99F23AF60" /* Secrets.xcconfig */,
+				"TEMP_676A6B45-0265-4244-A07F-E1D64B8468F7" /* Production.xcconfig */,
 			);
 			path = ios;
 			sourceTree = "<group>";
@@ -1284,7 +1284,7 @@
 /* Begin XCBuildConfiguration section */
 		081EA1614EAE1CB1451F28EB /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_34E5F58A-910B-4D7E-BA1B-D4AE9510421B" /* Production.xcconfig */;
+			baseConfigurationReference = "TEMP_676A6B45-0265-4244-A07F-E1D64B8468F7" /* Production.xcconfig */;
 			buildSettings = {
 				APP_ATTEST_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = "";
@@ -1308,7 +1308,7 @@
 		};
 		1DB6B6403B644CF2BD507A46 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_B480877E-0E7A-4F1D-8E4A-3897FBA5FFE6" /* Secrets.xcconfig */;
+			baseConfigurationReference = "TEMP_44FF5549-6664-434F-9D3F-7CB99F23AF60" /* Secrets.xcconfig */;
 			buildSettings = {
 				APP_ATTEST_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = "";
