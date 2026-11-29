@@ -38,7 +38,10 @@ uv run --script scripts/quality.py --ios-simulator <simulator-udid>
 ```
 
 Use `shared`, `android`, or `ios` after the script path to run one group of
-checks. Run the relevant checks locally before pushing. GitHub CI is disabled.
+checks. Run the relevant checks locally before pushing. The [integration
+workflow](agents/issue-tracker.md#integrate-through-main) requires GitHub Actions
+checks on the merge candidate. They use placeholder configuration and standard
+hosted runners.
 Use `--ios-derived-data` to reuse a local Xcode cache. The iOS tests use synthetic
 configuration and ad hoc signing for the simulator. Run Android
 instrumentation through the guarded runner and select `emulator-5554` explicitly.

@@ -30,3 +30,6 @@ Return a ranked short list with reproduction, screenshot/trace path, user impact
 and the smallest proposed repair. If asked to implement, fix only the selected
 unit, rerun its original journey and verify the other native app's contract.
 Keep fixtures and authenticated/device evidence labeled separately.
+
+Attach exact device, build, and check results to the [integration handoff](../../../docs/agents/issue-tracker.md#integrate-through-main).
+Keep live device and language acceptance visible after simulator CI passes.
