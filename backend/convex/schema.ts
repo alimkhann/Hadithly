@@ -1,3 +1,4 @@
+import { licenseTermsValidator } from "./lib/contentLicense";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -17,6 +18,34 @@ const authenticityGrade = v.union(
 );
 
 export default defineSchema({
+  licenseRecords: defineTable({
+    sourceKey: v.string(),
+    sourceName: v.string(),
+    sourceUrl: v.string(),
+    terms: licenseTermsValidator,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_source_key", ["sourceKey"]),
+
+  offlineArtifacts: defineTable({
+    kind: v.union(v.literal("base"), v.literal("pack")),
+    collectionSlug: v.string(),
+    locale: v.optional(v.string()),
+    schemaVersion: v.number(),
+    contentVersion: v.string(),
+    baseContentVersion: v.optional(v.string()),
+    storageId: v.id("_storage"),
+    sha256: v.string(),
+    byteSize: v.number(),
+    minAppVersion: v.string(),
+    generatedAt: v.number(),
+    licenseRecordId: v.id("licenseRecords"),
+    compatiblePacks: v.array(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_kind_collection", ["kind", "collectionSlug"])
+    .index("by_storage_id", ["storageId"]),
+
   // Signed-in users only. Guest mode is device-local and never touches Convex.
   users: defineTable({
     clerkId: v.string(),
