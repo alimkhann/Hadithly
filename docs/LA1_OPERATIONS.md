@@ -107,22 +107,52 @@ Never paste raw provider responses, URLs, account IDs or evidence into an alert.
 
 ## Symbol verification
 
-Build with neutral Swift debug/file prefix maps and debugging-option
-serialization disabled. Upload the actual archive's dSYMs with
-`scripts/upload-diagnostics-symbols.py`, an owner-approved token in the
-environment, never an argument or committed file. The script rejects local
-user paths and disables source upload.
-Record `dwarfdump --uuid` and compare with the redacted fatal event's debug ID.
-Current Android releases are unminified; record the class/file/line readback.
-If R8 is enabled later, its mapping upload becomes a release requirement.
-Backend fixed codes and unbundled web JavaScript require no source-map upload.
+The `Hadithly` scheme retains the executable and its matching dSYM after an iOS
+device build. Look in `~/Library/Application Support/Hadithly/CrashSymbols` for
+the folder named by the build UUID. Keep this directory private. Set
+`HADITHLY_SYMBOLS_DIR` to use another private location. When archiving a release,
+keep the `.xcarchive` with its original `Products` and `dSYMs` directories.
+Both development builds and distributed releases need their own symbols.
 
-For an archive, pass the neutral Swift flags to `xcodebuild` as well, so Swift
-package compilation receives them: `OTHER_SWIFT_FLAGS='$(inherited)
--debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build'` and
-`SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO`. Keep the normal approved signing and
-production configuration for a release archive. Upload only its matching
-`dSYMs/Hadithly.app.dSYM`; the script's byte check must pass first.
+1. Check the original pair before distributing a build. For an archive, use
+   the app executable under `Products/Applications` and the dSYM under `dSYMs`.
+   The dry run checks UUID, architecture, and DWARF line information. It also
+   rejects local user paths and checks the debug file with Sentry CLI.
+
+   ```sh
+   python3 scripts/upload-diagnostics-symbols.py --dry-run \
+     --binary "$build/Hadithly" "$build/Hadithly.app.dSYM"
+   ```
+
+2. To upload an approved pair, set the owner-approved `SENTRY_AUTH_TOKEN` in the
+   environment or pass `--token-file` with a private file. Repeat the command
+   without `--dry-run`. Upload only the dSYM. The command excludes source
+   contents and waits for Sentry to process the file. Confirm its UUID in
+   the `hadithly-ios` project's **Debug Information Files**.
+3. For an approved development crash test, confirm the event's image UUID matches
+   the dSYM and the app frames show function names and source lines. For local
+   recovery, pass the matching DWARF file, architecture, event load address,
+   and instruction addresses to `xcrun atos`. A release fingerprint can cover
+   multiple binaries, so use the image UUID to select the symbols.
+
+If the dry run finds a local user path, prepare the next build with neutral
+prefix maps passed to `xcodebuild` so packages receive the same flags.
+
+```sh
+xcodebuild -project ios/Hadithly.xcodeproj -scheme Hadithly -configuration Debug \
+  -destination 'generic/platform=iOS' \
+  OTHER_SWIFT_FLAGS='$(inherited) -debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build' \
+  OTHER_CFLAGS='$(inherited) -fdebug-prefix-map=$(HOME)=/build -ffile-prefix-map=$(HOME)=/build' \
+  SWIFT_SERIALIZE_DEBUGGING_OPTIONS=NO build
+```
+
+Check the pair directly from the new build products before distribution, even
+if its UUID already exists in the store. Use the approved signing and
+configuration for release archives.
+
+Android releases are currently unminified. Check the class, source file, and
+line in an Android event. If R8 is enabled, attach the mapping from the same
+release. Backend fixed codes and unbundled web JavaScript need no source maps.
 
 ## Acceptance checklist
 

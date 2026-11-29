@@ -6,6 +6,24 @@
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
       runPostActionsOnFailure = "NO">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Retain device crash symbols"
+               scriptText = "if [ &quot;$PLATFORM_NAME&quot; = &quot;iphoneos&quot; ] &amp;&amp; [ &quot;$ACTION&quot; != &quot;install&quot; ]; then&#10;  exec /usr/bin/python3 &quot;$SRCROOT/../scripts/ios_diagnostics_symbols.py&quot; \&#10;    &quot;$TARGET_BUILD_DIR/$EXECUTABLE_PATH&quot; \&#10;    &quot;$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME&quot;&#10;fi&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "FF6E57F5954A3B1E72AAD619"
+                     BuildableName = "Hadithly.app"
+                     BlueprintName = "Hadithly"
+                     ReferencedContainer = "container:Hadithly.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"

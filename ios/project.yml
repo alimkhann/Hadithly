@@ -27,8 +27,13 @@ settings:
     GENERATE_INFOPLIST_FILE: false
   configs:
     Release:
+      OTHER_CFLAGS: "$(inherited) -fdebug-prefix-map=$(HOME)=/build -ffile-prefix-map=$(HOME)=/build"
       OTHER_SWIFT_FLAGS: "$(inherited) -debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build"
       SWIFT_SERIALIZE_DEBUGGING_OPTIONS: false
+    Debug:
+      "OTHER_CFLAGS[sdk=iphoneos*]": "$(inherited) -fdebug-prefix-map=$(HOME)=/build -ffile-prefix-map=$(HOME)=/build"
+      "OTHER_SWIFT_FLAGS[sdk=iphoneos*]": "$(inherited) -debug-prefix-map $(HOME)=/build -file-prefix-map $(HOME)=/build"
+      "SWIFT_SERIALIZE_DEBUGGING_OPTIONS[sdk=iphoneos*]": false
 targets:
   Hadithly:
     type: application
@@ -98,6 +103,8 @@ targets:
           DIAGNOSTICS_ENVIRONMENT: development
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
           APP_ATTEST_ENVIRONMENT: development
+          "DEBUG_INFORMATION_FORMAT[sdk=iphoneos*]": dwarf-with-dsym
+          "ENABLE_DEBUG_DYLIB[sdk=iphoneos*]": false
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig
@@ -167,6 +174,15 @@ schemes:
         Hadithly: all
         HadithlyWidgets: all
         HadithlyTests: [test]
+      postActions:
+        - name: Retain device crash symbols
+          settingsTarget: Hadithly
+          script: |
+            if [ "$PLATFORM_NAME" = "iphoneos" ] && [ "$ACTION" != "install" ]; then
+              exec /usr/bin/python3 "$SRCROOT/../scripts/ios_diagnostics_symbols.py" \
+                "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" \
+                "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME"
+            fi
     run:
       config: Debug
     test:
