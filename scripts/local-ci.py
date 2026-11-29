@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from quality import GENERATED_FILES, GENERATED_WIRE_PATH
@@ -128,8 +128,7 @@ def check_scope(base, head):
 def check_document_links(base, head):
     paths = run("git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", base, head, capture=True)
     for name in paths.split("\0"):
-        source = ROOT / name
-        if not name.endswith(".md") or source.is_symlink():
+        if not name.endswith(".md"):
             continue
         patch = run("git", "diff", "--no-renames", "--unified=0", base, head, "--", name, capture=True)
         for line in patch.splitlines():
@@ -139,11 +138,16 @@ def check_document_links(base, head):
                 parts = urlsplit(link)
                 if parts.scheme or parts.netloc or parts.path.startswith("/"):
                     continue
-                target = (source.parent / unquote(parts.path)).resolve() if parts.path else source
-                if not target.is_relative_to(ROOT) or not target.exists():
-                    raise ValueError(f"{name} links to missing repository path {link}.")
-                if parts.fragment and target.suffix == ".md":
-                    headings = re.findall(r"^#{1,6} +(.+)$", target.read_text(), re.MULTILINE)
+                relative = PurePosixPath(name).parent / unquote(parts.path) if parts.path else name
+                target = os.path.normpath(relative)
+                ref = f"{head}:{target}" if target != "." else f"{head}^{{tree}}"
+                try:
+                    run("git", "cat-file", "-e", ref)
+                except subprocess.CalledProcessError as error:
+                    raise ValueError(f"{name} links to missing repository path {link}.") from error
+                if parts.fragment and target.endswith(".md"):
+                    content = run("git", "show", ref, capture=True)
+                    headings = re.findall(r"^#{1,6} +(.+)$", content, re.MULTILINE)
                     anchors = {
                         re.sub(r"[^\w -]", "", heading).strip().lower().replace(" ", "-")
                         for heading in headings

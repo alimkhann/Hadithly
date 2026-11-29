@@ -73,6 +73,40 @@ class ScopeTests(unittest.TestCase):
             runner.check_scope("base", "head")
 
 
+class DocumentLinkTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory).resolve()
+        self.enterContext(patch.object(runner, "ROOT", self.root))
+        self.git("init", "-q")
+        self.git("config", "user.name", "Local CI test")
+        self.git("config", "user.email", "ci@example.invalid")
+        (self.root / ".gitignore").write_text("local-config.md\n")
+        (self.root / "target.md").write_text("# Verified Heading\n")
+        (self.root / "README.md").write_text("# Guide\n")
+        self.base = self.commit()
+
+    def git(self, *args):
+        return runner.run("git", *args, capture=True).strip()
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "--quiet", "-m", "fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def test_uses_the_committed_heading(self):
+        (self.root / "README.md").write_text("[Heading](target.md#verified-heading)\n")
+        head = self.commit()
+        (self.root / "target.md").write_text("# Different On Disk\n")
+        runner.check_document_links(self.base, head)
+
+    def test_ignored_local_link_fails(self):
+        (self.root / "local-config.md").write_text("# Local only\n")
+        (self.root / "README.md").write_text("[Config](local-config.md)\n")
+        with self.assertRaisesRegex(ValueError, "missing repository path"):
+            runner.check_document_links(self.base, self.commit())
+
+
 class StatusTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
