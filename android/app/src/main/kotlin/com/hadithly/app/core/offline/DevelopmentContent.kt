@@ -72,6 +72,21 @@ data class DevelopmentContentIndex(
 )
 
 @Serializable
+data class DevelopmentSavedReferences(
+    val sha256: String,
+    val byteSize: Double,
+    val downloadUrl: String
+) {
+    @Serializable
+    data class Payload(val indexSHA256: String, val ids: List<String>)
+
+    val isValid: Boolean
+        get() = byteSize in 1.0..300_000.0 && byteSize % 1.0 == 0.0 &&
+            DevelopmentContent.digest.matches(sha256) &&
+            downloadUrl == "http://127.0.0.1:8746/references-$sha256.json"
+}
+
+@Serializable
 data class DevelopmentContentLocale(val locale: String, val version: String, val count: Double)
 
 @Serializable

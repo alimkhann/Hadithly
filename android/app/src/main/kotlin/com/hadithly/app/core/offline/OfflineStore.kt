@@ -283,12 +283,16 @@ class OfflineStore(
                 require(manifest.schemaVersion == 2.0 && manifest.chunks.isNotEmpty())
                 if (manifest == developmentManifest) return
                 val known = developmentManifest?.chunks?.associate {
-                    it.number to it.canonicalId
+                    it.number to it
                 }.orEmpty()
                 require(
-                    manifest.chunks.all {
-                        known[it.number] == null ||
-                            known[it.number] == it.canonicalId
+                    manifest.chunks.all { entry ->
+                        val prior = known[entry.number] ?: return@all true
+                        prior.canonicalId == entry.canonicalId &&
+                            (
+                                prior.savedHadithId == null ||
+                                    prior.savedHadithId == entry.savedHadithId
+                                )
                     }
                 )
                 writeAtomically(
@@ -494,13 +498,39 @@ class OfflineStore(
             )
         val bytes = fetchDevelopmentObject(index.downloadUrl, index.byteSize.toInt())
         require(OfflineDumps.sha256Hex(bytes) == index.sha256)
-        val chunks = json.decodeFromString<List<DevelopmentContentChunk>>(
-            bytes.decodeToString()
-        ).map {
-            it.copy(downloadUrl = "$origin/chunk-${it.sha256}.json")
+        val entries = json.decodeFromString<List<DevelopmentContentChunk>>(bytes.decodeToString())
+        require(entries.size.toDouble() == index.count)
+        val references = manifest.savedReferences
+        require(
+            references == null && origin.startsWith("http://") ||
+                entries.all { it.savedHadithId == null }
+        )
+        val ids = references?.let { loadDevelopmentReferences(it, index) }
+        val chunks = entries.mapIndexed { offset, entry ->
+            entry.copy(
+                downloadUrl = "$origin/chunk-${entry.sha256}.json",
+                savedHadithId = ids?.get(offset) ?: entry.savedHadithId
+            )
         }
-        require(chunks.size.toDouble() == index.count)
         return manifest.copy(chunks = chunks).also(OfflineDumps::validateManifest)
+    }
+
+    private fun loadDevelopmentReferences(
+        descriptor: DevelopmentSavedReferences,
+        index: DevelopmentContentIndex
+    ): List<String> {
+        val bytes = fetchDevelopmentObject(descriptor.downloadUrl, descriptor.byteSize.toInt())
+        require(OfflineDumps.sha256Hex(bytes) == descriptor.sha256)
+        val payload = json.decodeFromString<DevelopmentSavedReferences.Payload>(
+            bytes.decodeToString()
+        )
+        val ids = payload.ids
+        val idPattern = Regex("[a-z0-9]{20,64}")
+        require(
+            payload.indexSHA256 == index.sha256 && ids.size.toDouble() == index.count &&
+                ids.toSet().size == ids.size && ids.all(idPattern::matches)
+        )
+        return ids
     }
 
     private fun fetchDevelopmentObject(value: String, size: Int): ByteArray {

@@ -7,10 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 OBJECT = re.compile(r"/(chunk|index|pack)-([0-9a-f]{64})\.json")
+SAVED_REFERENCE = re.compile(r"/(references)-([0-9a-f]{64})\.json")
 RANGE = re.compile(r"bytes=([0-9]+)-")
 
 
-def serve(root, port):
+def serve(root, port, *, saved_references=False):
+    allowed = SAVED_REFERENCE if saved_references else OBJECT
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_object(include_body=True)
@@ -19,7 +22,7 @@ def serve(root, port):
             self.send_object(include_body=False)
 
         def send_object(self, include_body):
-            match = OBJECT.fullmatch(self.path)
+            match = allowed.fullmatch(self.path)
             path = root / self.path[1:]
             if match is None or not path.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND)
@@ -61,7 +64,8 @@ def serve(root, port):
                         self.wfile.write(data)
 
         def send_cache_headers(self, etag):
-            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            policy = "private, no-store" if saved_references else "public, max-age=31536000, immutable"
+            self.send_header("Cache-Control", policy)
             self.send_header("ETag", etag)
 
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
@@ -70,6 +74,8 @@ def serve(root, port):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--port", type=int, default=8745)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--saved-references", action="store_true")
     options = parser.parse_args()
-    serve(options.root, options.port)
+    port = options.port if options.port is not None else (8746 if options.saved_references else 8745)
+    serve(options.root, port, saved_references=options.saved_references)

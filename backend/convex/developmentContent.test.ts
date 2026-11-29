@@ -77,6 +77,20 @@ describe("development manifest authorization", () => {
     }
   });
 
+  test("binds Saved references to the local control plane even with an HTTPS content origin", () => {
+    const wire = indexedFixture();
+    const savedReferences = { sha256: "a".repeat(64), byteSize: 122_000 };
+    const read = (manifest: Record<string, unknown>) =>
+      developmentContentManifest(endpoint, JSON.stringify(manifest), "https://content.example.test");
+    const result = read({ ...wire, savedReferences });
+    expect(result?.index?.downloadUrl).toMatch(/^https:\/\/content\.example\.test\/index-/);
+    expect(result?.savedReferences).toEqual({
+      ...savedReferences, downloadUrl: `http://127.0.0.1:8746/references-${savedReferences.sha256}.json`,
+    });
+    expect(read({ ...fixture(), savedReferences })).toBeNull();
+    expect(read({ ...wire, savedReferences: { ...savedReferences, byteSize: 300_001 } })).toBeNull();
+  });
+
   test("rejects ambiguous or oversized indexes and unapproved origin forms", () => {
     const wire = indexedFixture();
     const parse = (input: unknown, origin?: string) =>

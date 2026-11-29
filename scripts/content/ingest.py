@@ -177,7 +177,15 @@ def write_object(output, name, value, *, compress=False):
     return {"path": filename, "sha256": checksum, "byteSize": len(data), "wireBytes": len(wire)}
 
 
-def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), references=None):
+def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), references=None, reference_dir=None):
+    if (references is None) != (reference_dir is None) or (references is not None and not expanded):
+        raise ValueError("Saved references require an expanded build and a separate output directory")
+    if reference_dir is not None:
+        public_root = output.resolve()
+        reference_root = reference_dir.resolve()
+        if (public_root == reference_root or public_root.is_relative_to(reference_root)
+                or reference_root.is_relative_to(public_root)):
+            raise ValueError("Content and Saved reference directories must be disjoint")
     config = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())
     legacy = json.loads(IDENTITY_REGISTER.read_bytes())
     study = json.loads(SCALE_CONFIG.read_bytes()) if expanded else {}
@@ -259,9 +267,13 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
         if not 1 <= len(chunks) <= 4096 or pack["byteSize"] > 96_000_000:
             raise ValueError("Collection exceeds the bounded v2 format")
         reference_rows = [{"number": row["providerHadithId"], "canonicalId": row["canonicalId"]} for row in records]
-        saved_ids = references or {}
-        if saved_ids and (set(saved_ids) != imported.keys() or len(set(saved_ids.values())) != len(imported)):
-            raise ValueError("Saved reference overlay must cover the exact collection once")
+        if references is not None and (
+            set(references) != imported.keys()
+            or not all(isinstance(value, str) and re.fullmatch(r"[a-z0-9]{20,64}", value)
+                       for value in references.values())
+            or len(set(references.values())) != len(imported)
+        ):
+            raise ValueError("Saved references must identify each passage exactly once")
         pack_bytes = (output / pack["path"]).read_bytes()
         offset = pack_bytes.index(b'"hadiths":[') + len(b'"hadiths":[')
         for row, item in zip(records, chunks, strict=True):
@@ -273,13 +285,18 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
             offset = end + 1
             item.pop("path")
             item.pop("wireBytes")
-            if saved_ids:
-                item["savedHadithId"] = saved_ids[item["number"]]
         index = write_object(output, "index", chunks, compress=True)
         if index["byteSize"] > 2_097_152:
             raise ValueError("Collection index exceeds its decoded byte limit")
         manifest.pop("chunks")
         manifest["index"] = {"sha256": index["sha256"], "byteSize": index["byteSize"], "count": len(chunks)}
+        if references is not None:
+            reference_dir.mkdir(parents=True, exist_ok=True)
+            overlay = write_object(reference_dir, "references", {
+                "indexSHA256": index["sha256"],
+                "ids": [references[entry["number"]] for entry in chunks],
+            }, compress=True)
+            manifest["savedReferences"] = {"sha256": overlay["sha256"], "byteSize": overlay["byteSize"]}
         manifest["locales"] = [
             {"locale": locale, "version": source["version"], "count": report["localeCounts"].get(locale, 0)}
             for locale, source in config["sources"].items()
@@ -300,10 +317,14 @@ if __name__ == "__main__":
     parser.add_argument("--expanded", action="store_true")
     parser.add_argument("--locale", action="append", default=[])
     parser.add_argument("--saved-references", type=Path)
+    parser.add_argument("--saved-reference-dir", type=Path)
     args = parser.parse_args()
-    if (args.locale or args.saved_references) and not args.expanded:
-        parser.error("--locale and --saved-references require --expanded")
+    if (args.locale or args.saved_references or args.saved_reference_dir) and not args.expanded:
+        parser.error("--locale and Saved reference options require --expanded")
+    if (args.saved_references is None) != (args.saved_reference_dir is None):
+        parser.error("--saved-references and --saved-reference-dir must be supplied together")
     build(
         args.raw, args.output, args.sequence, expanded=args.expanded, extra_locales=args.locale,
         references=json.loads(args.saved_references.read_bytes()) if args.saved_references else None,
+        reference_dir=args.saved_reference_dir,
     )

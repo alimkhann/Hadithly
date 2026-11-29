@@ -248,6 +248,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     let collectionName: String?
     let index: DevelopmentContentIndex?
     let locales: [DevelopmentContentLocale]?
+    let savedReferences: DevelopmentSavedReferences?
     private(set) var chunks: [DevelopmentContentChunk]
 
     var developmentDisplayName: String { collectionName ?? DevelopmentContent.name }
@@ -258,17 +259,27 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         return authorization == response
     }
 
-    mutating func attachDevelopmentIndex(_ bytes: Data) throws {
+    mutating func attachDevelopmentIndex(_ bytes: Data, referenceBytes: Data?) throws {
         guard let index, bytes.count == index.byteSize,
             OfflineDumpValidation.sha256Hex(bytes) == index.sha256,
             let origin = DevelopmentContent.objectOrigin(downloadUrl, kind: "pack", hash: sha256)
         else { throw OfflineDumpError.checksumMismatch("collection index") }
         let entries = try JSONDecoder().decode([DevelopmentContentIndex.Entry].self, from: bytes)
-        let resolved = entries.map { entry in
+        let ids: [String]?
+        if let savedReferences, let referenceBytes {
+            ids = try savedReferences.ids(from: referenceBytes, for: index)
+        } else {
+            guard savedReferences == nil else { throw OfflineDumpError.badReference("Saved references") }
+            ids = nil
+        }
+        guard entries.count == index.count,
+            ids == nil && origin.hasPrefix("http://") || entries.allSatisfy({ $0.savedHadithId == nil })
+        else { throw OfflineDumpError.badReference("collection index") }
+        let resolved = entries.enumerated().map { offset, entry in
             DevelopmentContentChunk(
                 number: entry.number, canonicalId: entry.canonicalId,
                 byteSize: entry.byteSize, sha256: entry.sha256,
-                downloadUrl: "\(origin)/chunk-\(entry.sha256).json", savedHadithId: entry.savedHadithId,
+                downloadUrl: "\(origin)/chunk-\(entry.sha256).json", savedHadithId: ids?[offset] ?? entry.savedHadithId,
                 packRecord: entry.packRecord)
         }
         guard validDevelopmentChunks(resolved, count: index.count, origin: origin) else {
@@ -311,10 +322,10 @@ struct OfflineManifest: Codable, Equatable, Sendable {
             let origin = DevelopmentContent.objectOrigin(downloadUrl, kind: "pack", hash: sha256)
         else { return false }
         guard let index else {
-            return byteSize <= 1_000_000 && (1...128).contains(chunks.count)
+            return savedReferences == nil && byteSize <= 1_000_000 && (1...128).contains(chunks.count)
                 && validDevelopmentChunks(chunks, count: chunks.count, origin: origin)
         }
-        return byteSize <= 96_000_000 && (1...4096).contains(index.count)
+        return savedReferences?.isValid != false && byteSize <= 96_000_000 && (1...4096).contains(index.count)
             && (1...2_097_152).contains(index.byteSize) && OfflineDumpValidation.validSHA256(index.sha256)
             && DevelopmentContent.objectOrigin(index.downloadUrl, kind: "index", hash: index.sha256) == origin
             && (chunks.isEmpty || validDevelopmentChunks(chunks, count: index.count, origin: origin))
@@ -339,6 +350,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         collectionName = try container.decodeIfPresent(String.self, forKey: .collectionName)
         index = try container.decodeIfPresent(DevelopmentContentIndex.self, forKey: .index)
         locales = try container.decodeIfPresent([DevelopmentContentLocale].self, forKey: .locales)
+        savedReferences = try container.decodeIfPresent(DevelopmentSavedReferences.self, forKey: .savedReferences)
         chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
         let supported: Bool
         if schemaVersion == 2 {
@@ -346,7 +358,7 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         } else {
             supported =
                 schemaVersion == OfflineDumpValidation.schemaVersion
-                && OfflineDumpValidation.validContentVersion(contentVersion) && chunks.isEmpty
+                && OfflineDumpValidation.validContentVersion(contentVersion) && chunks.isEmpty && savedReferences == nil
         }
         guard supported, format == OfflineDumpValidation.manifestFormat,
             kind == "base" || kind == "pack",

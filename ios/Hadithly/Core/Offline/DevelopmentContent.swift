@@ -3,6 +3,7 @@ import Foundation
 enum DevelopmentContent {
     static let slug = "hadeethenc-pilot"
     static let name = "HadeethEnc · Curated pilot"
+    static let referenceOrigin = "http://127.0.0.1:8746"
     static let rightsId = "hadeethenc-free-pilot-2026-11-29"
 
     static func outline(_ count: Int, name: String) -> CollectionOutlineResult {
@@ -49,6 +50,34 @@ struct DevelopmentContentIndex: Codable, Equatable, Sendable {
     let byteSize: Int
     let count: Int
     let downloadUrl: String
+}
+
+struct DevelopmentSavedReferences: Codable, Equatable, Sendable {
+    struct Payload: Decodable {
+        let indexSHA256: String
+        let ids: [String]
+    }
+
+    let sha256: String
+    let byteSize: Int
+    let downloadUrl: String
+
+    var isValid: Bool {
+        (1...300_000).contains(byteSize) && OfflineDumpValidation.validSHA256(sha256)
+            && downloadUrl == "\(DevelopmentContent.referenceOrigin)/references-\(sha256).json"
+    }
+
+    func ids(from bytes: Data, for index: DevelopmentContentIndex) throws -> [String] {
+        guard bytes.count == byteSize, OfflineDumpValidation.sha256Hex(bytes) == sha256 else {
+            throw OfflineDumpError.checksumMismatch("Saved references")
+        }
+        let payload = try JSONDecoder().decode(Payload.self, from: bytes)
+        guard payload.indexSHA256 == index.sha256, payload.ids.count == index.count,
+            Set(payload.ids).count == index.count,
+            payload.ids.allSatisfy({ $0.wholeMatch(of: /^[a-z0-9]{20,64}$/) != nil })
+        else { throw OfflineDumpError.badReference("Saved references") }
+        return payload.ids
+    }
 }
 
 struct DevelopmentContentLocale: Codable, Equatable, Sendable {

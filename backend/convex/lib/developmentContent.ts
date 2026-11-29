@@ -23,6 +23,9 @@ export const developmentContentManifestValidator = v.object({
   index: v.optional(v.object({
     sha256: v.string(), byteSize: v.number(), count: v.number(), downloadUrl: v.string(),
   })),
+  savedReferences: v.optional(v.object({
+    sha256: v.string(), byteSize: v.number(), downloadUrl: v.string(),
+  })),
   locales: v.optional(v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() }))),
   contentVersion: v.string(),
   byteSize: v.number(),
@@ -40,6 +43,7 @@ const slug = "hadeethenc-pilot";
 const sourceKey = "hadeethenc-free-pilot-2026-11-29";
 const terms = "https://hadeethenc.com/en/home";
 const origin = "http://127.0.0.1:8745";
+const localReferenceOrigin = "http://127.0.0.1:8746";
 const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
 export const isLocalContentBackend = (url: string | undefined): boolean => url !== undefined && loopback.test(url);
 const hex = /^[0-9a-f]{64}$/;
@@ -118,6 +122,7 @@ export function developmentContentManifest(
   }
   let index: DevelopmentContentManifest["index"];
   let locales: DevelopmentContentManifest["locales"];
+  let savedReferences: DevelopmentContentManifest["savedReferences"];
   if (indexed) {
     const value = wire.index;
     if (!isObject(value) || typeof value.sha256 !== "string" || !hex.test(value.sha256) ||
@@ -130,11 +135,21 @@ export function developmentContentManifest(
     locales = parseLocales(wire.locales, value.count);
     if (!locales) return null;
   }
+  if (wire.savedReferences !== undefined) {
+    const value = wire.savedReferences;
+    if (!index || !isObject(value) || typeof value.sha256 !== "string" || !hex.test(value.sha256) ||
+      !positiveInteger(value.byteSize) || value.byteSize > 300_000) return null;
+    savedReferences = {
+      sha256: value.sha256, byteSize: value.byteSize,
+      downloadUrl: `${localReferenceOrigin}/references-${value.sha256}.json`,
+    };
+  }
   return {
     format: wire.format, schemaVersion: wire.schemaVersion, kind: wire.kind,
     collectionSlug: slug, collectionName: wire.collectionName, contentVersion: wire.contentVersion,
     byteSize: wire.byteSize, sha256: wire.sha256, generatedAt: wire.generatedAt, minAppVersion: wire.minAppVersion,
     compatiblePacks: [], downloadUrl, chunks, ...(index && locales ? { index, locales } : {}),
+    ...(savedReferences ? { savedReferences } : {}),
     license: {
       sourceKey, sourceName: wire.license.sourceName, sourceUrl: terms,
       terms: { kind: grant.kind, licenseName: grant.licenseName, licenseUrl: terms, permitsDisplay: true,
