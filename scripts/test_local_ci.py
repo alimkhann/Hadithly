@@ -37,6 +37,7 @@ class ScopeTests(unittest.TestCase):
     def test_only_backend_tests_get_targeted_regressions(self):
         self.assertEqual(self.classify("backend/convex/readerVolumePage.test.ts"), "backend-tests")
         self.assertEqual(self.classify("backend/convex/evidenceCases.test.ts"), "all")
+        self.assertEqual(self.classify("backend/convex/appAttest.test.ts"), "all")
         self.assertEqual(self.classify("backend/convex/offlineDumps.ts"), "all")
 
     def test_one_native_app_with_docs(self):
@@ -51,6 +52,9 @@ class ScopeTests(unittest.TestCase):
             ("scripts/local-ci.py", "android/app/build.gradle.kts"),
             ("ios/Hadithly/Core/Offline/OfflineStore.swift",),
             ("android/app/src/main/AndroidManifest.xml",),
+            ("ios/Hadithly/App/AppEnvironment.swift",),
+            ("android/app/src/main/kotlin/com/hadithly/app/core/data/ConvexRepository.kt",),
+            ("android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt",),
             ("site/changelog.md",),
             ("docs/fixture.json",),
             (runner.GENERATED_WIRE_PATH,),

@@ -31,7 +31,15 @@ WORKFLOW_FILES = {"scripts/local-ci.py", "scripts/test_local_ci.py"}
 SENSITIVE_PATH_TERMS = (
     "auth", "clerk", "session", "account", "privacy", "entitlement", "offline",
     "evidence", "license", "payment", "purchase", "release", "signing", "androidmanifest",
-    "credential", "security", "permission", "librarysync", "linkrouter",
+    "credential", "security", "permission", "librarysync", "linkrouter", "attest", "integrity",
+)
+SHARED_NATIVE_OWNERS = (
+    "ios/Hadithly/App/",
+    "ios/Hadithly/Core/GuestData/",
+    "ios/Hadithly/Core/Saved/",
+    "android/app/src/main/kotlin/com/hadithly/app/core/data/",
+    "android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt",
+    "android/app/src/main/kotlin/com/hadithly/app/MainActivity.kt",
 )
 LINK = re.compile(r"\[[^\]]+\]\(([^()\s]+)\)")
 REGULAR_MODES = {"000000", "100644", "100755"}
@@ -103,7 +111,7 @@ def check_scope(base, head):
         ):
             instructions |= path == "AGENTS.md" or path.startswith(("docs/agents/", ".agents/skills/"))
             continue
-        if any(term in path.lower() for term in SENSITIVE_PATH_TERMS):
+        if path.startswith(SHARED_NATIVE_OWNERS) or any(term in path.lower() for term in SENSITIVE_PATH_TERMS):
             return "all"
         if path.startswith("backend/convex/") and path.endswith(".test.ts") and change in {"A", "M"}:
             scopes.add("backend-tests")
