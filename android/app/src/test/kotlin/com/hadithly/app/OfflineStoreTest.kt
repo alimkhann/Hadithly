@@ -350,6 +350,37 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun downloadAndUpdateAllowSavedAnchorsOutsideInstalledCoverage() = runBlocking {
+        val v1 = baseBytes(hex('a'), listOf("1"))
+        val m1 = manifest(hex('a'), v1)
+        val transport = FakeTransport()
+        transport.handler = { v1 }
+        val server = FakeManifests(listOf(m1))
+        val (store, _) = makeStore(
+            transport,
+            server,
+            anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:5"),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        )
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == m1.contentVersion }
+
+        val v2 = baseBytes(hex('b'), listOf("1", "2"), generatedAt = 1700000100000.0)
+        val m2 = manifest(hex('b'), v2, generatedAt = 1700000100000.0)
+        transport.handler = { v2 }
+        server.bases = listOf(m2)
+        store.noteManifests(listOf(m2))
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase == m2.contentVersion }
+        assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
+
+        assertTrue(store.rollback("bukhari", m1.contentVersion))
+        assertEquals(m1.contentVersion, store.recordFor("bukhari").activeBase)
+        val previousHadiths = store.loadActiveDump("bukhari")?.hadiths
+        assertEquals(listOf("1"), previousHadiths?.map { it.providerHadithId })
+    }
+
+    @Test
     fun replacementMissingSavedAnchorsIsRefused() = runBlocking {
         val v1 = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), v1)))

@@ -454,10 +454,7 @@ final class AppEnvironment {
         return result
     }
 
-    /// Canonical ids the O2 activation gate must find in a replacement
-    /// dump before the pointer flips: every Saved hadith (`sunnah_now` is
-    /// the only provider writing Saved rows today) plus every stored R1
-    /// position anchor for the collection.
+    /// Saved and reading position anchors that a base update protects when the installed version covers them.
     private static func offlineAnchors(for slug: String, library: UserLibraryModel?) -> Set<String> {
         guard let library else { return [] }
         var anchors = Set<String>()

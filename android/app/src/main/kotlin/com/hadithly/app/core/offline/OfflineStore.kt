@@ -791,12 +791,18 @@ class OfflineStore(
                 if (download.kind == "base") {
                     val dump = json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
                     OfflineDumps.validateBaseDump(dump)
-                    if (pendingAnchors(slug).isNotEmpty()) {
+                    val anchors = pendingAnchors(slug)
+                    val activeDump = record.activeBase
+                        ?.takeIf { anchors.isNotEmpty() }
+                        ?.let { version -> readBaseDump(slug, version) }
+                    if (activeDump != null) {
                         val ids = dump.hadiths.map { it.canonicalId }.toSet()
-                        val missing = pendingAnchors(slug).filter { it !in ids }
-                        if (missing.isNotEmpty()) {
+                        val missing = activeDump.hadiths.count { row ->
+                            row.canonicalId in anchors && row.canonicalId !in ids
+                        }
+                        if (missing > 0) {
                             dir.deleteRecursively()
-                            problem = "__missing_anchors__:${missing.size}"
+                            problem = "__missing_anchors__:$missing"
                         }
                     }
                 } else {
@@ -944,12 +950,15 @@ class OfflineStore(
     fun loadActiveDump(slug: String): OfflineBaseDump? {
         dumpCache[slug]?.let { return it }
         val version = recordFor(slug).activeBase ?: return null
-        val file = File(versionDir(slug, "base", version, null), "dump.json")
-        if (!file.isFile) return null
-        val dump = runCatching { json.decodeFromString<OfflineBaseDump>(file.readText()) }.getOrNull()
-            ?: return null
+        val dump = readBaseDump(slug, version) ?: return null
         dumpCache[slug] = dump
         return dump
+    }
+
+    private fun readBaseDump(slug: String, version: String): OfflineBaseDump? {
+        val file = File(versionDir(slug, "base", version, null), "dump.json")
+        if (!file.isFile) return null
+        return runCatching { json.decodeFromString<OfflineBaseDump>(file.readText()) }.getOrNull()
     }
 
     fun loadActivePack(slug: String, locale: String): OfflineTranslationPack? {

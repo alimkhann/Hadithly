@@ -1,9 +1,11 @@
 import { v } from "convex/values";
 import type { Infer } from "convex/values";
+import type { LicenseRecordDescriptor } from "./contentLicense";
 
-export const READER_COLLECTIONS = [
-  "bukhari", "muslim", "sunan-nasai", "abu-dawood", "tirmidhi", "ibn-majah", "mishkat-al-masabih",
-] as const;
+export { licenseRecordDescriptorValidator, licenseTermsValidator } from "./contentLicense";
+export type { LicenseRecordDescriptor } from "./contentLicense";
+
+export { READER_COLLECTIONS } from "./readerCollections";
 
 export const providerValidator = v.union(
   v.literal("sunnah_now"),
@@ -54,30 +56,6 @@ export const authenticityClaimValidator = v.union(
 );
 
 export type AuthenticityClaim = Infer<typeof authenticityClaimValidator>;
-
-export const licenseTermsValidator = v.union(
-  v.object({ kind: v.literal("unverified") }),
-  v.object({
-    kind: v.literal("verified"),
-    licenseName: v.string(),
-    licenseUrl: v.string(),
-    permitsDisplay: v.boolean(),
-    permitsRedistribution: v.boolean(),
-    permitsOfflineDistribution: v.boolean(),
-    verifiedAt: v.number(),
-  }),
-);
-
-export const licenseRecordDescriptorValidator = v.object({
-  sourceKey: v.string(),
-  sourceName: v.string(),
-  sourceUrl: v.string(),
-  terms: licenseTermsValidator,
-});
-
-export type LicenseRecordDescriptor = Infer<
-  typeof licenseRecordDescriptorValidator
->;
 
 export const SUNNAH_NOW_LICENSE_RECORD = {
   sourceKey: "sunnah_now",
