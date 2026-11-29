@@ -59,7 +59,8 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 2. Fetch `origin/main` and synchronize the branch. Resolve overlaps by
    preserving verified behavior. Repeat the diff review and run
    [local CI](../CODE_GUIDE.md#run-local-ci-for-a-pull-request) on the pushed
-   head. Confirm the required status is green and review threads are resolved.
+   head. Confirm the required status records the checks that ran and why
+   other suites were skipped. Resolve review threads before merging.
 3. Check for stacked PRs and preserve required source and evidence refs.
    Squash-merge routine PRs using the reviewed head SHA. Strict status checks
    require a current base. If another PR lands first, update the branch and

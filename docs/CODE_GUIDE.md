@@ -70,22 +70,28 @@ trusted Hadithly branch and authenticate `gh` with write access.
 python3 scripts/local-ci.py --pr <number>
 ```
 
-The runner selects checks from the committed diff against current main:
+The runner selects checks from the committed diff against current main.
 
-- Markdown-only changes to repository guides and skills get the diff and
-  whitespace check. Review changed links and examples in the PR.
-- Changes isolated to Android or iOS get that app's build, tests and lint,
-  plus the localization audit and consumer source guard.
-- Backend, shared contracts, tooling, mixed-platform and unknown changes get
-  the full suite. Use `--full` when a change needs broader verification.
-  Require a successful full-scope status for the reviewed head in that case.
+- Documentation and instruction changes get whitespace and new repository
+  link checks. They skip app builds, unit tests and simulator tests.
+- Local CI publisher changes get those consistency checks, runner tests,
+  Ruff and a live read of the required GitHub status policy.
+- A diff limited to ordinary backend test files runs those tests and backend
+  type checking. A one-app diff gets that app's build, tests and lint plus
+  the localization audit and consumer privacy guard.
+- Shared behavior, generated contracts, security-sensitive paths, runtime
+  backend changes, mixed code scopes and uncertain changes get the full
+  suite. Use `--full` for release candidates or whenever review calls for
+  broader verification. Require a successful full-scope status in that case.
 
-Use Node 22 for code checks and pass `--ios-simulator <udid>` for iOS.
-Native checks use placeholder configuration and a per-Mac-user device lock.
-`--ios-derived-data` reuses the local Xcode cache. The `Hadithly local quality`
-status names the checks that ran. It applies to the exact PR head and current
-main. Repeat it after a head or base change, and record any focused device or
-release acceptance separately.
+Use Node 22 for backend and app checks. Pass `--ios-simulator <udid>` when the
+scope includes iOS. Native checks use placeholder configuration and a device
+lock. `--ios-derived-data` reuses the Xcode cache.
+
+One required `Hadithly local quality` status reports the checks that ran and
+why other suites were skipped. It applies to the exact pushed head and current
+main. Repeat it after a head or base change. For behavior changes, run the
+focused regression at the affected entry point and record the result in Linear.
 
 ## Integration pitfalls
 

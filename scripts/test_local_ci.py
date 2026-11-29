@@ -22,11 +22,22 @@ class ScopeTests(unittest.TestCase):
         git.assert_called_once_with("git", "diff", "--raw", "--no-renames", "-z", "base", "head", capture=True)
         return scope
 
-    def test_docs_only(self):
+    def test_docs_and_agent_instructions(self):
+        self.assertEqual(self.classify("docs/README.md", "backend/README.md"), "docs")
         self.assertEqual(
-            self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md", "backend/README.md"),
-            "docs",
+            self.classify("AGENTS.md", "docs/agents/issue-tracker.md", ".agents/skills/native/SKILL.md"),
+            "instructions",
         )
+
+    def test_workflow_scope_is_narrow(self):
+        self.assertEqual(self.classify("scripts/local-ci.py", "scripts/test_local_ci.py", "AGENTS.md"), "workflow")
+        self.assertEqual(self.classify("scripts/quality.py"), "all")
+        self.assertEqual(self.classify(".github/workflows/ci.yml"), "all")
+
+    def test_only_backend_tests_get_targeted_regressions(self):
+        self.assertEqual(self.classify("backend/convex/readerVolumePage.test.ts"), "backend-tests")
+        self.assertEqual(self.classify("backend/convex/evidenceCases.test.ts"), "all")
+        self.assertEqual(self.classify("backend/convex/offlineDumps.ts"), "all")
 
     def test_one_native_app_with_docs(self):
         self.assertEqual(self.classify("android/app/build.gradle.kts", "docs/README.md"), "android")
@@ -37,7 +48,9 @@ class ScopeTests(unittest.TestCase):
         for paths in (
             ("ios/Hadithly/Reader.swift", "android/app/build.gradle.kts"),
             ("backend/convex/schema.ts",),
-            ("scripts/local-ci.py",),
+            ("scripts/local-ci.py", "android/app/build.gradle.kts"),
+            ("ios/Hadithly/Core/Offline/OfflineStore.swift",),
+            ("android/app/src/main/AndroidManifest.xml",),
             ("site/changelog.md",),
             ("docs/fixture.json",),
             (runner.GENERATED_WIRE_PATH,),
@@ -65,9 +78,12 @@ class StatusTests(unittest.TestCase):
         self.commands = Mock()
         self.status = Mock()
         self.quality = Mock()
+        self.workflow = Mock()
+        self.scope = Mock(return_value="docs")
         for name, mock in (
             ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
-            ("run_quality", self.quality), ("check_scope", Mock(return_value="docs")),
+            ("run_quality", self.quality), ("check_scope", self.scope),
+            ("check_document_links", Mock()), ("run_workflow_checks", self.workflow),
         ):
             patcher = patch.object(runner, name, mock)
             patcher.start()
@@ -78,9 +94,19 @@ class StatusTests(unittest.TestCase):
         self.commands.assert_called_once_with("git", "diff", "--check", "base", "head")
         self.quality.assert_not_called()
         self.assertEqual(self.status.call_args_list, [
-            call("head", "pending", "Documentation-only diff and whitespace checks running locally."),
-            call("head", "success", "Documentation-only diff and whitespace checks passed locally."),
+            call("head", "pending", "Local verification running for docs scope."),
+            call("head", "success", runner.CHECKS["docs"]),
         ])
+
+    def test_workflow_runs_targeted_checks_without_apps(self):
+        self.scope.return_value = "workflow"
+        runner.verify(self.args)
+        self.workflow.assert_called_once_with()
+        self.quality.assert_not_called()
+        self.assertEqual(self.status.call_args.args, ("head", "success", runner.CHECKS["workflow"]))
+
+    def test_status_descriptions_fit_github(self):
+        self.assertTrue(all(len(message) <= 140 for message in runner.CHECKS.values()))
 
     def test_moved_base_fails(self):
         self.read.side_effect = [("head", "base"), ("head", "new-base")]

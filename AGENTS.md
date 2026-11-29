@@ -22,7 +22,8 @@
 - Keep routine HAD updates within the private workspace. Send external
   messages only when authorized.
 - Keep payloads platform-neutral. Verify affected journeys and platforms.
-  Include both apps for shared behavior.
+  Run targeted regressions for routine changes and both apps for shared behavior.
+  Use the [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
   Reproduce defects before editing and repeat the same journey for performance
   or cost changes.
 - Keep Relay out of Hadithly work.
