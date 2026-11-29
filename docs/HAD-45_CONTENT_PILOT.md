@@ -4,7 +4,7 @@ The development catalog adds a free HadeethEnc collection with entries #1751, #4
 
 ## Identity, source and rights
 
-The [identity register](../scripts/content/hadeethenc-pilot.json) assigns each entry a stable UUID. The curated collection's route number is a compatibility address for the existing Reader. Each edition reference independently records a publisher, edition, collection, original identifier, publisher release, entry URL, and source archive checksum. The pilot creates no equivalence links to Sunnah.now or other editions. For example, the distinct numbers cited in #1751 remain in the Arabic publisher reference.
+The [identity register](../backend/convex/lib/developmentContentIdentities.json) assigns each entry a stable UUID. The curated collection's route number is a compatibility address for the existing Reader. Each edition reference independently records a publisher, edition, collection, original identifier, publisher release, entry URL, and source archive checksum. The pilot creates no equivalence links to Sunnah.now or other editions. For example, the distinct numbers cited in #1751 remain in the Arabic publisher reference.
 
 The importer verifies the pinned archive bytes and queries SQLite read-only. It requires one current original, validates IDs and confirms exact Arabic and revision equality before sharing the original between locales. It reconstructs the publisher row from the emitted fields and checks exact equality. The artifacts preserve title, explanation, benefits, wording, attribution, the Arabic record's bibliographic reference, grade wording and scope, category membership, and raw revision fields. Each edition carries the free display and offline grant and links to the terms. The audited SQLite exports give publisher credit and provide no named translator field. The Reader shows the publisher and translation version.
 
@@ -20,7 +20,7 @@ The permanent pack stores the same records as ordered JSON. An 88 KB pack fits t
 
 ## Reproduce locally
 
-1. Locate the three pinned SQLite archives named in the [identity register](../scripts/content/hadeethenc-pilot.json). Verify their hashes against the register. The publisher URLs roll forward.
+1. Locate the three pinned SQLite archives named in the [source pins](../scripts/content/hadeethenc-pilot.json). Verify their hashes against the register. The publisher URLs roll forward.
 2. From the root, generate both delivery revisions into your own temporary directory. Keep the first manifest before the second run so you can publish each revision in order.
 
    ```sh

@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import { developmentContentManifest } from "./lib/developmentContent";
+import identities from "./lib/developmentContentIdentities.json";
 
 const endpoint = "http://127.0.0.1:3210";
 const checksum = "f".repeat(64);
@@ -24,8 +25,8 @@ function fixture() {
         permitsDisplay: true, permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 100,
       },
     },
-    chunks: ["1751", "4303", "4560"].map((number, index) => ({
-      number, canonicalId: `00000000-0000-0000-0000-00000000000${index}`, byteSize: 10,
+    chunks: Object.entries(identities).map(([number, canonicalId]) => ({
+      number, canonicalId, byteSize: 10,
       sha256: checksum, path: `chunk-${checksum}.json`,
     })),
   };
@@ -48,7 +49,7 @@ describe("development manifest authorization", () => {
     valid.license.terms.permitsOfflineDistribution = false;
     expect(developmentContentManifest(endpoint, JSON.stringify(valid))).toBeNull();
     valid.license.terms.permitsOfflineDistribution = true;
-    valid.chunks[1].canonicalId = valid.chunks[0].canonicalId;
+    valid.chunks[1].canonicalId = "00000000-0000-0000-0000-000000000000";
     expect(developmentContentManifest(endpoint, JSON.stringify(valid))).toBeNull();
   });
 });

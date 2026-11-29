@@ -3,6 +3,7 @@ import type { Infer } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 
 import { licenseRecordDescriptorValidator } from "./contentLicense";
+import identities from "./developmentContentIdentities.json";
 
 const chunkValidator = v.object({
   number: v.string(),
@@ -38,8 +39,7 @@ const origin = "http://127.0.0.1:8745";
 const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+$/;
 export const isLocalContentBackend = (url: string | undefined): boolean => url !== undefined && loopback.test(url);
 const hex = /^[0-9a-f]{64}$/;
-const identity = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const pilotNumbers = ["1751", "4303", "4560"];
+const pilotIdentities = Object.entries(identities);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,7 +68,7 @@ export function developmentContentManifest(cloudUrl: string | undefined, input: 
     typeof wire.contentVersion !== "string" || !/^od2:[0-9a-f]{64}$/.test(wire.contentVersion) ||
     typeof wire.sha256 !== "string" || !positiveInteger(wire.byteSize) || wire.byteSize > 1_000_000 ||
     !positiveInteger(wire.generatedAt) || wire.minAppVersion !== "0.1.0" ||
-    !Array.isArray(wire.chunks) || wire.chunks.length !== pilotNumbers.length ||
+    !Array.isArray(wire.chunks) || wire.chunks.length !== pilotIdentities.length ||
     !Array.isArray(wire.compatiblePacks) || wire.compatiblePacks.length !== 0) return null;
 
   if (!isObject(wire.license) || wire.license.sourceKey !== sourceKey || wire.license.sourceName !== "HadeethEnc.com" ||
@@ -82,15 +82,14 @@ export function developmentContentManifest(cloudUrl: string | undefined, input: 
   if (!downloadUrl) return null;
   const chunks: DevelopmentContentManifest["chunks"] = [];
   for (const [index, chunk] of wire.chunks.entries()) {
-    if (!isObject(chunk) || typeof chunk.number !== "string" || chunk.number !== pilotNumbers[index] ||
-      typeof chunk.canonicalId !== "string" || !identity.test(chunk.canonicalId) ||
+    const [number, canonicalId] = pilotIdentities[index];
+    if (!isObject(chunk) || chunk.number !== number || chunk.canonicalId !== canonicalId ||
       typeof chunk.sha256 !== "string" || !positiveInteger(chunk.byteSize) || chunk.byteSize > 256_000) return null;
     const url = objectUrl(chunk, "path", "chunk");
     if (!url) return null;
-    chunks.push({ number: chunk.number, canonicalId: chunk.canonicalId, byteSize: chunk.byteSize,
+    chunks.push({ number, canonicalId, byteSize: chunk.byteSize,
       sha256: chunk.sha256, downloadUrl: url });
   }
-  if (new Set(chunks.map(chunk => chunk.canonicalId)).size !== chunks.length) return null;
   return {
     format: wire.format, schemaVersion: wire.schemaVersion, kind: wire.kind,
     collectionSlug: slug, collectionName: wire.collectionName, contentVersion: wire.contentVersion,

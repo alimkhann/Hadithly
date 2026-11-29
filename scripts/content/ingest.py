@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 HERE = Path(__file__).resolve().parent
+IDENTITY_REGISTER = HERE.parents[1] / "backend/convex/lib/developmentContentIdentities.json"
 TERMS = "https://hadeethenc.com/en/home"
 POLICY = (
     "https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/"
@@ -160,7 +161,8 @@ def write_object(output, name, value, *, compress=False):
 
 def build(raw, output, sequence=1):
     config = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())
-    identities = config["identities"]
+    identities = json.loads(IDENTITY_REGISTER.read_bytes())
+    config["identities"] = identities
     if len(set(identities.values())) != len(identities) or any(
         not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", key) for key in identities.values()
     ):

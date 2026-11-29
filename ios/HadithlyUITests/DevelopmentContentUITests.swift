@@ -53,7 +53,22 @@ final class DevelopmentContentUITests: XCTestCase {
         reveal(jump, in: app)
         jump.tap()
         jump.typeText("4560")
-        app.buttons["reader.contents.jumpGo"].tap()
+        let go = app.buttons["reader.contents.jumpGo"]
+        var previous = CGRect.null
+        var stableSince = Date()
+        let settled = NSPredicate { _, _ in
+            let frame = go.frame
+            if frame != previous {
+                previous = frame
+                stableSince = Date()
+                return false
+            }
+            return go.isHittable && Date().timeIntervalSince(stableSince) >= 0.5
+        }
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 5), .completed)
+        go.tap()
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 8), "Go did not dismiss Contents")
         let exact = app.buttons.matching(identifier: "reader.hadithLabel")
             .matching(NSPredicate(format: "label CONTAINS %@", "4560")).firstMatch
         XCTAssertTrue(exact.waitForExistence(timeout: 15))
