@@ -6,13 +6,11 @@ import SwiftUI
 private struct ReaderOfflineFixtureTransport: OfflineDownloadTransport {
     let bytes: Data
     func download(from url: URL, resumingFrom offset: Int64, progress: @Sendable @escaping (Double) -> Void)
-        async throws -> Data
+        async throws -> OfflineDownloadResponse
     {
         progress(1)
-        return bytes
+        return OfflineDownloadResponse(data: bytes, statusCode: 200)
     }
-    func cancel() async {}
-    func lastStatusCode() async -> Int { 200 }
 }
 
 struct ReaderContentsNavigationFixture: View {

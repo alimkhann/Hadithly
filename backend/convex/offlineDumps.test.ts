@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
 import {
@@ -33,7 +33,7 @@ function sha256Hex(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
 
-const verifiedLicense: LicenseDescriptor = {
+const verifiedLicense = {
   sourceKey: "sunnah_now",
   sourceName: "Sunnah.now",
   sourceUrl: "https://sunnah.now",
@@ -46,7 +46,7 @@ const verifiedLicense: LicenseDescriptor = {
     permitsOfflineDistribution: true,
     verifiedAt: 1_700_000_000_000,
   },
-};
+} satisfies LicenseDescriptor;
 
 const unverifiedLicense: LicenseDescriptor = {
   sourceKey: "sunnah_now",
@@ -523,7 +523,12 @@ describe("offline artifact storage", () => {
 
   test("pre-existing version 1 translation packs are not advertised or distributed", async () => {
     const t = convexTest(schema, modules);
-    const licenseId = await t.mutation(internal.offlineDumps.recordSunnahNowLicense, {});
+    const licenseId = await t.run(ctx => ctx.db.insert("licenseRecords", {
+      ...verifiedLicense,
+      terms: { ...verifiedLicense.terms, permitsRedistribution: true },
+      createdAt: 1,
+      updatedAt: 1,
+    }));
     const storageId = await t.run(ctx => ctx.storage.store(new Blob(["{}"], { type: "application/json" })));
     const shared = { collectionSlug: "bukhari", schemaVersion: 1, storageId, sha256: "b".repeat(64), byteSize: 2, minAppVersion: "0.1.0", generatedAt: 5, licenseRecordId: licenseId, compatiblePacks: ["od1:" + "c".repeat(64)] };
     await t.mutation(internal.offlineDumps.upsertArtifact, { ...shared, kind: "base", contentVersion: "od1:" + "a".repeat(64) });
@@ -533,6 +538,66 @@ describe("offline artifact storage", () => {
     expect(manifests.bases).toHaveLength(1);
     expect(manifests.bases[0]?.compatiblePacks).toEqual([]);
     expect(manifests.packs).toEqual([]);
+  });
+
+  test("public download URLs follow the current grant and supported schema", async () => {
+    const t = convexTest(schema, modules);
+    const licenseId = await t.mutation(internal.offlineDumps.recordSunnahNowLicense, {});
+    const storageId = await t.run(ctx => ctx.storage.store(new Blob(["{}"])));
+    const artifact = {
+      kind: "base" as const,
+      collectionSlug: "bukhari",
+      schemaVersion: 1,
+      storageId,
+      sha256: "b".repeat(64),
+      byteSize: 2,
+      minAppVersion: "0.1.0",
+      generatedAt: 5,
+      licenseRecordId: licenseId,
+      compatiblePacks: [],
+    };
+    const version = "od1:" + "a".repeat(64);
+    await t.mutation(internal.offlineDumps.upsertArtifact, { ...artifact, contentVersion: version });
+
+    const base = () => t.query(api.offlineDumps.getBaseManifest, { collectionSlug: "bukhari" });
+    const catalog = () => t.query(api.offlineDumps.getOfflineManifests, { translationLocale: "en" });
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+    try {
+      expect(await base()).toBeNull();
+      expect(await catalog()).toEqual({ bases: [], packs: [] });
+
+      vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.eu-west-1.convex.cloud");
+      expect(await base()).toMatchObject({ contentVersion: version });
+
+      vi.stubEnv("CONVEX_CLOUD_URL", "https://giddy-ox-648.eu-west-1.convex.cloud");
+      const terms = { ...verifiedLicense.terms, permitsRedistribution: true };
+      await t.run(ctx => ctx.db.patch(licenseId, { terms }));
+      const manifest = await base();
+      expect(manifest).toMatchObject({ contentVersion: version, downloadUrl: expect.any(String) });
+      expect((await catalog()).bases).toEqual([manifest]);
+
+      await t.mutation(internal.offlineDumps.upsertArtifact, {
+        ...artifact,
+        schemaVersion: 2,
+        contentVersion: "od2:" + "c".repeat(64),
+        generatedAt: 6,
+      });
+      expect(await base()).toEqual(manifest);
+      expect((await catalog()).bases).toEqual([manifest]);
+
+      await t.run(ctx => ctx.db.patch(licenseId, { terms: { ...terms, permitsOfflineDistribution: false } }));
+      expect(await base()).toBeNull();
+      expect(await catalog()).toEqual({ bases: [], packs: [] });
+
+      await t.run(async ctx => {
+        await ctx.db.patch(licenseId, { terms });
+        await ctx.storage.delete(storageId);
+      });
+      expect(await base()).toBeNull();
+      expect(await catalog()).toEqual({ bases: [], packs: [] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   test("public manifests are empty before the first publish", async () => {

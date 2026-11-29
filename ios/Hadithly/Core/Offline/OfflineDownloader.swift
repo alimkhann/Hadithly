@@ -1,113 +1,81 @@
 import Foundation
 
-/// Progress + completion surface for one file download. The store drives
-/// state; this type only moves bytes into a `.tmp` file.
-protocol OfflineDownloadTask: Sendable {
-    func cancelProducingResume() async -> Data?
+struct OfflineDownloadResponse: Sendable {
+    let data: Data
+    let statusCode: Int
 }
 
-/// Injectable download transport. Production uses URLSession; tests use a
-/// file-backed fake. Signed Convex storage URLs are short-lived, so resume
-/// re-fetches a fresh manifest URL and continues from the persisted byte
-/// offset where the server honors `Range`.
+/// The store can resume from its staged bytes when the server honors Range.
 protocol OfflineDownloadTransport: Sendable {
     func download(
         from url: URL,
         resumingFrom offset: Int64,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> Data
-    func cancel() async
-    /// HTTP status of the last completed response (200 full, 206 partial).
-    /// The store appends to a partial file only on 206; a 200 after a
-    /// `Range` request means the server ignored it, so the file restarts.
-    func lastStatusCode() async -> Int
+    ) async throws -> OfflineDownloadResponse
 }
 
 enum OfflineDownloadError: Error, Equatable {
     case noData
     case httpStatus(Int)
-    case cancelled
 }
 
-/// Foreground URLSession transport. iOS suspends work in the background:
-/// the task reports cancellation, the store keeps the partial `.tmp` plus
-/// its byte offset, and the download resumes on the next foreground run.
-/// Nothing partial is ever verified or activated.
-actor URLSessionOfflineTransport: OfflineDownloadTransport {
-    private var task: URLSessionDownloadTask?
-    private var continuation: CheckedContinuation<Data, Error>?
-    private var progressHandler: (@Sendable (Double) -> Void)?
-    private var resumedOffset: Int64 = 0
-    private var statusCode: Int = 0
-
-    func lastStatusCode() async -> Int { statusCode }
-
+struct URLSessionOfflineTransport: OfflineDownloadTransport {
     func download(
         from url: URL,
         resumingFrom offset: Int64,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> Data {
-        cancelTask()
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
-            self.continuation = cont
-            self.progressHandler = progress
-            self.resumedOffset = offset
-            var request = URLRequest(url: url)
-            if offset > 0 {
-                request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+    ) async throws -> OfflineDownloadResponse {
+        var request = URLRequest(url: url)
+        if offset > 0 {
+            request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+        }
+        return try await OfflineDownloadOperation().run(request, progress: progress)
+    }
+}
+
+private actor OfflineDownloadOperation {
+    private var session: URLSession?
+    private var continuation: CheckedContinuation<OfflineDownloadResponse, Error>?
+
+    func run(
+        _ request: URLRequest, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> OfflineDownloadResponse {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let delegate = OfflineDownloadDelegate(operation: self, progress: progress)
+                let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+                self.continuation = continuation
+                self.session = session
+                session.downloadTask(with: request).resume()
             }
-            let delegate = OfflineDownloadDelegate(transport: self)
-            let sessionWithDelegate = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
-            self.task = sessionWithDelegate.downloadTask(with: request)
-            self.task?.resume()
+        } onCancel: {
+            Task { await self.cancel() }
         }
     }
 
-    func cancel() async {
-        cancelTask(error: OfflineDownloadError.cancelled)
-    }
-
-    fileprivate func setStatus(_ code: Int) {
-        statusCode = code
-    }
-
-    private func cancelTask(error: Error? = nil) {
-        task?.cancel()
-        task = nil
-        if let error, let cont = continuation {
-            continuation = nil
-            cont.resume(throwing: error)
-        }
-    }
-
-    fileprivate func finish(progress: Double) {
-        progressHandler?(progress)
-    }
-
-    fileprivate func complete(url: URL?) {
-        guard let cont = continuation else { return }
+    func finish(_ result: Result<OfflineDownloadResponse, Error>) {
+        session?.finishTasksAndInvalidate()
+        session = nil
+        let completion = continuation
         continuation = nil
-        task = nil
-        guard let url, let data = try? Data(contentsOf: url) else {
-            cont.resume(throwing: OfflineDownloadError.noData)
-            return
-        }
-        cont.resume(returning: data)
+        completion?.resume(with: result)
     }
 
-    fileprivate func fail(_ error: Error) {
-        guard let cont = continuation else { return }
-        continuation = nil
-        task = nil
-        cont.resume(throwing: error)
+    private func cancel() {
+        session?.invalidateAndCancel()
+        session = nil
+        finish(.failure(CancellationError()))
     }
 }
 
 private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    weak var transport: URLSessionOfflineTransport?
+    private weak var operation: OfflineDownloadOperation?
+    private let progress: @Sendable (Double) -> Void
 
-    init(transport: URLSessionOfflineTransport) {
-        self.transport = transport
+    init(operation: OfflineDownloadOperation, progress: @escaping @Sendable (Double) -> Void) {
+        self.operation = operation
+        self.progress = progress
     }
 
     func urlSession(
@@ -118,31 +86,28 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegat
         totalBytesExpectedToWrite: Int64
     ) {
         guard totalBytesExpectedToWrite > 0 else { return }
-        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
-        Task { await transport?.finish(progress: fraction) }
+        progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
     }
 
     func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
+        _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
     ) {
-        Task { await transport?.complete(url: location) }
+        // URLSession may remove location as soon as this delegate call returns.
+        let result = Result {
+            guard let status = (downloadTask.response as? HTTPURLResponse)?.statusCode else {
+                throw OfflineDownloadError.noData
+            }
+            guard (200...299).contains(status) else {
+                throw OfflineDownloadError.httpStatus(status)
+            }
+            return OfflineDownloadResponse(data: try Data(contentsOf: location), statusCode: status)
+        }
+        Task { await operation?.finish(result) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let status = (task.response as? HTTPURLResponse)?.statusCode {
-            Task { await transport?.setStatus(status) }
-        }
-        if let error {
-            let nsError = error as NSError
-            if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
-                Task { await transport?.fail(OfflineDownloadError.cancelled) }
-            } else {
-                Task { await transport?.fail(error) }
-            }
-        } else if let response = task.response as? HTTPURLResponse, !(200 ... 299).contains(response.statusCode) {
-            Task { await transport?.fail(OfflineDownloadError.httpStatus(response.statusCode)) }
-        }
+        guard let error else { return }
+        let failure = (error as? URLError)?.code == .cancelled ? CancellationError() : error
+        Task { await operation?.finish(.failure(failure)) }
     }
 }

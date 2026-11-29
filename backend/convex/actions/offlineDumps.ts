@@ -14,7 +14,7 @@
 
 import { createHash } from "node:crypto";
 import { v } from "convex/values";
-import { action } from "../_generated/server";
+import { internalAction } from "../_generated/server";
 import { api, internal } from "../_generated/api";
 import {
   OFFLINE_MIN_APP_VERSION,
@@ -84,7 +84,7 @@ async function loadLicense(
   return { descriptor, recordId: record._id };
 }
 
-export const generateCollectionDump = action({
+export const generateCollectionDump = internalAction({
   args: {
     collectionSlug: v.string(),
     translationLocales: v.array(v.string()),

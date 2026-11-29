@@ -570,23 +570,21 @@ final class OfflineStore {
             return
         }
         do {
-            let data = try await transport.download(
+            let response = try await transport.download(
                 from: url, resumingFrom: offset,
                 progress: { [weak self] fraction in
-                    Task { @MainActor in self?.progress[key] = fraction }
+                    Task { @MainActor in
+                        guard let self, self.isCurrentRun(slug: slug, generation: generation) else { return }
+                        self.progress[key] = fraction
+                    }
                 }
             )
-            progress[key] = 1
-            let status = await transport.lastStatusCode()
-            try appendOrReplace(data, at: tmp, resumingFrom: offset, statusCode: status)
             guard isCurrentRun(slug: slug, generation: generation) else { return }
+            progress[key] = 1
+            try appendOrReplace(response.data, at: tmp, resumingFrom: offset, statusCode: response.statusCode)
             setRecord(slug) { $0.download?.state = .verifying }
             await verifyAndStage(slug: slug, download: download, manifest: manifest, tmp: tmp)
         } catch is CancellationError {
-            if isCurrentRun(slug: slug, generation: generation) {
-                setRecord(slug) { $0.download?.state = .paused }
-            }
-        } catch OfflineDownloadError.cancelled {
             if isCurrentRun(slug: slug, generation: generation) {
                 setRecord(slug) { $0.download?.state = .paused }
             }
@@ -653,14 +651,12 @@ final class OfflineStore {
                 to: stagedManifestURL(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale),
                 options: .atomic
             )
-            // Caller-supplied anchors (Saved + R1 positions) must all exist
-            // in the replacement before the pointer flips. The previous
-            // version stays active until this check passes.
             let anchors = pendingAnchors(for: slug)
-            if download.kind == "base", !anchors.isEmpty {
-                let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: Data(contentsOf: final))
+            if download.kind == "base", !anchors.isEmpty, let activeDump = loadActiveDump(slug: slug) {
+                let stagedDump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
-                let missing = anchors.filter { !ids.contains($0) }
+                let coveredAnchors = anchors.intersection(activeDump.hadiths.map(\.canonicalId))
+                let missing = coveredAnchors.subtracting(ids)
                 if !missing.isEmpty {
                     setRecord(slug) {
                         $0.download?.state = .failed

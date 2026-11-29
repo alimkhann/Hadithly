@@ -6,6 +6,9 @@ import {
   normalizedGradeValidator,
   providerValidator,
 } from "./contentPolicy";
+import { OFFLINE_DUMP_SCHEMA_VERSION, OFFLINE_MANIFEST_FORMAT } from "./offlineManifestContract";
+
+export { OFFLINE_DUMP_SCHEMA_VERSION } from "./offlineManifestContract";
 
 /**
  * O1 offline dumps — pure, deterministic builders and validators for
@@ -22,13 +25,11 @@ import {
  * native decoders.
  */
 
-export const OFFLINE_DUMP_SCHEMA_VERSION = 1;
 export const OFFLINE_DUMP_CONTENT_MODEL = "od1";
 export const OFFLINE_MIN_APP_VERSION = "0.1.0";
 
 export const BASE_DUMP_FORMAT = "hadithly-base-dump";
 export const TRANSLATION_PACK_FORMAT = "hadithly-translation-pack";
-export const OFFLINE_MANIFEST_FORMAT = "hadithly-offline-manifest";
 
 const COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 // Deliberately wider than the F3 canonical-link pattern: Sunnah.now serves
@@ -150,26 +151,6 @@ export const offlineManifestValidator = v.object({
 });
 
 export type OfflineManifest = Infer<typeof offlineManifestValidator>;
-
-/** Manifest shape returned to clients (storage id stays server-side). */
-export const offlineManifestViewValidator = v.object({
-  format: v.literal(OFFLINE_MANIFEST_FORMAT),
-  schemaVersion: v.literal(OFFLINE_DUMP_SCHEMA_VERSION),
-  kind: v.union(v.literal("base"), v.literal("pack")),
-  collectionSlug: v.string(),
-  locale: v.optional(v.string()),
-  contentVersion: v.string(),
-  baseContentVersion: v.optional(v.string()),
-  byteSize: v.number(),
-  sha256: v.string(),
-  minAppVersion: v.string(),
-  generatedAt: v.number(),
-  license: licenseRecordDescriptorValidator,
-  compatiblePacks: v.array(v.string()),
-  downloadUrl: v.string(),
-});
-
-export type OfflineManifestView = Infer<typeof offlineManifestViewValidator>;
 
 /**
  * Deterministic JSON serialization: object keys sorted recursively, arrays

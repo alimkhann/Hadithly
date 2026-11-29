@@ -72,15 +72,17 @@ final class OfflineStoreTests: XCTestCase {
         var handler: (URL) -> Data = { _ in Data() }
         var status = 200
         var suspended = false
-        func download(from url: URL, resumingFrom offset: Int64, progress: @Sendable @escaping (Double) -> Void) async throws -> Data {
+        func download(
+            from url: URL,
+            resumingFrom offset: Int64,
+            progress: @Sendable @escaping (Double) -> Void
+        ) async throws -> OfflineDownloadResponse {
             if suspended {
                 try await Task.sleep(for: .milliseconds(5_000))
             }
             progress(1)
-            return handler(url)
+            return OfflineDownloadResponse(data: handler(url), statusCode: status)
         }
-        func cancel() async {}
-        func lastStatusCode() async -> Int { status }
     }
 
     private final class FakeManifests: @unchecked Sendable {
@@ -216,6 +218,37 @@ final class OfflineStoreTests: XCTestCase {
             "od1:\(String(repeating: "a", count: 64))"
         )
         XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
+    }
+
+    func testDownloadAndUpdateAllowSavedAnchorsOutsideInstalledCoverage() async {
+        let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1"])
+        let m1 = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: v1)
+        let transport = FakeTransport()
+        transport.handler = { _ in v1 }
+        let server = FakeManifests(bases: [m1])
+        let (store, _) = makeStore(
+            transport: transport, manifests: server,
+            anchors: ["sunnah_now:bukhari:1", "sunnah_now:bukhari:5"]
+        )
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m1.contentVersion)
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m1.contentVersion)
+
+        let v2 = Self.baseDump(versionHex: String(repeating: "b", count: 64), ids: ["1", "2"])
+        let m2 = Self.manifest(
+            versionHex: String(repeating: "b", count: 64), bytes: v2, generatedAt: 1_700_000_100_000
+        )
+        transport.handler = { _ in v2 }
+        server.bases = [m2]
+        store.noteManifests(bases: [m2])
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m2.contentVersion)
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m2.contentVersion)
+        XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 2)
+
+        XCTAssertTrue(store.rollback(slug: "bukhari", to: m1.contentVersion))
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, m1.contentVersion)
+        XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.map(\.providerHadithId), ["1"])
     }
 
     func testReplacementMissingSavedAnchorsIsRefused() async {
