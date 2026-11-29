@@ -5,7 +5,7 @@ enum DevelopmentContent {
     static let name = "HadeethEnc · Curated pilot"
     static let rightsId = "hadeethenc-free-pilot-2026-11-29"
 
-    static func outline(_ count: Int) -> CollectionOutlineResult {
+    static func outline(_ count: Int, name: String) -> CollectionOutlineResult {
         CollectionOutlineResult(volumes: [
             OutlineVolume(volumeId: "1", title: name, firstChapterTitle: nil, hadithCount: count, chapters: [])
         ])
@@ -24,9 +24,48 @@ enum DevelopmentContent {
         url?.scheme == "http" && (url?.host == "127.0.0.1" || url?.host == "localhost")
     }
 
-    static func objectURL(_ value: String?, kind: String, hash: String) -> Bool {
-        guard let value, let url = URL(string: value) else { return false }
-        return value == "http://127.0.0.1:8745/\(kind)-\(hash).json" && url.host == "127.0.0.1"
+    static func objectOrigin(_ value: String?, kind: String, hash: String) -> String? {
+        guard let value, let url = URLComponents(string: value),
+            url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+            url.percentEncodedPath == "/\(kind)-\(hash).json",
+            let host = url.host, let scheme = url.scheme,
+            scheme == "https" || (scheme == "http" && host == "127.0.0.1" && url.port == 8745)
+        else { return nil }
+        return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
+    }
+}
+
+struct DevelopmentContentIndex: Codable, Equatable, Sendable {
+    struct Entry: Decodable {
+        let number: String
+        let canonicalId: String
+        let byteSize: Int
+        let sha256: String
+        let savedHadithId: String?
+        let packRecord: DevelopmentPackRecord?
+    }
+
+    let sha256: String
+    let byteSize: Int
+    let count: Int
+    let downloadUrl: String
+}
+
+struct DevelopmentContentLocale: Codable, Equatable, Sendable {
+    let locale: String
+    let version: String
+    let count: Int
+}
+
+struct DevelopmentPackRecord: Codable, Equatable, Sendable {
+    let offset: Int
+    let byteSize: Int
+    let sha256: String
+
+    func isValid(packSize: Double) -> Bool {
+        offset >= 0 && (1...256_000).contains(byteSize)
+            && Double(offset) + Double(byteSize) <= packSize
+            && OfflineDumpValidation.validSHA256(sha256)
     }
 }
 
@@ -37,6 +76,7 @@ struct DevelopmentContentChunk: Codable, Equatable, Sendable {
     let sha256: String
     let downloadUrl: String
     let savedHadithId: String?
+    let packRecord: DevelopmentPackRecord?
 }
 
 struct PublisherEdition: Codable, Equatable, Sendable {

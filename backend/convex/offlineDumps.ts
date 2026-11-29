@@ -4,7 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import { findBaseManifest, listBaseManifests } from "./lib/offlineManifestQueries";
 import type { OfflineManifestView } from "./lib/offlineManifestContract";
 import {
-  developmentContentManifest, developmentContentManifestValidator, findDevelopmentReference, isLocalContentBackend,
+  developmentContentManifest, developmentContentManifestValidator, findDevelopmentReference, isDevelopmentReference, isLocalContentBackend,
 } from "./lib/developmentContent";
 
 export const getBaseManifest = query({
@@ -33,8 +33,9 @@ export const getDevelopmentContentManifest = query({
     const backend = process.env.CONVEX_CLOUD_URL;
     const input = process.env.HADITHLY_DEVELOPMENT_CONTENT;
     if (!isLocalContentBackend(backend) || input === "withdrawn") return null;
-    const manifest = developmentContentManifest(backend, input);
+    const manifest = developmentContentManifest(backend, input, process.env.HADITHLY_CONTENT_ARTIFACT_ORIGIN);
     if (!manifest) throw new Error("Local content manifest unavailable");
+    if (manifest.index) return manifest;
     const chunks = await Promise.all(manifest.chunks.map(async chunk => {
       const ref = await findDevelopmentReference(ctx, manifest.collectionSlug, chunk.number);
       if (!ref || ref.canonicalId !== chunk.canonicalId) throw new Error("Local content reference unavailable");
@@ -45,21 +46,29 @@ export const getDevelopmentContentManifest = query({
 });
 
 export const prepareDevelopmentContentReferences = internalMutation({
-  args: {},
+  args: { entries: v.optional(v.array(v.object({ number: v.string(), canonicalId: v.string() }))) },
   returns: v.array(v.id("hadiths")),
-  handler: async (ctx) => {
-    const manifest = developmentContentManifest(process.env.CONVEX_CLOUD_URL, process.env.HADITHLY_DEVELOPMENT_CONTENT);
-    if (!manifest) throw new Error("Local content manifest unavailable");
-    return await Promise.all(manifest.chunks.map(async chunk => {
-      const current = await findDevelopmentReference(ctx, manifest.collectionSlug, chunk.number);
+  handler: async (ctx, { entries }) => {
+    const backend = process.env.CONVEX_CLOUD_URL;
+    if (!isLocalContentBackend(backend)) throw new Error("Local content references unavailable");
+    const manifest = developmentContentManifest(backend, process.env.HADITHLY_DEVELOPMENT_CONTENT,
+      process.env.HADITHLY_CONTENT_ARTIFACT_ORIGIN);
+    const requested = entries ?? manifest?.chunks;
+    if (!requested || requested.length === 0 || requested.length > 128 ||
+      new Set(requested.map(entry => entry.number)).size !== requested.length ||
+      !requested.every(entry => isDevelopmentReference(entry.number, entry.canonicalId))) {
+      throw new Error("Invalid local content references");
+    }
+    return await Promise.all(requested.map(async entry => {
+      const current = await findDevelopmentReference(ctx, "hadeethenc-pilot", entry.number);
       if (current) {
-        if (current.canonicalId !== chunk.canonicalId) throw new Error("Local content identity has changed");
+        if (current.canonicalId !== entry.canonicalId) throw new Error("Local content identity has changed");
         return current._id;
       }
       return await ctx.db.insert("hadiths", {
-        provider: "local_dump", canonicalId: chunk.canonicalId, providerHadithId: chunk.number,
-        collectionSlug: manifest.collectionSlug, collectionName: manifest.collectionName, volumeId: "1",
-        referenceDisplay: `${manifest.license.sourceName} #${chunk.number}`,
+        provider: "local_dump", canonicalId: entry.canonicalId, providerHadithId: entry.number,
+        collectionSlug: "hadeethenc-pilot", collectionName: manifest?.collectionName ?? "HadeethEnc · Curated encyclopedia",
+        volumeId: "1", referenceDisplay: `HadeethEnc.com #${entry.number}`,
         arabicText: "", createdAt: Date.now(),
       });
     }));

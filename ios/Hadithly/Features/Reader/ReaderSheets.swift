@@ -571,6 +571,7 @@ struct CollectionOutlineSheet: View {
 
 struct ReaderSettingsSheet: View {
     let onLanguage: (String) -> Void
+    var publishedLocales: [String]?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
@@ -582,10 +583,13 @@ struct ReaderSettingsSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             ReaderQuickSettings()
-            .appNavigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: ReaderPreferencePanel.self) { panel in
-                ReaderPreferenceDetail(panel: panel, prefix: "reader", onLanguage: onLanguage)
+                .appNavigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationDestination(for: ReaderPreferencePanel.self) { panel in
+                    ReaderPreferenceDetail(
+                        panel: panel, prefix: "reader", onLanguage: onLanguage,
+                        publishedLocales: publishedLocales
+                    )
                     .toolbar { closeControl }
             }
             .toolbar {

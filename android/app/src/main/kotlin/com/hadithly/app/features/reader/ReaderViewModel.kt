@@ -100,6 +100,8 @@ class ReaderViewModel(
 ) : ViewModel() {
     private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG
     private var developmentManifest: OfflineManifest? = null
+    val publishedTranslationLocales: List<String>?
+        get() = developmentManifest?.locales?.map { it.locale }
     private val pageStore =
         pageStore?.takeUnless { isDevelopmentContent } ?: ReaderPageContentStore { request ->
             if (isDevelopmentContent) {
@@ -804,7 +806,10 @@ class ReaderViewModel(
                     val manifest = offlineStore.developmentReaderManifest()
                         ?: throw java.io.IOException("Content manifest unavailable")
                     developmentManifest = manifest
-                    DevelopmentContent.outline(manifest.chunks.size)
+                    DevelopmentContent.outline(
+                        manifest.chunks.size,
+                        manifest.developmentDisplayName
+                    )
                 } else {
                     withTimeout(FETCH_TIMEOUT_MS) { outlineLoader() }
                 }

@@ -1,0 +1,26 @@
+{
+  "collectionName": "HadeethEnc · Curated encyclopedia",
+  "additionalSources": {
+    "ja": {
+      "file": "ja.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/ja.sqlite.zip",
+      "version": "v1.8.0",
+      "bytes": 282014,
+      "sha256": "b456458cfd36aca9848367f61e899a2c2b16c03b45ebd0ae3b4e064b4369802c"
+    },
+    "ur": {
+      "file": "ur.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/ur.sqlite.zip",
+      "version": "v1.36.0",
+      "bytes": 2246479,
+      "sha256": "4163101bb24d191c1e94261fdc46a115a82af11f0cdeb3a85fd3ebe3a10457d9"
+    },
+    "zh": {
+      "file": "zh.sqlite.zip",
+      "url": "https://hadeethenc.com/downloads/sqlite/zh.sqlite.zip",
+      "version": "v1.16.0",
+      "bytes": 1462462,
+      "sha256": "579b245f861923a828e924a2fb10b591ac988e3135b954c59056c0f5278ff2bb"
+    }
+  }
+}

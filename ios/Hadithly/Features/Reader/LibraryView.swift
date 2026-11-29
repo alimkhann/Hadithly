@@ -34,8 +34,7 @@ struct LibraryView: View {
 
     private var collections: [(slug: String, name: String)] {
         ReaderModels.collections
-            + (environment.offline.developmentManifest == nil
-                ? [] : [(DevelopmentContent.slug, DevelopmentContent.name)])
+            + (environment.offline.developmentManifest.map { [($0.collectionSlug, $0.developmentDisplayName)] } ?? [])
     }
 
     var body: some View {

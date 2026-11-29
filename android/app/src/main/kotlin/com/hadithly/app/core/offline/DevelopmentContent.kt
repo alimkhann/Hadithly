@@ -18,12 +18,22 @@ internal object DevelopmentContent {
 
     fun isLocalBackend(url: String): Boolean = localBackend.matches(url)
 
-    fun objectUrl(url: String?, kind: String, hash: String): Boolean =
-        url == "http://127.0.0.1:8745/$kind-$hash.json"
+    fun objectOrigin(value: String?, kind: String, hash: String): String? {
+        val url = value?.let { runCatching { java.net.URI(it) }.getOrNull() } ?: return null
+        val host = url.host ?: return null
+        val scheme = url.scheme ?: return null
+        if (url.rawUserInfo != null || url.rawQuery != null || url.rawFragment != null ||
+            url.rawPath != "/$kind-$hash.json" ||
+            (scheme != "https" && !(scheme == "http" && host == "127.0.0.1" && url.port == 8745))
+        ) {
+            return null
+        }
+        return "$scheme://${url.rawAuthority}"
+    }
 
-    fun outline(count: Int) = CollectionOutlineResult(
+    fun outline(count: Int, name: String) = CollectionOutlineResult(
         volumes = listOf(
-            OutlineVolume(volumeId = "1", title = NAME, hadithCount = count.toDouble())
+            OutlineVolume(volumeId = "1", title = name, hadithCount = count.toDouble())
         )
     )
 
@@ -45,9 +55,24 @@ data class DevelopmentContentChunk(
     val canonicalId: String,
     val byteSize: Double,
     val sha256: String,
-    val downloadUrl: String,
-    val savedHadithId: String? = null
+    val downloadUrl: String = "",
+    val savedHadithId: String? = null,
+    val packRecord: DevelopmentPackRecord? = null
 )
+
+@Serializable
+data class DevelopmentPackRecord(val offset: Int, val byteSize: Int, val sha256: String)
+
+@Serializable
+data class DevelopmentContentIndex(
+    val sha256: String,
+    val byteSize: Double,
+    val count: Double,
+    val downloadUrl: String
+)
+
+@Serializable
+data class DevelopmentContentLocale(val locale: String, val version: String, val count: Double)
 
 @Serializable
 data class PublisherEdition(

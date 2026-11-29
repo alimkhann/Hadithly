@@ -245,7 +245,80 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     let license: OfflineLicenseRecord
     let compatiblePacks: [String]
     let downloadUrl: String?
-    let chunks: [DevelopmentContentChunk]
+    let collectionName: String?
+    let index: DevelopmentContentIndex?
+    let locales: [DevelopmentContentLocale]?
+    private(set) var chunks: [DevelopmentContentChunk]
+
+    var developmentDisplayName: String { collectionName ?? DevelopmentContent.name }
+
+    func matchesDevelopmentAuthorization(_ response: OfflineManifest) -> Bool {
+        var authorization = self
+        authorization.chunks = []
+        return authorization == response
+    }
+
+    mutating func attachDevelopmentIndex(_ bytes: Data) throws {
+        guard let index, bytes.count == index.byteSize,
+            OfflineDumpValidation.sha256Hex(bytes) == index.sha256,
+            let origin = DevelopmentContent.objectOrigin(downloadUrl, kind: "pack", hash: sha256)
+        else { throw OfflineDumpError.checksumMismatch("collection index") }
+        let entries = try JSONDecoder().decode([DevelopmentContentIndex.Entry].self, from: bytes)
+        let resolved = entries.map { entry in
+            DevelopmentContentChunk(
+                number: entry.number, canonicalId: entry.canonicalId,
+                byteSize: entry.byteSize, sha256: entry.sha256,
+                downloadUrl: "\(origin)/chunk-\(entry.sha256).json", savedHadithId: entry.savedHadithId,
+                packRecord: entry.packRecord)
+        }
+        guard validDevelopmentChunks(resolved, count: index.count, origin: origin) else {
+            throw OfflineDumpError.badReference("collection index")
+        }
+        chunks = resolved
+    }
+
+    private func validDevelopmentChunks(_ entries: [DevelopmentContentChunk], count: Int, origin: String) -> Bool {
+        let packRecords = entries.compactMap(\.packRecord)
+        let validPackIndex =
+            index == nil
+            ? packRecords.isEmpty
+            : packRecords.count == count && validPackRecords(packRecords)
+        return validPackIndex
+            && entries.count == count && Set(entries.map(\.number)).count == count
+            && Set(entries.map(\.canonicalId)).count == count
+            && entries.allSatisfy {
+                OfflineDumpValidation.validProviderHadithId($0.number)
+                    && OfflineDumpValidation.validSHA256($0.sha256) && (1...256_000).contains($0.byteSize)
+                    && UUID(uuidString: $0.canonicalId) != nil
+                    && DevelopmentContent.objectOrigin($0.downloadUrl, kind: "chunk", hash: $0.sha256) == origin
+            }
+    }
+
+    private func validPackRecords(_ records: [DevelopmentPackRecord]) -> Bool {
+        var next = records.first?.offset
+        for record in records {
+            guard record.offset == next, record.isValid(packSize: byteSize) else { return false }
+            next = record.offset + record.byteSize + 1
+        }
+        return true
+    }
+
+    private func validDevelopmentManifest() -> Bool {
+        guard kind == "base", collectionSlug == DevelopmentContent.slug,
+            contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil,
+            license.sourceKey == DevelopmentContent.rightsId, license.permitsOfflineUse,
+            license.terms.permitsRedistribution == true,
+            let origin = DevelopmentContent.objectOrigin(downloadUrl, kind: "pack", hash: sha256)
+        else { return false }
+        guard let index else {
+            return byteSize <= 1_000_000 && (1...128).contains(chunks.count)
+                && validDevelopmentChunks(chunks, count: chunks.count, origin: origin)
+        }
+        return byteSize <= 96_000_000 && (1...4096).contains(index.count)
+            && (1...2_097_152).contains(index.byteSize) && OfflineDumpValidation.validSHA256(index.sha256)
+            && DevelopmentContent.objectOrigin(index.downloadUrl, kind: "index", hash: index.sha256) == origin
+            && (chunks.isEmpty || validDevelopmentChunks(chunks, count: index.count, origin: origin))
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -263,24 +336,13 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         license = try container.decode(OfflineLicenseRecord.self, forKey: .license)
         compatiblePacks = try container.decode([String].self, forKey: .compatiblePacks)
         downloadUrl = try container.decodeIfPresent(String.self, forKey: .downloadUrl)
+        collectionName = try container.decodeIfPresent(String.self, forKey: .collectionName)
+        index = try container.decodeIfPresent(DevelopmentContentIndex.self, forKey: .index)
+        locales = try container.decodeIfPresent([DevelopmentContentLocale].self, forKey: .locales)
         chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
         let supported: Bool
         if schemaVersion == 2 {
-            supported =
-                kind == "base" && collectionSlug == DevelopmentContent.slug
-                && contentVersion.wholeMatch(of: /^od2:[0-9a-f]{64}$/) != nil
-                && license.sourceKey == DevelopmentContent.rightsId && license.permitsOfflineUse
-                && license.terms.permitsRedistribution == true && byteSize <= 1_000_000
-                && DevelopmentContent.objectURL(downloadUrl, kind: "pack", hash: sha256)
-                && (1...128).contains(chunks.count)
-                && Set(chunks.map(\.number)).count == chunks.count
-                && Set(chunks.map(\.canonicalId)).count == chunks.count
-                && chunks.allSatisfy {
-                    OfflineDumpValidation.validProviderHadithId($0.number)
-                        && OfflineDumpValidation.validSHA256($0.sha256) && (1...256_000).contains($0.byteSize)
-                        && UUID(uuidString: $0.canonicalId) != nil
-                        && DevelopmentContent.objectURL($0.downloadUrl, kind: "chunk", hash: $0.sha256)
-                }
+            supported = validDevelopmentManifest()
         } else {
             supported =
                 schemaVersion == OfflineDumpValidation.schemaVersion

@@ -369,37 +369,44 @@ fun ReaderScreen(
         }
     }
 
-    if (showSettings) {
-        val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-        )
-        ModalBottomSheet(
-            onDismissRequest = { showSettings = false },
-            sheetState = settingsSheetState,
-            containerColor = colors.background,
-        ) {
-            SettingsSheet(
-                modifier = Modifier.fillMaxHeight(),
-                preferences = preferences,
-                language = state.language,
-                onLanguage = { viewModel.setLanguage(it) },
-                onArabicFontSize = app.preferences::setArabicFontSize,
-                onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
-                onTranslationFontSize = app.preferences::setTranslationFontSize,
-                onTranslationFont = app.preferences::setTranslationFont,
-                onArabicType = app.preferences::setArabicType,
-                onTranslationType = app.preferences::setTranslationType,
-                onReaderPreset = app.preferences::setReaderPreset,
-                onReaderAppearance = app.preferences::setReaderAppearance,
-                onTheme = { app.preferences.setSeparateReaderTheme(true); app.preferences.setReaderTheme(it) },
-                onArabicFont = app.preferences::setArabicFont,
-                onVisibility = { arabic: Boolean?, translation: Boolean? ->
-                    app.preferences.setVisibility(arabic = arabic, translation = translation)
-                },
-                onDismiss = { showSettings = false },
-            )
-        }
-    }
+            if (showSettings) {
+                val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                    skipPartiallyExpanded = false
+                )
+                ModalBottomSheet(
+                    onDismissRequest = { showSettings = false },
+                    sheetState = settingsSheetState,
+                    containerColor = colors.background
+                ) {
+                    SettingsSheet(
+                        modifier = Modifier.fillMaxHeight(),
+                        preferences = preferences,
+                        language = state.language,
+                        onLanguage = { viewModel.setLanguage(it) },
+                        publishedLocales = viewModel.publishedTranslationLocales,
+                        onArabicFontSize = app.preferences::setArabicFontSize,
+                        onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
+                        onTranslationFontSize = app.preferences::setTranslationFontSize,
+                        onTranslationFont = app.preferences::setTranslationFont,
+                        onArabicType = app.preferences::setArabicType,
+                        onTranslationType = app.preferences::setTranslationType,
+                        onReaderPreset = app.preferences::setReaderPreset,
+                        onReaderAppearance = app.preferences::setReaderAppearance,
+                        onTheme = {
+                            app.preferences.setSeparateReaderTheme(true)
+                            app.preferences.setReaderTheme(it)
+                        },
+                        onArabicFont = app.preferences::setArabicFont,
+                        onVisibility = { arabic: Boolean?, translation: Boolean? ->
+                            app.preferences.setVisibility(
+                                arabic = arabic,
+                                translation = translation
+                            )
+                        },
+                        onDismiss = { showSettings = false }
+                    )
+                }
+            }
 
     if (showPageJump) {
         val initialJump = remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
@@ -3993,6 +4000,7 @@ internal fun SettingsSheet(
     onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
+    publishedLocales: List<String>? = null
 ) {
     val view = LocalView.current
     com.hadithly.app.features.settings.ReaderPreferenceContent(
@@ -4000,6 +4008,7 @@ internal fun SettingsSheet(
         preferences = preferences.copy(translationLocale = language),
         prefix = "reader",
         onLanguage = onLanguage,
+        publishedLocales = publishedLocales,
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
         onTranslationFont = onTranslationFont,

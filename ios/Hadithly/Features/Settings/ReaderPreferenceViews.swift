@@ -301,6 +301,7 @@ struct ReaderPreferenceDetail: View {
     let panel: ReaderPreferencePanel
     let prefix: String
     var onLanguage: (String) -> Void = { _ in }
+    var publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
@@ -393,20 +394,34 @@ struct ReaderPreferenceDetail: View {
                 }
                 .listRowBackground(palette.surface)
                 Section {
-                    let currentLanguage = SupportedLanguages.all.first { $0.code == preferences.translationLocale }
-                    pickerHeader("Translation Language", value: currentLanguage?.name ?? preferences.translationLocale,
-                                 expanded: $languagesExpanded, identifier: "\(prefix).translationLanguages")
+                    let languages =
+                        publishedLocales?.map { code in
+                            SupportedLanguages.all.first { $0.code == code }
+                                ?? ReadingLanguage(
+                                    code: code,
+                                    name: Locale(identifier: code).localizedString(forIdentifier: code) ?? code)
+                        } ?? SupportedLanguages.all
+                    let currentLanguage = languages.first { $0.code == preferences.translationLocale }
+                    pickerHeader(
+                        "Translation Language", value: currentLanguage?.name ?? preferences.translationLocale,
+                        expanded: $languagesExpanded, identifier: "\(prefix).translationLanguages")
                     if languagesExpanded {
-                        ForEach(SupportedLanguages.all) { language in
-                            choice(language.name, flag: language.flag, selected: preferences.translationLocale == language.code,
-                                   identifier: "\(prefix).language.\(language.code)") {
+                        ForEach(languages) { language in
+                            choice(
+                                language.name, flag: language.flag,
+                                selected: preferences.translationLocale == language.code,
+                                identifier: "\(prefix).language.\(language.code)"
+                            ) {
                                 store.setTranslationLocale(language.code)
                                 onLanguage(language.code)
                             }
                         }
                     }
                 } footer: {
-                    Text("AI translations are labeled and may contain errors. Source details appear when available.")
+                    if publishedLocales == nil {
+                        Text(
+                            "AI translations are labeled and may contain errors. Source details appear when available.")
+                    }
                 }
                 .listRowBackground(palette.surface)
             }

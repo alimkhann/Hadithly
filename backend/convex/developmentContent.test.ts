@@ -32,12 +32,62 @@ function fixture() {
   };
 }
 
+function indexedFixture() {
+  const { chunks: _chunks, ...manifest } = fixture();
+  return {
+    ...manifest,
+    collectionName: "HadeethEnc · Curated encyclopedia",
+    byteSize: 44_221_112,
+    index: { sha256: "e".repeat(64), byteSize: 1_219_499, count: 3581 },
+    locales: [
+      { locale: "ar", version: "v1.8.0", count: 3581 },
+      { locale: "en", version: "v1.25.0", count: 2326 },
+      { locale: "ru", version: "v2.25.0", count: 2222 },
+    ],
+  };
+}
+
 describe("development manifest authorization", () => {
   test("binds static URLs to the operator manifest's immutable object names", () => {
     const result = developmentContentManifest(endpoint, JSON.stringify(fixture()));
     expect(result?.downloadUrl).toBe(`http://127.0.0.1:8745/pack-${checksum}.json`);
     expect(result?.chunks.map(chunk => chunk.number)).toEqual(["1751", "4303", "4560"]);
     expect(result?.chunks[0].downloadUrl).toBe(`http://127.0.0.1:8745/chunk-${checksum}.json`);
+  });
+
+  test("serves a bounded indexed catalog without per-passage reference records", async () => {
+    const wire = indexedFixture();
+    vi.stubEnv("CONVEX_CLOUD_URL", endpoint);
+    vi.stubEnv("HADITHLY_DEVELOPMENT_CONTENT", JSON.stringify(wire));
+    vi.stubEnv("HADITHLY_CONTENT_ARTIFACT_ORIGIN", "https://content.example.test");
+    try {
+      const deployment = convexTest(schema, import.meta.glob("./**/*.ts"));
+      const manifest = await deployment.query(api.offlineDumps.getDevelopmentContentManifest, {});
+      expect(manifest?.chunks).toEqual([]);
+      expect(manifest?.index).toEqual({
+        ...wire.index,
+        downloadUrl: `https://content.example.test/index-${wire.index.sha256}.json`,
+      });
+      expect(manifest?.locales).toEqual(wire.locales);
+      expect(JSON.stringify(manifest).length).toBeLessThan(2048);
+      vi.stubEnv("HADITHLY_DEVELOPMENT_CONTENT", "withdrawn");
+      expect(await deployment.query(api.offlineDumps.getDevelopmentContentManifest, {})).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("rejects ambiguous or oversized indexes and unapproved origin forms", () => {
+    const wire = indexedFixture();
+    const parse = (input: unknown, origin?: string) =>
+      developmentContentManifest(endpoint, JSON.stringify(input), origin);
+    expect(parse({ ...wire, index: { ...wire.index, count: 4097 } })).toBeNull();
+    expect(parse({ ...wire, index: { ...wire.index, byteSize: 2_097_153 } })).toBeNull();
+    expect(parse({ ...wire, locales: wire.locales.slice(1) })).toBeNull();
+    expect(parse({ ...wire, locales: [...wire.locales, wire.locales[1]] })).toBeNull();
+    expect(parse({ ...wire, chunks: [] })).toBeNull();
+    expect(parse(wire, "http://content.example.test")).toBeNull();
+    expect(parse(wire, "https://content.example.test/prefix")).toBeNull();
   });
 
   test("withholds malformed, revoked, drifted, and hosted manifests", () => {

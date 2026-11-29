@@ -96,7 +96,6 @@ import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
-import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
@@ -587,11 +586,9 @@ private fun OfflineStorageDestination() {
     }
 
     val collections = remember(revision) {
-        if (store.developmentManifest == null) {
-            Collections.all
-        } else {
-            Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)
-        }
+        Collections.all + listOfNotNull(
+            store.developmentManifest?.let { it.collectionSlug to it.developmentDisplayName }
+        )
     }
     key(revision) {
     ScrollColumn {
