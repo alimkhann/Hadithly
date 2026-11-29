@@ -457,4 +457,6 @@
     <string name="native_a81a9c171186" formatted="false">চারপাশের আলোর ভিত্তিতে</string>
     <string name="native_c5276e27afba" formatted="false">কাস্টমাইজ করুন</string>
     <string name="native_333d83a46059" formatted="false">পাতায় দেখান</string>
+    <string name="recent_page_connection_required" formatted="false">এই পৃষ্ঠাটি লোড করতে ইন্টারনেটে সংযোগ করুন</string>
+    <string name="recent_translation_unavailable" formatted="false">নির্বাচিত অনুবাদ অফলাইনে পাওয়া যায় না</string>
 </resources>

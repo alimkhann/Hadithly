@@ -171,4 +171,90 @@ enum OfflineFetchTimeout: Error {
     case timedOut
 }
 
+// The recent window is replaced atomically and never enters the download registry.
+struct RecentReadingWindow: Codable {
+    struct Page: Codable {
+        let volume: String
+        let payload: ReaderPageResult
+    }
 
+    let owner: String
+    let account: RecentReadingAccount?
+    let collection: String
+    let outline: CollectionOutlineResult
+    var pages: [Page]
+
+    func page(volume: String, index: Int, last: Bool = false) -> ReaderPageResult? {
+        pages.first { entry in
+            entry.volume == volume && entry.payload.page == (last ? entry.payload.totalPages : index + 1)
+        }?.payload
+    }
+
+    func page(volume: String, hadith: String) -> ReaderPageResult? {
+        pages.first { entry in
+            entry.volume == volume && entry.payload.items.contains { $0.providerHadithId == hadith }
+        }?.payload
+    }
+
+    func landing(for position: ReadingPosition) -> Page? {
+        pages.first { entry in
+            entry.payload.items.contains { row in
+                row.provider == position.anchor.provider && row.collectionSlug == position.anchor.collectionSlug
+                    && row.providerHadithId == position.anchor.providerHadithId
+            }
+        }
+    }
+
+    func forStorage() -> Self {
+        let hadiths = Dictionary(grouping: pages, by: \.volume).mapValues { $0.flatMap(\.payload.items) }
+        let volumes = outline.volumes.map { volume in
+            let visible = hadiths[volume.volumeId] ?? []
+            let chapterIDs = Set(visible.compactMap(\.chapterId))
+            let hadithIDs = Set(visible.map(\.providerHadithId))
+            let chapters =
+                visible.isEmpty
+                ? nil
+                : volume.chapters?.filter {
+                    hadithIDs.contains($0.firstProviderHadithId) || $0.chapterId.map(chapterIDs.contains) == true
+                }
+            return OutlineVolume(
+                volumeId: volume.volumeId, title: volume.title,
+                firstChapterTitle: volume.firstChapterTitle, hadithCount: volume.hadithCount, chapters: chapters)
+        }
+        return Self(
+            owner: owner, account: account, collection: collection, outline: .init(volumes: volumes), pages: pages)
+    }
+
+    static func successor(to page: Page, in outline: CollectionOutlineResult) -> (volume: String, index: Int)? {
+        if page.payload.hasMore { return (page.volume, page.payload.page) }
+        guard let volume = outline.volumes.firstIndex(where: { $0.volumeId == page.volume }),
+            outline.volumes.indices.contains(volume + 1)
+        else { return nil }
+        return (outline.volumes[volume + 1].volumeId, 0)
+    }
+}
+
+struct RecentReadingAccount: Codable {
+    let ownerKey: String
+    private let subjectFingerprint: String
+    private let sessionFingerprint: String
+
+    init(owner: LibrarySyncOwner, session: LibrarySyncSession) {
+        ownerKey = owner.key
+        subjectFingerprint = Self.fingerprint(owner.namespace, owner.subject)
+        sessionFingerprint = Self.fingerprint(owner.namespace, owner.subject, session.id)
+    }
+
+    func owner(matching session: LibrarySyncSession, namespace: String) -> LibrarySyncOwner? {
+        guard sessionFingerprint == Self.fingerprint(namespace, session.subject, session.id) else { return nil }
+        return LibrarySyncOwner(key: ownerKey, subject: session.subject, namespace: namespace)
+    }
+
+    func belongsTo(subject: String, namespace: String) -> Bool {
+        subjectFingerprint == Self.fingerprint(namespace, subject)
+    }
+
+    private static func fingerprint(_ pieces: String...) -> String {
+        OfflineDumpValidation.sha256Hex(Data(pieces.joined(separator: "\0").utf8))
+    }
+}

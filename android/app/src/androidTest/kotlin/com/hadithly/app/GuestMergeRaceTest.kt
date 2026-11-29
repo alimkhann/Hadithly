@@ -3030,6 +3030,69 @@ class GuestMergeRaceTest {
         }
     }
 
+    @Test
+    fun recentReadingOwnerTracksVerifiedAccountSwitch() = runBlocking {
+        isolated { store, _, _ ->
+            val fixture = AndroidLibraryFacadeFixture(store)
+            try {
+                fixture.start()
+                val initial = withContext(Dispatchers.Main) { fixture.sync.captureWriteContext() }
+                val position =
+                    requireNotNull(
+                        ReadingPosition.legacy(
+                            "bukhari",
+                            "1",
+                            "1",
+                            System.currentTimeMillis().toDouble()
+                        )
+                    )
+                withContext(Dispatchers.Main) {
+                    fixture.model.saveProgress(position, fixture.reference)
+                }
+                waitForLibrary {
+                    fixture.model.continueReading?.position?.anchor == position.anchor
+                }
+                val ownerA = withContext(Dispatchers.Main) {
+                    fixture.sync.deactivate()
+                    fixture.sync.restoreRecentOwner(initial.owner, initial.session)
+                    val reopened = fixture.sync.captureWriteContext()
+                    try {
+                        fixture.sync.capability(reopened)
+                        fail("Offline restoration granted a server capability")
+                    } catch (_: LibrarySyncFailure.SessionChanged) {
+                        // Current local owner has no server binding.
+                    }
+                    requireNotNull(fixture.model.recentReadingOwner(fixture.model.actionScope))
+                }
+                waitForLibrary {
+                    fixture.model.continueReading?.position?.anchor == position.anchor
+                }
+                val scopeA = withContext(Dispatchers.Main) {
+                    val scope = fixture.model.actionScope
+                    fixture.session.value = LibrarySyncSession("session-b", "subject-b")
+                    assertNull(fixture.model.recentReadingOwner(scope))
+                    scope
+                }
+                fixture.start()
+                withContext(Dispatchers.Main) {
+                    val scopeB = fixture.model.actionScope
+                    val ownerB = requireNotNull(fixture.model.recentReadingOwner(scopeB))
+                    assertTrue(ownerA != ownerB)
+                    assertNull(fixture.model.recentReadingOwner(scopeA))
+                    fixture.session.value = null
+                    fixture.sync.deactivate()
+                    assertNull(fixture.model.recentReadingOwner(scopeB))
+                    assertEquals(
+                        "guest",
+                        fixture.model.recentReadingOwner(fixture.model.actionScope)
+                    )
+                }
+            } finally {
+                fixture.stop()
+            }
+        }
+    }
+
     @Test fun capturedWritesCannotFollowAccountSwitchOrRecreateErasedPartition() = runBlocking {
         isolated { store, _, _ ->
             val current = MutableStateFlow(LibrarySyncSession("session-a", "subject-a"))

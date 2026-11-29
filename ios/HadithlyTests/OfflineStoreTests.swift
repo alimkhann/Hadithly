@@ -116,6 +116,72 @@ final class OfflineStoreTests: XCTestCase {
         }
     }
 
+    func testRecentContinueWindowSurvivesStoreReopenAndCrossesVolumeBoundary() async throws {
+        let server = FakeManifests(bases: [
+            Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: Data([0]))
+        ])
+        let (store, root) = makeStore(manifests: server)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outline = CollectionOutlineResult(volumes: [
+            .init(volumeId: "1", title: "One", hadithCount: 1),
+            .init(volumeId: "2", title: "Two", hadithCount: 3),
+        ])
+        let start = try recentPage("7", volume: "1", page: 1, total: 1)
+        let next = try recentPage("8", volume: "2", page: 1, total: 3)
+        let second = try recentPage("9", volume: "2", page: 2, total: 3)
+        let account = LibrarySyncOwner(key: "fixture-a", subject: "subject-a", namespace: "test")
+        let session = LibrarySyncSession(id: "session-a", subject: account.subject)
+        let owner = account.recentReadingKey
+        var requests: [String] = []
+        let captured = await store.captureRecentReading(
+            owner: owner, collection: "bukhari", outline: outline,
+            account: RecentReadingAccount(owner: account, session: session),
+            current: .init(volume: "1", payload: start), isCurrent: { true },
+            fetch: { volume, index in
+                requests.append("\(volume):\(index)")
+                return index == 0 ? next : second
+            }
+        )
+        XCTAssertTrue(captured)
+        XCTAssertEqual(requests, ["2:0", "2:1"])
+        let cold = OfflineStore(rootURL: root)
+        let position = recentPosition("7", volume: "1")
+        let window = try XCTUnwrap(cold.recentReadingWindow(owner: owner, position: position))
+        XCTAssertEqual(window.page(volume: "2", index: 1)?.items.first?.englishText, "Fixture 9")
+        XCTAssertNil(window.page(volume: "2", index: 2))
+        XCTAssertNotNil(cold.recentReadingWindow(owner: owner, position: recentPosition("9", volume: "2")))
+        XCTAssertNil(cold.recentReadingWindow(owner: owner, position: recentPosition("10", volume: "2")))
+        XCTAssertNil(cold.recentReadingWindow(owner: "account|fixture-b", position: position))
+        XCTAssertNil(cold.recentReadingWindow(owner: "guest", position: position))
+        XCTAssertEqual(cold.recentReadingAccount(for: session, namespace: "test"), account)
+        XCTAssertNil(
+            cold.recentReadingAccount(for: .init(id: "session-b", subject: account.subject), namespace: "test"))
+        XCTAssertNil(cold.recentReadingAccount(for: session, namespace: "other-deployment"))
+        cold.clearRecentReading(subject: "subject-b", namespace: "test")
+        XCTAssertNotNil(cold.recentReadingWindow(owner: owner, position: position))
+        cold.clearRecentReading(subject: account.subject, namespace: "test")
+        XCTAssertNil(cold.recentReadingWindow(owner: owner, position: position))
+        XCTAssertFalse(cold.isCollectionActive("bukhari"))
+    }
+
+    private func recentPosition(_ id: String, volume: String) -> ReadingPosition {
+        .init(
+            anchor: .init(provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: id),
+            contentVersion: "cv1:fixture", volumeId: volume, pageKey: "pg1:fixture",
+            displayPageIndex: 1, rawPageOffset: 0, normalizedOffset: 0, layoutSignature: "legacy", updatedAt: 1)
+    }
+
+    private func recentPage(_ id: String, volume: String, page: Int, total: Int) throws -> ReaderPageResult {
+        let row = Self.hadith(id, arabic: "نص").replacingOccurrences(
+            of: #""volumeId":"2""#, with: #""volumeId":""# + volume + #"""#)
+        let json = """
+            {"items":[{"_id":"\(id)","englishText":"Fixture \(id)",\(row.dropFirst())],
+             "page":\(page),"pageSize":1,"totalPages":\(total),"hasMore":\(page < total),
+             "contentVersion":"cv1:fixture","paginationVersion":1,"pageKey":"pg1:\(volume)-\(page)"}
+            """
+        return try JSONDecoder().decode(ReaderPageResult.self, from: Data(json.utf8))
+    }
+
     // MARK: - Happy path
 
     func testDownloadVerifiesAndActivates() async {

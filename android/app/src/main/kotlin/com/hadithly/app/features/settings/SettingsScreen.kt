@@ -577,7 +577,7 @@ private fun OfflineStorageDestination() {
             val bytes = runCatching {
                 context.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             }.getOrDefault(0L)
-            cacheSize = OfflineModels.formatBytes(bytes)
+            cacheSize = OfflineModels.formatBytes(bytes + store.recentReadingBytes())
         }
     }
     LaunchedEffect(Unit) {
@@ -630,24 +630,36 @@ private fun OfflineStorageDestination() {
                 }
             }
         }
-        CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(nativeText("Temporary cache"), fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Text(cacheSize, fontSize = 14.sp, color = colors.textSecondary)
+            CardColumn {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        nativeText("Temporary cache"),
+                        fontSize = 14.sp,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(cacheSize, fontSize = 14.sp, color = colors.textSecondary)
+                }
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            store.clearRecentReading()
+                            context.cacheDir.listFiles()?.forEach { file ->
+                                if (file.name != "clerk") file.deleteRecursively()
+                            }
+                        }
+                        notice = "Temporary cache cleared."
+                        refreshSize()
+                    },
+                    modifier = Modifier.testTag("settings.offline.clearCache")
+                ) {
+                    Text(nativeText("Clear temporary cache"), color = colors.accent)
+                }
+                notice?.let { OfflineStatusNotice(it) }
+                val cachePolicy = "Clearing never deletes bookmarks, favorites, notes, " +
+                    "reading progress, or downloaded collections."
+                Text(nativeText(cachePolicy), fontSize = 12.sp, color = colors.textSecondary)
             }
-            TextButton(
-                onClick = {
-                    runCatching {
-                        context.cacheDir.listFiles()?.forEach { if (it.name != "clerk") it.deleteRecursively() }
-                    }
-                    notice = "Temporary cache cleared."
-                    refreshSize()
-                },
-                modifier = Modifier.testTag("settings.offline.clearCache"),
-            ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
-            notice?.let { OfflineStatusNotice(it) }
-            Text(nativeText("Clearing never deletes bookmarks, favorites, notes, reading progress, or downloaded collections."), fontSize = 12.sp, color = colors.textSecondary)
-        }
         CardColumn {
             TextButton(
                 onClick = {

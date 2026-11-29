@@ -427,6 +427,40 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(fixture.server.acknowledgements, 1)
     }
 
+    @MainActor func testRecentReadingOwnerTracksVerifiedAccountSwitch() async throws {
+        let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true))
+        await fixture.start()
+        defer { fixture.stop() }
+        let scopeA = fixture.model.actionScope
+        let ownerA = try XCTUnwrap(fixture.model.recentReadingOwner(for: scopeA))
+        let verifiedOwner = try XCTUnwrap(fixture.sync.owner)
+        let sessionA = try XCTUnwrap(fixture.session.value)
+        let position = try XCTUnwrap(
+            ReadingPosition.legacy(
+                collectionSlug: "bukhari", providerHadithId: "1",
+                volumeId: "1", updatedAt: Date.now.millisecondsSinceEpoch))
+        fixture.model.saveProgress(position, ref: fixture.reference)
+        try await Task.sleep(for: .milliseconds(150))
+        fixture.stop()
+        fixture.session.value = sessionA
+        try fixture.sync.restoreRecentOwner(verifiedOwner, session: sessionA)
+        XCTAssertEqual(fixture.model.continueReading?.position?.anchor, position.anchor)
+        let reopened = try fixture.sync.captureWriteContext()
+        XCTAssertThrowsError(try fixture.sync.capability(for: reopened))
+        let reopenedScope = fixture.model.actionScope
+        fixture.session.value = .init(id: "session-b", subject: "subject-b")
+        XCTAssertNil(fixture.model.recentReadingOwner(for: reopenedScope))
+        XCTAssertNil(fixture.model.recentReadingOwner(for: scopeA))
+        await fixture.start()
+        let scopeB = fixture.model.actionScope
+        let ownerB = try XCTUnwrap(fixture.model.recentReadingOwner(for: scopeB))
+        XCTAssertNotEqual(ownerA, ownerB)
+        XCTAssertNil(fixture.model.recentReadingOwner(for: scopeA))
+        fixture.stop()
+        XCTAssertNil(fixture.model.recentReadingOwner(for: scopeB))
+        XCTAssertEqual(fixture.model.recentReadingOwner(for: fixture.model.actionScope), "guest")
+    }
+
     @MainActor func testDeferredReaderSnapshotsAreDiscardedOnAccountChange() async throws {
         let fixture = LibraryFacadeFixture(store: GuestDataStore(inMemory: true))
         await fixture.start()

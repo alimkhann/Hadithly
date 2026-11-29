@@ -1,22 +1,35 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.LibrarySyncOwner
+import com.hadithly.app.core.data.LibrarySyncSession
+import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
+import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.offline.OfflineAuthenticity
 import com.hadithly.app.core.offline.OfflineBaseDump
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadRecord
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineDownloadTransport
-import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineDumpHadith
+import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineLicenseRecord
 import com.hadithly.app.core.offline.OfflineLicenseTerms
-import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineManifestsResponse
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflinePackEntry
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationPack
+import com.hadithly.app.core.offline.RecentReadingAccount
+import com.hadithly.app.core.offline.RecentReadingWindow
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +45,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /**
  * O2 gate: fault-injection tests proving interruption or corruption never
@@ -182,6 +193,99 @@ class OfflineStoreTest {
         store.noteManifests(server.bases, server.packs)
         return store to root
     }
+
+    @Test
+    fun recentContinueWindowSurvivesStoreReopenAndCrossesVolumeBoundary() = runBlocking {
+        val server = FakeManifests(listOf(manifest(hex('a'), ByteArray(0))))
+        val (store, root) = makeStore(server = server, scope = this)
+        val outline = CollectionOutlineResult(
+            listOf(
+                OutlineVolume("1", "One", hadithCount = 1.0),
+                OutlineVolume("2", "Two", hadithCount = 3.0)
+            )
+        )
+        val start = recentPage("7", "1", 1, 1)
+        val owner = LibrarySyncOwner("fixture-a", "subject-a", "test")
+        val session = LibrarySyncSession("session-a", owner.subject)
+        val requests = mutableListOf<Pair<String, Int>>()
+        val captured = store.captureRecentReading(
+            owner.recentReadingKey,
+            "bukhari",
+            outline,
+            RecentReadingWindow.Page("1", start),
+            isCurrent = { true },
+            account = RecentReadingAccount.create(owner, session)
+        ) { volume, index ->
+            requests.add(volume to index)
+            recentPage((8 + index).toString(), volume, index + 1, 3)
+        }
+        assertTrue(captured)
+        assertEquals(listOf("2" to 0, "2" to 1), requests)
+        val cold = OfflineStore(root = root, ioScope = this)
+        val position = recentPosition("7", "1")
+        val window = requireNotNull(cold.recentReadingWindow(owner.recentReadingKey, position))
+        assertEquals("Fixture 9", window.page("2", 1)?.items?.firstOrNull()?.englishText)
+        assertNull(window.page("2", 2))
+        assertNotNull(cold.recentReadingWindow(owner.recentReadingKey, recentPosition("9", "2")))
+        assertNull(cold.recentReadingWindow(owner.recentReadingKey, recentPosition("10", "2")))
+        assertNull(cold.recentReadingWindow("account|fixture-b", position))
+        assertNull(cold.recentReadingWindow("guest", position))
+        assertEquals(owner, cold.recentReadingAccount(session, "test"))
+        assertNull(
+            cold.recentReadingAccount(LibrarySyncSession("session-b", owner.subject), "test")
+        )
+        assertNull(cold.recentReadingAccount(session, "other-deployment"))
+        cold.clearRecentReading("subject-b", "test")
+        assertNotNull(cold.recentReadingWindow(owner.recentReadingKey, position))
+        cold.clearRecentReading(owner.subject, "test")
+        assertNull(cold.recentReadingWindow(owner.recentReadingKey, position))
+        assertNull(cold.recordFor("bukhari").activeBase)
+    }
+
+    private fun recentPosition(id: String, volume: String) = ReadingPosition(
+        anchor = ReadingPositionAnchor("sunnah_now", "bukhari", id),
+        contentVersion = "cv1:fixture",
+        volumeId = volume,
+        pageKey = "pg1:fixture",
+        displayPageIndex = 1.0,
+        rawPageOffset = 0.0,
+        normalizedOffset = 0.0,
+        layoutSignature = "legacy",
+        updatedAt = 1.0
+    )
+
+    private fun recentPage(id: String, volume: String, page: Int, total: Int) = ReaderPageResult(
+        items = listOf(
+            ReaderHadith(
+                id,
+                "sunnah_now",
+                "sunnah_now:bukhari:$id",
+                id,
+                "bukhari",
+                volume,
+                arabicText = "نص",
+                englishText = "Fixture $id",
+                referenceDisplay = "Bukhari $id",
+                collectionName = "Bukhari",
+                authenticity = AuthenticityClaim(
+                    "collection_scope",
+                    "sahih",
+                    "collection",
+                    "Fixture",
+                    "Fixture",
+                    "https://example.invalid",
+                    "fixture"
+                )
+            )
+        ),
+        page = page.toDouble(),
+        pageSize = 1.0,
+        totalPages = total.toDouble(),
+        hasMore = page < total,
+        contentVersion = "cv1:fixture",
+        paginationVersion = 1.0,
+        pageKey = "pg1:$volume-$page"
+    )
 
     private fun hex(char: Char) = char.toString().repeat(64)
 

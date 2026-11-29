@@ -265,6 +265,11 @@ final class AppEnvironment {
     /// Completion never clears the guest store.
     func completeSignIn() async {
         guard let session = currentLibrarySession() else { return }
+        if librarySync.owner == nil,
+            let cached = offline.recentReadingAccount(for: session, namespace: config.convexURL)
+        {
+            try? librarySync.restoreRecentOwner(cached, session: session)
+        }
         let pendingNotification = OnboardingNotificationGrant.claim(subject: session.subject)
         guard await waitForConvexAuthentication(), currentLibrarySession() == session else {
             if pendingNotification && currentLibrarySession() == session { notificationSyncFailed = true }
@@ -364,7 +369,9 @@ final class AppEnvironment {
                 try await client.mutation("users:prepareAccountDeletion", with: [:])
             }, erase: { authorization in
                 try await client.mutation("users:deleteCurrentUser", with: ["authorization": authorization])
-            }, cleanup: { subject in
+            },
+            cleanup: { [self] subject in
+                offline.clearRecentReading(subject: subject, namespace: config.convexURL)
                 EvidenceLocalDrafts.clear(for: subject)
                 UserDefaults.standard.removeObject(forKey: "q1.appAttest.\(subject)")
             }, deleteIdentity: { expected in

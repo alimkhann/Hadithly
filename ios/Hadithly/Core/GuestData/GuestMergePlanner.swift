@@ -247,6 +247,7 @@ struct LibrarySyncOwner: Codable, Equatable, Sendable {
     let subject: String
     var namespace: String = "fixture"
     var storageKey: String { namespace + "|" + key }
+    var recentReadingKey: String { "account|" + storageKey }
 }
 
 enum LibraryLocalSource: Codable, Equatable, Sendable {
@@ -1063,6 +1064,19 @@ final class LibrarySync {
         self.currentSession = currentSession
         self.now = now
         store.onGuestChanged = { [weak self] in self?.wake() }
+    }
+
+    // Reattach a previously verified local partition for the same restored session.
+    // Remote access still requires a fresh SyncBinding from the server.
+    func restoreRecentOwner(_ cached: LibrarySyncOwner, session expected: LibrarySyncSession) throws {
+        guard session == nil, owner == nil, currentSession() == expected, cached.subject == expected.subject,
+            cached.namespace == transport.namespace,
+            try store.deletionPhase(subject: expected.subject, namespace: cached.namespace) == nil,
+            try store.syncPartition(cached) != nil
+        else { return }
+        session = expected
+        owner = cached
+        onOwnerChange(cached)
     }
 
     func activate(_ next: LibrarySyncSession) async {

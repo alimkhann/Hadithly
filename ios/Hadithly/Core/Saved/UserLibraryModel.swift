@@ -194,6 +194,17 @@ final class UserLibraryModel {
         return scopedOwner == sync?.owner || (scopedOwner == nil && currentSession() == nil)
     }
 
+    func recentReadingOwner(for scope: UUID) -> String? {
+        guard isActionCurrent(scope) else { return nil }
+        if let scopedOwner { return scopedOwner.recentReadingKey }
+        return currentSession() == nil ? "guest" : nil
+    }
+
+    func recentReadingAccount(for scope: UUID) -> RecentReadingAccount? {
+        guard isActionCurrent(scope), let scopedOwner, let scopedSession else { return nil }
+        return RecentReadingAccount(owner: scopedOwner, session: scopedSession)
+    }
+
     private func isSignedIn() -> Bool { currentSession() != nil }
 
     func refresh() {

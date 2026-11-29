@@ -93,6 +93,17 @@ final class ReaderModel {
     var analytics: UsageStatistics?
     private var measurement = ReaderMeasurement()
     private var usedOfflineForEntry = false
+    private var recentWindow: RecentReadingWindow?
+    private var recentReadingScope: UUID?
+    @ObservationIgnored private var recentWindowCapture: Task<Void, Never>?
+    @ObservationIgnored private var capturedPageKey: String?
+    var isUsingRecentReadingWindow: Bool { recentWindow != nil }
+    var recentReadingScopeIsCurrent: Bool { library?.isActionCurrent(recentReadingScope) == true }
+
+    func isRecentTranslationUnavailable(for hadith: ReaderHadith) -> Bool {
+        isUsingRecentReadingWindow && currentPreferences().translationVisible
+            && (language != "en" || (hadith.englishText ?? "").isEmpty)
+    }
     func beginMeasurement() {
         emitMeasurement(measurement.begin(guest: !isSignedIn(), restoration: openPosition != nil, notification: targetSource == .notification))
     }
@@ -126,6 +137,7 @@ final class ReaderModel {
     }
 
     private func scheduleAutomaticTranslations(_ visible: [ReaderHadith], force: Bool = false) {
+        guard !isUsingRecentReadingWindow else { return }
         guard force || visible.map(\.internalId) != automaticVisibleHadiths.map(\.internalId) else { return }
         automaticVisibleHadiths = visible
         automaticTranslationTask?.cancel()
@@ -240,6 +252,7 @@ final class ReaderModel {
     enum TurnTarget {
         case page(String, Int)
         case volumeEdge(String, VolumeEdge)
+        case hadith(String, String)
         case jump(JumpDestination)
     }
     struct PendingTurn {
@@ -334,7 +347,7 @@ final class ReaderModel {
             }
             return
         }
-        requestTurn(pending.target)
+        requestTurn(pending.target, retrying: true)
     }
 
     private func refreshedJumpDestination(_ destination: JumpDestination) async throws -> JumpDestination {
@@ -354,7 +367,8 @@ final class ReaderModel {
         return JumpDestination(volumeId: destination.volumeId, pageIndex: destination.pageIndex, pageCount: count)
     }
 
-    func requestTurn(_ target: TurnTarget) {
+    func requestTurn(_ target: TurnTarget, retrying: Bool = false) {
+        guard !isUsingRecentReadingWindow || recentReadingScopeIsCurrent else { return }
         cancelPendingTurn()
         if case let .page(volume, index) = target, volume == selectedVolumeId,
            pages.indices.contains(index), !pages[index].isPlaceholder {
@@ -363,7 +377,11 @@ final class ReaderModel {
         }
         let id = UUID()
         pendingTurn = PendingTurn(id: id, target: target, status: .loading)
-        pendingTurnTask = Task { [weak self] in await self?.resolveTurn(target, id: id) }
+        pendingTurnTask = Task { [weak self] in
+            if retrying, self?.isUsingRecentReadingWindow == true { await OfflineProbe.shared.reset() }
+            guard !Task.isCancelled else { return }
+            await self?.resolveTurn(target, id: id)
+        }
     }
 
     private func resolveTurn(_ target: TurnTarget, id: UUID) async {
@@ -371,10 +389,13 @@ final class ReaderModel {
             let volume: String
             let index: Int
             let result: ReaderPageResult
+            let local = recentTurnPage(target)
             switch target {
             case let .page(v, i):
                 volume = v
-                if v == selectedVolumeId, pages.indices.contains(pageIndex),
+                if let local {
+                    result = local
+                } else if v == selectedVolumeId, pages.indices.contains(pageIndex),
                    isLegacyPage(pages[pageIndex]), !pages[pageIndex].isPlaceholder {
                     guard let offline = offlinePayload(i, volumeId: v, jumpToHadithNumber: nil) else {
                         throw OfflineFetchTimeout.timedOut
@@ -388,7 +409,9 @@ final class ReaderModel {
                 volume = v
                 do {
                     let first: ReaderPageResult
-                    if edge == .last, let cached = pageStore.peekLast(collection: collectionSlug, volume: v) {
+                    if let local {
+                        first = local
+                    } else if edge == .last, let cached = pageStore.peekLast(collection: collectionSlug, volume: v) {
                         first = cached
                     } else {
                         first = try await fetchTurnPage(0, volumeId: v)
@@ -403,6 +426,16 @@ final class ReaderModel {
                     result = offline
                 }
                 index = max(0, result.page - 1)
+            case .hadith(let v, let number):
+                volume = v
+                if let local {
+                    result = local
+                } else {
+                    if await backendUnreachable() { throw OfflineFetchTimeout.timedOut }
+                    result = try await fetchReaderPage(0, volumeId: v, targetHadithNumber: number)
+                }
+                guard !result.items.isEmpty else { throw OfflineFetchTimeout.timedOut }
+                index = max(0, result.page - 1)
             case let .jump(destination):
                 volume = destination.volumeId
                 index = destination.pageIndex
@@ -410,7 +443,7 @@ final class ReaderModel {
                       index >= 0, index < destination.pageCount.count else { throw OfflineFetchTimeout.timedOut }
                 switch destination.pageCount.source {
                 case .live:
-                    result = try await fetchTurnPage(index, volumeId: volume)
+                    if let local { result = local } else { result = try await fetchTurnPage(index, volumeId: volume) }
                     guard livePageCountForJump(result) == destination.pageCount else { throw OfflineFetchTimeout.timedOut }
                 case let .offline(version):
                     guard offlineStore?.registry.record(for: collectionSlug).activeBase == version,
@@ -420,7 +453,10 @@ final class ReaderModel {
                 }
                 guard result.page == index + 1, !result.items.isEmpty else { throw OfflineFetchTimeout.timedOut }
             }
-            guard pendingTurn?.id == id, !Task.isCancelled else { return }
+            guard pendingTurn?.id == id, !Task.isCancelled,
+                !isUsingRecentReadingWindow || recentReadingScopeIsCurrent
+            else { return }
+            let resumedLive = isUsingRecentReadingWindow && local == nil && !isLegacyPage(result)
             saveCurrentProgress()
             // An older foreground prefetch must not publish over this committed turn.
             pageGeneration += 1
@@ -441,24 +477,45 @@ final class ReaderModel {
             if pages.indices.contains(index) { pages[index] = result } else { pages.append(result) }
             let limit = max(index + 1, result.totalPages)
             if pages.count > limit { pages.removeSubrange(limit...) }
+            if local == nil { recentWindow = nil }
             phase = .reading
             pageIndex = index
-            if case .jump = target {
+            switch target {
+            case .hadith(_, let number):
+                restoredPosition = nil
+                landingHadithNumber = number
+                requestEntryLanding(for: index)
+            case .jump:
                 recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == index }
                 requestHeaderLanding(for: index)
-            } else {
+            default:
                 requestRecentLanding(for: index)
             }
             scheduleTranslationsForCurrentPage()
             saveCurrentProgress()
             trimPageSlots()
             if !isLegacyPage(result) { warmAdjacentVolumes() }
+            if resumedLive { refreshLiveOutline() }
             if pendingTurn?.id == id { pendingTurn = nil; pendingTurnTask = nil }
             prefetchForwardIfNeeded()
         } catch {
             guard pendingTurn?.id == id, !Task.isCancelled else { return }
             pendingTurn?.status = .failed
             pendingTurnTask = nil
+        }
+    }
+
+    private func recentTurnPage(_ target: TurnTarget) -> ReaderPageResult? {
+        guard recentReadingScopeIsCurrent, let recentWindow else { return nil }
+        switch target {
+        case .page(let volume, let index):
+            return recentWindow.page(volume: volume, index: index)
+        case .volumeEdge(let volume, let edge):
+            return recentWindow.page(volume: volume, index: 0, last: edge == .last)
+        case .hadith(let volume, let number):
+            return recentWindow.page(volume: volume, hadith: number)
+        case .jump(let destination):
+            return recentWindow.page(volume: destination.volumeId, index: destination.pageIndex)
         }
     }
 
@@ -577,7 +634,9 @@ final class ReaderModel {
             guard pages.indices.contains(index), !pages[index].isPlaceholder else { return nil }
             return renderedPage(volumeId: volume, index: index, payload: pages[index])
         }
-        guard let neighbor = turn == .next ? nextVolume : previousVolume else { return nil }
+        guard !isUsingRecentReadingWindow,
+            let neighbor = turn == .next ? nextVolume : previousVolume
+        else { return nil }
         let page = turn == .next
             ? pageStore.peek(collection: collectionSlug, volume: neighbor.volumeId, index: 0)
             : pageStore.peekLast(collection: collectionSlug, volume: neighbor.volumeId)
@@ -766,6 +825,7 @@ final class ReaderModel {
     // MARK: - Lifecycle
 
     func start() {
+        if recentReadingScope == nil { recentReadingScope = library?.actionScope }
         watchLoadedPublications()
         guard case .loadingOutline = phase, outlineTask == nil else { return }
         outlineTask = Task { [weak self] in
@@ -833,20 +893,12 @@ final class ReaderModel {
             let unreachable = await backendUnreachable()
             guard !Task.isCancelled else { return }
             if unreachable {
-                if !(await useOfflineOutline()) {
+                if !(await useOfflineOutline()), !openRecentReadingWindow() {
                     phase = .failed(.connection)
                 }
                 return
             }
-            let result: CollectionOutlineResult = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
-#if DEBUG
-                if let fetch = await self.outlineFetchForUITest { return try await fetch() }
-#endif
-                return try await self.convex.action(
-                    "actions/hadithData:getCollectionOutline",
-                    with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
-                )
-            }
+            let result = try await fetchLiveOutline()
             guard !Task.isCancelled else { return }
             volumes = result.volumes
             // Explicit deep links (Today/Saved) name a volume; a canonical
@@ -879,10 +931,59 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if !(await useOfflineOutline()) {
+            if !(await useOfflineOutline()), !openRecentReadingWindow() {
                 phase = .failed(OpeningFailure.outline.resolving(error))
             }
         }
+    }
+
+    private func fetchLiveOutline() async throws -> CollectionOutlineResult {
+        try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
+            #if DEBUG
+            if let fetch = await self.outlineFetchForUITest { return try await fetch() }
+            #endif
+            return try await self.convex.action(
+                "actions/hadithData:getCollectionOutline",
+                with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
+            )
+        }
+    }
+
+    private func refreshLiveOutline() {
+        outlineTask?.cancel()
+        outlineTask = Task { [weak self] in
+            guard let self, let result = try? await fetchLiveOutline(), !Task.isCancelled,
+                let volume = selectedVolumeId,
+                result.volumes.contains(where: { $0.volumeId == volume })
+            else { return }
+            retainedRenderedContext = nil
+            volumes = result.volumes
+            if pages.indices.contains(pageIndex) {
+                capturedPageKey = nil
+                captureRecentReading(pages[pageIndex], volume: volume)
+            }
+        }
+    }
+
+    private func openRecentReadingWindow() -> Bool {
+        guard case .loadingOutline = phase,
+            targetSource == .continueReading, let position = openPosition,
+            let recentReadingScope, let owner = library?.recentReadingOwner(for: recentReadingScope),
+            let window = offlineStore?.recentReadingWindow(owner: owner, position: position),
+            let landing = window.landing(for: position)
+        else { return false }
+        recentWindow = window
+        usedOfflineForEntry = true
+        restoredPosition = position
+        landingHadithNumber = position.anchor.providerHadithId
+        volumes = window.outline.volumes
+        selectedVolumeId = landing.volume
+        let index = landing.payload.page - 1
+        pages = Array(repeating: emptyPage(), count: index) + [landing.payload]
+        phase = .reading
+        pageIndex = index
+        requestEntryLanding(for: index)
+        return true
     }
 
     /// O2: when the outline fetch fails (airplane mode, revoked session)
@@ -940,6 +1041,10 @@ final class ReaderModel {
     }
 
     func selectVolume(_ volumeId: String) {
+        if isUsingRecentReadingWindow {
+            if volumeId != selectedVolumeId { requestTurn(.volumeEdge(volumeId, .first)) }
+            return
+        }
         cancelPendingTurn()
         guard volumeId != selectedVolumeId else { return }
         // The R1 position of the page being left is saved before the
@@ -1017,6 +1122,10 @@ final class ReaderModel {
 
     /// Request a neighboring volume without replacing the visible page until ready.
     func switchToVolume(_ volumeId: String, edge: VolumeEdge) {
+        if isUsingRecentReadingWindow {
+            requestTurn(.volumeEdge(volumeId, edge))
+            return
+        }
         guard volumeId != selectedVolumeId else { return }
         guard volumes.contains(where: { $0.volumeId == volumeId }) else { return }
         collapseToFocused()
@@ -1106,7 +1215,7 @@ final class ReaderModel {
     }
 
     private func restoreCachedNeighbors() {
-        guard let volume = selectedVolumeId else { return }
+        guard !isUsingRecentReadingWindow, let volume = selectedVolumeId else { return }
         if pages.indices.contains(pageIndex), !pages[pageIndex].isPlaceholder, isLegacyPage(pages[pageIndex]) { return }
         for index in [pageIndex - 1, pageIndex, pageIndex + 1] where pages.indices.contains(index) {
             if !pageStore.isCompatible(pages[index], collection: collectionSlug) { pages[index] = emptyPage() }
@@ -1178,6 +1287,10 @@ final class ReaderModel {
     /// `jumpToHadithNumber`). Unlike `selectVolume`, this always navigates —
     /// even inside the current volume — because the target hadith differs.
     func selectChapter(volumeId: String, chapter: OutlineChapter) {
+        if isUsingRecentReadingWindow {
+            requestTurn(.hadith(volumeId, chapter.firstProviderHadithId))
+            return
+        }
         selectedVolumeId = volumeId
         resetReading()
         collapseToFocused()
@@ -1200,6 +1313,14 @@ final class ReaderModel {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ReaderShare.isValidReferenceNumber(trimmed) else { return false }
         collapseToFocused()
+        if isUsingRecentReadingWindow {
+            if let volume = Self.volumeId(forHadithNumber: trimmed, in: volumes) {
+                requestTurn(.hadith(volume, trimmed))
+            } else if let first = volumes.first?.volumeId {
+                requestTurn(.volumeEdge(first, .first))
+            }
+            return true
+        }
         if let volume = Self.volumeId(forHadithNumber: trimmed, in: volumes) {
             selectedVolumeId = volume
             resetReading()
@@ -1227,6 +1348,10 @@ final class ReaderModel {
         collapseToFocused()
         if let volumeId,
            volumes.contains(where: { $0.volumeId == volumeId }) {
+            if isUsingRecentReadingWindow {
+                requestTurn(.hadith(volumeId, trimmed))
+                return
+            }
             selectedVolumeId = volumeId
             resetReading()
             landingHadithNumber = trimmed
@@ -1344,7 +1469,8 @@ final class ReaderModel {
                 guard generation == pageGeneration, !Task.isCancelled else { return }
                 if unreachable {
                     if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
-                       pages.isEmpty {
+                        pages.isEmpty, !openRecentReadingWindow()
+                    {
                         phase = .failed(.connection)
                     }
                     return
@@ -1353,7 +1479,9 @@ final class ReaderModel {
             }
             guard generation == pageGeneration, !Task.isCancelled else { return }
             if case .loadingOutline = phase, result.items.isEmpty {
-                if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber) {
+                if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
+                    !openRecentReadingWindow()
+                {
                     phase = .failed(.emptyPage)
                 }
                 return
@@ -1400,7 +1528,7 @@ final class ReaderModel {
         } catch {
             guard generation == pageGeneration, !Task.isCancelled else { return }
             if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
-               pages.isEmpty
+                pages.isEmpty, !openRecentReadingWindow()
             {
                 phase = .failed(OpeningFailure.page.resolving(error))
             }
@@ -1465,7 +1593,7 @@ final class ReaderModel {
     /// one page of the loaded edge. The selection may legitimately sit one
     /// past the last loaded page while its content is in flight.
     func prefetchForwardIfNeeded() {
-        guard !isLoadingPage, let volumeId = selectedVolumeId else { return }
+        guard !isUsingRecentReadingWindow, !isLoadingPage, let volumeId = selectedVolumeId else { return }
         guard pages.indices.contains(pageIndex), !isLegacyPage(pages[pageIndex]) else { return }
         guard let lastPage = pages.last, lastPage.hasMore else { return }
         guard pageIndex >= pages.count - 1 else { return }
@@ -1478,6 +1606,7 @@ final class ReaderModel {
     /// silent and offline-tolerant. Successful public payloads are retained
     /// in the same bounded store used by foreground page requests.
     func warmAdjacentVolumes() {
+        guard !isUsingRecentReadingWindow else { return }
         let targets = ReaderPrefetchTargets.adjacentVolumeIds(
             volumes: volumes,
             selectedVolumeId: selectedVolumeId
@@ -1503,7 +1632,7 @@ final class ReaderModel {
 
     /// Opening and paging only read existing exact-locale translations.
     private func scheduleTranslationsForCurrentPage() {
-        guard pages.indices.contains(pageIndex) else { return }
+        guard !isUsingRecentReadingWindow, pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
         translationGeneration += 1
@@ -1629,6 +1758,7 @@ final class ReaderModel {
 
     /// The only path that creates new reader translations.
     func retryTranslation(for hadith: ReaderHadith) {
+        guard !isUsingRecentReadingWindow else { return }
         guard generationTasks[hadith.internalId] == nil else { return }
         let requestedLanguage = language
         generationTasks[hadith.internalId] = Task { [weak self] in
@@ -1999,6 +2129,7 @@ final class ReaderModel {
         capturedAt: Double? = nil
     ) {
         guard let library else { return }
+        if isUsingRecentReadingWindow, library.isActionCurrent(recentReadingScope) == false { return }
         if coalescingScroll {
             pendingScrollSave = (scope: library.actionScope, updatedAt: capturedAt ?? nextPositionUpdatedAt())
             if scrollProgressTask == nil {
@@ -2045,6 +2176,29 @@ final class ReaderModel {
             updatedAt: updatedAt
         )
         library.saveProgress(position, ref: ref(for: anchor))
+        captureRecentReading(page, volume: position.volumeId)
+    }
+
+    private func captureRecentReading(_ page: ReaderPageResult, volume: String) {
+        guard !isUsingRecentReadingWindow, !isLegacyPage(page), let key = page.pageKey,
+            key != capturedPageKey, let offlineStore, !offlineStore.isCollectionActive(collectionSlug),
+            let library, let recentReadingScope,
+            let owner = library.recentReadingOwner(for: recentReadingScope)
+        else { return }
+        capturedPageKey = key
+        let outline = CollectionOutlineResult(volumes: volumes)
+        let account = library.recentReadingAccount(for: recentReadingScope)
+        recentWindowCapture?.cancel()
+        recentWindowCapture = Task { [weak self] in
+            guard let self else { return }
+            let complete = await offlineStore.captureRecentReading(
+                owner: owner, collection: collectionSlug, outline: outline, account: account,
+                current: .init(volume: volume, payload: page),
+                isCurrent: { library.isActionCurrent(recentReadingScope) },
+                fetch: { volume, index in try await self.fetchReaderPage(index, volumeId: volume) }
+            )
+            if !complete, !Task.isCancelled, capturedPageKey == key { capturedPageKey = nil }
+        }
     }
 
     private func nextPositionUpdatedAt() -> Double {

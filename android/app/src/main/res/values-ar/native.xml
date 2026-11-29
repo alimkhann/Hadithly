@@ -457,4 +457,6 @@
     <string name="native_a81a9c171186" formatted="false">حسب الإضاءة المحيطة</string>
     <string name="native_c5276e27afba" formatted="false">تخصيص</string>
     <string name="native_333d83a46059" formatted="false">إظهار في الصفحة</string>
+    <string name="recent_page_connection_required" formatted="false">اتصل بالإنترنت لتحميل هذه الصفحة</string>
+    <string name="recent_translation_unavailable" formatted="false">الترجمة المحددة غير متاحة دون اتصال</string>
 </resources>

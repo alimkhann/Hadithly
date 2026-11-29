@@ -261,7 +261,15 @@ fun ReaderScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(activeSession?.id) { viewModel.updateRecentPositionAccount(activeSession?.id); viewModel.resetTranslationRequestsForAccount() }
+    LaunchedEffect(activeSession?.id, activeSession?.status, activeSession?.user?.id) {
+        if (viewModel.updateRecentPositionAccount(
+                com.hadithly.app.core.session.currentLibrarySession()?.id
+            )
+        ) {
+            onClose()
+        }
+        viewModel.resetTranslationRequestsForAccount()
+    }
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose { viewModel.endMeasurement(); viewModel.saveCurrentProgress() }
@@ -993,12 +1001,32 @@ private fun ReadingView(
                     .semantics { liveRegion = LiveRegionMode.Polite },
                 shape = RoundedCornerShape(16.dp), tonalElevation = 3.dp,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text(nativeText(if (pending.status == ReaderViewModel.TurnStatus.LOADING) "Loading page" else "Could not load page"))
-                    if (pending.status == ReaderViewModel.TurnStatus.FAILED) {
-                        TextButton(onClick = viewModel::retryPendingTurn) { Text(nativeText("Retry")) }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                ) {
+                    val failed = pending.status == ReaderViewModel.TurnStatus.FAILED
+                    val needsConnection = failed && state.usingRecentReadingWindow
+                    if (needsConnection) {
+                        Text(
+                            text = stringResource(R.string.recent_page_connection_required),
+                            modifier = Modifier.padding(top = 8.dp),
+                            textAlign = TextAlign.Center
+                        )
                     }
-                    TextButton(onClick = viewModel::cancelPendingTurn) { Text(nativeText("Cancel")) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!needsConnection) {
+                            Text(nativeText(if (failed) "Could not load page" else "Loading page"))
+                        }
+                        if (failed) {
+                            TextButton(onClick = viewModel::retryPendingTurn) {
+                                Text(nativeText("Retry"))
+                            }
+                        }
+                        TextButton(onClick = viewModel::cancelPendingTurn) {
+                            Text(nativeText("Cancel"))
+                        }
+                    }
                 }
             }
         }
@@ -2081,6 +2109,9 @@ private fun ReaderPage(
                             translationState = state.translations[hadith.internalId],
                             allowance = state.translationAllowances[hadith.internalId],
                             language = state.language,
+                            recentTranslationUnavailable =
+                            state.usingRecentReadingWindow && preferences.translationVisible &&
+                                (state.language != "en" || hadith.englishText.isNullOrEmpty()),
                             arabicFontSize = arabicFontSize,
                             preferences = preferences,
                             deps = remember(viewModel, hadith) {
@@ -2857,6 +2888,7 @@ internal fun HadithBlock(
     onReport: (ReaderTranslation) -> Unit,
     onShowPaywall: () -> Unit,
     library: UserLibraryModel? = null,
+    recentTranslationUnavailable: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -2998,8 +3030,16 @@ internal fun HadithBlock(
             NarratorLine(narratorText, preferences, arabicAligned = true)
         }
 
-        if (preferences.arabicVisible) {
-            ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
+        if (preferences.arabicVisible || recentTranslationUnavailable) {
+            ReaderArabicText(
+                hadith.arabicText,
+                arabicFontSize,
+                preferences.arabicFont,
+                preferences.typography.arabicSpacing,
+                preferences.typography.arabicMargin,
+                preferences.typography.arabicJustified,
+                preferences.typography.arabicWordSpacing
+            )
         }
 
         // Translation-only and mixed modes retain the narrator at the
@@ -3017,23 +3057,29 @@ internal fun HadithBlock(
                     LayoutDirection.Ltr
                 },
             ) {
-                TranslationSection(
-                    hadith = hadith,
-                    translationState = translationState,
-                    language = language,
-                    fontSize = preferences.translationFontSize,
-                    font = preferences.translationFont,
-                    bold = preferences.typography.translationBold,
-                    spacing = preferences.typography.translationSpacing,
-                    margin = preferences.typography.translationMargin,
-                    tracking = preferences.typography.translationTracking,
-                    wordSpacing = preferences.typography.translationWordSpacing,
-                    justified = preferences.typography.translationJustified,
-                    onRetry = onRetry,
-                    onShowPaywall = onShowPaywall,
-                    allowance = allowance,
-                )
-
+                if (recentTranslationUnavailable) {
+                    Text(
+                        stringResource(R.string.recent_translation_unavailable),
+                        color = colors.textSecondary
+                    )
+                } else {
+                    TranslationSection(
+                        hadith = hadith,
+                        translationState = translationState,
+                        language = language,
+                        fontSize = preferences.translationFontSize,
+                        font = preferences.translationFont,
+                        bold = preferences.typography.translationBold,
+                        spacing = preferences.typography.translationSpacing,
+                        margin = preferences.typography.translationMargin,
+                        tracking = preferences.typography.translationTracking,
+                        wordSpacing = preferences.typography.translationWordSpacing,
+                        justified = preferences.typography.translationJustified,
+                        onRetry = onRetry,
+                        onShowPaywall = onShowPaywall,
+                        allowance = allowance
+                    )
+                }
             }
         }
 

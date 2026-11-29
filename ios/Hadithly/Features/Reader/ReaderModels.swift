@@ -28,7 +28,7 @@ struct ReaderAuthenticity: Codable, Equatable {
     }
 }
 
-struct ReaderHadith: Decodable, Identifiable, Equatable {
+struct ReaderHadith: Codable, Identifiable, Equatable {
     let _id: String
     let provider: String
     let canonicalId: String
@@ -92,7 +92,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     }
 }
 
-struct ReaderPageResult: Decodable {
+struct ReaderPageResult: Codable {
     let items: [ReaderHadith]
     let page: Int
     let pageSize: Int
@@ -106,7 +106,7 @@ struct ReaderPageResult: Decodable {
     var isPlaceholder: Bool { page == 0 }
 }
 
-struct OutlineChapter: Decodable, Identifiable, Equatable {
+struct OutlineChapter: Codable, Identifiable, Equatable {
     let chapterId: String?
     let title: String
     let arabicTitle: String?
@@ -153,7 +153,7 @@ struct OutlineChapter: Decodable, Identifiable, Equatable {
     }
 }
 
-struct OutlineVolume: Decodable, Identifiable, Equatable {
+struct OutlineVolume: Codable, Identifiable, Equatable {
     let volumeId: String
     let title: String
     let firstChapterTitle: String?
@@ -196,7 +196,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     }
 }
 
-struct CollectionOutlineResult: Decodable {
+struct CollectionOutlineResult: Codable {
     let volumes: [OutlineVolume]
 }
 

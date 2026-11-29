@@ -291,6 +291,9 @@ environment.readerExperience.pageTransition == .fastFade
             model?.saveCurrentProgress()
             model?.stop()
         }
+        .onChange(of: environment.library.actionScope) { _, _ in
+            if let model, model.isUsingRecentReadingWindow, !model.recentReadingScopeIsCurrent { dismiss() }
+        }
         .onChange(of: clerk.user?.id) { _, _ in
             model?.clearRecentPositions(restartLoading: true)
             model?.resetTranslationRequestsForAccount()
@@ -576,14 +579,20 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .overlay(alignment: .top) {
             if let pending = model.pendingTurn {
-                HStack(spacing: 12) {
-                    if pending.status == .loading {
-                        ProgressView()
-                        Text("Loading page")
-                    } else {
-                        Button("Retry") { model.retryPendingTurn() }
+                VStack(spacing: 4) {
+                    if pending.status == .failed, model.isUsingRecentReadingWindow {
+                        Text("Connect to load this page")
+                            .multilineTextAlignment(.center)
                     }
-                    Button("Cancel") { model.cancelPendingTurn() }
+                    HStack(spacing: 12) {
+                        if pending.status == .loading {
+                            ProgressView()
+                            Text("Loading page")
+                        } else {
+                            Button("Retry") { model.retryPendingTurn() }
+                        }
+                        Button("Cancel") { model.cancelPendingTurn() }
+                    }
                 }
                 .padding(12)
                 .background(.regularMaterial, in: Capsule())
@@ -2674,7 +2683,7 @@ struct HadithBlock: View {
                 narratorView(arabicAligned: true)
             }
 
-            if preferences.arabicVisible {
+            if preferences.arabicVisible || model.isRecentTranslationUnavailable(for: hadith) {
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
@@ -2983,7 +2992,11 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var translationSection: some View {
-        if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
+        if model.isRecentTranslationUnavailable(for: hadith) {
+            Text("Selected translation unavailable offline")
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
+        } else if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
             translationText(english)
         } else {
             let retryAt = translationRetryAt

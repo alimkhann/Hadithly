@@ -178,6 +178,7 @@ class HadithlyApplication : Application() {
             guestData = guestData,
             library = library,
             sync = librarySync,
+            offline = offline,
             push = push,
             purchases = purchases,
         )

@@ -457,4 +457,6 @@
     <string name="native_a81a9c171186" formatted="false">По внешнему освещению</string>
     <string name="native_c5276e27afba" formatted="false">Настроить</string>
     <string name="native_333d83a46059" formatted="false">Показывать на странице</string>
+    <string name="recent_page_connection_required" formatted="false">Подключитесь к интернету, чтобы загрузить страницу</string>
+    <string name="recent_translation_unavailable" formatted="false">Выбранный перевод недоступен офлайн</string>
 </resources>

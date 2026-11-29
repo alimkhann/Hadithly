@@ -457,4 +457,6 @@
     <string name="native_a81a9c171186" formatted="false">ماحول کی روشنی کے مطابق</string>
     <string name="native_c5276e27afba" formatted="false">حسبِ ضرورت ترتیب دیں</string>
     <string name="native_333d83a46059" formatted="false">صفحے پر دکھائیں</string>
+    <string name="recent_page_connection_required" formatted="false">یہ صفحہ لوڈ کرنے کے لیے انٹرنیٹ سے جڑیں</string>
+    <string name="recent_translation_unavailable" formatted="false">منتخب ترجمہ آف لائن دستیاب نہیں ہے</string>
 </resources>

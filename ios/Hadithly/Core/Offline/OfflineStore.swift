@@ -52,6 +52,8 @@ final class OfflineStore {
     private var runTasks: [String: Task<Void, Never>] = [:]
     private var dumpCache: [String: OfflineBaseDump] = [:]
     private var packCache: [String: OfflineTranslationPack] = [:]
+    @ObservationIgnored private var recentCapture = UUID()
+    @ObservationIgnored private var recentLicenses: [String: (OfflineLicenseRecord, Date)] = [:]
 
     init(
         rootURL: URL? = nil,
@@ -291,7 +293,7 @@ final class OfflineStore {
             at: rootURL, includingPropertiesForKeys: [.fileSizeKey]
         ) else { return 0 }
         for case let url as URL in enumerator {
-            if url.pathExtension == "tmp" || url.lastPathComponent == "registry.json" { continue }
+            if url.pathExtension == "tmp" || url.lastPathComponent == "registry.json" || url == recentURL { continue }
             total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         return total
@@ -910,5 +912,130 @@ final class OfflineStore {
 
     func isCollectionActive(_ slug: String) -> Bool {
         registry.record(for: slug).activeBase != nil
+    }
+}
+
+extension OfflineStore {
+    private static let recentUnreadPages = 2
+    private static let recentByteLimit = 512 * 1024
+
+    private var recentURL: URL { rootURL.appendingPathComponent("recent-reading-v1.json") }
+
+    func recentReadingBytes() -> Int {
+        (try? recentURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+    }
+
+    func clearRecentReading() {
+        recentCapture = UUID()
+        try? fileManager.removeItem(at: recentURL)
+    }
+
+    private func readRecentWindow() -> RecentReadingWindow? {
+        guard let size = (try? recentURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+            size <= Self.recentByteLimit,
+            let data = try? Data(contentsOf: recentURL),
+            let window = try? JSONDecoder().decode(RecentReadingWindow.self, from: data),
+            (1...Self.recentUnreadPages + 1).contains(window.pages.count)
+        else { return nil }
+        return window
+    }
+
+    func recentReadingWindow(owner: String, position: ReadingPosition) -> RecentReadingWindow? {
+        guard let window = readRecentWindow(), window.owner == Self.recentOwnerHash(owner),
+            window.collection == position.anchor.collectionSlug, window.landing(for: position) != nil
+        else { return nil }
+        return window
+    }
+
+    func recentReadingAccount(for session: LibrarySyncSession, namespace: String) -> LibrarySyncOwner? {
+        guard let window = readRecentWindow(),
+            let owner = window.account?.owner(matching: session, namespace: namespace),
+            window.owner == Self.recentOwnerHash(owner.recentReadingKey)
+        else { return nil }
+        return owner
+    }
+
+    func clearRecentReading(subject: String, namespace: String) {
+        if readRecentWindow()?.account?.belongsTo(subject: subject, namespace: namespace) == true {
+            clearRecentReading()
+        }
+    }
+
+    func captureRecentReading(
+        owner: String, collection: String, outline: CollectionOutlineResult, account: RecentReadingAccount? = nil,
+        current: RecentReadingWindow.Page, isCurrent: () -> Bool,
+        fetch: (String, Int) async throws -> ReaderPageResult
+    ) async -> Bool {
+        let capture = UUID()
+        recentCapture = capture
+        guard !isCollectionActive(collection),
+            let license = await recentLicense(for: collection),
+            !Task.isCancelled, recentCapture == capture, isCurrent(),
+            Self.recentPageIsEligible(current.payload, collection: collection, license: license)
+        else { return false }
+
+        var window = RecentReadingWindow(
+            owner: Self.recentOwnerHash(owner), account: account, collection: collection,
+            outline: outline, pages: [current])
+        guard writeRecentReading(window) else { return false }
+        var previous = current
+        for _ in 0..<Self.recentUnreadPages {
+            guard isCurrent() else { return false }
+            guard let next = RecentReadingWindow.successor(to: previous, in: outline) else { return true }
+            guard let page = try? await fetch(next.volume, next.index),
+                !Task.isCancelled, recentCapture == capture, isCurrent(),
+                page.page == next.index + 1,
+                page.paginationVersion == current.payload.paginationVersion,
+                next.volume != previous.volume || page.contentVersion == previous.payload.contentVersion,
+                Self.recentPageIsEligible(page, collection: collection, license: license)
+            else { return false }
+            previous = .init(volume: next.volume, payload: page)
+            window.pages.append(previous)
+            guard writeRecentReading(window) else { return false }
+        }
+        return true
+    }
+
+    private func recentLicense(for collection: String) async -> OfflineLicenseRecord? {
+        if let (license, expiry) = recentLicenses[collection], expiry > .now { return license }
+        guard let manifestProvider,
+            let response = try? await OfflineModels.withFetchTimeout(
+                seconds: 10,
+                work: {
+                    try await manifestProvider(nil)
+                }),
+            let manifest = response.bases.first(where: { $0.collectionSlug == collection && $0.kind == "base" }),
+            manifest.license.permitsOfflineUse
+        else { return nil }
+        recentLicenses[collection] = (manifest.license, .now.addingTimeInterval(120))
+        return manifest.license
+    }
+
+    private static func recentPageIsEligible(
+        _ page: ReaderPageResult, collection: String, license: OfflineLicenseRecord
+    ) -> Bool {
+        !page.items.isEmpty && page.page > 0 && page.page <= page.totalPages
+            && page.pageKey.map { $0 != "legacy" } == true && page.contentVersion.map { $0 != "legacy" } == true
+            && page.items.allSatisfy { $0.collectionSlug == collection && $0.provider == license.sourceKey }
+    }
+
+    private static func recentOwnerHash(_ owner: String) -> String {
+        OfflineDumpValidation.sha256Hex(Data(owner.utf8))
+    }
+
+    private func writeRecentReading(_ window: RecentReadingWindow) -> Bool {
+        guard let data = try? JSONEncoder().encode(window.forStorage()), data.count <= Self.recentByteLimit else {
+            return false
+        }
+        do {
+            try data.write(to: recentURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var url = recentURL
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? url.setResourceValues(values)
+            return true
+        } catch {
+            return false
+        }
     }
 }

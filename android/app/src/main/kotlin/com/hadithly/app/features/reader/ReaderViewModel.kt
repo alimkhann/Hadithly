@@ -1,44 +1,45 @@
 package com.hadithly.app.features.reader
 
-import com.clerk.api.Clerk
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
-import com.hadithly.app.core.data.ReaderHadith
-import com.hadithly.app.core.data.ReaderPageResult
-import com.hadithly.app.core.data.ReaderPageContentStore
-import com.hadithly.app.core.data.ReaderPrefetch
-import com.hadithly.app.core.data.ReaderTranslation
-import com.hadithly.app.core.data.ReaderDefaultTranslation
 import com.hadithly.app.core.data.PublicationAvailability
+import com.hadithly.app.core.data.ReaderDefaultTranslation
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageContentStore
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderPrefetch
+import com.hadithly.app.core.data.ReaderTarget
+import com.hadithly.app.core.data.ReaderTargetResolver
+import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingLayout
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.ReadingWidthClass
-import com.hadithly.app.core.data.ReaderTarget
-import com.hadithly.app.core.data.ReaderTargetResolver
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.offline.RecentReadingWindow
 import com.hadithly.app.core.preferences.ReaderPageTurn
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.delay
 
 /** Per-hadith AI translation state, keyed by the hadith's internal id. */
 sealed interface TranslationUiState {
@@ -102,6 +103,10 @@ class ReaderViewModel(
 
     private val measurement = com.hadithly.app.core.analytics.ReaderMeasurement()
     private var usedOfflineForEntry = false
+    private var recentWindow: RecentReadingWindow? = null
+    private val recentReadingScope = library.actionScope
+    private var recentWindowCapture: Job? = null
+    private var capturedPageKey: String? = null
     private var initialTargetInspected = false
     fun beginMeasurement() {
         emitMeasurement(measurement.begin(Clerk.user == null, openPosition != null, targetSource == ReaderTargetSource.NOTIFICATION))
@@ -151,6 +156,7 @@ class ReaderViewModel(
 
     data class ReaderState(
         val phase: Phase = Phase.LoadingOutline,
+        val usingRecentReadingWindow: Boolean = false,
         val volumes: List<OutlineVolume> = emptyList(),
         val pages: List<ReaderPageResult> = emptyList(),
         val selectedVolumeId: String? = null,
@@ -159,10 +165,11 @@ class ReaderViewModel(
         val chromeVisible: Boolean = true,
         val language: String = "en",
         val translations: Map<String, TranslationUiState> = emptyMap(),
-        val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> = emptyMap(),
+        val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> =
+            emptyMap(),
         val verticalLanding: ReaderVerticalLandingRequest? = null,
         val pendingTurn: PendingTurn? = null,
-        val preparedCacheRevision: Long = 0,
+        val preparedCacheRevision: Long = 0
     )
 
     private val _state = MutableStateFlow(ReaderState(language = app.preferences.preferences.value.translationLocale))
@@ -178,6 +185,7 @@ class ReaderViewModel(
     sealed interface TurnTarget {
         data class Page(val volume: String, val index: Int) : TurnTarget
         data class VolumeEdge(val volume: String, val edge: ReaderViewModel.VolumeEdge) : TurnTarget
+        data class Hadith(val volume: String, val number: String) : TurnTarget
         data class Jump(val destination: JumpDestination) : TurnTarget
     }
     enum class TurnStatus { LOADING, FAILED }
@@ -207,12 +215,26 @@ class ReaderViewModel(
     internal fun preparedNeighbor(turn: ReaderPageTurn): PreparedPage? {
         val state = _state.value
         val originVolume = state.selectedVolumeId ?: return null
-        val originPage = state.pages.getOrNull(state.pageIndex)?.takeUnless { it.isPlaceholder } ?: return null
-        val pill = (if (turn == ReaderPageTurn.PREVIOUS) pagePills().previous else pagePills().next) ?: return null
+        val originPage =
+            state.pages.getOrNull(state.pageIndex)?.takeUnless { it.isPlaceholder } ?: return null
+        val pill =
+            (if (turn == ReaderPageTurn.PREVIOUS) pagePills().previous else pagePills().next)
+                ?: return null
+        if (state.usingRecentReadingWindow) return null
         val (volume, index, page) = when (val target = pill.target) {
             is ReaderPagePills.Target.Page -> {
                 val page = state.pages.getOrNull(target.index)?.takeUnless { it.isPlaceholder }
-                    ?: (if (originPage.isLegacyPage()) null else pageStore.peek(collectionSlug, originVolume, target.index))
+                    ?: (
+                        if (originPage.isLegacyPage()) {
+                            null
+                        } else {
+                            pageStore.peek(
+                                collectionSlug,
+                                originVolume,
+                                target.index
+                            )
+                        }
+                        )
                     ?: return null
                 Triple(originVolume, target.index, page)
             }
@@ -228,8 +250,20 @@ class ReaderViewModel(
         if (index < 0 || page.isPlaceholder) return null
         val recent = recentPositions.lastOrNull { it.matches(page, volume, index) }
         val landing = recent?.request ?: ReaderVerticalLandingRequest(
-            0, ReaderVerticalLandingPage(volume, index), ReaderVerticalLanding.Header)
-        return PreparedPage(volume, index, page, landing, originVolume, state.pageIndex, originPage, preparedEpoch)
+            0,
+            ReaderVerticalLandingPage(volume, index),
+            ReaderVerticalLanding.Header
+        )
+        return PreparedPage(
+            volume,
+            index,
+            page,
+            landing,
+            originVolume,
+            state.pageIndex,
+            originPage,
+            preparedEpoch
+        )
     }
 
     internal fun isPreparedOriginCurrent(origin: PreparedPage?): Boolean {
@@ -360,85 +394,206 @@ class ReaderViewModel(
     }
 
     fun requestTurn(target: TurnTarget) {
+        if (_state.value.usingRecentReadingWindow &&
+            !library.isActionCurrent(recentReadingScope)
+        ) {
+            return
+        }
         cancelPendingTurn()
         val id = turnGeneration
         _state.update { it.copy(pendingTurn = PendingTurn(id, target, TurnStatus.LOADING)) }
         turnJob = viewModelScope.launch {
             try {
                 val resolved = withTimeout(FETCH_TIMEOUT_MS) { resolveTurn(target) }
-                if (id != turnGeneration) return@launch
-                if (target is TurnTarget.Jump) {
-                    val landing = ReaderVerticalLandingRequest(++nextVerticalLandingToken,
-                        ReaderVerticalLandingPage(resolved.volume, resolved.index), ReaderVerticalLanding.Header)
-                    recentPositions.removeAll { it.volumeId == resolved.volume && it.pageIndex == resolved.index }
-                    commitTurn(resolved, landing)
-                } else {
-                    commitTurn(resolved)
+                if (id != turnGeneration ||
+                    (
+                        _state.value.usingRecentReadingWindow &&
+                            !library.isActionCurrent(recentReadingScope)
+                        )
+                ) {
+                    return@launch
                 }
+                val requestedLanding = when (target) {
+                    is TurnTarget.Jump -> ReaderVerticalLanding.Header
+                    is TurnTarget.Hadith -> resolved.page.items.firstOrNull {
+                        it.providerHadithId ==
+                            target.number
+                    }
+                        ?.let { ReaderVerticalLanding.Semantic(target.number, 0.0) }
+                        ?: ReaderVerticalLanding.Header
+                    else -> null
+                }
+                val landing = requestedLanding?.let {
+                    recentPositions.removeAll {
+                        it.volumeId == resolved.volume &&
+                            it.pageIndex == resolved.index
+                    }
+                    ReaderVerticalLandingRequest(
+                        ++nextVerticalLandingToken,
+                        ReaderVerticalLandingPage(resolved.volume, resolved.index),
+                        it
+                    )
+                }
+                commitTurn(resolved, landing)
             } catch (_: CancellationException) {
                 if (id == turnGeneration && currentCoroutineContext().isActive) {
-                    _state.update { it.copy(pendingTurn = PendingTurn(id, target, TurnStatus.FAILED)) }
+                    _state.update {
+                        it.copy(pendingTurn = PendingTurn(id, target, TurnStatus.FAILED))
+                    }
                 }
             } catch (_: Exception) {
-                if (id == turnGeneration) _state.update { it.copy(pendingTurn = PendingTurn(id, target, TurnStatus.FAILED)) }
+                if (id ==
+                    turnGeneration
+                ) {
+                    _state.update {
+                        it.copy(pendingTurn = PendingTurn(id, target, TurnStatus.FAILED))
+                    }
+                }
             }
         }
     }
 
-    private suspend fun resolveTurn(target: TurnTarget): ResolvedTurn = when (target) {
-        is TurnTarget.Page -> {
-            val current = _state.value
-            val currentPage = current.pages.getOrNull(current.pageIndex)
-            if (current.selectedVolumeId == target.volume && currentPage?.isLegacyPage() == true) {
-                val page = offlineStore.offlinePage(collectionSlug, target.volume, target.index, current.language)
-                    ?: throw java.io.IOException("Offline page unavailable")
-                ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
-            } else {
-                val page = fetchPage(target.volume, target.index)
-                ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
-            }
+    private suspend fun resolveTurn(target: TurnTarget): ResolvedTurn {
+        recentTurnPage(target)?.let { return it }
+        if (_state.value.usingRecentReadingWindow && !hasDefaultNetwork()) {
+            throw java.io.IOException("Network unavailable")
         }
-        is TurnTarget.VolumeEdge -> {
-            val current = _state.value
-            val currentPage = current.pages.getOrNull(current.pageIndex)
-            val downloadedTurn = if (currentPage?.isLegacyPage() == true) {
-                resolveOfflineEdge(target)
-            } else {
-                null
-            }
-            downloadedTurn ?: try {
-                val first = (if (target.edge == VolumeEdge.LAST) pageStore.peekLast(collectionSlug, target.volume) else null)
-                    ?: fetchPage(target.volume, 0)
-                val index = if (target.edge == VolumeEdge.FIRST) 0 else maxOf(0, first.totalPagesInt - 1)
-                val page = if (index == 0 || first.pageNumber - 1 == index) first else fetchPage(target.volume, index)
-                ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                resolveOfflineEdge(target) ?: throw error
-            }
-        }
-        is TurnTarget.Jump -> {
-            val destination = target.destination
-            require(_state.value.volumes.any { it.volumeId == destination.volumeId })
-            require(destination.pageIndex >= 0 && destination.pageIndex < destination.pageCount.count)
-            val page = when (val source = destination.pageCount.source) {
-                is JumpPageSource.Live -> {
-                    val loaded = fetchPage(destination.volumeId, destination.pageIndex)
-                    if (livePageCountForJump(loaded) != destination.pageCount) throw java.io.IOException("Page changed")
-                    loaded
-                }
-                is JumpPageSource.Offline -> {
-                    if (offlineStore.recordFor(collectionSlug).activeBase != source.contentVersion) throw java.io.IOException("Offline file changed")
-                    val loaded = offlineStore.offlinePage(collectionSlug, destination.volumeId, destination.pageIndex, _state.value.language)
-                        ?: throw java.io.IOException("Offline page unavailable")
-                    if (loaded.totalPagesInt != destination.pageCount.count) throw java.io.IOException("Page changed")
-                    loaded
-                }
-            }
-            if (page.pageNumber != destination.pageIndex + 1 || page.items.isEmpty()) throw java.io.IOException("Page unavailable")
-            ResolvedTurn(destination.volumeId, destination.pageIndex, page)
-        }
+        return resolveOnlineOrDownloadedTurn(target)
     }
+
+    private fun recentTurnPage(target: TurnTarget): ResolvedTurn? {
+        if (!library.isActionCurrent(recentReadingScope)) return null
+        val window = recentWindow ?: return null
+        val (volume, payload) = when (target) {
+            is TurnTarget.Page -> target.volume to window.page(target.volume, target.index)
+            is TurnTarget.VolumeEdge ->
+                target.volume to
+                    window.page(target.volume, 0, last = target.edge == VolumeEdge.LAST)
+            is TurnTarget.Hadith -> target.volume to window.page(target.volume, target.number)
+            is TurnTarget.Jump ->
+                target.destination.volumeId to
+                    window.page(target.destination.volumeId, target.destination.pageIndex)
+        }
+        return payload?.let { ResolvedTurn(volume, it.pageNumber - 1, it) }
+    }
+
+    private suspend fun resolveOnlineOrDownloadedTurn(target: TurnTarget): ResolvedTurn =
+        when (target) {
+            is TurnTarget.Page -> {
+                val current = _state.value
+                val currentPage = current.pages.getOrNull(current.pageIndex)
+                if (current.selectedVolumeId == target.volume &&
+                    currentPage?.isLegacyPage() == true
+                ) {
+                    val page =
+                        offlineStore.offlinePage(
+                            collectionSlug,
+                            target.volume,
+                            target.index,
+                            current.language
+                        )
+                            ?: throw java.io.IOException("Offline page unavailable")
+                    ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
+                } else {
+                    val page = fetchPage(target.volume, target.index)
+                    ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
+                }
+            }
+            is TurnTarget.VolumeEdge -> {
+                val current = _state.value
+                val currentPage = current.pages.getOrNull(current.pageIndex)
+                val downloadedTurn = if (currentPage?.isLegacyPage() == true) {
+                    resolveOfflineEdge(target)
+                } else {
+                    null
+                }
+                downloadedTurn ?: try {
+                    val first =
+                        (
+                            if (target.edge ==
+                                VolumeEdge.LAST
+                            ) {
+                                pageStore.peekLast(collectionSlug, target.volume)
+                            } else {
+                                null
+                            }
+                            )
+                            ?: fetchPage(target.volume, 0)
+                    val index = if (target.edge ==
+                        VolumeEdge.FIRST
+                    ) {
+                        0
+                    } else {
+                        maxOf(0, first.totalPagesInt - 1)
+                    }
+                    val page = if (index == 0 ||
+                        first.pageNumber - 1 == index
+                    ) {
+                        first
+                    } else {
+                        fetchPage(target.volume, index)
+                    }
+                    ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
+                } catch (
+                    cancelled: CancellationException
+                ) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    resolveOfflineEdge(target) ?: throw error
+                }
+            }
+            is TurnTarget.Hadith -> {
+                val page = fetchPage(target.volume, 0, target.number)
+                if (page.items.isEmpty()) throw java.io.IOException("Page unavailable")
+                ResolvedTurn(target.volume, maxOf(0, page.pageNumber - 1), page)
+            }
+            is TurnTarget.Jump -> {
+                val destination = target.destination
+                require(_state.value.volumes.any { it.volumeId == destination.volumeId })
+                require(
+                    destination.pageIndex >= 0 &&
+                        destination.pageIndex < destination.pageCount.count
+                )
+                val page = when (val source = destination.pageCount.source) {
+                    is JumpPageSource.Live -> {
+                        val loaded = fetchPage(destination.volumeId, destination.pageIndex)
+                        if (livePageCountForJump(loaded) !=
+                            destination.pageCount
+                        ) {
+                            throw java.io.IOException("Page changed")
+                        }
+                        loaded
+                    }
+                    is JumpPageSource.Offline -> {
+                        if (offlineStore.recordFor(collectionSlug).activeBase !=
+                            source.contentVersion
+                        ) {
+                            throw java.io.IOException("Offline file changed")
+                        }
+                        val loaded =
+                            offlineStore.offlinePage(
+                                collectionSlug,
+                                destination.volumeId,
+                                destination.pageIndex,
+                                _state.value.language
+                            )
+                                ?: throw java.io.IOException("Offline page unavailable")
+                        if (loaded.totalPagesInt !=
+                            destination.pageCount.count
+                        ) {
+                            throw java.io.IOException("Page changed")
+                        }
+                        loaded
+                    }
+                }
+                if (page.pageNumber != destination.pageIndex + 1 ||
+                    page.items.isEmpty()
+                ) {
+                    throw java.io.IOException("Page unavailable")
+                }
+                ResolvedTurn(destination.volumeId, destination.pageIndex, page)
+            }
+        }
 
     private fun resolveOfflineEdge(target: TurnTarget.VolumeEdge): ResolvedTurn? {
         val language = _state.value.language
@@ -450,20 +605,34 @@ class ReaderViewModel(
 
     private fun ReaderPageResult.isLegacyPage() = contentVersion == "legacy" && pageKey == "legacy" && !isPlaceholder
 
-    private fun commitTurn(result: ResolvedTurn, preparedLanding: ReaderVerticalLandingRequest? = null) {
+    private fun commitTurn(
+        result: ResolvedTurn,
+        preparedLanding: ReaderVerticalLandingRequest? = null
+    ) {
         val old = _state.value
         val sameVolume = old.selectedVolumeId == result.volume
         val offline = result.page.isLegacyPage()
-        val pages = if (sameVolume) old.pages.map { page ->
-            if (page.isPlaceholder || page.isLegacyPage() == offline) page else emptyPage()
-        }.toMutableList() else mutableListOf()
+        val usingRecent = recentWindow?.page(result.volume, result.index) === result.page
+        val resumedLive = old.usingRecentReadingWindow && !usingRecent && !offline
+        val pages = if (sameVolume) {
+            old.pages.map { page ->
+                if (page.isPlaceholder || page.isLegacyPage() == offline) page else emptyPage()
+            }.toMutableList()
+        } else {
+            mutableListOf()
+        }
         while (pages.size <= result.index) pages.add(emptyPage())
         pages[result.index] = result.page
         val limit = maxOf(result.index + 1, result.page.totalPagesInt)
         while (pages.size > limit) pages.removeAt(pages.lastIndex)
-        val recent = recentPositions.lastOrNull { it.matches(result.page, result.volume, result.index) }
+        val recent = recentPositions.lastOrNull {
+            it.matches(result.page, result.volume, result.index)
+        }
         val landing = preparedLanding ?: recent?.request ?: ReaderVerticalLandingRequest(
-            ++nextVerticalLandingToken, ReaderVerticalLandingPage(result.volume, result.index), ReaderVerticalLanding.Header)
+            ++nextVerticalLandingToken,
+            ReaderVerticalLandingPage(result.volume, result.index),
+            ReaderVerticalLanding.Header
+        )
         saveCurrentProgress()
         cancelPageLoad()
         if (!sameVolume) {
@@ -471,17 +640,28 @@ class ReaderViewModel(
             landingHadithNumber = null
             restoredPosition = null
         }
-        _state.update { it.copy(selectedVolumeId = result.volume, pages = pages, pageIndex = result.index,
-            phase = Phase.Reading, verticalLanding = landing, pendingTurn = null,
-            translations = if (sameVolume) it.translations else emptyMap(),
-            translationAllowances = if (sameVolume) it.translationAllowances else emptyMap()) }
-        if (!offline) restoreCachedNeighbors()
+        if (!usingRecent) recentWindow = null
+        _state.update {
+            it.copy(
+                selectedVolumeId = result.volume,
+                pages = pages,
+                pageIndex = result.index,
+                phase = Phase.Reading,
+                verticalLanding = landing,
+                pendingTurn = null,
+                usingRecentReadingWindow = usingRecent,
+                translations = if (sameVolume) it.translations else emptyMap(),
+                translationAllowances = if (sameVolume) it.translationAllowances else emptyMap()
+            )
+        }
+        if (!offline && !usingRecent) restoreCachedNeighbors()
         trimPageSlots()
         collapseToFocused()
         scheduleTranslationsForCurrentPage()
-        if (!offline) cacheAdjacentVolumes()
-        if (!offline) prefetchForwardIfNeeded()
+        if (!offline && !usingRecent) cacheAdjacentVolumes()
+        if (!offline && !usingRecent) prefetchForwardIfNeeded()
         saveCurrentProgress()
+        if (resumedLive) refreshLiveOutline()
     }
 
     private var outlineJob: Job? = null
@@ -587,10 +767,12 @@ class ReaderViewModel(
     fun isRecentLandingValid(request: ReaderVerticalLandingRequest): Boolean =
         request.token >= 0 || recentPositions.any { it.request == request }
 
-    fun updateRecentPositionAccount(accountId: String?) {
-        if (recentAccountInitialized && recentAccountId != accountId) clearRecentPositions(restartLoading = true)
+    fun updateRecentPositionAccount(accountId: String?): Boolean {
+        val changed = recentAccountInitialized && recentAccountId != accountId
+        if (changed) clearRecentPositions(restartLoading = true)
         recentAccountInitialized = true
         recentAccountId = accountId
+        return _state.value.usingRecentReadingWindow && !library.isActionCurrent(recentReadingScope)
     }
 
     private fun requestRecentLanding(index: Int) {
@@ -777,7 +959,7 @@ class ReaderViewModel(
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
             if (!hasDefaultNetwork()) {
-                if (!useOfflineOutline()) {
+                if (!useOfflineOutline() && !openRecentReadingWindow()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
                 }
                 return@launch
@@ -791,7 +973,7 @@ class ReaderViewModel(
                 // it comes from the outline's source-provided counts. Unknown
                 // or stale numbers degrade to the first volume.
                 val target = ReaderTargetResolver.resolve(
-                    ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition),
+                    ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition)
                 )
                 restoredPosition = target.position
                 landingHadithNumber = target.hadithNumber
@@ -799,8 +981,12 @@ class ReaderViewModel(
                     volumeIdForHadithNumber(it, result.volumes)
                 }
                 val requested = result.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
-                val restoredVolume = result.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
-                val firstVolume = restoredVolume ?: requested ?: targetVolume ?: result.volumes.firstOrNull()?.volumeId
+                val restoredVolume = result.volumes.firstOrNull {
+                    it.volumeId == target.volumeId
+                }?.volumeId
+                val firstVolume =
+                    restoredVolume ?: requested ?: targetVolume
+                        ?: result.volumes.firstOrNull()?.volumeId
                 _state.update { it.copy(volumes = result.volumes) }
                 if (firstVolume != null) {
                     _state.update { it.copy(selectedVolumeId = firstVolume) }
@@ -809,11 +995,67 @@ class ReaderViewModel(
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyOutline)) }
                 }
             } catch (error: Exception) {
-                if (currentCoroutineContext().isActive && !useOfflineOutline()) {
-                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Outline.resolving(error))) }
+                if (currentCoroutineContext().isActive && !useOfflineOutline() &&
+                    !openRecentReadingWindow()
+                ) {
+                    _state.update {
+                        it.copy(phase = Phase.Failed(OpeningFailure.Outline.resolving(error)))
+                    }
                 }
             }
         }
+    }
+
+    private fun refreshLiveOutline() {
+        outlineJob?.cancel()
+        outlineJob = viewModelScope.launch {
+            try {
+                val result = withTimeout(FETCH_TIMEOUT_MS) { outlineLoader() }
+                val state = _state.value
+                val volume = state.selectedVolumeId ?: return@launch
+                if (result.volumes.none { it.volumeId == volume }) return@launch
+                _state.update { it.copy(volumes = result.volumes) }
+                state.pages.getOrNull(state.pageIndex)?.let { page ->
+                    capturedPageKey = null
+                    captureRecentReading(page, volume)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep reading with the cached volume list.
+            }
+        }
+    }
+
+    private fun openRecentReadingWindow(): Boolean {
+        if (_state.value.phase != Phase.LoadingOutline ||
+            targetSource != ReaderTargetSource.CONTINUE_READING
+        ) {
+            return false
+        }
+        val position = openPosition ?: return false
+        val owner = library.recentReadingOwner(recentReadingScope) ?: return false
+        val window = offlineStore.recentReadingWindow(owner, position) ?: return false
+        val landing = window.landing(position) ?: return false
+        val index = landing.payload.pageNumber - 1
+        recentWindow = window
+        usedOfflineForEntry = true
+        restoredPosition = position
+        landingHadithNumber = position.anchor.providerHadithId
+        _state.update {
+            it.copy(
+                volumes = window.outline.volumes,
+                selectedVolumeId = landing.volume,
+                phase = Phase.Reading,
+                pageIndex = index,
+                pages = List(index) {
+                    emptyPage()
+                } + landing.payload,
+                usingRecentReadingWindow = true
+            )
+        }
+        requestEntryLanding(index)
+        return true
     }
 
     /** Open against one downloaded outline and page, with a semantic landing if requested. */
@@ -922,6 +1164,14 @@ class ReaderViewModel(
     }
 
     fun selectVolume(volumeId: String) {
+        if (_state.value.usingRecentReadingWindow) {
+            if (volumeId !=
+                _state.value.selectedVolumeId
+            ) {
+                requestTurn(TurnTarget.VolumeEdge(volumeId, VolumeEdge.FIRST))
+            }
+            return
+        }
         preparedEpoch++
         cancelPendingTurn()
         if (volumeId == _state.value.selectedVolumeId) {
@@ -935,8 +1185,9 @@ class ReaderViewModel(
                 selectedVolumeId = volumeId,
                 pages = emptyList(),
                 pageIndex = 0,
-                translations = emptyMap(), translationAllowances = emptyMap(),
-                verticalLanding = null,
+                translations = emptyMap(),
+                translationAllowances = emptyMap(),
+                verticalLanding = null
             )
         }
         cancelTranslationRun()
@@ -960,7 +1211,15 @@ class ReaderViewModel(
      * the committed page remains readable until that exact edge is ready.
      */
     fun switchToVolume(volumeId: String, edge: VolumeEdge) {
-        if (volumeId == _state.value.selectedVolumeId || _state.value.volumes.none { it.volumeId == volumeId }) return
+        if (_state.value.usingRecentReadingWindow) {
+            requestTurn(TurnTarget.VolumeEdge(volumeId, edge))
+            return
+        }
+        if (volumeId == _state.value.selectedVolumeId ||
+            _state.value.volumes.none { it.volumeId == volumeId }
+        ) {
+            return
+        }
         requestTurn(TurnTarget.VolumeEdge(volumeId, edge))
     }
 
@@ -1032,6 +1291,10 @@ class ReaderViewModel(
     }
 
     private fun selectVolumeFallback(volumeId: String) {
+        if (_state.value.usingRecentReadingWindow) {
+            requestTurn(TurnTarget.VolumeEdge(volumeId, VolumeEdge.FIRST))
+            return
+        }
         preparedEpoch++
         cancelPendingTurn()
         cancelPageLoad()
@@ -1042,8 +1305,9 @@ class ReaderViewModel(
                 selectedVolumeId = volumeId,
                 pages = emptyList(),
                 pageIndex = 0,
-                translations = emptyMap(), translationAllowances = emptyMap(),
-                verticalLanding = null,
+                translations = emptyMap(),
+                translationAllowances = emptyMap(),
+                verticalLanding = null
             )
         }
         cancelTranslationRun()
@@ -1052,6 +1316,10 @@ class ReaderViewModel(
 
     /** Resets onto [volumeId] and lands the pager on the page holding [hadithNumber]. */
     private fun jumpToHadith(volumeId: String, hadithNumber: String) {
+        if (_state.value.usingRecentReadingWindow) {
+            requestTurn(TurnTarget.Hadith(volumeId, hadithNumber))
+            return
+        }
         preparedEpoch++
         cancelPendingTurn()
         cancelPageLoad()
@@ -1063,8 +1331,9 @@ class ReaderViewModel(
                 selectedVolumeId = volumeId,
                 pages = emptyList(),
                 pageIndex = 0,
-                translations = emptyMap(), translationAllowances = emptyMap(),
-                verticalLanding = null,
+                translations = emptyMap(),
+                translationAllowances = emptyMap(),
+                verticalLanding = null
             )
         }
         loadPage(0, volumeId, hadithNumber)
@@ -1101,16 +1370,30 @@ class ReaderViewModel(
                 }
                 if (generation != pageGeneration) return@launch
                 if (_state.value.phase == Phase.LoadingOutline && result.items.isEmpty()) {
-                    if (!useOfflinePage(index, volumeId, jumpToHadithNumber)) {
+                    if (!useOfflinePage(index, volumeId, jumpToHadithNumber) &&
+                        !openRecentReadingWindow()
+                    ) {
                         _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyPage)) }
                     }
                     return@launch
                 }
                 _state.update { s ->
-                    val landingIndex = if (jumpToHadithNumber != null) maxOf(0, result.pageNumber - 1) else index
+                    val landingIndex = if (jumpToHadithNumber !=
+                        null
+                    ) {
+                        maxOf(0, result.pageNumber - 1)
+                    } else {
+                        index
+                    }
                     val pages = s.pages.toMutableList()
                     while (pages.size < landingIndex) pages.add(emptyPage())
-                    if (landingIndex in pages.indices) pages[landingIndex] = result else pages.add(result)
+                    if (landingIndex in
+                        pages.indices
+                    ) {
+                        pages[landingIndex] = result
+                    } else {
+                        pages.add(result)
+                    }
                     s.copy(pages = pages, phase = Phase.Reading)
                 }
                 if (jumpToHadithNumber != null) {
@@ -1121,7 +1404,11 @@ class ReaderViewModel(
                     trimPageSlots()
                     shouldPrefetchNeighbor = true
                 } else if (_state.value.pageIndex == index) {
-                    if (_state.value.verticalLanding == null || _state.value.verticalLanding?.landing == ReaderVerticalLanding.Header) requestRecentLanding(index)
+                    if (_state.value.verticalLanding == null ||
+                        _state.value.verticalLanding?.landing == ReaderVerticalLanding.Header
+                    ) {
+                        requestRecentLanding(index)
+                    }
                     restoreCachedNeighbors()
                     trimPageSlots()
                     scheduleTranslationsForCurrentPage()
@@ -1130,10 +1417,13 @@ class ReaderViewModel(
                 trimPageSlots()
                 cacheAdjacentVolumes()
             } catch (error: Exception) {
-                if (generation == pageGeneration && currentCoroutineContext().isActive && !useOfflinePage(index, volumeId, jumpToHadithNumber) &&
-                    _state.value.pages.isEmpty()
+                if (generation == pageGeneration && currentCoroutineContext().isActive &&
+                    !useOfflinePage(index, volumeId, jumpToHadithNumber) &&
+                    _state.value.pages.isEmpty() && !openRecentReadingWindow()
                 ) {
-                    _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Page.resolving(error))) }
+                    _state.update {
+                        it.copy(phase = Phase.Failed(OpeningFailure.Page.resolving(error)))
+                    }
                 }
             } finally {
                 if (generation == pageGeneration) {
@@ -1203,7 +1493,11 @@ class ReaderViewModel(
      */
     private fun prefetchForwardIfNeeded() {
         val s = _state.value
-        if (s.isLoadingPage || s.pages.getOrNull(s.pageIndex)?.isLegacyPage() == true) return
+        if (s.usingRecentReadingWindow || s.isLoadingPage ||
+            s.pages.getOrNull(s.pageIndex)?.isLegacyPage() == true
+        ) {
+            return
+        }
         val lastPage = s.pages.lastOrNull() ?: return
         if (!lastPage.hasMore) return
         if (s.pageIndex < s.pages.size - 1) return
@@ -1218,7 +1512,7 @@ class ReaderViewModel(
      */
     private fun cacheAdjacentVolumes() {
         val state = _state.value
-        if (state.phase != Phase.Reading) return
+        if (state.phase != Phase.Reading || state.usingRecentReadingWindow) return
         for (volume in ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId)) {
             viewModelScope.launch {
                 try {
@@ -1315,6 +1609,7 @@ class ReaderViewModel(
 
     /** Page opening/paging reads one batch of existing exact-locale defaults. */
     private fun scheduleTranslationsForCurrentPage() {
+        if (_state.value.usingRecentReadingWindow) return
         val hadiths = currentPageHadiths()
         if (hadiths.isEmpty()) return
         translationGeneration += 1
@@ -1325,11 +1620,21 @@ class ReaderViewModel(
             try {
                 val rows = translationReads.defaults(hadiths, language)
                 if (generation != translationGeneration) return@launch
-                val loaded = rows.mapNotNull { row -> row.translation?.let { row.hadithInternalId to TranslationUiState.Loaded(it.readerTranslation()) } }.toMap()
+                val loaded = rows.mapNotNull { row ->
+                    row.translation?.let {
+                        row.hadithInternalId to
+                            TranslationUiState.Loaded(it.readerTranslation())
+                    }
+                }.toMap()
                 _state.update { it.copy(translations = it.translations + loaded) }
                 watchLoadedPublications()
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Existing provider/offline content remains readable. */ }
+            } catch (
+                cancelled: CancellationException
+            ) {
+                throw cancelled
+            } catch (
+                _: Exception
+            ) { /* Existing provider/offline content remains readable. */ }
         }
     }
 
@@ -1411,22 +1716,38 @@ class ReaderViewModel(
 
     /** The only reader path that creates a new global translation. */
     fun automaticallyTranslateVisible(ids: List<String>) {
+        if (_state.value.usingRecentReadingWindow) return
         val preferences = app.preferences.preferences.value
-        if (!app.readerExperience.automaticallyTranslates.value || !preferences.translationVisible || !app.isSignedIn() || hasQuotaFailure()) return
+        val automatic = app.readerExperience.automaticallyTranslates.value
+        if (!preferences.translationVisible || !automatic) return
+        if (!app.isSignedIn() || hasQuotaFailure()) return
         val state = _state.value
         currentPageHadiths().filter { it.internalId in ids }.forEach { hadith ->
-            if (automaticRequests.claim(hadith.internalId, state.language,
-                hasTranslation = state.language == "en" && !hadith.englishText.isNullOrEmpty(),
-                hasRequestState = state.translations[hadith.internalId] != null)) retryTranslation(hadith)
+            if (automaticRequests.claim(
+                    hadith.internalId,
+                    state.language,
+                    hasTranslation = state.language == "en" && !hadith.englishText.isNullOrEmpty(),
+                    hasRequestState = state.translations[hadith.internalId] != null
+                )
+            ) {
+                retryTranslation(hadith)
+            }
         }
     }
 
     fun retryTranslation(hadith: ReaderHadith) {
-        if (generationJobs[hadith.internalId]?.isActive == true) return
+        if (_state.value.usingRecentReadingWindow ||
+            generationJobs[hadith.internalId]?.isActive == true
+        ) {
+            return
+        }
         val language = _state.value.language
         generationJobs[hadith.internalId] = viewModelScope.launch {
-            try { generateTranslation(hadith, language) }
-            finally { generationJobs.remove(hadith.internalId) }
+            try {
+                generateTranslation(hadith, language)
+            } finally {
+                generationJobs.remove(hadith.internalId)
+            }
         }
     }
 
@@ -1614,22 +1935,23 @@ class ReaderViewModel(
         anchor: ReaderHadith,
         page: ReaderPageResult,
         rawPageOffset: Double,
-        normalizedOffset: Double,
+        normalizedOffset: Double
     ) {
         val s = _state.value
+        if (s.usingRecentReadingWindow && !library.isActionCurrent(recentReadingScope)) return
         val layout = readingLayout(page)
         val storedUpdatedAt = library.progressFor(collectionSlug)?.position?.updatedAt ?: 0.0
         val updatedAt = maxOf(
             System.currentTimeMillis().toDouble(),
             storedUpdatedAt + 1.0,
-            lastPositionUpdatedAt + 1.0,
+            lastPositionUpdatedAt + 1.0
         )
         lastPositionUpdatedAt = updatedAt
         val position = ReadingPosition(
             anchor = ReadingPositionAnchor(
                 provider = anchor.provider,
                 collectionSlug = anchor.collectionSlug,
-                providerHadithId = anchor.providerHadithId,
+                providerHadithId = anchor.providerHadithId
             ),
             contentVersion = page.contentVersion,
             volumeId = anchor.volumeId ?: s.selectedVolumeId ?: "unknown",
@@ -1639,9 +1961,42 @@ class ReaderViewModel(
             rawPageOffset = rawPageOffset,
             normalizedOffset = normalizedOffset,
             layoutSignature = layout.signature,
-            updatedAt = updatedAt,
+            updatedAt = updatedAt
         )
         library.saveProgress(position, refFor(anchor))
+        captureRecentReading(page, position.volumeId)
+    }
+
+    private fun captureRecentReading(page: ReaderPageResult, volume: String) {
+        if (_state.value.usingRecentReadingWindow || page.isLegacyPage() ||
+            page.pageKey == capturedPageKey ||
+            offlineStore.recordFor(collectionSlug).activeBase != null || !hasDefaultNetwork()
+        ) {
+            return
+        }
+        val owner = library.recentReadingOwner(recentReadingScope) ?: return
+        capturedPageKey = page.pageKey
+        recentWindowCapture?.cancel()
+        val outline = CollectionOutlineResult(_state.value.volumes)
+        val account = library.recentReadingAccount(recentReadingScope)
+        recentWindowCapture = app.appScope.launch {
+            val complete = try {
+                offlineStore.captureRecentReading(
+                    owner,
+                    collectionSlug,
+                    outline,
+                    RecentReadingWindow.Page(volume, page),
+                    isCurrent = { library.isActionCurrent(recentReadingScope) },
+                    account = account,
+                    fetch = { nextVolume, index -> fetchPage(nextVolume, index) }
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (!complete && capturedPageKey == page.pageKey) capturedPageKey = null
+        }
     }
 
     private fun errorMessage(error: Exception): String = error.message ?: error.toString()

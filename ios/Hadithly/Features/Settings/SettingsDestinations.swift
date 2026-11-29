@@ -529,10 +529,11 @@ struct OfflineStorageView: View {
 
     private func refreshSize() async {
         let bytes = await Task.detached { Self.temporaryBytes() }.value
-        cacheSize = Self.format(bytes: bytes)
+        cacheSize = Self.format(bytes: bytes + environment.offline.recentReadingBytes())
     }
 
     private func clearCache() {
+        environment.offline.clearRecentReading()
         URLCache.shared.removeAllCachedResponses()
         let fileManager = FileManager.default
         for directory in [fileManager.temporaryDirectory] {

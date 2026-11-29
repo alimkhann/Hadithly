@@ -1,5 +1,10 @@
 package com.hadithly.app.core.offline
 
+import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.LibrarySyncOwner
+import com.hadithly.app.core.data.LibrarySyncSession
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
 import kotlinx.serialization.Serializable
 
 /**
@@ -149,4 +154,87 @@ object OfflineModels {
         "$slug#$kind#${locale ?: "-"}"
 
     fun packKey(slug: String, locale: String): String = "$slug#$locale"
+}
+
+@Serializable
+data class RecentReadingAccount(
+    val ownerKey: String,
+    private val subjectFingerprint: String,
+    private val sessionFingerprint: String
+) {
+    fun ownerMatching(session: LibrarySyncSession, namespace: String): LibrarySyncOwner? =
+        LibrarySyncOwner(ownerKey, session.subject, namespace)
+            .takeIf { sessionFingerprint == fingerprint(namespace, session.subject, session.id) }
+
+    fun belongsTo(subject: String, namespace: String): Boolean =
+        subjectFingerprint == fingerprint(namespace, subject)
+
+    companion object {
+        fun create(owner: LibrarySyncOwner, session: LibrarySyncSession) = RecentReadingAccount(
+            owner.key,
+            fingerprint(owner.namespace, owner.subject),
+            fingerprint(owner.namespace, owner.subject, session.id)
+        )
+
+        private fun fingerprint(vararg pieces: String) =
+            OfflineDumps.sha256Hex(pieces.joinToString("\u0000").toByteArray())
+    }
+}
+
+// The recent window is replaced atomically and never enters the download registry.
+@Serializable
+data class RecentReadingWindow(
+    val owner: String,
+    val collection: String,
+    val outline: CollectionOutlineResult,
+    val pages: List<Page>,
+    val account: RecentReadingAccount? = null
+) {
+    @Serializable
+    data class Page(val volume: String, val payload: ReaderPageResult) {
+        fun successor(outline: CollectionOutlineResult): Pair<String, Int>? {
+            if (payload.hasMore) return volume to payload.pageNumber
+            val current = outline.volumes.indexOfFirst { it.volumeId == volume }
+            if (current < 0) return null
+            return outline.volumes.getOrNull(current + 1)?.let { it.volumeId to 0 }
+        }
+    }
+
+    fun page(volume: String, index: Int, last: Boolean = false): ReaderPageResult? =
+        pages.firstOrNull {
+            it.volume == volume &&
+                it.payload.pageNumber == if (last) it.payload.totalPagesInt else index + 1
+        }?.payload
+
+    fun forStorage(): RecentReadingWindow {
+        val hadiths = pages.groupBy {
+            it.volume
+        }.mapValues { (_, entries) -> entries.flatMap { it.payload.items } }
+        val volumes = outline.volumes.map { volume ->
+            val visible = hadiths[volume.volumeId].orEmpty()
+            val chapterIds = visible.mapNotNull { it.chapterId }.toSet()
+            val hadithIds = visible.map { it.providerHadithId }.toSet()
+            val chapters = if (visible.isEmpty()) {
+                emptyList()
+            } else {
+                volume.chapters.filter {
+                    it.firstProviderHadithId in hadithIds || it.chapterId in chapterIds
+                }
+            }
+            volume.copy(chapters = chapters)
+        }
+        return copy(outline = CollectionOutlineResult(volumes))
+    }
+
+    fun page(volume: String, hadith: String): ReaderPageResult? = pages.firstOrNull { entry ->
+        entry.volume == volume && entry.payload.items.any { it.providerHadithId == hadith }
+    }?.payload
+
+    fun landing(position: ReadingPosition): Page? = pages.firstOrNull { entry ->
+        entry.payload.items.any { row ->
+            row.provider == position.anchor.provider &&
+                row.collectionSlug == position.anchor.collectionSlug &&
+                row.providerHadithId == position.anchor.providerHadithId
+        }
+    }
 }

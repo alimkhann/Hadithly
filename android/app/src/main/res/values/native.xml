@@ -455,4 +455,6 @@
     <string name="native_a81a9c171186" formatted="false">Match surroundings</string>
     <string name="native_c5276e27afba" formatted="false">Customize</string>
     <string name="native_333d83a46059" formatted="false">Show on page</string>
+    <string name="recent_page_connection_required" formatted="false">Connect to load this page</string>
+    <string name="recent_translation_unavailable" formatted="false">Selected translation unavailable offline</string>
 </resources>

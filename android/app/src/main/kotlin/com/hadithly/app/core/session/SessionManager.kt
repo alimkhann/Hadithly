@@ -1,23 +1,24 @@
 package com.hadithly.app.core.session
 
-import android.content.Context
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.network.serialization.errorMessage
 import com.clerk.api.session.Session
 import com.clerk.api.user.delete
+import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.*
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.preferences.toWireMap
-import com.hadithly.app.core.push.PushNotificationManager
-import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.purchases.PurchaseManager
+import com.hadithly.app.core.push.DevicePushProfile
+import com.hadithly.app.core.push.PushNotificationManager
 import dev.convex.android.AuthState
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ class SessionManager(
     private val guestData: GuestDataStore,
     private val library: UserLibraryModel,
     private val sync: LibrarySync,
+    private val offline: com.hadithly.app.core.offline.OfflineStore,
     private val push: PushNotificationManager,
     private val purchases: PurchaseManager,
 ) {
@@ -86,6 +88,17 @@ class SessionManager(
     }
 
     private suspend fun complete(session: LibrarySyncSession) {
+        if (sync.owner.value == null) {
+            offline.recentReadingAccount(session, repository.namespace)?.let { cached ->
+                try {
+                    sync.restoreRecentOwner(cached, session)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // Online authentication can still recover the account.
+                }
+            }
+        }
         val pendingNotification = settings.claimOnboardingNotificationGrant(session.subject)
         if (!waitForConvexAuthentication(session) || currentLibrarySession() != session) {
             if (pendingNotification && currentLibrarySession() == session) _notificationSyncFailed.value = true
@@ -169,30 +182,52 @@ class SessionManager(
         if (currentLibrarySession() == null) purchases.logOut()
     }
 
-    suspend fun deleteAccount(captured: LibrarySyncSession): Result<Unit> = withContext(Dispatchers.Main.immediate) {
-        try {
-            if (currentLibrarySession() != captured) throw LibrarySyncFailure.SessionChanged
-            val user = Clerk.session?.user ?: throw LibrarySyncFailure.SessionChanged
-            if (user.id != captured.subject) throw LibrarySyncFailure.SessionChanged
-            val flow = LibraryAccountDeletion(guestData, repository.namespace, ::currentLibrarySession,
-                invalidate = {
-                    (context.applicationContext as com.hadithly.app.HadithlyApplication).analytics.setSharing(false)
-                    sync.deactivate(); library.refresh()
-                }, prepare = repository::prepareAccountDeletion, erase = repository::deleteCurrentUser,
-                cleanup = { subject -> EvidenceLocalDrafts.clearForAccount(context, subject) },
-                deleteIdentity = { expected ->
-                    if (currentLibrarySession() != expected) throw LibrarySyncFailure.SessionChanged
-                    when (val result = user.delete()) {
-                        is ClerkResult.Success -> Unit
-                        is ClerkResult.Failure -> error(result.errorMessage)
-                    }
-                })
-            flow.run(captured)
-            if (currentLibrarySession() == null) handleSignOut()
-            Result.success(Unit)
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (error: Exception) { Result.failure(error) }
-    }
+    suspend fun deleteAccount(captured: LibrarySyncSession): Result<Unit> =
+        withContext(Dispatchers.Main.immediate) {
+            try {
+                if (currentLibrarySession() != captured) throw LibrarySyncFailure.SessionChanged
+                val user = Clerk.session?.user ?: throw LibrarySyncFailure.SessionChanged
+                if (user.id != captured.subject) throw LibrarySyncFailure.SessionChanged
+                val flow =
+                    LibraryAccountDeletion(
+                        guestData,
+                        repository.namespace,
+                        ::currentLibrarySession,
+                        invalidate = {
+                            val app = context.applicationContext as HadithlyApplication
+                            app.analytics.setSharing(false)
+                            sync.deactivate()
+                            library.refresh()
+                        },
+                        prepare = repository::prepareAccountDeletion,
+                        erase = repository::deleteCurrentUser,
+                        cleanup = { subject ->
+                            offline.clearRecentReading(subject, repository.namespace)
+                            EvidenceLocalDrafts.clearForAccount(context, subject)
+                        },
+                        deleteIdentity = { expected ->
+                            if (currentLibrarySession() !=
+                                expected
+                            ) {
+                                throw LibrarySyncFailure.SessionChanged
+                            }
+                            when (val result = user.delete()) {
+                                is ClerkResult.Success -> Unit
+                                is ClerkResult.Failure -> error(result.errorMessage)
+                            }
+                        }
+                    )
+                flow.run(captured)
+                if (currentLibrarySession() == null) handleSignOut()
+                Result.success(Unit)
+            } catch (
+                cancelled: CancellationException
+            ) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
 
     private suspend fun waitForConvexAuthentication(session: LibrarySyncSession, timeoutMs: Long = 15_000): Boolean {
         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs

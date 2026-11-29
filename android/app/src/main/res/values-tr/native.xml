@@ -457,4 +457,6 @@
     <string name="native_a81a9c171186" formatted="false">Ortam ışığına göre</string>
     <string name="native_c5276e27afba" formatted="false">Özelleştir</string>
     <string name="native_333d83a46059" formatted="false">Sayfada göster</string>
+    <string name="recent_page_connection_required" formatted="false">Bu sayfayı yüklemek için internete bağlanın</string>
+    <string name="recent_translation_unavailable" formatted="false">Seçilen çeviri çevrimdışı kullanılamıyor</string>
 </resources>

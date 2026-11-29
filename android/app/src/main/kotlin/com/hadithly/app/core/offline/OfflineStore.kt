@@ -2,9 +2,15 @@ package com.hadithly.app.core.offline
 
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.LibrarySyncOwner
+import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReadingPosition
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +23,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.io.File
 
 @Serializable
 data class OfflineManifestsResponse(
@@ -56,6 +61,8 @@ class OfflineStore(
     val progress: StateFlow<Map<String, Double>> = _progress
 
     private var registry: OfflineRegistry = OfflineRegistry()
+    private var recentCapture = 0L
+    private val recentLicenses = mutableMapOf<String, Pair<OfflineLicenseRecord, Long>>()
     private var bases: Map<String, OfflineManifest> = emptyMap()
     private var packs: Map<String, OfflineManifest> = emptyMap()
     /**
@@ -79,6 +86,131 @@ class OfflineStore(
 
     private fun changed() {
         _revision.value += 1
+    }
+
+    private fun recentFile() = File(root, "recent-reading-v1.json")
+
+    fun recentReadingBytes(): Long = recentFile().length()
+
+    fun clearRecentReading() {
+        recentCapture++
+        recentFile().delete()
+    }
+
+    private fun readRecentWindow(): RecentReadingWindow? {
+        val file = recentFile()
+        if (!file.isFile || file.length() > RECENT_BYTE_LIMIT) return null
+        return runCatching {
+            json.decodeFromString<RecentReadingWindow>(file.readText())
+        }.getOrNull()
+            ?.takeIf { it.pages.size in 1..RECENT_UNREAD_PAGES + 1 }
+    }
+
+    fun recentReadingWindow(owner: String, position: ReadingPosition): RecentReadingWindow? =
+        readRecentWindow()?.takeIf {
+            it.owner == recentOwnerHash(owner) && it.collection == position.anchor.collectionSlug &&
+                it.landing(position) != null
+        }
+
+    fun recentReadingAccount(session: LibrarySyncSession, namespace: String): LibrarySyncOwner? {
+        val window = readRecentWindow() ?: return null
+        val owner = window.account?.ownerMatching(session, namespace) ?: return null
+        return owner.takeIf { window.owner == recentOwnerHash(it.recentReadingKey) }
+    }
+
+    fun clearRecentReading(subject: String, namespace: String) {
+        if (readRecentWindow()?.account?.belongsTo(subject, namespace) == true) clearRecentReading()
+    }
+
+    suspend fun captureRecentReading(
+        owner: String,
+        collection: String,
+        outline: CollectionOutlineResult,
+        current: RecentReadingWindow.Page,
+        isCurrent: () -> Boolean,
+        account: RecentReadingAccount? = null,
+        fetch: suspend (String, Int) -> ReaderPageResult
+    ): Boolean {
+        val capture = ++recentCapture
+        if (recordFor(collection).activeBase != null) return false
+        val license = recentLicense(collection) ?: return false
+        if (recentCapture != capture || !isCurrent() ||
+            !recentPageIsEligible(current.payload, collection, license)
+        ) {
+            return false
+        }
+
+        var window =
+            RecentReadingWindow(
+                recentOwnerHash(owner),
+                collection,
+                outline,
+                listOf(current),
+                account
+            )
+        if (!writeRecentReading(window)) return false
+        var previous = current
+        repeat(RECENT_UNREAD_PAGES) {
+            if (!isCurrent()) return false
+            val (volume, index) = previous.successor(outline) ?: return true
+            val page = fetch(volume, index)
+            val volumeChanged = volume != previous.volume
+            val sameEdition = page.contentVersion == previous.payload.contentVersion
+            if (recentCapture != capture || !isCurrent() || page.pageNumber != index + 1 ||
+                page.paginationVersion != current.payload.paginationVersion ||
+                (!volumeChanged && !sameEdition) ||
+                !recentPageIsEligible(page, collection, license)
+            ) {
+                return false
+            }
+            previous = RecentReadingWindow.Page(volume, page)
+            window = window.copy(pages = window.pages + previous)
+            if (!writeRecentReading(window)) return false
+        }
+        return true
+    }
+
+    private suspend fun recentLicense(collection: String): OfflineLicenseRecord? {
+        val now = System.nanoTime() / 1_000_000
+        recentLicenses[collection]?.takeIf { it.second > now }?.let { return it.first }
+        val provider = manifestProvider ?: return null
+        val response =
+            kotlinx.coroutines.withTimeoutOrNull(10_000L) { provider(null) } ?: return null
+        val manifest =
+            response.bases.firstOrNull { it.collectionSlug == collection && it.kind == "base" }
+                ?: return null
+        if (!manifest.license.permitsOfflineUse) return null
+        recentLicenses[collection] = manifest.license to (now + 120_000L)
+        return manifest.license
+    }
+
+    private fun recentPageIsEligible(
+        page: ReaderPageResult,
+        collection: String,
+        license: OfflineLicenseRecord
+    ): Boolean = page.items.isNotEmpty() && page.pageNumber in 1..page.totalPagesInt &&
+        page.pageKey != "legacy" && page.contentVersion != "legacy" &&
+        page.items.all { it.collectionSlug == collection && it.provider == license.sourceKey }
+
+    private fun recentOwnerHash(owner: String) = OfflineDumps.sha256Hex(owner.toByteArray())
+
+    private fun writeRecentReading(window: RecentReadingWindow): Boolean {
+        val data = json.encodeToString(
+            RecentReadingWindow.serializer(),
+            window.forStorage()
+        ).toByteArray()
+        if (data.size > RECENT_BYTE_LIMIT) return false
+        val target = recentFile()
+        val temp = File(root, target.name + ".tmp")
+        return runCatching {
+            temp.writeBytes(data)
+            Files.move(
+                temp.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        }.onFailure { temp.delete() }.isSuccess
     }
 
     // MARK: - Registry persistence (atomic)
@@ -285,9 +417,11 @@ class OfflineStore(
 
     // MARK: - Storage accounting
 
-    fun offlineBytes(): Long =
-        root.walkTopDown().filter { it.isFile && it.extension != "tmp" && it.name != "registry.json" }
-            .sumOf { it.length() }
+    fun offlineBytes(): Long = root.walkTopDown().filter {
+        it.isFile && it.extension != "tmp" && it.name != "registry.json" &&
+            it != recentFile()
+    }
+        .sumOf { it.length() }
 
     fun freeBytes(): Long = root.usableSpace
 
@@ -938,3 +1072,6 @@ class OfflineStore(
 
     fun isCollectionActive(slug: String): Boolean = recordFor(slug).activeBase != null
 }
+
+private const val RECENT_UNREAD_PAGES = 2
+private const val RECENT_BYTE_LIMIT = 512 * 1024

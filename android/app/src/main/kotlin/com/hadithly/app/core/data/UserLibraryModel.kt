@@ -97,7 +97,22 @@ class UserLibraryModel private constructor(
     private val account: LibraryAccess.Account? get() = when (val value = access) { LibraryAccess.Guest -> null; is LibraryAccess.Account -> value }
     private fun currentSession() = account?.currentSession?.invoke()
     val actionScope: String get() = epoch
-    fun isActionCurrent(captured: String?) = captured == epoch && currentSession() == scopedSession && (scopedOwner == account?.sync?.owner?.value || scopedOwner == null && currentSession() == null)
+    fun isActionCurrent(captured: String?) =
+        captured == epoch && currentSession() == scopedSession &&
+            (
+                scopedOwner == account?.sync?.owner?.value ||
+                    scopedOwner == null && currentSession() == null
+                )
+    fun recentReadingOwner(scope: String): String? {
+        if (!isActionCurrent(scope)) return null
+        return scopedOwner?.recentReadingKey ?: "guest".takeIf { currentSession() == null }
+    }
+    fun recentReadingAccount(scope: String): com.hadithly.app.core.offline.RecentReadingAccount? {
+        if (!isActionCurrent(scope)) return null
+        val owner = scopedOwner ?: return null
+        val session = scopedSession ?: return null
+        return com.hadithly.app.core.offline.RecentReadingAccount.create(owner, session)
+    }
     private fun isSignedIn() = currentSession() != null
     private var scopedOwner: LibrarySyncOwner? = null
     private var scopedSession: LibrarySyncSession? = null

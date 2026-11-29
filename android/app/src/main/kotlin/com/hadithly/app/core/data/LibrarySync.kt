@@ -19,7 +19,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-data class LibrarySyncOwner(val key: String, val subject: String, val namespace: String = "fixture") { val storageKey: String get() = "$namespace|$key" }
+data class LibrarySyncOwner(
+    val key: String,
+    val subject: String,
+    val namespace: String = "fixture"
+) {
+    val storageKey: String get() = "$namespace|$key"
+    val recentReadingKey: String get() = "account|$storageKey"
+}
 
 @Serializable
 sealed interface LibraryLocalSource {
@@ -530,7 +537,29 @@ class LibrarySync(
     private var requested = false
     init { store.onGuestChanged = { wake() } }
 
-    suspend fun activate(next: LibrarySyncSession) = withContext(Dispatchers.Main.immediate) { activateOnMain(next) }
+    // Reattach a previously verified local partition for the same restored session.
+    // Remote access still requires a fresh SyncBinding from the server.
+    suspend fun restoreRecentOwner(cached: LibrarySyncOwner, expected: LibrarySyncSession) {
+        if (session != null || mutableOwner.value != null || currentSession() != expected ||
+            cached.subject != expected.subject || cached.namespace != transport.namespace
+        ) {
+            return
+        }
+        val epoch = generation
+        if (store.deletionPhase(expected.subject, cached.namespace) != null ||
+            store.syncPartition(cached) == null || currentSession() != expected ||
+            generation != epoch || session != null
+        ) {
+            return
+        }
+        session = expected
+        mutableOwner.value = cached
+        onOwnerChange(cached)
+    }
+
+    suspend fun activate(next: LibrarySyncSession) = withContext(Dispatchers.Main.immediate) {
+        activateOnMain(next)
+    }
 
     private suspend fun activateOnMain(next: LibrarySyncSession) {
         if (currentSession() != next) return
