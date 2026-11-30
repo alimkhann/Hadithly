@@ -63,7 +63,7 @@ import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 fun LibraryScreen(
     showsGrid: Boolean,
     onShowsGridChange: (Boolean) -> Unit,
-    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit,
+    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val app = rememberApp()
     val viewModel: LibraryViewModel = viewModel()
@@ -120,7 +120,12 @@ internal fun LibraryContent(
                     contentDescription = layoutToggleLabel
                 },
             ) {
-                Icon(if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, null, tint = colors.textPrimary)            }
+                Icon(
+                    if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                    null,
+                    tint = colors.textPrimary
+                )
+            }
         }
         if (showsGrid) {
             LazyVerticalGrid(

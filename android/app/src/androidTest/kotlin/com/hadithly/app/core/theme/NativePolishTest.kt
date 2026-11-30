@@ -222,7 +222,15 @@ class NativePolishTest {
         compose.setContent {
             HadithlyTheme(ReaderTheme.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f), LocalLayoutDirection provides direction) {
-                    LibraryContent(emptyList(), emptyMap(), false, showsGrid, { showsGrid = it }) { slug, _, _ -> opened = slug }
+                    LibraryContent(
+                        progress = emptyList(),
+                        summaries = emptyMap(),
+                        loading = false,
+                        showsGrid = showsGrid,
+                        onShowsGridChange = { showsGrid = it }
+                    ) { slug, _, _ ->
+                        opened = slug
+                    }
                 }
             }
         }

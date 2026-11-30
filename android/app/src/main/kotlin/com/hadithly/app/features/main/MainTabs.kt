@@ -167,7 +167,7 @@ fun MainTabs(
                 0 -> TodayScreen(onOpenTarget = { readerTarget = it })
                 1 -> LibraryScreen(
                     showsGrid = libraryShowsGrid,
-                    onShowsGridChange = { libraryShowsGrid = it },
+                    onShowsGridChange = { libraryShowsGrid = it }
                 ) { slug, name, origin ->
                     readerTarget = ReaderOpenTarget.collection(
                         slug,
