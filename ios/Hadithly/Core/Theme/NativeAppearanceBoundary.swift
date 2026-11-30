@@ -6,13 +6,18 @@ struct NativeAppearanceBoundary: ViewModifier {
     @Environment(\.readerTheme) private var theme
     @Environment(\.colorScheme) private var inheritedScheme
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    var statusHidden: Bool?
+    let preferredScheme: ColorScheme?
+    let statusHidden: Bool?
 
-    private var scheme: ColorScheme { ReaderPalette.preferredColorScheme(for: theme) ?? inheritedScheme }
+    // Reader has a separate resolved appearance; app-level callers keep the legacy theme fallback.
+    private var overrideScheme: ColorScheme? {
+        preferredScheme ?? ReaderPalette.preferredColorScheme(for: theme)
+    }
+
     func body(content: Content) -> some View {
-        content.environment(\.colorScheme, scheme)
+        content.environment(\.colorScheme, overrideScheme ?? inheritedScheme)
             .background {
-                AppearanceControllerBridge(style: theme == .system ? .unspecified : (scheme == .dark ? .dark : .light),
+                AppearanceControllerBridge(style: overrideScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified,
                     statusHidden: statusHidden, animated: !reducedMotion)
                     .frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -20,8 +25,8 @@ struct NativeAppearanceBoundary: ViewModifier {
 }
 
 extension View {
-    func nativeAppearanceBoundary(statusHidden: Bool? = nil) -> some View {
-        modifier(NativeAppearanceBoundary(statusHidden: statusHidden))
+    func nativeAppearanceBoundary(preferredScheme: ColorScheme? = nil, statusHidden: Bool? = nil) -> some View {
+        modifier(NativeAppearanceBoundary(preferredScheme: preferredScheme, statusHidden: statusHidden))
     }
 }
 

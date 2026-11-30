@@ -153,6 +153,10 @@ environment.readerExperience.pageTransition == .fastFade
         ReaderPalette.resolved(palettePreferences, systemDark: deviceScheme == .dark)
     }
 
+    private var preferredReaderScheme: ColorScheme? {
+        ReaderPalette.preferredColorScheme(for: palettePreferences, systemDark: deviceScheme == .dark)
+    }
+
     private var liveWindowSafeInsets: UIEdgeInsets? {
         if let insets = orientation.windowSafeInsets { return insets }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -235,7 +239,7 @@ environment.readerExperience.pageTransition == .fastFade
             }
         }
 #endif
-        .nativeAppearanceBoundary(statusHidden: model.map { !$0.chromeVisible })
+        .nativeAppearanceBoundary(preferredScheme: preferredReaderScheme, statusHidden: model.map { !$0.chromeVisible })
         .environment(\.presentSavedUndo) { notice in
             withAnimation(chromeAnimation) { readerUndoNotice = notice }
         }
@@ -243,7 +247,7 @@ environment.readerExperience.pageTransition == .fastFade
         .environment(\.readerPalette, palette)
         .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
         .environment(\.readerSystemDark, deviceScheme == .dark)
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: palettePreferences, systemDark: deviceScheme == .dark))
+        .preferredColorScheme(preferredReaderScheme)
         .task(id: scenePhase == .active && palettePreferences.localAppearance?.appearance == .device) {
             guard scenePhase == .active, palettePreferences.localAppearance?.appearance == .device else {
                 observedDeviceDark = nil
@@ -720,12 +724,12 @@ environment.readerExperience.pageTransition == .fastFade
     @ViewBuilder
     private func readerSheet<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
-            .nativeAppearanceBoundary()
+            .nativeAppearanceBoundary(preferredScheme: preferredReaderScheme)
             .environment(\.readerTheme, readerTheme)
             .environment(\.readerPalette, palette)
             .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
             .environment(\.readerSystemDark, deviceScheme == .dark)
-            .preferredColorScheme(ReaderPalette.preferredColorScheme(for: palettePreferences, systemDark: deviceScheme == .dark))
+            .preferredColorScheme(preferredReaderScheme)
             .presentationBackground(palette.background)
     }
 
@@ -1548,6 +1552,7 @@ struct ReaderFocusedProgressBar: View {
 /// accessible position; the pills themselves stay silent.
 private struct ReaderUnfocusedProgressPills: View {
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     let pageNumber: Int
     /// Intra-page scroll fraction (0 top, 1 bottom) behind the Page pill.
     let pageFill: Double
@@ -1598,7 +1603,9 @@ private struct ReaderUnfocusedProgressPills: View {
         let clamped = min(1, max(0, fill))
         return HStack(spacing: 4) {
             Text(number).font(.caption.weight(.bold)).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
-            Text(suffix).font(.caption).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            // The progress fill can brighten dark glass under the caption; keep the smaller text readable.
+            Text(suffix).font(.caption).foregroundStyle(colorScheme == .dark ? palette.textPrimary : palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
