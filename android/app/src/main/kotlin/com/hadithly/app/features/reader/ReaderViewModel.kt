@@ -1432,7 +1432,10 @@ class ReaderViewModel(
         val id = hadith.internalId
         val requestedAccountId = Clerk.user?.id
         val requestContext = currentCoroutineContext()
-        fun isCurrent() = requestContext.isActive && _state.value.language == language && Clerk.user?.id == requestedAccountId
+        fun isCurrent(): Boolean {
+            val sameLocale = _state.value.language == language
+            return sameLocale && requestContext.isActive && Clerk.user?.id == requestedAccountId
+        }
         if (!translationRequests.isSignedIn()) {
             app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultSignInRequired)
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Failed(TranslationFailure.RequiresSignIn))) }
