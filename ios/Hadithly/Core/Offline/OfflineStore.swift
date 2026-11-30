@@ -1305,10 +1305,9 @@ final class OfflineStore {
         let record = registry.record(for: slug)
         guard let version = record.activeBase else { return nil }
         let dump: OfflineBaseDump?
-        if version.hasPrefix("od1:"),
-            let active = stagedManifest(for: slug, kind: "base", version: version)
-        {
-            guard active.schemaVersion == 1, active.kind == "base", active.collectionSlug == slug,
+        if version.hasPrefix("od1:") {
+            guard let active = stagedManifest(for: slug, kind: "base", version: version),
+                active.schemaVersion == 1, active.kind == "base", active.collectionSlug == slug,
                 active.contentVersion == version, active.license.permitsOfflineUse
             else { return nil }
             dump = verifiedLegacyDump(active) ?? recoverLegacyBase(record, from: active)

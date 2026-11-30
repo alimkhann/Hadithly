@@ -314,6 +314,44 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun coldOfflinePageRejectsMissingBaseReceipt() = assertColdOfflinePageRejectsBaseReceipt(null)
+
+    @Test
+    fun coldOfflinePageRejectsUnreadableBaseReceipt() = assertColdOfflinePageRejectsBaseReceipt("{")
+
+    private fun assertColdOfflinePageRejectsBaseReceipt(replacement: String?) = runBlocking {
+        val version = hex('a')
+        val bytes = baseBytes(version, listOf("1"))
+        val receipt = manifest(version, bytes)
+        val transport = FakeTransport().apply { handler = { bytes } }
+        val downloads = SupervisorJob()
+        val (store, root) = makeStore(
+            transport,
+            FakeManifests(listOf(receipt)),
+            scope = CoroutineScope(downloads + Dispatchers.Default),
+        )
+        try {
+            assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+            downloads.children.toList().forEach { it.join() }
+            assertEquals(receipt.contentVersion, store.recordFor("bukhari").activeBase)
+            val coldStore = { OfflineStore(root = root, chunkDirectory = File(root, "empty-cache")) }
+            assertEquals(
+                "sunnah_now:bukhari:1",
+                coldStore().offlinePage("bukhari", "2", 0, null, "1")?.items?.singleOrNull()?.canonicalId,
+            )
+            val installedReceipt = File(root, "bukhari/base/od1-$version/manifest.json")
+            if (replacement == null) {
+                assertTrue(installedReceipt.delete())
+            } else {
+                installedReceipt.writeText(replacement)
+            }
+            assertNull(coldStore().offlinePage("bukhari", "2", 0, null, "1"))
+        } finally {
+            downloads.cancel()
+        }
+    }
+
+    @Test
     fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused()
 
     @Test

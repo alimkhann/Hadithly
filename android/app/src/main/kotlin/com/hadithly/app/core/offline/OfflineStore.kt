@@ -1492,8 +1492,8 @@ class OfflineStore(
         dumpCache[slug]?.let { return it }
         val record = recordFor(slug)
         val version = record.activeBase ?: return null
-        val active = if (version.startsWith("od1:")) stagedManifest(slug, "base", version, null) else null
-        val dump = if (active != null) {
+        val dump = if (version.startsWith("od1:")) {
+            val active = stagedManifest(slug, "base", version, null) ?: return null
             if (active.schemaVersion != 1.0 || active.kind != "base" || active.collectionSlug != slug ||
                 active.contentVersion != version || !active.license.permitsOfflineUse
             ) return null

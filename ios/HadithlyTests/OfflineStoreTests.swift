@@ -302,6 +302,39 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(reopened.registry.record(for: "bukhari").activeBase, m1.contentVersion)
     }
 
+    func testColdOfflinePageRejectsMissingBaseReceipt() async throws {
+        try await assertColdOfflinePageRejectsBaseReceipt(nil)
+    }
+
+    func testColdOfflinePageRejectsUnreadableBaseReceipt() async throws {
+        try await assertColdOfflinePageRejectsBaseReceipt("{")
+    }
+
+    private func assertColdOfflinePageRejectsBaseReceipt(_ replacement: String?) async throws {
+        let version = String(repeating: "a", count: 64)
+        let bytes = Self.baseDump(versionHex: version, ids: ["1"])
+        let receipt = Self.manifest(versionHex: version, bytes: bytes)
+        let transport = FakeTransport()
+        transport.handler = { _ in bytes }
+        let (store, root) = makeStore(transport: transport, manifests: FakeManifests(bases: [receipt]))
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == receipt.contentVersion)
+        XCTAssertEqual(store.registry.record(for: "bukhari").activeBase, receipt.contentVersion)
+        func coldStore() -> OfflineStore {
+            OfflineStore(rootURL: root, chunkDirectory: root.appendingPathComponent("empty-cache"))
+        }
+        let page = coldStore().offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil, targetHadith: "1")
+        XCTAssertEqual(page?.items.first?.canonicalId, "sunnah_now:bukhari:1")
+        let installedReceipt = root.appendingPathComponent("bukhari/base/od1-\(version)/manifest.json")
+        if let replacement {
+            try Data(replacement.utf8).write(to: installedReceipt)
+        } else {
+            try FileManager.default.removeItem(at: installedReceipt)
+        }
+        XCTAssertNil(coldStore().offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil, targetHadith: "1"))
+    }
+
     func testReplacementMissingSavedAnchorsIsRefused() async throws {
         try await assertReplacementMissingSavedAnchorsIsRefused()
     }
