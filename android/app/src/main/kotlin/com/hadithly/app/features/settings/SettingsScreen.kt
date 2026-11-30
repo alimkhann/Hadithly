@@ -13,6 +13,7 @@ import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -121,10 +122,15 @@ import kotlinx.serialization.json.Json
 @Composable
 fun SettingsScreen(onShowSignIn: () -> Unit) {
     var route by remember { mutableStateOf<SettingsDestination?>(null) }
+    val rootScrollState = rememberScrollState()
     BackHandler(enabled = route != null) { route = null }
     val destination = route
     if (destination == null) {
-        SettingsRoot(onOpen = { route = it }, onShowSignIn = onShowSignIn)
+        SettingsRoot(
+            scrollState = rootScrollState,
+            onOpen = { route = it },
+            onShowSignIn = onShowSignIn
+        )
     } else {
         SettingsDestinationScreen(destination = destination, onBack = { route = null }, onShowSignIn = onShowSignIn)
     }
@@ -164,7 +170,11 @@ private fun SettingsDestinationScreen(
 }
 
 @Composable
-private fun SettingsRoot(onOpen: (SettingsDestination) -> Unit, onShowSignIn: () -> Unit) {
+private fun SettingsRoot(
+    scrollState: ScrollState,
+    onOpen: (SettingsDestination) -> Unit,
+    onShowSignIn: () -> Unit
+) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
@@ -186,7 +196,11 @@ private fun SettingsRoot(onOpen: (SettingsDestination) -> Unit, onShowSignIn: ()
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().background(colors.background).verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .verticalScroll(scrollState)
+            .padding(16.dp)
     ) {
         Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         if (signedIn) {
