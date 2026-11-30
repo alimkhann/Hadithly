@@ -92,7 +92,31 @@ data class OutlineVolume(
     // R5: source-provided chapters. Optional so outlines cached before R5
     // still decode; fresh outlines always include it. Never synthesized.
     val chapters: List<OutlineChapter> = emptyList(),
+    val minProviderHadithId: String? = null,
+    val maxProviderHadithId: String? = null
 )
+
+/** Source label ranges take precedence over counts from older outlines. */
+internal fun volumeIdForProviderReference(
+    hadithNumber: String,
+    volumes: List<OutlineVolume>
+): String? {
+    val target = hadithNumber.substringBefore('.').toLongOrNull() ?: return null
+    val ranges = volumes.mapNotNull { volume ->
+        val first = volume.minProviderHadithId?.substringBefore('.')?.toLongOrNull()
+        val last = volume.maxProviderHadithId?.substringBefore('.')?.toLongOrNull()
+        if (first != null && last != null && first <= last) volume.volumeId to first..last else null
+    }
+    if (ranges.size == volumes.size) return ranges.firstOrNull { target in it.second }?.first
+    if (target == 0L) return volumes.firstOrNull()?.volumeId
+    var lower = 0.0
+    for (volume in volumes) {
+        val upper = lower + volume.hadithCount
+        if (target > lower && target <= upper) return volume.volumeId
+        lower = upper
+    }
+    return null
+}
 
 @Serializable
 data class CollectionOutlineResult(

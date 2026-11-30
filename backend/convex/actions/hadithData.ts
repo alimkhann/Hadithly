@@ -12,6 +12,7 @@ import {
   fetchVolumeHadiths,
 } from "../lib/sunnahNow";
 import type { HadithRecord } from "../lib/sunnahNow";
+import { canonicalJson } from "../lib/offlineDumps";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -41,6 +42,8 @@ type OutlineDoc = {
     title: string;
     firstChapterTitle?: string;
     firstChapterArabicTitle?: string;
+    minProviderHadithId?: string;
+    maxProviderHadithId?: string;
     hadithCount: number;
     chapters?: OutlineChapter[];
   }>;
@@ -85,7 +88,8 @@ export const getCollectionOutline = action({
     if (!args.refresh && cached?.volumes.length) {
       if (
         Date.now() - cached.indexedAt >= OUTLINE_TTL_MS ||
-        cached.volumes.some((volume) => volume.chapters === undefined)
+        cached.volumes.some((volume) => volume.chapters === undefined ||
+          volume.minProviderHadithId === undefined || volume.maxProviderHadithId === undefined)
       ) {
         await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
           collectionSlug: args.collectionSlug,
@@ -242,7 +246,7 @@ function pageIdentity(
 ): { contentVersion: string; paginationVersion: number; pageKey: string } {
   const contentHash = createHash("sha256");
   for (const item of contentItems) {
-    contentHash.update(JSON.stringify([
+    contentHash.update(canonicalJson([
       item.canonicalId,
       item.volumeId ?? null,
       item.chapterId ?? null,

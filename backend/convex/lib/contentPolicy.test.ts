@@ -45,6 +45,15 @@ describe("canonical content contract", () => {
     },
   );
 
+  test("keeps the Muslim introduction outside the manual collection grade", () => {
+    const row = (id: number, chapter: number) => normalizeHadith("muslim", {
+      id, metadata: { volume: { id: 1 }, chapter: { id: chapter } },
+    });
+    expect(row(0, 0).authenticity.kind).toBe("unverified");
+    expect(row(92, 0).authenticity.kind).toBe("unverified");
+    expect(row(93, 1).authenticity.kind).toBe("collection_scope");
+  });
+
   test("does not infer a grade from provider text", () => {
     const normalized = normalizeHadith("tirmidhi", {
       id: "12",

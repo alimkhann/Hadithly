@@ -25,6 +25,7 @@ import com.hadithly.app.core.data.ReadingPositionAnchor
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.TranslationAllowance
 import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.data.volumeIdForProviderReference
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineManifest
@@ -922,26 +923,8 @@ class ReaderViewModel(
     companion object {
         private const val FETCH_TIMEOUT_MS = 10_000L
 
-        /**
-         * Locates the source-provided volume that holds a hadith number by
-         * walking the outline's counts in order. Sub-references ("4.5") use
-         * the integer part. Returns null when the number exceeds the
-         * collection.
-         */
-        fun volumeIdForHadithNumber(
-            hadithNumber: String,
-            volumes: List<OutlineVolume>,
-        ): String? {
-            val integerPart = hadithNumber.split(".").firstOrNull() ?: return null
-            val target = integerPart.toDoubleOrNull() ?: return null
-            var lower = 0.0
-            for (volume in volumes) {
-                val upper = lower + volume.hadithCount
-                if (target > lower && target <= upper) return volume.volumeId
-                lower = upper
-            }
-            return null
-        }
+        fun volumeIdForHadithNumber(hadithNumber: String, volumes: List<OutlineVolume>): String? =
+            volumeIdForProviderReference(hadithNumber, volumes)
 
         /**
          * R6A: short collection name for the compact source label
@@ -1096,7 +1079,7 @@ class ReaderViewModel(
      */
     fun jumpToReference(number: String): Boolean {
         val trimmed = number.trim()
-        if (!CanonicalHadithLink.isValidProviderHadithId(trimmed)) return false
+        if (!CanonicalHadithLink.isValidProviderHadithId(trimmed, collectionSlug)) return false
         if (isDevelopmentContent) {
             if (developmentManifest?.chunks?.any { it.number == trimmed } != true) return false
             jumpToHadith("1", trimmed)

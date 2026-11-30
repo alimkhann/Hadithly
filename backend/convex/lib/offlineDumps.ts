@@ -32,12 +32,8 @@ export const BASE_DUMP_FORMAT = "hadithly-base-dump";
 export const TRANSLATION_PACK_FORMAT = "hadithly-translation-pack";
 
 const COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
-// Deliberately wider than the F3 canonical-link pattern: Sunnah.now serves
-// real collection content under id "0" (e.g. Muslim's Muqaddimah), and the
-// offline dump must carry exactly what the reader shows online. R1
-// positions already accept the same shape, so Saved and Continue Reading
-// keep working for those hadiths. Links to such ids still fall back safely
-// under the stricter F3 pattern.
+// Offline archives and reading positions share the legacy provider-label shape.
+// Canonical links admit zero specifically for the Muslim introduction.
 const PROVIDER_HADITH_ID_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,12})*$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+$/;

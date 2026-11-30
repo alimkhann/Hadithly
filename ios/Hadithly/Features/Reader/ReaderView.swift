@@ -2771,7 +2771,13 @@ struct HadithBlock: View {
     /// system share sheet programmatically with the same canonical URL the
     /// menu's ShareLink carries.
     private var headerRow: some View {
-        let kind = ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade)
+        let claim = hadith.authenticity
+        let kind = ReaderGradeKind(normalizedGrade: claim.claimScope == "hadith" ? claim.normalizedGrade : nil)
+        let gradeLabel =
+            claim.claimScope == "collection"
+            ? AppLocalization.authenticity(
+                scope: claim.claimScope, grade: claim.normalizedGrade, sourceName: claim.sourceName, locale: locale)
+            : AppLocalization.string(kind.accessibilityName, locale: locale)
         let bookmarked = model.isBookmarked(hadith)
         let favorited = model.isFavorite(hadith)
         let hasNote = model.noteContent(for: hadith) != nil
@@ -2791,7 +2797,7 @@ struct HadithBlock: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
-            .accessibilityLabel("\(ReaderSourceLabel.text(for: hadith)), \(AppLocalization.string(kind.accessibilityName, locale: locale))")
+            .accessibilityLabel("\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)")
             .accessibilityHint("Shows source details")
             .accessibilityAction(named: Text(LocalizedStringKey(bookmarked ? "Remove bookmark" : "Add bookmark"))) {
                 requestBookmarkToggle()

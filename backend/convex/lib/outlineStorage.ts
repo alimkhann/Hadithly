@@ -5,6 +5,7 @@ import { gzipSync, Gunzip, strFromU8, strToU8 } from "fflate";
 const volumeFields = {
   volumeId: v.string(), title: v.string(),
   firstChapterTitle: v.optional(v.string()), firstChapterArabicTitle: v.optional(v.string()),
+  minProviderHadithId: v.optional(v.string()), maxProviderHadithId: v.optional(v.string()),
   hadithCount: v.number(),
 };
 export const outlineVolumeMetadata = v.object(volumeFields);
@@ -46,10 +47,12 @@ function number(value: unknown): number { return typeof value === "number" ? val
 function array(value: unknown): unknown[] { return Array.isArray(value) ? value : invalid(); }
 function parseVolumes(value: unknown): OutlineVolume[] {
   return array(value).map(entry => {
-    const volume = record(entry, ["volumeId", "title", "firstChapterTitle", "firstChapterArabicTitle", "hadithCount", "chapters"]);
+    const volume = record(entry, ["volumeId", "title", "firstChapterTitle", "firstChapterArabicTitle", "minProviderHadithId", "maxProviderHadithId", "hadithCount", "chapters"]);
     return {
       volumeId: text(volume.volumeId), title: text(volume.title), hadithCount: number(volume.hadithCount),
       firstChapterTitle: optionalText(volume.firstChapterTitle), firstChapterArabicTitle: optionalText(volume.firstChapterArabicTitle),
+      minProviderHadithId: optionalText(volume.minProviderHadithId),
+      maxProviderHadithId: optionalText(volume.maxProviderHadithId),
       chapters: volume.chapters === undefined ? undefined : array(volume.chapters).map(entry => {
         const chapter = record(entry, ["chapterId", "title", "arabicTitle", "hadithCount", "firstProviderHadithId"]);
         return { chapterId: optionalText(chapter.chapterId), title: text(chapter.title),

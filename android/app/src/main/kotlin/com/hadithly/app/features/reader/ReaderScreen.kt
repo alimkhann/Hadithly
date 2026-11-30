@@ -3164,8 +3164,17 @@ internal fun HadithHeader(
     hasNote: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
-    val grade = ReaderGrade.from(hadith.authenticity.normalizedGrade)
-    val gradeLabel = nativeText(grade.displayName)
+    val claim = hadith.authenticity
+    val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
+    val gradeLabel = if (claim.claimScope == "collection") {
+        com.hadithly.app.core.preferences.authenticityText(
+            claim.claimScope,
+            claim.normalizedGrade,
+            claim.sourceName
+        )
+    } else {
+        nativeText(grade.displayName)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth(),

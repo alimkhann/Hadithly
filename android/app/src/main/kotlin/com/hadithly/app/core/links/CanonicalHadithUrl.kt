@@ -15,7 +15,7 @@ object CanonicalHadithUrl {
         require(CanonicalHadithLink.isValidCollectionSlug(collectionSlug)) {
             "Invalid collection slug for canonical URL: $collectionSlug"
         }
-        require(CanonicalHadithLink.isValidProviderHadithId(providerHadithId)) {
+        require(CanonicalHadithLink.isValidProviderHadithId(providerHadithId, collectionSlug)) {
             "Invalid provider hadith id for canonical URL: $providerHadithId"
         }
         return "$BASE$collectionSlug/$providerHadithId"

@@ -136,6 +136,19 @@ export function authenticityForProviderHadith(
   return { ...UNVERIFIED_AUTHENTICITY };
 }
 
+export function passageAuthenticity(
+  reference: { provider: HadithProviderName; collectionSlug: string; volumeId?: string; chapterId?: string; providerHadithId: string },
+  claim: AuthenticityClaim,
+): AuthenticityClaim {
+  const isMuslimIntroduction = reference.provider === "sunnah_now" &&
+    reference.collectionSlug === "muslim" &&
+    (reference.providerHadithId === "0" ||
+      (reference.volumeId === "1" && reference.chapterId === "0"));
+  return isMuslimIntroduction && claim.kind === "collection_scope"
+    ? { ...UNVERIFIED_AUTHENTICITY }
+    : claim;
+}
+
 export type LegacyAuthenticity = {
   collectionSlug: string;
   authenticityGrade?: NormalizedGrade;
@@ -146,6 +159,24 @@ export type LegacyAuthenticity = {
     | "manual_mapping"
     | "unavailable";
 };
+
+export function cachedPassageAuthenticity(
+  row: Pick<LegacyAuthenticity, "collectionSlug" | "authenticityGrade" | "authenticitySource"> & {
+    provider: HadithProviderName;
+    providerHadithId: string;
+    volumeId?: string;
+    chapterId?: string;
+    authenticity?: AuthenticityClaim;
+    authenticityAppliesTo?: LegacyAuthenticity["authenticityAppliesTo"];
+    authenticityConfidence?: LegacyAuthenticity["authenticityConfidence"];
+  },
+): AuthenticityClaim {
+  return passageAuthenticity(row, row.authenticity ?? migrateLegacyAuthenticity({
+    ...row,
+    authenticityAppliesTo: row.authenticityAppliesTo ?? "none",
+    authenticityConfidence: row.authenticityConfidence ?? "unavailable",
+  }));
+}
 
 /**
  * Migrates only the two manual mappings whose provenance is known. The old

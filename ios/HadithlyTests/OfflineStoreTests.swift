@@ -507,6 +507,31 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(page?.items.count, 2)
     }
 
+    func testOfflineContentsAndPagingUseSourceChapterOrder() async throws {
+        let version = String(repeating: "a", count: 64)
+        let original = Self.baseDump(versionHex: version, ids: ["135", "242"])
+        var dump = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        var hadiths = try XCTUnwrap(dump["hadiths"] as? [[String: Any]])
+        hadiths[0]["chapterId"] = "2"
+        hadiths[0]["chapterName"] = "Second chapter"
+        hadiths[1]["chapterId"] = "1"
+        hadiths[1]["bookName"] = "باب أول"
+        dump["hadiths"] = hadiths
+        let bytes = try JSONSerialization.data(withJSONObject: dump)
+        let transport = FakeTransport()
+        transport.handler = { _ in bytes }
+        let server = FakeManifests(bases: [Self.manifest(versionHex: version, bytes: bytes)])
+        let (store, _) = makeStore(transport: transport, manifests: server)
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
+
+        let volume = try XCTUnwrap(store.offlineOutline(slug: "bukhari")?.volumes.first)
+        XCTAssertEqual(volume.chapters?.map(\.firstProviderHadithId), ["242", "135"])
+        XCTAssertEqual(volume.chapters?.first?.title, "باب أول")
+        let page = store.offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil)
+        XCTAssertEqual(page?.items.map(\.providerHadithId), ["242", "135"])
+    }
+
     func testPendingReaderTurnsKeepVerifiedOfflineNamespace() async throws {
         let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: (1...11).map(String.init))
         let transport = FakeTransport()

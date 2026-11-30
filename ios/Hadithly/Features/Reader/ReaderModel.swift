@@ -983,9 +983,7 @@ final class ReaderModel {
         return true
     }
 
-    /// Locates the source-provided volume that holds a hadith number by
-    /// walking the outline's counts in order. Sub-references ("4.5") use
-    /// the integer part. Returns nil when the number exceeds the collection.
+    /// Uses provider label ranges when available. Older outlines only carry row counts.
     nonisolated static func volumeId(
         forHadithNumber hadithNumber: String,
         in volumes: [OutlineVolume]
@@ -994,6 +992,20 @@ final class ReaderModel {
             let integerPart = hadithNumber.split(separator: ".").first,
             let target = Int(integerPart)
         else { return nil }
+        func labelNumber(_ id: String?) -> Int? {
+            id?.split(separator: ".").first.flatMap { Int($0) }
+        }
+        let ranges = volumes.compactMap { volume -> (String, ClosedRange<Int>)? in
+            guard let first = labelNumber(volume.minProviderHadithId),
+                let last = labelNumber(volume.maxProviderHadithId),
+                first <= last
+            else { return nil }
+            return (volume.volumeId, first...last)
+        }
+        if ranges.count == volumes.count {
+            return ranges.first { $0.1.contains(target) }?.0
+        }
+        if target == 0 { return volumes.first?.volumeId }
         var lower = 0
         for volume in volumes {
             let upper = lower + volume.hadithCount
@@ -1273,7 +1285,7 @@ final class ReaderModel {
         navigationTraceForUITest?("jump:" + number)
 #endif
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ReaderShare.isValidReferenceNumber(trimmed) else { return false }
+        guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return false }
         if isCuratedCollection {
             guard developmentManifest?.chunks.contains(where: { $0.number == trimmed }) == true else { return false }
             jumpToHadith(volumeId: "1", hadithNumber: trimmed)
@@ -1303,7 +1315,7 @@ final class ReaderModel {
     /// volume is unknown or not in the outline.
     func jumpToHadith(volumeId: String?, hadithNumber: String) {
         let trimmed = hadithNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ReaderShare.isValidReferenceNumber(trimmed) else { return }
+        guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return }
         collapseToFocused()
         if let volumeId,
            volumes.contains(where: { $0.volumeId == volumeId }) {

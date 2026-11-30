@@ -441,7 +441,7 @@ struct CollectionOutlineSheet: View {
 #if DEBUG
         model.navigationTraceForUITest?("submit:" + input)
 #endif
-        guard ReaderShare.isValidReferenceNumber(input) else {
+        guard ReaderShare.isValidReferenceNumber(input, collectionSlug: model.collectionSlug) else {
             jumpError = "Enter a hadith number like 57 or 4.5."
             return
         }
