@@ -217,11 +217,20 @@ class NativePolishTest {
 
     @Test fun libraryGridKeepsLargeTitlesReadableInBothDirections() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
+        var showsGrid by mutableStateOf(true)
         var opened = ""
         compose.setContent {
             HadithlyTheme(ReaderTheme.LIGHT) {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f), LocalLayoutDirection provides direction) {
-                    LibraryContent(emptyList(), emptyMap(), false) { slug, _, _ -> opened = slug }
+                    LibraryContent(
+                        progress = emptyList(),
+                        summaries = emptyMap(),
+                        loading = false,
+                        showsGrid = showsGrid,
+                        onShowsGridChange = { showsGrid = it }
+                    ) { slug, _, _ ->
+                        opened = slug
+                    }
                 }
             }
         }
