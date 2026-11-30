@@ -130,6 +130,19 @@ export const withdraw = internalMutation({
   },
 });
 
+export async function activeAuthorizedRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
+  if (!isContentReleaseSlug(collectionSlug) || !isContentReleaseVersion(contentVersion)) return null;
+  const pointer = await findPointer(ctx, collectionSlug);
+  if (!pointer?.active || !pointer.releaseId) return null;
+  const release = await ctx.db.get("contentReleases", pointer.releaseId);
+  if (!release || release.contentVersion !== contentVersion || release.collectionSlug !== collectionSlug ||
+    release.publishedAt === undefined || release.withdrawnAt !== undefined ||
+    release.expiredAt !== undefined || release.offlineAccessUntil <= Date.now() || !await releaseLicense(ctx, release)) {
+    return null;
+  }
+  return release;
+}
+
 async function verifyPointer(ctx: QueryCtx, origin: string, releaseId: Id<"contentReleases">) {
   const release = await ctx.db.get("contentReleases", releaseId);
   if (!release) return null;

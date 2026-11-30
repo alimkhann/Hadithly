@@ -3004,8 +3004,17 @@ struct HadithBlock: View {
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.publisherEdition")
             } else if language != "ar" {
-                Text("No translation yet")
-                    .foregroundStyle(palette.textSecondary)
+                let state = model.curatedTranslations[hadith.internalId]
+                if let shared = state?.translation {
+                    translationText(shared.content)
+                    Text(shared.kind == "gemini_ai" ? "AI translation" : "Community")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("reader.sharedTranslationSource")
+                } else {
+                    Text(curatedTranslationStatus(state?.state))
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
         } else if activeTranslation?.source != "official", language == "en", let english = hadith.englishText,
             !english.isEmpty
@@ -3067,6 +3076,15 @@ struct HadithBlock: View {
                 announcement.accessibilitySpeechAnnouncementPriority = .low
                 AccessibilityNotification.Announcement(announcement).post()
             }
+        }
+    }
+
+    private func curatedTranslationStatus(_ state: CuratedTranslationState.State?) -> LocalizedStringKey {
+        switch state {
+        case .checking: "Loading…"
+        case .offline: "Offline"
+        case .unavailable, .publisher, .shared: "Translation temporarily unavailable"
+        case .missing, nil: "No translation yet"
         }
     }
 

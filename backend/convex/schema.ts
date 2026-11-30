@@ -9,6 +9,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
+import { approvedTranslationScope, derivedTranslationKind, translationSource } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -719,6 +720,31 @@ export default defineSchema({
     releaseId: v.optional(v.id("contentReleases")),
     active: v.boolean(),
   }).index("by_collection", ["collectionSlug"]).index("by_active_collection", ["active", "collectionSlug"]),
+
+  v2TranslationSources: defineTable({
+    releaseId: v.id("contentReleases"),
+    ...translationSource.fields,
+  }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
+  v2TranslationSharingGrants: defineTable({
+    ...approvedTranslationScope.fields,
+    approvalReceipt: v.string(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+    expiredAt: v.optional(v.number()),
+  }),
+  v2TranslationRevisions: defineTable({
+    originalKey: v.string(),
+    locale: v.string(),
+    kind: derivedTranslationKind,
+    content: v.string(),
+    grantId: v.id("v2TranslationSharingGrants"),
+    approvedAt: v.number(),
+  }).index("by_grant", ["grantId"]),
+  v2TranslationHeads: defineTable({
+    originalKey: v.string(),
+    locale: v.string(),
+    revisionId: v.id("v2TranslationRevisions"),
+  }).index("by_original_and_locale", ["originalKey", "locale"]),
 
   offlineArtifacts: defineTable({
     kind: v.union(v.literal("base"), v.literal("pack")),
