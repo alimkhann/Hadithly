@@ -30,6 +30,15 @@ describe("canonical path parsing", () => {
     });
   });
 
+  test("routes Muslim's source introduction identifier", () => {
+    expect(parseCanonicalHadithPath("/hadith/muslim/0")).toEqual({
+      collectionSlug: "muslim",
+      providerHadithId: "0",
+    });
+    expect(formatCanonicalHadithUrl("muslim", "0")).toBe("https://hadithly.app/hadith/muslim/0");
+    expect(parseCanonicalHadithPath("/hadith/muslim/0.1")).toBeNull();
+  });
+
   test("rejects malformed, truncated, and padded paths", () => {
     expect(parseCanonicalHadithPath("/hadith/bukhari")).toBeNull();
     expect(parseCanonicalHadithPath("/hadith/bukhari/57/extra")).toBeNull();

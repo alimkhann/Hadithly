@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { isDailyEligible } from "./lib/dailyEligibility";
-import { migrateLegacyAuthenticity } from "./lib/contentPolicy";
+import { cachedPassageAuthenticity } from "./lib/contentPolicy";
 
 export const getHadithId = internalQuery({
   args: { localDate: v.string(), timezone: v.string() },
@@ -32,13 +32,7 @@ export const persist = internalMutation({
     }
     const candidate = await ctx.db.get(args.hadithId);
     if (!candidate) throw new Error("Daily Hadith candidate does not exist");
-    const candidateClaim = candidate.authenticity ?? migrateLegacyAuthenticity({
-      collectionSlug: candidate.collectionSlug,
-      authenticityGrade: candidate.authenticityGrade,
-      authenticityAppliesTo: candidate.authenticityAppliesTo ?? "none",
-      authenticitySource: candidate.authenticitySource,
-      authenticityConfidence: candidate.authenticityConfidence ?? "unavailable",
-    });
+    const candidateClaim = cachedPassageAuthenticity(candidate);
     if (!isDailyEligible(candidateClaim)) {
       throw new Error("Hadith is not eligible for Daily Hadith");
     }
@@ -51,18 +45,7 @@ export const persist = internalMutation({
       .unique();
     if (existing) {
       const existingHadith = await ctx.db.get(existing.hadithId);
-      const existingClaim = existingHadith?.authenticity ??
-        (existingHadith
-          ? migrateLegacyAuthenticity({
-              collectionSlug: existingHadith.collectionSlug,
-              authenticityGrade: existingHadith.authenticityGrade,
-              authenticityAppliesTo:
-                existingHadith.authenticityAppliesTo ?? "none",
-              authenticitySource: existingHadith.authenticitySource,
-              authenticityConfidence:
-                existingHadith.authenticityConfidence ?? "unavailable",
-            })
-          : undefined);
+      const existingClaim = existingHadith ? cachedPassageAuthenticity(existingHadith) : undefined;
       if (isDailyEligible(existingClaim)) return existing.hadithId;
       await ctx.db.patch(existing._id, { hadithId: args.hadithId });
       return args.hadithId;

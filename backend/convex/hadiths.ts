@@ -6,7 +6,7 @@ import {
   canonicalHadithIdentity,
   licenseRecordDescriptorValidator,
   licenseTermsValidator,
-  migrateLegacyAuthenticity,
+  cachedPassageAuthenticity,
   providerValidator,
 } from "./lib/contentPolicy";
 import type { AuthenticityClaim } from "./lib/contentPolicy";
@@ -15,6 +15,7 @@ import {
   canonicalPositionParam,
   parseCanonicalHadithPath,
 } from "./lib/canonicalLinks";
+import { orderSunnahNowVolume } from "./lib/sunnahNow";
 import { isRTLLocale } from "./lib/preferences";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
 
@@ -153,8 +154,8 @@ export const getById = internalQuery({
 });
 
 /**
- * Internal: every cached hadith of one volume, in canonical hadith-number
- * order. The reader action uses the count to decide whether the volume is
+ * Internal: every cached hadith of one volume in Reader order.
+ * The reader action uses the count to decide whether the volume is
  * fully cached before serving pages without a provider call.
  */
 export const listByVolume = internalQuery({
@@ -173,9 +174,9 @@ export const listByVolume = internalQuery({
           .eq("volumeId", args.volumeId),
       )
       .collect();
-    return items.map(currentHadith).sort(
-      (left, right) =>
-        Number(left.providerHadithId) - Number(right.providerHadithId),
+    const rows = items.map(currentHadith);
+    return args.provider === "sunnah_now" ? orderSunnahNowVolume(rows) : rows.sort(
+      (left, right) => Number(left.providerHadithId) - Number(right.providerHadithId),
     );
   },
 });
@@ -208,13 +209,7 @@ function currentHadith(hadith: Doc<"hadiths">): HadithDocument {
     collectionSlug: hadith.collectionSlug,
     providerHadithId: hadith.providerHadithId,
   });
-  const authenticity = hadith.authenticity ?? migrateLegacyAuthenticity({
-    collectionSlug: hadith.collectionSlug,
-    authenticityGrade: hadith.authenticityGrade,
-    authenticityAppliesTo: hadith.authenticityAppliesTo ?? "none",
-    authenticitySource: hadith.authenticitySource,
-    authenticityConfidence: hadith.authenticityConfidence ?? "unavailable",
-  });
+  const authenticity = cachedPassageAuthenticity(hadith);
   return {
     _id: hadith._id,
     ...identity,
@@ -564,15 +559,7 @@ export const resolveCanonicalLink = query({
         chapterName: hadith.chapterName,
         sourceName: license?.sourceName ?? hadith.authenticity?.sourceName ?? "",
         sourceUrl: license?.sourceUrl ?? hadith.authenticity?.sourceUrl ?? "",
-        authenticity: hadith.authenticity ??
-          migrateLegacyAuthenticity({
-            collectionSlug: hadith.collectionSlug,
-            authenticityGrade: hadith.authenticityGrade,
-            authenticityAppliesTo: hadith.authenticityAppliesTo ?? "none",
-            authenticitySource: hadith.authenticitySource,
-            authenticityConfidence:
-              hadith.authenticityConfidence ?? "unavailable",
-          }),
+        authenticity: cachedPassageAuthenticity(hadith),
         license: terms,
         contentVersion: hadith.sourceUpdatedAt ?? hadith.createdAt,
         positionVersion,
@@ -600,15 +587,7 @@ export const resolveCanonicalLink = query({
       chapterName: hadith.chapterName,
       sourceName: license?.sourceName ?? hadith.authenticity?.sourceName ?? "",
       sourceUrl: license?.sourceUrl ?? hadith.authenticity?.sourceUrl ?? "",
-      authenticity: hadith.authenticity ??
-        migrateLegacyAuthenticity({
-          collectionSlug: hadith.collectionSlug,
-          authenticityGrade: hadith.authenticityGrade,
-          authenticityAppliesTo: hadith.authenticityAppliesTo ?? "none",
-          authenticitySource: hadith.authenticitySource,
-          authenticityConfidence:
-            hadith.authenticityConfidence ?? "unavailable",
-        }),
+      authenticity: cachedPassageAuthenticity(hadith),
       license: terms,
       contentVersion: hadith.sourceUpdatedAt ?? hadith.createdAt,
       positionVersion,

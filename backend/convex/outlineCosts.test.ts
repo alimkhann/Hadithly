@@ -13,6 +13,8 @@ const volumes = Array.from({ length: 8 }, (_, i) => ({
   volumeId: `opaque-volume-${i}`,
   title: `Volume ${i} %@ مصدر`,
   firstChapterTitle: "Original title",
+  minProviderHadithId: String(i),
+  maxProviderHadithId: String(i + 1),
   firstChapterArabicTitle: "كتاب الإيمان",
   hadithCount: 40,
   chapters: Array.from({ length: 40 }, (_, j) => ({

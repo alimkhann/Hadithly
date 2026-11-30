@@ -22,7 +22,8 @@
     var segments = rest.split("/");
     if (segments.length !== 2) return null;
     if (!COLLECTION_SLUG_PATTERN.test(segments[0])) return null;
-    if (!PROVIDER_HADITH_ID_PATTERN.test(segments[1])) return null;
+    if (!(segments[0] === "muslim" && segments[1] === "0") &&
+        !PROVIDER_HADITH_ID_PATTERN.test(segments[1])) return null;
     return { collectionSlug: segments[0], providerHadithId: segments[1] };
   }
 

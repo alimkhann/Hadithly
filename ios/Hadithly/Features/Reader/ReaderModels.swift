@@ -160,6 +160,8 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     let volumeId: String
     let title: String
     let firstChapterTitle: String?
+    let minProviderHadithId: String?
+    let maxProviderHadithId: String?
     let hadithCount: Int
     /// Source-provided chapters (R5). Nil for outlines cached before R5;
     /// those volumes keep rendering exactly as before.
@@ -172,17 +174,21 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
         title: String,
         firstChapterTitle: String? = nil,
         hadithCount: Int,
-        chapters: [OutlineChapter]? = nil
+        chapters: [OutlineChapter]? = nil,
+        minProviderHadithId: String? = nil,
+        maxProviderHadithId: String? = nil
     ) {
         self.volumeId = volumeId
         self.title = title
         self.firstChapterTitle = firstChapterTitle
         self.hadithCount = hadithCount
         self.chapters = chapters
+        self.minProviderHadithId = minProviderHadithId
+        self.maxProviderHadithId = maxProviderHadithId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case volumeId, title, firstChapterTitle, hadithCount, chapters
+        case volumeId, title, firstChapterTitle, hadithCount, chapters, minProviderHadithId, maxProviderHadithId
     }
 
     init(from decoder: Decoder) throws {
@@ -196,6 +202,8 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
             hadithCount = Int(try container.decode(Double.self, forKey: .hadithCount))
         }
         chapters = try container.decodeIfPresent([OutlineChapter].self, forKey: .chapters)
+        minProviderHadithId = try container.decodeIfPresent(String.self, forKey: .minProviderHadithId)
+        maxProviderHadithId = try container.decodeIfPresent(String.self, forKey: .maxProviderHadithId)
     }
 }
 
@@ -357,8 +365,8 @@ enum ReaderShare {
 
     /// Validates a jump-to-reference / hadith-number field against the same
     /// provider-hadith-id pattern the canonical links enforce.
-    static func isValidReferenceNumber(_ number: String) -> Bool {
-        CanonicalHadithLink.parse(collectionSlug: "bukhari", providerHadithId: number) != nil
+    static func isValidReferenceNumber(_ number: String, collectionSlug: String = "bukhari") -> Bool {
+        CanonicalHadithLink.parse(collectionSlug: collectionSlug, providerHadithId: number) != nil
     }
 
     /// Formats copied text: the visible Arabic when shown, the visible

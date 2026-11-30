@@ -28,10 +28,10 @@ data class CanonicalHadithLink(
 
         /**
          * Validates a jump-to-reference / share input against the canonical
-         * hadith-id contract. Accepts "57" and dotted sub-references ("4.5");
-         * rejects "0", ".5", and anything non-numeric.
+         * hadith-id contract. Muslim's source introduction uses ID 0.
          */
-        fun isValidProviderHadithId(id: String): Boolean = PROVIDER_HADITH_ID.matches(id)
+        fun isValidProviderHadithId(id: String, collectionSlug: String = "bukhari"): Boolean =
+            collectionSlug == "muslim" && id == "0" || PROVIDER_HADITH_ID.matches(id)
 
         fun isValidCollectionSlug(slug: String): Boolean = COLLECTION_SLUG.matches(slug)
 
@@ -56,7 +56,7 @@ data class CanonicalHadithLink(
             if (segments.size != 2) return null
             val (slug, id) = segments
             if (!COLLECTION_SLUG.matches(slug)) return null
-            if (!PROVIDER_HADITH_ID.matches(id)) return null
+            if (!isValidProviderHadithId(id, slug)) return null
             return CanonicalHadithLink(slug, id)
         }
     }

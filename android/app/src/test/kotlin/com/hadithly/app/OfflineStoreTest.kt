@@ -472,6 +472,34 @@ class OfflineStoreTest {
         Unit
     }
 
+    @Test
+    fun offlineContentsAndPagingUseSourceChapterOrder() = runBlocking {
+        val version = hex('a')
+        val seed = json.decodeFromString(
+            OfflineBaseDump.serializer(),
+            baseBytes(version, listOf("135", "242")).decodeToString()
+        )
+        val dump = seed.copy(
+            hadiths = listOf(
+                seed.hadiths[0].copy(chapterId = "2", chapterName = "Second chapter"),
+                seed.hadiths[1].copy(chapterId = "1", bookName = "باب أول")
+            )
+        )
+        val bytes = json.encodeToString(OfflineBaseDump.serializer(), dump).toByteArray()
+        val server = FakeManifests(listOf(manifest(version, bytes)))
+        val transport = FakeTransport()
+        transport.handler = { bytes }
+        val (store, _) = makeStore(transport, server, scope = this)
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        waitUntil { store.recordFor("bukhari").activeBase != null }
+
+        val volume = store.offlineOutline("bukhari")?.volumes?.first()
+        assertEquals(listOf("242", "135"), volume?.chapters?.map { it.firstProviderHadithId })
+        assertEquals("باب أول", volume?.chapters?.first()?.title)
+        val page = store.offlinePage("bukhari", "2", 0, null)
+        assertEquals(listOf("242", "135"), page?.items?.map { it.providerHadithId })
+    }
+
     // MARK: - Interruption and process death
 
     @Test

@@ -2,7 +2,7 @@
  * Sunnah.now provider logic, adapted from legacy packages/hadith-provider.
  * Pure TypeScript (no Node APIs) so Node actions can import it directly.
  *
- * Security rule: this module is only ever imported by Convex actions.
+ * Only Convex actions make provider requests.
  * The API key lives in Convex env vars (SUNNAH_NOW_API_KEY) and never
  * reaches a client.
  */
@@ -12,7 +12,9 @@ import {
   SUNNAH_NOW_LICENSE_RECORD,
   authenticityForProviderHadith,
   canonicalHadithIdentity,
+  passageAuthenticity,
 } from "./contentPolicy";
+import { compareProviderHadithIds } from "./offlineDumps";
 import type {
   AuthenticityClaim,
   HadithProviderName,
@@ -153,10 +155,12 @@ export function normalizeHadith(
   const chapterArabicName = chapterLanguage.ar?.text;
   const collection = collectionName(collectionSlug);
 
+  const volumeId = optionalString(hadith.metadata?.volume?.id);
+  const chapterId = optionalString(hadith.metadata?.chapter?.id);
   return {
     ...identity,
-    volumeId: optionalString(hadith.metadata?.volume?.id),
-    chapterId: optionalString(hadith.metadata?.chapter?.id),
+    volumeId,
+    chapterId,
     arabicText,
     englishText,
     narrator,
@@ -165,7 +169,10 @@ export function normalizeHadith(
     collectionName: collection,
     bookName: chapterArabicName,
     chapterName,
-    authenticity: authenticityForProviderHadith(collectionSlug),
+    authenticity: passageAuthenticity(
+      { ...identity, volumeId, chapterId },
+      authenticityForProviderHadith(collectionSlug),
+    ),
     licenseRecord: SUNNAH_NOW_LICENSE_RECORD,
   };
 }
@@ -302,14 +309,24 @@ async function readVolumePages(params: VolumeRequest, path: string): Promise<Had
       response.length < VOLUME_PAGE_SIZE ||
       (params.expectedHadithCount && records.size >= params.expectedHadithCount)
     ) {
-      return [...records.values()].sort(
-        (left, right) => Number(left.providerHadithId) - Number(right.providerHadithId),
-      );
+      return orderSunnahNowVolume([...records.values()]);
     }
   }
 
   if (!params.expectedHadithCount) throw new Error("Incomplete provider volume");
   return [];
+}
+
+/**
+ * The seven legacy editions order their volume rows by source chapter,
+ * then provider label. Bukhari and Ibn Majah labels alone change that order.
+ */
+export function orderSunnahNowVolume<T extends { chapterId?: string; providerHadithId: string }>(rows: T[]): T[] {
+  const hasChapterOrder = rows.every(row => row.chapterId !== undefined && /^\d+$/.test(row.chapterId));
+  return rows.sort((left, right) => {
+    const chapterOrder = hasChapterOrder ? Number(left.chapterId) - Number(right.chapterId) : 0;
+    return chapterOrder || compareProviderHadithIds(left.providerHadithId, right.providerHadithId);
+  });
 }
 
 async function fetchProviderPage(path: string, page: number, pageSize: number): Promise<SunnahNowHadith[]> {
@@ -412,6 +429,8 @@ export type VolumeOutlineEntry = {
   title: string;
   firstChapterTitle?: string;
   firstChapterArabicTitle?: string;
+  minProviderHadithId: string;
+  maxProviderHadithId: string;
   hadithCount: number;
   chapters: ChapterOutlineEntry[];
 };
@@ -435,6 +454,8 @@ export function aggregateVolumeOutline(
       volume = {
         volumeId: hadith.volumeId,
         title: `Volume ${hadith.volumeId}`,
+        minProviderHadithId: hadith.providerHadithId,
+        maxProviderHadithId: hadith.providerHadithId,
         hadithCount: 0,
         chapters: [],
       };
@@ -449,6 +470,13 @@ export function aggregateVolumeOutline(
       hadith.bookName !== hadith.chapterName
     ) {
       volume.firstChapterArabicTitle = hadith.bookName;
+    }
+    const number = Number(hadith.providerHadithId.split(".")[0]);
+    if (number < Number(volume.minProviderHadithId.split(".")[0])) {
+      volume.minProviderHadithId = hadith.providerHadithId;
+    }
+    if (number > Number(volume.maxProviderHadithId.split(".")[0])) {
+      volume.maxProviderHadithId = hadith.providerHadithId;
     }
     volume.hadithCount += 1;
 

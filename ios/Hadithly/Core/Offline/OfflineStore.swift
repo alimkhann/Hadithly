@@ -1364,7 +1364,11 @@ final class OfflineStore {
     }
 
     func readerHadith(from row: OfflineDumpHadith, packContent: String?, savedHadithId: String? = nil) -> ReaderHadith {
-        ReaderHadith(
+        let introduction =
+            row.provider == "sunnah_now" && row.collectionSlug == "muslim"
+            && (row.providerHadithId == "0" || (row.volumeId == "1" && row.chapterId == "0"))
+            && row.authenticity.kind == "collection_scope"
+        return ReaderHadith(
             _id: savedHadithId ?? row.canonicalId,
             provider: row.provider,
             canonicalId: row.canonicalId,
@@ -1380,16 +1384,30 @@ final class OfflineStore {
             collectionName: row.collectionName,
             chapterName: row.chapterName,
             authenticity: ReaderAuthenticity(
-                kind: row.authenticity.kind,
-                normalizedGrade: row.authenticity.normalizedGrade,
-                claimScope: row.authenticity.claimScope,
-                sourceLabel: row.authenticity.sourceLabel,
+                kind: introduction ? "unverified" : row.authenticity.kind,
+                normalizedGrade: introduction ? nil : row.authenticity.normalizedGrade,
+                claimScope: introduction ? "none" : row.authenticity.claimScope,
+                sourceLabel: introduction ? "Authenticity not verified" : row.authenticity.sourceLabel,
                 sourceName: row.authenticity.sourceName,
                 sourceUrl: row.authenticity.sourceUrl,
-                verificationMethod: row.authenticity.verificationMethod
+                verificationMethod: introduction ? "unavailable" : row.authenticity.verificationMethod
             ),
             sourceEditions: row.sourceEditions
         )
+    }
+
+    private func orderedRows(_ rows: [OfflineDumpHadith]) -> [OfflineDumpHadith] {
+        let usesSourceChapters = rows.allSatisfy {
+            $0.provider == "sunnah_now" && $0.chapterId.flatMap(Int.init) != nil
+        }
+        return rows.sorted { left, right in
+            if usesSourceChapters, let lhs = left.chapterId.flatMap(Int.init),
+                let rhs = right.chapterId.flatMap(Int.init), lhs != rhs
+            {
+                return lhs < rhs
+            }
+            return OfflineModels.compareProviderHadithIds(left.providerHadithId, right.providerHadithId)
+        }
     }
 
     /// Offline page with the same content-sized chunking as the server, over
@@ -1397,9 +1415,13 @@ final class OfflineStore {
     /// anchor, so approximate page numbers never strand the reader.
     func offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = nil) -> ReaderPageResult? {
         guard let dump = loadActiveDump(slug: slug) else { return nil }
-        let rows = dump.hadiths
-            .filter { volumeId == nil || ($0.volumeId ?? "1") == volumeId }
-            .sorted { OfflineModels.compareProviderHadithIds($0.providerHadithId, $1.providerHadithId) }
+        let matched = dump.hadiths.filter { volumeId == nil || ($0.volumeId ?? "1") == volumeId }
+        let rows =
+            if volumeId == nil {
+                matched.sorted { OfflineModels.compareProviderHadithIds($0.providerHadithId, $1.providerHadithId) }
+            } else {
+                orderedRows(matched)
+            }
         guard !rows.isEmpty else { return nil }
         let chunks = OfflineModels.chunkHadiths(
             rows,
@@ -1437,20 +1459,33 @@ final class OfflineStore {
 
     /// Outline synthesized from the dump's own volume ids and counts. Titles
     /// fall back to the volume id: Hadithly never invents chapter names, and
-    /// offline volume titles are no exception.
+    /// Offline Contents uses the display names and references retained with verified rows.
     func offlineOutline(slug: String) -> CollectionOutlineResult? {
         guard let dump = loadActiveDump(slug: slug) else { return nil }
-        var counts: [String: Int] = [:]
-        var order: [String] = []
-        for row in dump.hadiths {
-            let volume = row.volumeId ?? "1"
-            if counts[volume] == nil { order.append(volume) }
-            counts[volume, default: 0] += 1
-        }
-        let volumes = order.map { volume in
-            OutlineVolume(
-                volumeId: volume, title: volume,
-                firstChapterTitle: nil, hadithCount: counts[volume] ?? 0, chapters: []
+        let groups = Dictionary(grouping: dump.hadiths) { $0.volumeId ?? "1" }
+        var seen = Set<String>()
+        let order = dump.hadiths.map { $0.volumeId ?? "1" }.filter { seen.insert($0).inserted }
+        let volumes = order.compactMap { volume -> OutlineVolume? in
+            guard let rows = groups[volume] else { return nil }
+            let labels = rows.compactMap { $0.providerHadithId.split(separator: ".").first.flatMap { Int($0) } }
+            let ordered = orderedRows(rows)
+            let grouped = Dictionary(grouping: ordered, by: \.chapterId)
+            var seenChapters = Set<String>()
+            let chapters = ordered.compactMap { row -> OutlineChapter? in
+                guard let chapter = row.chapterId, seenChapters.insert(chapter).inserted,
+                    let members = grouped[chapter],
+                    let title = members.compactMap(\.chapterName).first(where: { !$0.isEmpty })
+                        ?? members.compactMap(\.bookName).first(where: { !$0.isEmpty })
+                else { return nil }
+                let arabic = members.compactMap(\.bookName).first(where: { !$0.isEmpty && $0 != title })
+                return OutlineChapter(
+                    chapterId: chapter, title: title, arabicTitle: arabic,
+                    hadithCount: members.count, firstProviderHadithId: row.providerHadithId)
+            }
+            return OutlineVolume(
+                volumeId: volume, title: volume, hadithCount: rows.count, chapters: chapters,
+                minProviderHadithId: labels.min().map { String($0) },
+                maxProviderHadithId: labels.max().map { String($0) }
             )
         }
         return CollectionOutlineResult(volumes: volumes)

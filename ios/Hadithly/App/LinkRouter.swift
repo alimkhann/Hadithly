@@ -35,7 +35,8 @@ struct CanonicalHadithLink: Equatable, Identifiable {
 
     static func parse(collectionSlug: String, providerHadithId: String) -> CanonicalHadithLink? {
         guard (try? COLLECTION_SLUG_PATTERN.wholeMatch(in: collectionSlug)) != nil,
-            (try? PROVIDER_HADITH_ID_PATTERN.wholeMatch(in: providerHadithId)) != nil
+            (collectionSlug == "muslim" && providerHadithId == "0")
+                || (try? PROVIDER_HADITH_ID_PATTERN.wholeMatch(in: providerHadithId)) != nil
         else { return nil }
         return CanonicalHadithLink(
             collectionSlug: collectionSlug,

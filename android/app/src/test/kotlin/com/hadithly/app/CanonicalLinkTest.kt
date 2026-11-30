@@ -22,6 +22,13 @@ class CanonicalLinkTest {
     }
 
     @Test
+    fun readsMuslimIntroductionLink() {
+        val link = CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/muslim/0")
+        assertEquals("0", link?.providerHadithId)
+        assertNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/muslim/0.1"))
+    }
+
+    @Test
     fun parsesDottedSubreferenceAndKeepsQueryStringOut() {
         val link = CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/muslim/4.5")
         assertEquals("muslim", link?.collectionSlug)

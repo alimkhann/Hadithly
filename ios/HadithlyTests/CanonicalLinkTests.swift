@@ -170,6 +170,8 @@ final class CanonicalLinkVolumeTests: XCTestCase {
     ]
 
     func testResolvesVolumeBoundaries() {
+        XCTAssertEqual(
+            CanonicalHadithLink.parse(collectionSlug: "muslim", providerHadithId: "0")?.providerHadithId, "0")
         XCTAssertEqual(ReaderModel.volumeId(forHadithNumber: "1", in: outline), "1")
         XCTAssertEqual(ReaderModel.volumeId(forHadithNumber: "7", in: outline), "1")
         XCTAssertEqual(ReaderModel.volumeId(forHadithNumber: "8", in: outline), "2")
@@ -186,6 +188,15 @@ final class CanonicalLinkVolumeTests: XCTestCase {
     func testStaleNumbersFallBackToStart() {
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "103", in: outline))
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "9999", in: outline))
+        let sparse = [
+            OutlineVolume(
+                volumeId: "2", title: "Example", hadithCount: 3, minProviderHadithId: "15", maxProviderHadithId: "17"),
+            OutlineVolume(
+                volumeId: "3", title: "Example", hadithCount: 2, minProviderHadithId: "3955",
+                maxProviderHadithId: "19955"),
+        ]
+        XCTAssertEqual(ReaderModel.volumeId(forHadithNumber: "19955", in: sparse), "3")
+        XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "18", in: sparse))
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "zero", in: outline))
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "", in: outline))
         // A nil result keeps the reader on the first volume at page 1.

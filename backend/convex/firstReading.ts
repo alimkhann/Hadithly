@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, internalMutation, type QueryCtx, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isDailyEligible, localDateInTimezone } from "./lib/dailyEligibility";
-import { READER_COLLECTIONS } from "./lib/contentPolicy";
+import { passageAuthenticity, READER_COLLECTIONS } from "./lib/contentPolicy";
 import { PROVIDER_HADITH_ID_PATTERN } from "./lib/canonicalLinks";
 import { generationIdentity } from "./lib/generationPolicy";
 import { textDigest } from "./lib/evidenceReviewPolicy";
@@ -18,14 +18,16 @@ async function resolve(ctx: Context, hadithId: Id<"hadiths">, source: FirstReadi
   if (!budget.spend(2)) return null;
   const hadith = await ctx.db.get(hadithId);
   const license = hadith?.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
-  if (!hadith?.arabicText.trim() || !isDailyEligible(hadith.authenticity) || !hadith.authenticity || license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return null;
+  if (!hadith?.arabicText.trim() || !hadith.authenticity || license?.terms.kind !== "verified" || !license.terms.permitsDisplay) return null;
+  const authenticity = passageAuthenticity(hadith, hadith.authenticity);
+  if (!isDailyEligible(authenticity)) return null;
   const canonicalId = `${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}`;
   if (hadith.provider !== "sunnah_now" || !READER_COLLECTIONS.some(slug => slug === hadith.collectionSlug) ||
     !PROVIDER_HADITH_ID_PATTERN.test(hadith.providerHadithId) || hadith.canonicalId && hadith.canonicalId !== canonicalId) return null;
   const base = { canonicalId, provider: hadith.provider, collectionSlug: hadith.collectionSlug,
     providerHadithId: hadith.providerHadithId, collectionName: hadith.collectionName,
     volumeId: hadith.volumeId ?? null, referenceDisplay: hadith.referenceDisplay,
-    authenticity: hadith.authenticity, arabicText: hadith.arabicText, referenceUrl: firstReadingPublicUrl(license.sourceUrl) };
+    authenticity, arabicText: hadith.arabicText, referenceUrl: firstReadingPublicUrl(license.sourceUrl) };
   const reference = firstReadingPublicUrl(license.sourceUrl);
   const credits: FirstReadingCredit[] = [{ scope: "original", attribution: license.sourceName,
     licenseName: license.terms.licenseName, url: firstReadingPublicUrl(license.terms.licenseUrl) }];

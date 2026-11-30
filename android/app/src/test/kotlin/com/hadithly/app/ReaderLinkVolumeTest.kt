@@ -29,6 +29,28 @@ class ReaderLinkVolumeTest {
     }
 
     @Test
+    fun locatesSparseProviderLabelsBeyondRowCounts() {
+        val sparse = listOf(
+            OutlineVolume(
+                "2",
+                "Example",
+                hadithCount = 3.0,
+                minProviderHadithId = "15",
+                maxProviderHadithId = "17"
+            ),
+            OutlineVolume(
+                "3",
+                "Example",
+                hadithCount = 2.0,
+                minProviderHadithId = "3955",
+                maxProviderHadithId = "19955"
+            )
+        )
+        assertEquals("3", ReaderViewModel.volumeIdForHadithNumber("19955", sparse))
+        assertNull(ReaderViewModel.volumeIdForHadithNumber("18", sparse))
+    }
+
+    @Test
     fun dottedSubreferenceUsesIntegerPart() {
         assertEquals("1", ReaderViewModel.volumeIdForHadithNumber("4.5", outline))
     }

@@ -149,6 +149,48 @@ test("an incomplete volume and collection response leave the cache unwritten", a
     .resolves.toEqual([]);
 });
 
+test("cold and cached volume openings preserve chapter order with nonmonotone labels", async () => {
+  const t = convexTest(schema, modules);
+  const source = [242, 247, 135, 136].map((id, index) => ({
+    id,
+    metadata: { volume: { id: 4 }, chapter: { id: index < 2 ? 1 : 2 } },
+    language: { ar: { text: "Sample" } },
+  }));
+  const outline = provider.aggregateVolumeOutline(source.map(row => provider.normalizeHadith(collectionSlug, row)));
+  expect(outline[0]).toMatchObject({ minProviderHadithId: "135", maxProviderHadithId: "247" });
+  await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes: outline });
+  vi.stubEnv("SUNNAH_NOW_API_KEY", "provider-fixture");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(source));
+  const open = () => t.action(api.actions.hadithData.getReaderPage, { collectionSlug, volumeId: "4" });
+  const cold = await open();
+  expect(cold.items.map(row => row.providerHadithId)).toEqual(["242", "247", "135", "136"]);
+  expect(await open()).toEqual(cold);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a cached Muslim introduction resolves and opens under source ID zero", async () => {
+  const t = convexTest(schema, modules);
+  const slug = "muslim";
+  const rows = [0, 1, 93].map(id => provider.normalizeHadith(slug, {
+    id, metadata: { volume: { id: 1 }, chapter: { id: id < 93 ? 0 : 1 } },
+    language: { ar: { text: "Sample" } },
+  }));
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug: slug, volumes: provider.aggregateVolumeOutline(rows),
+  });
+  await t.mutation(internal.hadiths.upsertPage, {
+    items: rows.map(row => ({ ...row, authenticity: rows[2].authenticity })),
+  });
+  const resolved = await t.query(api.hadiths.resolveCanonicalLink, { collectionSlug: slug, providerHadithId: "0" });
+  expect(resolved).toMatchObject({
+    status: "resolved", canonicalId: "sunnah_now:muslim:0", authenticity: { kind: "unverified" },
+  });
+  const page = await t.action(api.actions.hadithData.getReaderPage, {
+    collectionSlug: slug, volumeId: "1", targetHadithNumber: "0", pageSize: 1,
+  });
+  expect(page.items[0]).toMatchObject({ providerHadithId: "0", authenticity: { kind: "unverified" } });
+});
+
 function mockProviderVolume(volumeCount: number, collectionCount: number) {
   vi.stubEnv("SUNNAH_NOW_API_KEY", "provider-fixture");
   vi.stubEnv("SUNNAH_NOW_BASE_URL", "https://provider.example.invalid");

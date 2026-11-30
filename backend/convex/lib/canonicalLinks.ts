@@ -21,10 +21,14 @@ export const COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 
 /**
  * Provider hadith ids are provider-assigned numbers ("57") or dotted
- * sub-references ("4.5"). Dots never lead, trail, or stack, and zero is
- * not a provider id.
+ * sub-references ("4.5"). Muslim also has a source introduction at ID 0.
  */
 export const PROVIDER_HADITH_ID_PATTERN = /^[1-9][0-9]{0,11}(\.[0-9]{1,12})*$/;
+
+function validReference(collectionSlug: string, providerHadithId: string): boolean {
+  return (collectionSlug === "muslim" && providerHadithId === "0") ||
+    PROVIDER_HADITH_ID_PATTERN.test(providerHadithId);
+}
 
 /**
  * The optional versioned-position parameter. F3 accepts a content-version
@@ -55,7 +59,7 @@ export function parseCanonicalHadithPath(
   if (segments.length !== 2) return null;
   const [collectionSlug, providerHadithId] = segments;
   if (!COLLECTION_SLUG_PATTERN.test(collectionSlug)) return null;
-  if (!PROVIDER_HADITH_ID_PATTERN.test(providerHadithId)) return null;
+  if (!validReference(collectionSlug, providerHadithId)) return null;
   return { collectionSlug, providerHadithId };
 }
 
@@ -94,7 +98,7 @@ export function formatCanonicalHadithUrl(
   if (!COLLECTION_SLUG_PATTERN.test(collectionSlug)) {
     throw new Error(`Invalid collection slug for canonical URL: ${collectionSlug}`);
   }
-  if (!PROVIDER_HADITH_ID_PATTERN.test(providerHadithId)) {
+  if (!validReference(collectionSlug, providerHadithId)) {
     throw new Error(`Invalid provider hadith id for canonical URL: ${providerHadithId}`);
   }
   const base =

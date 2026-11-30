@@ -2,6 +2,7 @@ package com.hadithly.app.core.offline
 
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
@@ -1562,32 +1563,70 @@ class OfflineStore(
         row: OfflineDumpHadith,
         packContent: String?,
         savedHadithId: String? = null
-    ): ReaderHadith = ReaderHadith(
-        _id = savedHadithId ?: row.canonicalId,
-        provider = row.provider,
-        canonicalId = row.canonicalId,
-        providerHadithId = row.providerHadithId,
-        collectionSlug = row.collectionSlug,
-        volumeId = row.volumeId,
-        chapterId = row.chapterId,
-        arabicText = row.arabicText,
-        englishText = packContent ?: row.englishText,
-        narrator = row.narrator,
-        narratorAr = row.narratorAr,
-        referenceDisplay = row.referenceDisplay,
-        collectionName = row.collectionName,
-        chapterName = row.chapterName,
-        authenticity = AuthenticityClaim(
-            kind = row.authenticity.kind,
-            normalizedGrade = row.authenticity.normalizedGrade,
-            claimScope = row.authenticity.claimScope,
-            sourceLabel = row.authenticity.sourceLabel,
-            sourceName = row.authenticity.sourceName,
-            sourceUrl = row.authenticity.sourceUrl,
-            verificationMethod = row.authenticity.verificationMethod
-        ),
-        sourceEditions = row.sourceEditions
-    )
+    ): ReaderHadith {
+        val sourceClaim = row.authenticity
+        val introduction = row.provider == "sunnah_now" && row.collectionSlug == "muslim" &&
+            (row.providerHadithId == "0" || row.volumeId == "1" && row.chapterId == "0") &&
+            sourceClaim.kind == "collection_scope"
+        return ReaderHadith(
+            _id = savedHadithId ?: row.canonicalId,
+            provider = row.provider,
+            canonicalId = row.canonicalId,
+            providerHadithId = row.providerHadithId,
+            collectionSlug = row.collectionSlug,
+            volumeId = row.volumeId,
+            chapterId = row.chapterId,
+            arabicText = row.arabicText,
+            englishText = packContent ?: row.englishText,
+            narrator = row.narrator,
+            narratorAr = row.narratorAr,
+            referenceDisplay = row.referenceDisplay,
+            collectionName = row.collectionName,
+            chapterName = row.chapterName,
+            authenticity = AuthenticityClaim(
+                kind = if (introduction) "unverified" else sourceClaim.kind,
+                normalizedGrade = sourceClaim.normalizedGrade.takeUnless { introduction },
+                claimScope = if (introduction) "none" else sourceClaim.claimScope,
+                sourceLabel = if (introduction) {
+                    "Authenticity not verified"
+                } else {
+                    sourceClaim.sourceLabel
+                },
+                sourceName = sourceClaim.sourceName,
+                sourceUrl = sourceClaim.sourceUrl,
+                verificationMethod = if (introduction) {
+                    "unavailable"
+                } else {
+                    sourceClaim.verificationMethod
+                }
+            ),
+            sourceEditions = row.sourceEditions
+        )
+    }
+
+    private fun orderedRows(rows: List<OfflineDumpHadith>): List<OfflineDumpHadith> {
+        val usesSourceChapters = rows.all {
+            it.provider == "sunnah_now" &&
+                it.chapterId?.toIntOrNull() != null
+        }
+        return rows.sortedWith { left, right ->
+            val chapterOrder = if (usesSourceChapters) {
+                left.chapterId!!.toInt().compareTo(
+                    right.chapterId!!.toInt()
+                )
+            } else {
+                0
+            }
+            if (chapterOrder != 0) {
+                chapterOrder
+            } else {
+                OfflineModels.compareProviderHadithIds(
+                    left.providerHadithId,
+                    right.providerHadithId
+                )
+            }
+        }
+    }
 
     /**
      * Offline page with the same content-sized chunking as the server, over
@@ -1596,11 +1635,14 @@ class OfflineStore(
      */
     fun offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = null): ReaderPageResult? {
         val dump = loadActiveDump(slug) ?: return null
-        val rows = dump.hadiths
-            .filter { volumeId == null || (it.volumeId ?: "1") == volumeId }
-            .sortedWith { left, right ->
+        val matched = dump.hadiths.filter { volumeId == null || (it.volumeId ?: "1") == volumeId }
+        val rows = if (volumeId == null) {
+            matched.sortedWith { left, right ->
                 OfflineModels.compareProviderHadithIds(left.providerHadithId, right.providerHadithId)
             }
+        } else {
+            orderedRows(matched)
+        }
         if (rows.isEmpty()) return null
         val chunks = OfflineModels.chunkHadiths(
             rows,
@@ -1639,19 +1681,42 @@ class OfflineStore(
      */
     fun offlineOutline(slug: String): CollectionOutlineResult? {
         val dump = loadActiveDump(slug) ?: return null
-        val counts = linkedMapOf<String, Int>()
-        for (row in dump.hadiths) {
-            val volume = row.volumeId ?: "1"
-            counts[volume] = (counts[volume] ?: 0) + 1
-        }
         return CollectionOutlineResult(
-            volumes = counts.map { (volume, count) ->
+            volumes = dump.hadiths.groupBy { it.volumeId ?: "1" }.map { (volume, rows) ->
+                val labels = rows.mapNotNull {
+                    it.providerHadithId.substringBefore('.').toLongOrNull()
+                }
+                val chapters = orderedRows(rows).groupBy {
+                    it.chapterId
+                }.mapNotNull { (chapter, members) ->
+                    if (chapter == null) return@mapNotNull null
+                    val title =
+                        members.firstNotNullOfOrNull { it.chapterName?.takeIf(String::isNotEmpty) }
+                            ?: members.firstNotNullOfOrNull {
+                                it.bookName?.takeIf(String::isNotEmpty)
+                            }
+                            ?: return@mapNotNull null
+                    val arabic = members.firstNotNullOfOrNull {
+                        it.bookName?.takeIf { name ->
+                            name.isNotEmpty() &&
+                                name != title
+                        }
+                    }
+                    OutlineChapter(
+                        chapter,
+                        title,
+                        arabic,
+                        members.size.toDouble(),
+                        members.first().providerHadithId
+                    )
+                }
                 OutlineVolume(
                     volumeId = volume,
                     title = volume,
-                    firstChapterTitle = null,
-                    hadithCount = count.toDouble(),
-                    chapters = emptyList(),
+                    hadithCount = rows.size.toDouble(),
+                    chapters = chapters,
+                    minProviderHadithId = labels.minOrNull()?.toString(),
+                    maxProviderHadithId = labels.maxOrNull()?.toString()
                 )
             },
         )
