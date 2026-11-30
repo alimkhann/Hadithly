@@ -102,9 +102,16 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         collectionSlug: String,
         canonicalHadithNumber: String? = null,
     ): CollectionOutlineResult = withContext(Dispatchers.IO) {
-        val args = mutableMapOf("collectionSlug" to collectionSlug)
-        if (canonicalHadithNumber != null) args["canonicalHadithNumber"] = canonicalHadithNumber
-        convex.action<CollectionOutlineResult>("actions/hadithData:getCollectionOutline", args)
+        val route = "actions/hadithData:getCollectionOutline"
+        val args = mapOf("collectionSlug" to collectionSlug)
+        if (canonicalHadithNumber == null) return@withContext convex.action<CollectionOutlineResult>(route, args)
+        try {
+            convex.action<CollectionOutlineResult>(route, args + ("canonicalHadithNumber" to canonicalHadithNumber))
+        } catch (error: Exception) {
+            coroutineContext.ensureActive()
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            convex.action<CollectionOutlineResult>(route, args)
+        }
     }
 
     suspend fun getReaderPage(

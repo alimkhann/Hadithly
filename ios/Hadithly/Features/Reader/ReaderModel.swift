@@ -862,11 +862,20 @@ final class ReaderModel {
                     #if DEBUG
                     if let fetch = await self.outlineFetchForUITest { return try await fetch() }
                     #endif
-                    var args: [String: ConvexEncodable?] = ["collectionSlug": self.collectionSlug]
+                    let route = "actions/hadithData:getCollectionOutline"
+                    let args: [String: ConvexEncodable?] = ["collectionSlug": self.collectionSlug]
                     if let canonicalHadithNumber {
-                        args["canonicalHadithNumber"] = canonicalHadithNumber
+                        var exactArgs = args
+                        exactArgs["canonicalHadithNumber"] = canonicalHadithNumber
+                        do {
+                            return try await self.convex.action(route, with: exactArgs)
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            try Task.checkCancellation()
+                        }
                     }
-                    return try await self.convex.action("actions/hadithData:getCollectionOutline", with: args)
+                    return try await self.convex.action(route, with: args)
                 }
             }
             guard !Task.isCancelled else { return }
