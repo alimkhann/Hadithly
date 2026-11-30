@@ -289,8 +289,10 @@ final class OfflineStoreTests: XCTestCase {
         try Data(tampered.utf8).write(to: activeFile)
         let reopened = OfflineStore(rootURL: root, chunkDirectory: root.appendingPathComponent("empty-cache"))
         let client = ConvexClientWithAuth(deploymentUrl: "http://127.0.0.1:9", authProvider: ClerkConvexAuthProvider())
-        let reader = ReaderModel(convex: client, collectionSlug: "bukhari", collectionName: "Bukhari",
-            language: "en", isSignedIn: { false }, openVolumeId: "2", openHadithNumber: "1", targetSource: .continueReading)
+        let reader = ReaderModel(
+            convex: client, collectionSlug: "bukhari", collectionName: "Bukhari",
+            language: "en", isSignedIn: { false }, openVolumeId: "2", openHadithNumber: "1",
+            targetSource: .continueReading)
         defer { reader.stop() }
         reader.offlineStore = reopened
         reader.outlineFetchForUITest = { throw OfflineFetchTimeout.timedOut }

@@ -1330,7 +1330,9 @@ final class OfflineStore {
         return dump
     }
 
-    private func recoverLegacyBase(_ record: OfflineCollectionRecord, from active: OfflineManifest) -> OfflineBaseDump? {
+    private func recoverLegacyBase(
+        _ record: OfflineCollectionRecord, from active: OfflineManifest
+    ) -> OfflineBaseDump? {
         let slug = active.collectionSlug
         guard let version = record.previousBase, version != active.contentVersion, version.hasPrefix("od1:"),
             let previous = stagedManifest(for: slug, kind: "base", version: version),

@@ -291,7 +291,7 @@ class OfflineStoreTest {
         val (store, root) = makeStore(
             transport,
             server,
-            scope = CoroutineScope(downloads + Dispatchers.Default),
+            scope = CoroutineScope(downloads + Dispatchers.Default)
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         downloads.children.toList().forEach { it.join() }
@@ -328,16 +328,24 @@ class OfflineStoreTest {
         val (store, root) = makeStore(
             transport,
             FakeManifests(listOf(receipt)),
-            scope = CoroutineScope(downloads + Dispatchers.Default),
+            scope = CoroutineScope(downloads + Dispatchers.Default)
         )
         try {
             assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
             downloads.children.toList().forEach { it.join() }
             assertEquals(receipt.contentVersion, store.recordFor("bukhari").activeBase)
-            val coldStore = { OfflineStore(root = root, chunkDirectory = File(root, "empty-cache")) }
+            val coldStore = {
+                OfflineStore(root = root, chunkDirectory = File(root, "empty-cache"))
+            }
             assertEquals(
                 "sunnah_now:bukhari:1",
-                coldStore().offlinePage("bukhari", "2", 0, null, "1")?.items?.singleOrNull()?.canonicalId,
+                coldStore().offlinePage(
+                    "bukhari",
+                    "2",
+                    0,
+                    null,
+                    "1"
+                )?.items?.singleOrNull()?.canonicalId
             )
             val installedReceipt = File(root, "bukhari/base/od1-$version/manifest.json")
             if (replacement == null) {

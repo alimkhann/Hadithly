@@ -1494,9 +1494,12 @@ class OfflineStore(
         val version = record.activeBase ?: return null
         val dump = if (version.startsWith("od1:")) {
             val active = stagedManifest(slug, "base", version, null) ?: return null
-            if (active.schemaVersion != 1.0 || active.kind != "base" || active.collectionSlug != slug ||
+            if (active.schemaVersion != 1.0 || active.kind != "base" ||
+                active.collectionSlug != slug ||
                 active.contentVersion != version || !active.license.permitsOfflineUse
-            ) return null
+            ) {
+                return null
+            }
             verifiedLegacyDump(active) ?: recoverLegacyBase(record, active)
         } else {
             readBaseDump(slug, version)
@@ -1511,23 +1514,34 @@ class OfflineStore(
         val bytes = File(dir, "dump.json").readBytes()
         OfflineDumps.assertValidForBytes(manifest, bytes)
         verifiedBase(bytes, manifest).takeIf {
-            it.collectionSlug == manifest.collectionSlug && it.contentVersion == manifest.contentVersion &&
+            it.collectionSlug == manifest.collectionSlug &&
+                it.contentVersion == manifest.contentVersion &&
                 it.license == manifest.license
         }
     }.getOrNull()
 
-    private fun recoverLegacyBase(record: OfflineCollectionRecord, active: OfflineManifest): OfflineBaseDump? {
+    private fun recoverLegacyBase(
+        record: OfflineCollectionRecord,
+        active: OfflineManifest
+    ): OfflineBaseDump? {
         val slug = active.collectionSlug
         val version = record.previousBase?.takeIf {
             it != active.contentVersion && it.startsWith("od1:")
         } ?: return null
         val previous = stagedManifest(slug, "base", version, null) ?: return null
-        if (previous.schemaVersion != 1.0 || previous.kind != "base" || previous.collectionSlug != slug ||
+        if (previous.schemaVersion != 1.0 || previous.kind != "base" ||
+            previous.collectionSlug != slug ||
             previous.contentVersion != version || previous.license != active.license
-        ) return null
+        ) {
+            return null
+        }
         val dump = verifiedLegacyDump(previous) ?: return null
         updateRecord(slug) {
-            it.copy(activeBase = version, activeBaseGeneratedAt = previous.generatedAt, previousBase = null)
+            it.copy(
+                activeBase = version,
+                activeBaseGeneratedAt = previous.generatedAt,
+                previousBase = null
+            )
         }
         return dump
     }
