@@ -25,6 +25,7 @@ import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.links.CanonicalHadithLink
@@ -59,7 +60,7 @@ class ReaderEntryJourneyTest {
         val progress =
             ProgressEntry("bukhari", ref, position = requireNotNull(position), updatedAt = 1.0)
         val link =
-            requireNotNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/57"))
+            requireNotNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/19955"))
         val entries: List<Pair<String, (ReaderEntryOrigin?) -> ReaderOpenTarget?>> = listOf(
             "Fresh collection" to
                 { ReaderOpenTarget.collection("bukhari", "Bukhari", emptyList(), it) },
@@ -96,7 +97,15 @@ class ReaderEntryJourneyTest {
                                         targetSource = open.source,
                                         library = library,
                                         outlineLoader = {
-                                            CollectionOutlineResult(
+                                            if (open.source == ReaderTargetSource.CANONICAL_LINK) {
+                                                CollectionOutlineResult(
+                                                    listOf(
+                                                        OutlineVolume("1", "Volume 1", hadithCount = 1.0),
+                                                        OutlineVolume("3", "Volume 3", hadithCount = 1.0),
+                                                    ),
+                                                    canonicalVolumeId = "3",
+                                                )
+                                            } else CollectionOutlineResult(
                                                 listOf(
                                                     OutlineVolume(
                                                         "1",
@@ -106,7 +115,11 @@ class ReaderEntryJourneyTest {
                                                 )
                                             )
                                         },
-                                        pageLoader = { _, _, number -> page(number ?: "1") },
+                                        pageLoader = { volume, _, number ->
+                                            if (open.source == ReaderTargetSource.CANONICAL_LINK) {
+                                                page(if (volume == "3" && number == "19955") "19955" else "15", volume)
+                                            } else page(number ?: "1")
+                                        },
                                         translationReads = ReaderTranslationReads(
                                             defaults = { _, _ -> emptyList() },
                                             publications = { flow { awaitCancellation() } }
@@ -131,7 +144,11 @@ class ReaderEntryJourneyTest {
             for ((index, entry) in entries.withIndex()) {
                 val source = compose.onNodeWithText(entry.first)
                 source.performClick()
-                val number = if (index == 0) "1" else "57"
+                val number = when (index) {
+                    0 -> "1"
+                    entries.lastIndex -> "19955"
+                    else -> "57"
+                }
                 val label = compose.onNode(
                     hasTestTag("reader.hadithLabel") and
                         hasContentDescription("Bukhari – $number", substring = true)
@@ -146,7 +163,7 @@ class ReaderEntryJourneyTest {
         }
     }
 
-    private fun page(number: String) = ReaderPageResult(
+    private fun page(number: String, volume: String = "1") = ReaderPageResult(
         items = listOf(
             ReaderHadith(
                 _id = "entry-$number",
@@ -154,7 +171,7 @@ class ReaderEntryJourneyTest {
                 canonicalId = "sunnah_now:bukhari:$number",
                 providerHadithId = number,
                 collectionSlug = "bukhari",
-                volumeId = "1",
+                volumeId = volume,
                 arabicText = "نص تجريبي $number",
                 englishText = "Example $number",
                 referenceDisplay = "Bukhari – $number",

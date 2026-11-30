@@ -121,6 +121,7 @@ internal fun volumeIdForProviderReference(
 @Serializable
 data class CollectionOutlineResult(
     val volumes: List<OutlineVolume> = emptyList(),
+    val canonicalVolumeId: String? = null,
 )
 
 @Serializable
