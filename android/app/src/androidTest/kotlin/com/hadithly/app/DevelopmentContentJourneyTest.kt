@@ -1,5 +1,7 @@
 package com.hadithly.app
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -97,7 +99,7 @@ class DevelopmentContentJourneyTest {
         val application = compose.activity.application as HadithlyApplication
         openReader(application, "synthetic-catalog-fixture", 1)
         waitFor("reader.hadithLabel")
-        android.util.Log.i("HadithlyCatalogTest", "HAD58_ANDROID_READY_FOR_WITHDRAWAL")
+        Log.i("HadithlyCatalogTest", "HAD58_ANDROID_READY_FOR_WITHDRAWAL")
         compose.waitUntil(100_000) {
             compose.onAllNodesWithTag(
                 "reader.hadithLabel",
@@ -106,41 +108,89 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    @Test fun profilePublishedReaderAndInstall() {
+        val port = BuildConfig.CONVEX_URL.substringAfterLast(':')
+        assumeTrue("Requires the isolated release fixtures", port in setOf("3266", "3268"))
+        val collection = if (port == "3268") {
+            "synthetic-catalog-fixture"
+        } else {
+            DevelopmentContent.SLUG
+        }
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.library").performClick()
+        for (phase in listOf("cold", "warm")) {
+            var started = 0L
+            openLibraryCollection(app, collection, 0) {
+                started = SystemClock.elapsedRealtime()
+            }
+            waitFor("reader.arabic")
+            recordProfile(phase, started, collection)
+            val back = "Back"
+            if (compose.onAllNodesWithContentDescription(back).fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("reader.pageViewport").performTouchInput { click(center) }
+            }
+            compose.onNodeWithContentDescription(back).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag(
+                    "reader.arabic",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().isEmpty()
+            }
+            waitFor("library.layoutToggle")
+        }
+        installCollection(app, collection, profile = true)
+    }
+
+    private fun recordProfile(phase: String, started: Long, collection: String) {
+        val milliseconds = SystemClock.elapsedRealtime() - started
+        Log.i("HadithlyCatalogTest", "HAD58_PROFILE android $collection $phase $milliseconds")
+    }
+
     @Test fun contentsJumpsToUncachedEntry() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         openReader()
         waitFor("reader.hadithLabel")
-        openReaderMenu()
-        compose.onNodeWithTag("reader.menu.contents").performClick()
         val app = compose.activity.application as HadithlyApplication
-        val target = app.offline.developmentManifest?.chunks?.getOrNull(128)?.number ?: "4560"
-        compose.onNodeWithTag("reader.contents.jump").performTextReplacement(target)
-        compose.onNodeWithTag("reader.contents.go").performClick()
-        val reference = hasContentDescription(target, substring = true)
-        val exact = hasTestTag("reader.hadithLabel") and reference
-        compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
+        val target = if (BuildConfig.CONVEX_URL.endsWith(":3266")) {
+            "66541"
+        } else {
+            app.offline.developmentManifest?.chunks?.getOrNull(128)?.number ?: "4560"
+        }
+        jumpTo(target)
     }
 
     @Test fun permanentDownload() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         val app = compose.activity.application as HadithlyApplication
+        installCollection(app, DevelopmentContent.SLUG)
+    }
+
+    private fun installCollection(
+        app: HadithlyApplication,
+        slug: String,
+        profile: Boolean = false
+    ) {
         prepare(app)
         compose.onNodeWithTag("tabs.settings").performClick()
         reveal("settings.row.offlineStorage")
         compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
-        val active = app.offline.recordFor(DevelopmentContent.SLUG).activeBase
+        val active = app.offline.recordFor(slug).activeBase
         val action = if (active == null) "download" else "update"
-        val control = "settings.offline.${DevelopmentContent.SLUG}.$action"
+        val control = "settings.offline.$slug.$action"
         reveal(control)
-        compose.onNodeWithTag(control).performScrollTo().performClick()
+        val button = compose.onNodeWithTag(control).performScrollTo()
+        val start = SystemClock.elapsedRealtime()
+        button.performClick()
         compose.waitUntil(25_000) {
-            val installed = app.offline.recordFor(DevelopmentContent.SLUG).activeBase
+            val installed = app.offline.recordFor(slug).activeBase
             installed != null && installed != active
         }
+        if (profile) recordProfile("install", start, slug)
         compose.runOnIdle {
             assertEquals(
-                app.offline.curatedManifest(DevelopmentContent.SLUG)?.contentVersion,
-                app.offline.recordFor(DevelopmentContent.SLUG).activeBase
+                app.offline.curatedManifest(slug)?.contentVersion,
+                app.offline.recordFor(slug).activeBase
             )
         }
     }
@@ -152,12 +202,24 @@ class DevelopmentContentJourneyTest {
     ) {
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, slug, extraIndex)
+    }
+
+    private fun openLibraryCollection(
+        app: HadithlyApplication,
+        slug: String,
+        extraIndex: Int,
+        beforeTap: () -> Unit = {}
+    ) {
         compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
-        compose.onNode(
-            hasScrollToIndexAction()
-        ).performScrollToIndex(com.hadithly.app.core.data.Collections.all.size + extraIndex)
-        waitFor("library.collection.$slug")
-        compose.onNodeWithTag("library.collection.$slug").performClick()
+        val tag = "library.collection.$slug"
+        if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(hasScrollToIndexAction())
+                .performScrollToIndex(com.hadithly.app.core.data.Collections.all.size + extraIndex)
+        }
+        waitFor(tag)
+        beforeTap()
+        compose.onNodeWithTag(tag).performClick()
     }
 
     private fun openReaderMenu() {

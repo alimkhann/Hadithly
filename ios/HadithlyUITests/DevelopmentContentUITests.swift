@@ -54,6 +54,37 @@ final class DevelopmentContentUITests: XCTestCase {
         }
     }
 
+    func testProfilePublishedReaderAndInstall() throws {
+        let environment = ProcessInfo.processInfo.environment
+        try XCTSkipUnless(environment["HAD58_PROFILE"] == "1")
+        let collection = environment["HAD58_PROFILE_COLLECTION"] ?? slug
+        let app = launch()
+        app.tabBars.buttons["Library"].tap()
+        for phase in ["cold", "warm"] {
+            let row = app.buttons["library.collection.\(collection)"]
+            XCTAssertTrue(row.waitForExistence(timeout: 15))
+            reveal(row, in: app)
+            let start = ProcessInfo.processInfo.systemUptime
+            row.tap()
+            let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+            XCTAssertTrue(arabic.waitForExistence(timeout: 18))
+            XCTAssertFalse(arabic.label.isEmpty)
+            recordProfile(phase, beganAt: start, collection: collection)
+            let close = app.buttons["reader.close"]
+            if !close.isHittable { arabic.tap() }
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
+            XCTAssertTrue(app.buttons["library.layoutToggle"].waitForExistence(timeout: 6))
+        }
+        app.terminate()
+        downloadCollection(collection, profile: true)
+    }
+
+    private func recordProfile(_ phase: String, beganAt start: Double, collection: String) {
+        let milliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+        print("HAD58_PROFILE ios \(collection) \(phase) \(milliseconds)")
+    }
+
     func testContentsJumpsToUncachedEntry() {
         let app = openReader()
         jump(in: app, to: ProcessInfo.processInfo.environment["HAD58_LATE_ENTRY"] ?? "4560")
@@ -142,7 +173,7 @@ final class DevelopmentContentUITests: XCTestCase {
         downloadCollection(slug)
     }
 
-    private func downloadCollection(_ slug: String) {
+    private func downloadCollection(_ slug: String, profile: Bool = false) {
         let app = launch()
         app.tabBars.buttons["Settings"].tap()
         let storage = app.buttons["settings.row.offlineStorage"]
@@ -155,10 +186,12 @@ final class DevelopmentContentUITests: XCTestCase {
         let remove = app.buttons["settings.offline.\(slug).delete"]
         let action = remove.exists ? update : download
         XCTAssertTrue(action.waitForExistence(timeout: 10))
+        let start = ProcessInfo.processInfo.systemUptime
         action.tap()
         XCTAssertTrue(remove.waitForExistence(timeout: 25))
         let complete = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: update)
         XCTAssertEqual(XCTWaiter.wait(for: [complete], timeout: 25), .completed)
+        if profile { recordProfile("install", beganAt: start, collection: slug) }
         app.terminate()
     }
 
