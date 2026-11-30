@@ -9,7 +9,9 @@ final class ReaderEntryUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        let entries = [("collection", "1"), ("collection", "57"), ("continue", "57"), ("saved", "57"), ("link", "57")]
+        let entries = [
+            ("collection", "1"), ("collection", "57"), ("continue", "57"), ("saved", "57"), ("link", "19955"),
+        ]
         for (entry, hadith) in entries {
             if entry == "collection", hadith == "57" { app.buttons["reader.entry.seed"].tap() }
             let source = app.buttons["reader.entry." + entry]

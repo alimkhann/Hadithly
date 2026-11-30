@@ -13,6 +13,7 @@ import {
 } from "../lib/sunnahNow";
 import type { HadithRecord } from "../lib/sunnahNow";
 import { canonicalJson } from "../lib/offlineDumps";
+import { parseCanonicalHadithPath } from "../lib/canonicalLinks";
 import { READER_PAGINATION_VERSION } from "../lib/readingPositions";
 
 const OUTLINE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -48,6 +49,7 @@ type OutlineDoc = {
     chapters?: OutlineChapter[];
   }>;
   indexedAt: number;
+  canonicalVolumeId?: string;
 } | null;
 
 type ReaderHadithRecord = Omit<HadithRecord, "licenseRecord">;
@@ -80,21 +82,39 @@ export const listBooks = action({
 });
 
 export const getCollectionOutline = action({
-  args: { collectionSlug: v.string(), refresh: v.optional(v.boolean()) },
+  args: {
+    collectionSlug: v.string(),
+    refresh: v.optional(v.boolean()),
+    canonicalHadithNumber: v.optional(v.string()),
+  },
   handler: async (ctx, args): Promise<OutlineDoc> => {
     const cached = await ctx.runQuery(api.collections.getOutline, {
       collectionSlug: args.collectionSlug,
     });
     if (!args.refresh && cached?.volumes.length) {
-      if (
-        Date.now() - cached.indexedAt >= OUTLINE_TTL_MS ||
-        cached.volumes.some((volume) => volume.chapters === undefined ||
-          volume.minProviderHadithId === undefined || volume.maxProviderHadithId === undefined)
-      ) {
+      const missingLabelBounds = cached.volumes.some((volume) =>
+        volume.minProviderHadithId === undefined || volume.maxProviderHadithId === undefined
+      );
+      if (Date.now() - cached.indexedAt >= OUTLINE_TTL_MS || missingLabelBounds ||
+          cached.volumes.some((volume) => volume.chapters === undefined)) {
         await ctx.runMutation(internal.collections.scheduleOutlineRefresh, {
           collectionSlug: args.collectionSlug,
           previousIndexedAt: cached.indexedAt,
         });
+      }
+      if (missingLabelBounds && args.canonicalHadithNumber !== undefined) {
+        const link = parseCanonicalHadithPath(
+          `/hadith/${args.collectionSlug}/${args.canonicalHadithNumber}`,
+        );
+        if (link) {
+          const exact = await ctx.runQuery(internal.hadiths.getByProviderRef, {
+            provider: "sunnah_now",
+            ...link,
+          });
+          if (exact?.volumeId && cached.volumes.some((volume) => volume.volumeId === exact.volumeId)) {
+            return { ...cached, canonicalVolumeId: exact.volumeId };
+          }
+        }
       }
       return cached;
     }
