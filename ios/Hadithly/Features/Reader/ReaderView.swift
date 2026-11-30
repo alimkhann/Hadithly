@@ -1604,8 +1604,10 @@ private struct ReaderUnfocusedProgressPills: View {
         return HStack(spacing: 4) {
             Text(number).font(.caption.weight(.bold)).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
             // The progress fill can brighten dark glass under the caption; keep the smaller text readable.
-            Text(suffix).font(.caption).foregroundStyle(colorScheme == .dark ? palette.textPrimary : palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(suffix).font(.caption).foregroundStyle(
+                colorScheme == .dark ? palette.textPrimary : palette.textSecondary
+            )
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)

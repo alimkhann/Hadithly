@@ -17,7 +17,8 @@ struct NativeAppearanceBoundary: ViewModifier {
     func body(content: Content) -> some View {
         content.environment(\.colorScheme, overrideScheme ?? inheritedScheme)
             .background {
-                AppearanceControllerBridge(style: overrideScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified,
+                AppearanceControllerBridge(
+                    style: overrideScheme.map { $0 == .dark ? .dark : .light } ?? .unspecified,
                     statusHidden: statusHidden, animated: !reducedMotion)
                     .frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
             }

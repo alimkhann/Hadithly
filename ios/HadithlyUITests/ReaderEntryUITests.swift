@@ -1,5 +1,5 @@
-import XCTest
 import UIKit
+import XCTest
 
 final class ReaderEntryUITests: XCTestCase {
     func testEntryTargetsLandAndReturnToTheirSource() {
@@ -79,8 +79,9 @@ final class ReaderEntryUITests: XCTestCase {
             let close = app.buttons["reader.settings.close"]
             try requireVisible(settings)
             try requireVisible(close)
-            try assertChromeContrast(settings, name: "Settings title", sample: .systemGlyph,
-                                     region: CGRect(x: 0.30, y: 0.18, width: 0.40, height: 0.66), minimum: 4.5)
+            try assertChromeContrast(
+                settings, name: "Settings title", sample: .systemGlyph,
+                region: CGRect(x: 0.30, y: 0.18, width: 0.40, height: 0.66), minimum: 4.5)
             try assertChromeContrast(close, name: "Settings close", sample: .paperPrimary, minimum: 3)
 
             for (id, title) in [("arabic", "Arabic type"), ("translation", "Translation")] {
@@ -101,12 +102,15 @@ final class ReaderEntryUITests: XCTestCase {
 
         func checkPage(_ stage: String) throws {
             capture(stage, "reader")
-            for (id, title) in [("reader.jump.openPage", "Page progress"), ("reader.jump.openVolume", "Volume progress")] {
+            for (id, title) in [
+                ("reader.jump.openPage", "Page progress"), ("reader.jump.openVolume", "Volume progress"),
+            ] {
                 let pill = app.buttons[id]
                 try requireVisible(pill)
                 // Exclude the larger counter at the leading edge: the suffix was the unreadable label.
-                try assertChromeContrast(pill, name: title, sample: .paperPrimary,
-                                         region: CGRect(x: 0.43, y: 0.39, width: 0.35, height: 0.22), minimum: 4.5)
+                try assertChromeContrast(
+                    pill, name: title, sample: .paperPrimary,
+                    region: CGRect(x: 0.43, y: 0.39, width: 0.35, height: 0.22), minimum: 4.5)
             }
             let next = app.buttons["reader.nextPage"]
             try requireVisible(next)
@@ -159,21 +163,27 @@ final class ReaderEntryUITests: XCTestCase {
     }
 
     /// Use the rendered pixel colors, not the app's resolver or scheme, as the regression oracle.
-    private func assertChromeContrast(_ element: XCUIElement, name: String, sample: ChromeGlyph,
-                                      region: CGRect = CGRect(x: 0.15, y: 0.39, width: 0.70, height: 0.22),
-                                      minimum: Double, file: StaticString = #filePath, line: UInt = #line) throws {
+    private func assertChromeContrast(
+        _ element: XCUIElement, name: String, sample: ChromeGlyph,
+        region: CGRect = CGRect(x: 0.15, y: 0.39, width: 0.70, height: 0.22),
+        minimum: Double, file: StaticString = #filePath, line: UInt = #line
+    ) throws {
         let original = try XCTUnwrap(element.screenshot().image.cgImage)
-        let box = CGRect(x: CGFloat(original.width) * region.minX, y: CGFloat(original.height) * region.minY,
-                         width: CGFloat(original.width) * region.width, height: CGFloat(original.height) * region.height).integral
+        let box = CGRect(
+            x: CGFloat(original.width) * region.minX, y: CGFloat(original.height) * region.minY,
+            width: CGFloat(original.width) * region.width, height: CGFloat(original.height) * region.height
+        ).integral
         let image = try XCTUnwrap(original.cropping(to: box))
-        let width = image.width, height = image.height
+        let width = image.width
+        let height = image.height
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
         try rgba.withUnsafeMutableBytes { data in
-            let context = try XCTUnwrap(CGContext(
-                data: data.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
+            let context = try XCTUnwrap(
+                CGContext(
+                    data: data.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
 
@@ -205,8 +215,9 @@ final class ReaderEntryUITests: XCTestCase {
     }
 
     private func requireVisible(_ element: XCUIElement) throws {
-        _ = try XCTUnwrap(element.waitForExistence(timeout: 10) ? element : nil,
-                          "Cannot check Reader chrome: \(element)")
+        _ = try XCTUnwrap(
+            element.waitForExistence(timeout: 10) ? element : nil,
+            "Cannot check Reader chrome: \(element)")
     }
 
 }
