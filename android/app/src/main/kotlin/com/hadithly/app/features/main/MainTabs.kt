@@ -71,6 +71,7 @@ fun MainTabs(
     val promptPending by app.settings.onboardingNotificationPromptPending.collectAsState()
     val colors = LocalHadithlyColors.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var libraryShowsGrid by rememberSaveable { mutableStateOf(true) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
     var consumedContinueRequest by remember { mutableStateOf<Long?>(null) }
@@ -164,7 +165,10 @@ fun MainTabs(
         ) {
             when (tab) {
                 0 -> TodayScreen(onOpenTarget = { readerTarget = it })
-                1 -> LibraryScreen { slug, name, origin ->
+                1 -> LibraryScreen(
+                    showsGrid = libraryShowsGrid,
+                    onShowsGridChange = { libraryShowsGrid = it },
+                ) { slug, name, origin ->
                     readerTarget = ReaderOpenTarget.collection(
                         slug,
                         name,

@@ -29,10 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,7 +60,11 @@ import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
-fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit) {
+fun LibraryScreen(
+    showsGrid: Boolean,
+    onShowsGridChange: (Boolean) -> Unit,
+    onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit,
+) {
     val app = rememberApp()
     val viewModel: LibraryViewModel = viewModel()
     val progress by app.library.progress.collectAsStateWithLifecycle()
@@ -83,6 +84,8 @@ fun LibraryScreen(onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
         progress,
         summaries,
         loading,
+        showsGrid,
+        onShowsGridChange,
         curated,
         app.offline::loadMoreContentCollections,
         onOpenCollection
@@ -94,15 +97,16 @@ internal fun LibraryContent(
     progress: List<com.hadithly.app.core.data.ProgressEntry>,
     summaries: Map<String, CollectionProgressSummary>,
     loading: Boolean,
+    showsGrid: Boolean,
+    onShowsGridChange: (Boolean) -> Unit,
     curatedCollections: List<Pair<String, String>> = emptyList(),
     onCollectionShown: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections = Collections.all + curatedCollections
     val colors = LocalHadithlyColors.current
-    var grid by rememberSaveable { mutableStateOf(true) }
 
-    val layoutToggleLabel = nativeText(if (grid) "Show Library list" else "Show Library grid")
+    val layoutToggleLabel = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
     val largeText = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
@@ -111,14 +115,14 @@ internal fun LibraryContent(
         ) {
             Text(stringResource(R.string.app_library), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, modifier = Modifier.weight(1f))
             IconButton(
-                onClick = { grid = !grid },
+                onClick = { onShowsGridChange(!showsGrid) },
                 modifier = Modifier.testTag("library.layoutToggle").semantics {
                     contentDescription = layoutToggleLabel
                 },
             ) {
-                Icon(if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, null, tint = colors.textPrimary)            }
+                Icon(if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, null, tint = colors.textPrimary)            }
         }
-        if (grid) {
+        if (showsGrid) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (largeText) 1 else 2),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
