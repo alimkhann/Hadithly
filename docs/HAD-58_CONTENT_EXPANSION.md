@@ -1,6 +1,6 @@
 # HAD-58 HadeethEnc expansion
 
-The [three-entry pilot](HAD-45_CONTENT_PILOT.md) grew into a grant-bound catalog that uses the existing Reader, Saved links, and offline installer. The releases in this record were served from an isolated local environment. Delivery defaults to disabled and requires an approved origin. [Linear issue](https://linear.app/hadithly/issue/HAD-58)
+The [three-entry pilot](HAD-45_CONTENT_PILOT.md) grew into a grant-bound catalog that uses the existing Reader, Saved links, and offline installer. The publisher's editions were verified in an isolated local environment. A synthetic catalog also exercised the development HTTPS origin. Delivery defaults to disabled and requires an approved origin. [Linear issue](https://linear.app/hadithly/issue/HAD-58)
 
 ## Editions and permitted use
 
@@ -217,17 +217,94 @@ and 436 MiB on Android in half-second samples. This includes the app and
 runtime. The format benchmark above isolates the passage lookup.
 
 Indexed JSON keeps the current installer and avoids a second storage engine.
-SQLite remains a candidate for search in [HAD-64](https://linear.app/hadithly/issue/HAD-64).
-Combined chunks share Arabic and let a passage switch language after one
-fetch. A locale-sharded layout may save bytes for Arabic-only or warm
-translation reads, with additional requests and version boundaries. The
-measurement above uses the local corpus and excludes CDN latency and charges.
+SQLite FTS5 and online search are tracked in [HAD-64](https://linear.app/hadithly/issue/HAD-64).
+Each combined chunk shares one Arabic original with its eligible translations.
+Across the core catalog, the combined chunks total 14.66 MB compressed over
+3,581 requests. A modeled split with shared Arabic uses 9.43 MB and 3,581
+requests for Arabic only, 12.67 MB and 5,907 for Arabic plus English, and
+13.69 MB and 5,803 for Arabic plus Russian. Reading both translations raises
+that layout to 16.92 MB and 8,129 requests, plus roughly 320 KB of compressed
+index metadata. Combined chunks stay in use. The one-passage-ahead model
+added 365 KB to 379 KB of one-passage sessions. The native path continues to
+load passages on demand. These are local corpus measurements and request
+projections.
 
 Retain [HAD-16](https://linear.app/hadithly/issue/HAD-16) for bounded Continue
 ownership, exact grants, and account transitions. [HAD-17](https://linear.app/hadithly/issue/HAD-17)
-uses its own approved Bukhari edition. The development origin can be an
-explicit HTTPS origin on the isolated Convex backend. Before a hosted test,
-[HAD-63](https://linear.app/hadithly/issue/HAD-63) must approve the development
-hostname and caps, confirm the separately served development Saved
-reference path, and verify HTTPS, cache and withdrawal behavior. Owner approval
-still gates production.
+will use the shared installer with its own approved Bukhari edition and grant.
+[HAD-35](https://linear.app/hadithly/issue/HAD-35) tracks private synchronization,
+and [HAD-61](https://linear.app/hadithly/issue/HAD-61) tracks future source onboarding.
+
+## Native delivery rehearsal
+
+The iPhone 18 Pro simulator and Android 16 emulator repeated the same
+signed-out Library-to-Reader and Settings download journey. The first two
+rows used the same 256-entry snapshot and manifest grant, changing only the
+content origin. The final row used the pinned 3,581-entry core release and
+its real deployment-local Saved overlay.
+
+| Snapshot and origin | iOS cold / warm / install | Android cold / warm / install |
+| --- | ---: | ---: |
+| 256 entries, local HTTP | 1,651 / 2,259 / 2,737 ms | 449 / 301 / 281 ms |
+| 256 entries, Cloudflare HTTPS | 1,681 / 2,245 / 2,740 ms | 1,865 / 284 / 338 ms |
+| 3,581 entries, local HTTP | 1,605 / 2,255 / 3,684 ms | 757 / 300 / 3,265 ms |
+
+Cold starts with an empty disk reading cache and no installed pack. Warm
+reopens in the same app process. Reader times run from collection tap to
+the first Arabic text check. Installation times run from the download tap
+to active-pack confirmation. These are single automation samples and
+include OS, UI and polling time. Sampled peak whole-app RSS during the core
+journey was 637 MiB on iOS and 521 MiB on Android.
+
+For the published core release, the two apps restarted with an unreadable
+primary registry, a verified recovery copy and the reading cache held aside.
+Convex and both local origins were suspended. Both apps quarantined the
+unreadable registry, opened the installed pack and reached the final passage
+#66541 through Contents. Separate unit checks cover expiry at the exact
+deadline and the live withdrawal tests cover removal of visible text on
+confirmed denial. An offline client can use a still-current grant until it
+reconnects or the verified local deadline arrives.
+
+## Live development origin
+
+Cloudflare is authoritative for `hadithly.app`, with registration at Porkbun.
+The 15 existing public records matched the prior DNS answers on both new
+authoritative servers. The apex, `www` and Clerk endpoints passed post-cutover
+checks. The dedicated Worker custom domain is `content-dev.hadithly.app`.
+It has a valid TLS certificate and a binding to the private Standard R2 bucket
+`hadithly-content-dev`. The `r2.dev`, `workers.dev` and Worker preview endpoints
+are disabled. The current host serves a health check with delivery disabled.
+[Health check](https://content-dev.hadithly.app/health)
+
+The development origin served exactly 258 synthetic objects totaling 548,860
+stored bytes. One-time, scoped staging writes verified immutable keys and
+wire checksums. Normal DNS probes verified SHA-256 on decoded data, strong
+ETags and 304 responses, and a 16,256-byte `206` pack range with the correct
+offsets. The gzip index was 29,056 wire bytes and 72,761 bytes decoded. The
+sample gzip chunk was 807 wire bytes and 1,853 bytes decoded. The pack was
+313,438 identity-encoded bytes. Three first reads missed the edge cache and
+all three repeats hit it in the sampled data center. Scoped hostname purge
+returned the previously warmed index to a cache miss. The withdrawal removed
+the manifest and exact installed grant before the Worker denied the former
+index, chunk and pack URLs. A final purge scoped to the development hostname
+left the private fixture available for reproducible reactivation.
+
+Cloudflare's adaptive bucket analytics reported 268 successful `PutObject`,
+20 `GetObject` and four `HeadBucket` operations in the rehearsal window.
+The upload client recorded 258 successful writes. The sampled storage matched
+the inventory. Provider bandwidth reported 313,438 bytes uploaded and
+1,253,752 bytes downloaded for transfers of at least 100 KiB. The figures are
+below the published Standard monthly allowances on their own. Account-wide
+allowance consumption, rounding and invoice totals govern actual cost.
+[R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [R2 analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/)
+
+For the next hosted release, confirm the exact license, delivery surface,
+traffic budget and expiry. Stage only the approved immutable inventory in a
+private bucket using a scoped staging credential. Keep the publisher grant,
+activation pointer and separate Saved overlay in the target Convex deployment.
+Use identity encoding for resumable packs and preserve gzip and decoded SHA-256
+for indexes and chunks. If permission requires controlled delivery, validate
+the exact release entitlement at the edge before consulting the shared cache.
+Confirm effective cache lifetime, per-host purge, monitoring and rollback
+before activation. Production deployment, publisher uploads and device
+acceptance require their own approval. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
