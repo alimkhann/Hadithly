@@ -212,3 +212,55 @@ function mockProviderVolume(volumeCount: number, collectionCount: number) {
   });
   return requests;
 }
+
+test("sparse canonical link resolves from an exact cached row before outline refresh", async () => {
+  vi.useFakeTimers();
+  const t = convexTest(schema, modules);
+  const slug = "tirmidhi";
+  const counts = [
+    {volumeId: "2", title: "Volume 2", hadithCount: 1},
+    {volumeId: "3", title: "Volume 3", hadithCount: 1},
+  ];
+  const refreshed = [
+    {...counts[0], minProviderHadithId: "15", maxProviderHadithId: "15", chapters: []},
+    {...counts[1], minProviderHadithId: "19955", maxProviderHadithId: "19955", chapters: []},
+  ];
+  const make = (volumeId: string, id: number) => provider.normalizeHadith(slug, {
+    id, metadata: {volume: {id: volumeId}},
+    language: {ar: {text: "Synthetic Arabic."}, en: {text: `Synthetic ${id}.`}},
+  });
+  const exact = "19955";
+  await t.mutation(internal.collections.upsertOutline, {collectionSlug: slug, volumes: counts});
+  await t.mutation(internal.hadiths.upsertPage, {items: [make("2", 15), make("3", 19955)]});
+  const refresh = vi.spyOn(provider, "buildCollectionOutline").mockResolvedValue(refreshed);
+  const fetchVolume = vi.spyOn(provider, "fetchVolumeHadiths").mockRejectedValue(new Error("Unexpected provider read"));
+  const outline = () => t.action(api.actions.hadithData.getCollectionOutline, { collectionSlug: slug, canonicalHadithNumber: exact });
+  const page = (volumeId: string) => t.action(api.actions.hadithData.getReaderPage, {
+    collectionSlug: slug, volumeId, page: 1, targetHadithNumber: exact,
+  });
+  try {
+    const stale = await outline();
+    expect(stale?.volumes).toEqual(counts);
+    expect(stale?.canonicalVolumeId).toBe("3");
+    if (!stale?.canonicalVolumeId) throw new Error("Missing exact cached volume");
+    expect((await page(stale.canonicalVolumeId)).items.map(x => x.providerHadithId)).toEqual([exact]);
+    expect((await t.action(api.actions.hadithData.getCollectionOutline, {
+      collectionSlug: slug, canonicalHadithNumber: "99999",
+    }))?.canonicalVolumeId).toBeUndefined();
+    expect((await t.action(api.actions.hadithData.getCollectionOutline, {
+      collectionSlug: slug,
+    }))?.canonicalVolumeId).toBeUndefined();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(slug);
+    const fresh = await outline();
+    const freshVolume = fresh?.volumes.find(v => v.maxProviderHadithId === exact)?.volumeId;
+    expect(freshVolume).toBe("3");
+    expect(fresh?.canonicalVolumeId).toBeUndefined();
+    if (!freshVolume) throw new Error("Missing refreshed volume");
+    expect((await page(freshVolume)).items.map(x => x.providerHadithId)).toEqual([exact]);
+    expect(fetchVolume).not.toHaveBeenCalled();
+  } finally {
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+  }
+});

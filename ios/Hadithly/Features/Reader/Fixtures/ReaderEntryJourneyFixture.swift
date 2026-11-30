@@ -39,7 +39,7 @@ struct ReaderEntryJourneyFixture: View {
                 .saved(hadith, origin: .saved("fixture-57"))
             }
             Button("Canonical link") {
-                guard let url = URL(string: "https://hadithly.app/hadith/bukhari/57"),
+                guard let url = URL(string: "https://hadithly.app/hadith/bukhari/19955"),
                     let link = CanonicalHadithLink.parse(url)
                 else { return }
                 target = .link(link)
@@ -85,9 +85,23 @@ private struct EntryDestination: View {
                 targetSource: target.source
             )
             reader.outlineFetchForUITest = {
-                CollectionOutlineResult(volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
+                if target.source == .canonicalLink {
+                    return CollectionOutlineResult(
+                        volumes: [
+                            .init(volumeId: "1", title: "Volume 1", hadithCount: 1),
+                            .init(volumeId: "3", title: "Volume 3", hadithCount: 1),
+                        ], canonicalVolumeId: "3")
+                }
+                return CollectionOutlineResult(
+                    volumes: [.init(volumeId: "1", title: "Volume 1", hadithCount: 100)])
             }
-            reader.pageFetchForUITest = { _, _, number in ReaderFixturePage.contents(number ?? "1") }
+            reader.pageFetchForUITest = { _, volume, number in
+                if target.source == .canonicalLink {
+                    let label = volume == "3" && number == "19955" ? "19955" : "15"
+                    return ReaderFixturePage.contents(label, volume: volume)
+                }
+                return ReaderFixturePage.contents(number ?? "1")
+            }
             model = reader
             reader.start()
         }

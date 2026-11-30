@@ -78,7 +78,12 @@ class ReaderViewModel(
     private val openPosition: ReadingPosition?,
     private val targetSource: ReaderTargetSource,
     val library: com.hadithly.app.core.data.UserLibraryModel = app.library,
-    private val outlineLoader: suspend () -> CollectionOutlineResult = { app.repository.getCollectionOutline(collectionSlug) },
+    private val outlineLoader: suspend () -> CollectionOutlineResult = {
+        app.repository.getCollectionOutline(
+            collectionSlug,
+            openHadithNumber.takeIf { targetSource == ReaderTargetSource.CANONICAL_LINK }
+        )
+    },
     private val pageLoader: suspend (String, Int, String?) -> ReaderPageResult = { volume, page, target ->
         app.repository.getReaderPage(collectionSlug, volume, page, target)
     },
@@ -864,10 +869,6 @@ class ReaderViewModel(
                 } else {
                     withTimeout(FETCH_TIMEOUT_MS) { outlineLoader() }
                 }
-                // Explicit deep links (Today/Saved) name a volume; a canonical
-                // link carries only the hadith number, so the volume holding
-                // it comes from the outline's source-provided counts. Unknown
-                // or stale numbers degrade to the first volume.
                 val target = ReaderTargetResolver.resolve(
                     ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition),
                 )
@@ -878,7 +879,11 @@ class ReaderViewModel(
                 }
                 val requested = result.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
                 val restoredVolume = result.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
-                val firstVolume = restoredVolume ?: requested ?: targetVolume ?: result.volumes.firstOrNull()?.volumeId
+                val exactVolume = result.canonicalVolumeId
+                    ?.takeIf { target.source == ReaderTargetSource.CANONICAL_LINK }
+                    ?.let { id -> result.volumes.firstOrNull { it.volumeId == id }?.volumeId }
+                val firstVolume = restoredVolume ?: requested ?: exactVolume ?: targetVolume
+                    ?: result.volumes.firstOrNull()?.volumeId
                 _state.update { it.copy(volumes = result.volumes) }
                 if (firstVolume != null) {
                     _state.update { it.copy(selectedVolumeId = firstVolume) }

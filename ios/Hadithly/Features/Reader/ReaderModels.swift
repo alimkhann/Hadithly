@@ -209,6 +209,12 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
 
 struct CollectionOutlineResult: Decodable {
     let volumes: [OutlineVolume]
+    let canonicalVolumeId: String?
+
+    init(volumes: [OutlineVolume], canonicalVolumeId: String? = nil) {
+        self.volumes = volumes
+        self.canonicalVolumeId = canonicalVolumeId
+    }
 }
 
 struct ReaderCitation: Decodable, Hashable {

@@ -857,22 +857,29 @@ final class ReaderModel {
                 watchCuratedAccess(allowed, in: store)
                 result = DevelopmentContent.outline(allowed.chunks.count, name: allowed.developmentDisplayName)
             } else {
+                let canonicalHadithNumber = targetSource == .canonicalLink ? openHadithNumber : nil
                 result = try await OfflineModels.withFetchTimeout(seconds: Self.fetchTimeoutSeconds) {
                     #if DEBUG
                     if let fetch = await self.outlineFetchForUITest { return try await fetch() }
                     #endif
-                    return try await self.convex.action(
-                        "actions/hadithData:getCollectionOutline",
-                        with: ["collectionSlug": self.collectionSlug as ConvexEncodable?]
-                    )
+                    let route = "actions/hadithData:getCollectionOutline"
+                    let args: [String: ConvexEncodable?] = ["collectionSlug": self.collectionSlug]
+                    if let canonicalHadithNumber {
+                        var exactArgs = args
+                        exactArgs["canonicalHadithNumber"] = canonicalHadithNumber
+                        do {
+                            return try await self.convex.action(route, with: exactArgs)
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            try Task.checkCancellation()
+                        }
+                    }
+                    return try await self.convex.action(route, with: args)
                 }
             }
             guard !Task.isCancelled else { return }
             volumes = result.volumes
-            // Explicit deep links (Today/Saved) name a volume; a canonical
-            // link carries only the hadith number, so the volume holding it
-            // comes from the outline's source-provided counts. Unknown or
-            // stale numbers degrade to the first volume.
             let target = ReaderTargetResolver.resolve(.init(
                 source: targetSource,
                 collectionSlug: collectionSlug,
@@ -886,7 +893,11 @@ final class ReaderModel {
             }
             let requested = result.volumes.first { $0.volumeId == openVolumeId }?.volumeId
             let restoredVolume = result.volumes.first { $0.volumeId == target.volumeId }?.volumeId
-            let firstVolume = restoredVolume ?? requested ?? targetVolume ?? result.volumes.first?.volumeId
+            let exactVolume =
+                target.source == .canonicalLink
+                ? result.volumes.first { $0.volumeId == result.canonicalVolumeId }?.volumeId : nil
+            let firstVolume =
+                restoredVolume ?? requested ?? exactVolume ?? targetVolume ?? result.volumes.first?.volumeId
             selectedVolumeId = firstVolume
             if let firstVolume {
                 await loadPage(
