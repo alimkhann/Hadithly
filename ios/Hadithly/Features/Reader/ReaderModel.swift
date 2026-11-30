@@ -893,9 +893,11 @@ final class ReaderModel {
             }
             let requested = result.volumes.first { $0.volumeId == openVolumeId }?.volumeId
             let restoredVolume = result.volumes.first { $0.volumeId == target.volumeId }?.volumeId
-            let exactVolume = target.source == .canonicalLink
+            let exactVolume =
+                target.source == .canonicalLink
                 ? result.volumes.first { $0.volumeId == result.canonicalVolumeId }?.volumeId : nil
-            let firstVolume = restoredVolume ?? requested ?? exactVolume ?? targetVolume ?? result.volumes.first?.volumeId
+            let firstVolume =
+                restoredVolume ?? requested ?? exactVolume ?? targetVolume ?? result.volumes.first?.volumeId
             selectedVolumeId = firstVolume
             if let firstVolume {
                 await loadPage(

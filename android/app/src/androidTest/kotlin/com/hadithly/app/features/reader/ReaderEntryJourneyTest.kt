@@ -59,8 +59,9 @@ class ReaderEntryJourneyTest {
         val position = ReadingPosition.legacy("bukhari", "57", "1", 1.0)
         val progress =
             ProgressEntry("bukhari", ref, position = requireNotNull(position), updatedAt = 1.0)
-        val link =
-            requireNotNull(CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/19955"))
+        val link = requireNotNull(
+            CanonicalHadithLink.parse("https", "hadithly.app", "/hadith/bukhari/19955")
+        )
         val entries: List<Pair<String, (ReaderEntryOrigin?) -> ReaderOpenTarget?>> = listOf(
             "Fresh collection" to
                 { ReaderOpenTarget.collection("bukhari", "Bukhari", emptyList(), it) },
@@ -100,25 +101,43 @@ class ReaderEntryJourneyTest {
                                             if (open.source == ReaderTargetSource.CANONICAL_LINK) {
                                                 CollectionOutlineResult(
                                                     listOf(
-                                                        OutlineVolume("1", "Volume 1", hadithCount = 1.0),
-                                                        OutlineVolume("3", "Volume 3", hadithCount = 1.0),
+                                                        OutlineVolume(
+                                                            "1",
+                                                            "Volume 1",
+                                                            hadithCount = 1.0
+                                                        ),
+                                                        OutlineVolume(
+                                                            "3",
+                                                            "Volume 3",
+                                                            hadithCount = 1.0
+                                                        )
                                                     ),
-                                                    canonicalVolumeId = "3",
+                                                    canonicalVolumeId = "3"
                                                 )
-                                            } else CollectionOutlineResult(
-                                                listOf(
-                                                    OutlineVolume(
-                                                        "1",
-                                                        "Volume 1",
-                                                        hadithCount = 100.0
+                                            } else {
+                                                CollectionOutlineResult(
+                                                    listOf(
+                                                        OutlineVolume(
+                                                            "1",
+                                                            "Volume 1",
+                                                            hadithCount = 100.0
+                                                        )
                                                     )
                                                 )
-                                            )
+                                            }
                                         },
                                         pageLoader = { volume, _, number ->
                                             if (open.source == ReaderTargetSource.CANONICAL_LINK) {
-                                                page(if (volume == "3" && number == "19955") "19955" else "15", volume)
-                                            } else page(number ?: "1")
+                                                val exact = volume == "3" && number == "19955"
+                                                val label = if (exact) {
+                                                    "19955"
+                                                } else {
+                                                    "15"
+                                                }
+                                                page(label, volume)
+                                            } else {
+                                                page(number ?: "1")
+                                            }
                                         },
                                         translationReads = ReaderTranslationReads(
                                             defaults = { _, _ -> emptyList() },

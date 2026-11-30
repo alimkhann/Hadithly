@@ -81,7 +81,7 @@ class ReaderViewModel(
     private val outlineLoader: suspend () -> CollectionOutlineResult = {
         app.repository.getCollectionOutline(
             collectionSlug,
-            openHadithNumber.takeIf { targetSource == ReaderTargetSource.CANONICAL_LINK },
+            openHadithNumber.takeIf { targetSource == ReaderTargetSource.CANONICAL_LINK }
         )
     },
     private val pageLoader: suspend (String, Int, String?) -> ReaderPageResult = { volume, page, target ->

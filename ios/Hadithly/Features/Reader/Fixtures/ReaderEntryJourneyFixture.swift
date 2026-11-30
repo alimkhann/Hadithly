@@ -97,7 +97,8 @@ private struct EntryDestination: View {
             }
             reader.pageFetchForUITest = { _, volume, number in
                 if target.source == .canonicalLink {
-                    return ReaderFixturePage.contents(volume == "3" && number == "19955" ? "19955" : "15", volume: volume)
+                    let label = volume == "3" && number == "19955" ? "19955" : "15"
+                    return ReaderFixturePage.contents(label, volume: volume)
                 }
                 return ReaderFixturePage.contents(number ?? "1")
             }
