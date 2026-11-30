@@ -1435,7 +1435,7 @@ class OfflineStore(
                 activeBaseGeneratedAt = generatedAt,
                 stagedBase = null,
                 previousBase = previousBase.takeIf {
-                    slug == DevelopmentContent.SLUG ||
+                    staged.startsWith("od1:") || slug == DevelopmentContent.SLUG ||
                         bases[slug]?.schemaVersion == 2.0
                 }
             )
@@ -1490,11 +1490,59 @@ class OfflineStore(
     fun loadActiveDump(slug: String): OfflineBaseDump? {
         if (slug == DevelopmentContent.SLUG && developmentManifest == null) return null
         dumpCache[slug]?.let { return it }
-        val version = recordFor(slug).activeBase ?: return null
-        val dump = readBaseDump(slug, version)
-            ?: (if (slug == DevelopmentContent.SLUG) recoverDevelopmentPack(version) else null)
-            ?: return null
+        val record = recordFor(slug)
+        val version = record.activeBase ?: return null
+        val dump = if (version.startsWith("od1:")) {
+            val active = stagedManifest(slug, "base", version, null) ?: return null
+            if (active.schemaVersion != 1.0 || active.kind != "base" ||
+                active.collectionSlug != slug ||
+                active.contentVersion != version || !active.license.permitsOfflineUse
+            ) {
+                return null
+            }
+            verifiedLegacyDump(active) ?: recoverLegacyBase(record, active)
+        } else {
+            readBaseDump(slug, version)
+                ?: (if (slug == DevelopmentContent.SLUG) recoverDevelopmentPack(version) else null)
+        } ?: return null
         dumpCache[slug] = dump
+        return dump
+    }
+
+    private fun verifiedLegacyDump(manifest: OfflineManifest): OfflineBaseDump? = runCatching {
+        val dir = versionDir(manifest.collectionSlug, "base", manifest.contentVersion, null)
+        val bytes = File(dir, "dump.json").readBytes()
+        OfflineDumps.assertValidForBytes(manifest, bytes)
+        verifiedBase(bytes, manifest).takeIf {
+            it.collectionSlug == manifest.collectionSlug &&
+                it.contentVersion == manifest.contentVersion &&
+                it.license == manifest.license
+        }
+    }.getOrNull()
+
+    private fun recoverLegacyBase(
+        record: OfflineCollectionRecord,
+        active: OfflineManifest
+    ): OfflineBaseDump? {
+        val slug = active.collectionSlug
+        val version = record.previousBase?.takeIf {
+            it != active.contentVersion && it.startsWith("od1:")
+        } ?: return null
+        val previous = stagedManifest(slug, "base", version, null) ?: return null
+        if (previous.schemaVersion != 1.0 || previous.kind != "base" ||
+            previous.collectionSlug != slug ||
+            previous.contentVersion != version || previous.license != active.license
+        ) {
+            return null
+        }
+        val dump = verifiedLegacyDump(previous) ?: return null
+        updateRecord(slug) {
+            it.copy(
+                activeBase = version,
+                activeBaseGeneratedAt = previous.generatedAt,
+                previousBase = null
+            )
+        }
         return dump
     }
 
