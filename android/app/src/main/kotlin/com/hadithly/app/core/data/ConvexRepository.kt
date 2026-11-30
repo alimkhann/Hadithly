@@ -11,6 +11,7 @@ import com.clerk.api.network.serialization.ClerkResult
 import dev.convex.android.AuthState
 import dev.convex.android.ConvexClientWithAuth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -174,6 +175,7 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
                 "hadithInternalId" to hadithInternalId, "targetLanguage" to targetLanguage,
             ))
             val proof = generationRequest.proof(challenge)
+            coroutineContext.ensureActive()
             convex.action<ReaderTranslation>("actions/ai:translateHadith", mapOf(
                 "hadithInternalId" to hadithInternalId, "targetLanguage" to targetLanguage,
                 "challengeId" to challenge.challengeId, "proof" to proof,

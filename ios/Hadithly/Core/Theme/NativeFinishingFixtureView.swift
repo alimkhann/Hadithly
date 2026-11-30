@@ -49,7 +49,6 @@ struct NativeFinishingFixtureView: View {
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(locale)
             environment.preferences.setTranslationLocale(ProcessInfo.processInfo.environment["FINISH_TRANSLATION_LOCALE"] ?? "en")
-            if ProcessInfo.processInfo.environment["FIRST_READING_NO_GENERATION"] == "1" { environment.readerExperience.automaticallyTranslates = false }
             environment.preferences.setReadingDirection(.ltr)
             UserDefaults.standard.set(["language": 1, "demo": 2, "account": 3][screen] ?? 0, forKey: "onboarding.la2.step")
             configured = true

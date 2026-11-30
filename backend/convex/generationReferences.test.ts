@@ -74,7 +74,7 @@ test.each(["free", "pro"])("%s receives a real authorized comparison in one prov
   expect(await f.t.run(ctx => ctx.db.query("aiUsageEvents").collect())).toHaveLength(1);
   expect(await f.t.run(ctx => ctx.db.query("aiUsageCharges").collect())).toHaveLength(1);
   const cost = await f.t.run(ctx => ctx.db.query("aiCostEvents").unique());
-  expect(cost).toMatchObject({ groundingUsed: true, inputTokens: 3000 });
+  expect(cost).toMatchObject({ groundingUsed: true, inputTokens: 3000, estimatedMicroUsd: 500 });
   expect(JSON.stringify(cost)).not.toContain(text); expect(JSON.stringify(cost)).not.toContain(f.grant.citation.url);
 });
 

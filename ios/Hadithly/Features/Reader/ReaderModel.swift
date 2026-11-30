@@ -76,18 +76,11 @@ final class ReaderModel {
     private let currentPreferences: () -> ReaderPreferences
     private let widthClass: ReadingWidthClass
     private let pageStore: ReaderPageContentStore
-    /// O2 offline fallback. Set by the hosting view from AppEnvironment;
-    /// nil in tests and previews that drive the model with fixtures.
-    var automaticTranslationEnabled: () -> Bool = { false }
-    private var automaticTranslationTask: Task<Void, Never>?
-    private var automaticVisibleHadiths: [ReaderHadith] = []
-    private var automaticRequests = ReaderAutomaticTranslationLedger()
 #if DEBUG
     var navigationTraceForUITest: ((String) -> Void)?
     var searchForUITest: ((String) -> [EnglishSearchResult])?
     var outlineFetchForUITest: (() async throws -> CollectionOutlineResult)?
     var pageFetchForUITest: ((Int, String, String?) async throws -> ReaderPageResult)?
-    var automaticRequestForUITest: ((ReaderHadith) -> Void)?
 #endif
     var offlineStore: OfflineStore?
     private var isCuratedCollection: Bool {
@@ -113,13 +106,6 @@ final class ReaderModel {
         return language == "en" && !(hadith.englishText ?? "").isEmpty
     }
     func observeVisibleContent(hadiths: [ReaderHadith], frames: [String: ReaderAnchorFrame], viewport: Double) {
-        if verticalLanding == nil {
-            let visible = hadiths.filter { hadith in
-                guard let frame = frames[hadith.internalId] else { return false }
-                return frame.minY < viewport && frame.minY + frame.height > 0
-            }
-            scheduleAutomaticTranslations(visible)
-        }
         guard verticalLanding == nil, hadiths.contains(where: { hadith in
             guard let frame = frames[hadith.internalId] else { return false }
             return frame.minY < viewport && frame.minY + frame.height > 0 && readable(hadith)
@@ -128,35 +114,6 @@ final class ReaderModel {
         emitMeasurement(measurement.visible(offline: usedOfflineForEntry))
         if !wasRendered, measurement.rendered { analytics?.firstReaderSucceeded() }
     }
-    private func invalidateAutomaticTranslationVisibility() {
-        automaticTranslationTask?.cancel()
-        automaticVisibleHadiths = []
-    }
-
-    private func scheduleAutomaticTranslations(_ visible: [ReaderHadith], force: Bool = false) {
-        guard force || visible.map(\.internalId) != automaticVisibleHadiths.map(\.internalId) else { return }
-        automaticVisibleHadiths = visible
-        automaticTranslationTask?.cancel()
-        let requestedLanguage = language
-        automaticTranslationTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(450))
-            guard let self, !Task.isCancelled, language == requestedLanguage,
-                  automaticTranslationEnabled(), currentPreferences().translationVisible, isSignedIn() else { return }
-            for hadith in visible {
-                guard !hasQuotaFailure else { break }
-                guard automaticRequests.claim(hadithId: hadith.internalId, locale: requestedLanguage,
-                    hasTranslation: language == "en" && !(hadith.englishText ?? "").isEmpty,
-                    hasRequestState: translations[hadith.internalId] != nil) else { continue }
-#if DEBUG
-                if let automaticRequestForUITest { automaticRequestForUITest(hadith); continue }
-#endif
-                retryTranslation(for: hadith)
-            }
-        }
-    }
-
-    func refreshAutomaticTranslationPreference() { scheduleAutomaticTranslations(automaticVisibleHadiths, force: true) }
-
     func inspectInitialTarget(hadiths: [ReaderHadith], frames: [String: ReaderAnchorFrame], viewport: Double) {
         let expected = openPosition?.anchor.providerHadithId ?? (targetSource == .notification ? openHadithNumber : nil)
         let desired = openPosition?.normalizedOffset ?? 0
@@ -189,7 +146,6 @@ final class ReaderModel {
             guard oldValue != pageIndex else { return }
             retainedRenderedContext = nil
             endViewportInteractions()
-            invalidateAutomaticTranslationVisibility()
             restoreCachedNeighbors()
             requestRecentLanding(for: pageIndex)
             trimPageSlots()
@@ -219,6 +175,7 @@ final class ReaderModel {
     private(set) var translations: [String: TranslationState] = [:]
     private(set) var translationAllowances: [String: TranslationAllowance] = [:]
     private var generationTasks: [String: Task<Void, Never>] = [:]
+    private var generationRequestEpoch = 0
     private(set) var language: String
 
     private var outlineTask: Task<Void, Never>?
@@ -791,13 +748,12 @@ final class ReaderModel {
     }
 
     func stop() {
+        cancelGenerationRequests()
         cancelPendingTurn()
         endViewportInteractions()
         flushScrollProgress()
         pageGeneration += 1
         isLoadingPage = false
-        automaticTranslationTask?.cancel()
-        automaticVisibleHadiths = []
         outlineTask?.cancel()
         curatedAccessDeadlineTask?.cancel()
         curatedAccessTask?.cancel()
@@ -1391,6 +1347,7 @@ final class ReaderModel {
     func setLanguage(_ code: String) {
         guard code != language else { return }
         language = code
+        cancelGenerationRequests()
         translationTask?.cancel()
         publicationTask?.cancel()
         publicationDeadlineTask?.cancel()
@@ -1647,6 +1604,9 @@ final class ReaderModel {
         analytics?.record(.translationResultStarted)
         let id = hadith.internalId
         let requestedAccountId = Clerk.shared.user?.id
+        func isCurrent() -> Bool {
+            !Task.isCancelled && language == requestedLanguage && Clerk.shared.user?.id == requestedAccountId
+        }
         guard isSignedIn() else { translations[id] = .failed(.requiresSignIn); analytics?.record(.translationResultSignInRequired); return }
         translations[id] = .loading
         do {
@@ -1656,7 +1616,7 @@ final class ReaderModel {
                 "providerHadithId": hadith.providerHadithId, "language": requestedLanguage,
             ], yielding: StoredReaderTranslation?.self).values.first(where: { _ in true })
             if let stored = stored ?? nil {
-                guard language == requestedLanguage, Clerk.shared.user?.id == requestedAccountId else { return }
+                guard isCurrent() else { return }
                 translations[id] = .loaded(stored.readerTranslation)
                 analytics?.record(.translationResultCache)
                 watchLoadedPublications()
@@ -1664,15 +1624,16 @@ final class ReaderModel {
                 return
             }
             await refreshTranslationAllowance(for: id, language: requestedLanguage, accountId: requestedAccountId)
+            guard isCurrent() else { return }
             let arguments = try await GenerationRequest.arguments(hadithId: id, language: requestedLanguage, convex: convex)
+            guard isCurrent() else { return }
             let result: ReaderTranslation = try await convex.action("actions/ai:translateHadith", with: arguments)
-            guard language == requestedLanguage, Clerk.shared.user?.id == requestedAccountId else { return }
+            guard isCurrent() else { return }
             translations[id] = .loaded(result)
             analytics?.record(result.cached ? .translationResultCache : .translationResultGenerated)
             watchLoadedPublications()
         } catch {
-            guard !Task.isCancelled, !(error is CancellationError) else { return }
-            guard language == requestedLanguage, Clerk.shared.user?.id == requestedAccountId else { return }
+            guard isCurrent(), !(error is CancellationError) else { return }
             translations[id] = .failed(TranslationFailure(error: error))
             switch TranslationFailure(error: error) {
             case .quotaExceeded: analytics?.record(.translationResultQuota)
@@ -1686,6 +1647,7 @@ final class ReaderModel {
     private func refreshTranslationAllowance(for id: String, language requestedLanguage: String, accountId: String?) async {
         if let allowance = try? await convex.subscribe(to: "quotas:getTranslationAllowance", yielding: TranslationAllowance.self)
             .values.first(where: { _ in true }) {
+            guard !Task.isCancelled else { return }
             guard language == requestedLanguage, Clerk.shared.user?.id == accountId, isSignedIn() else { return }
             translationAllowances[id] = allowance
         }
@@ -1735,25 +1697,31 @@ final class ReaderModel {
     func retryTranslation(for hadith: ReaderHadith) {
         guard generationTasks[hadith.internalId] == nil else { return }
         let requestedLanguage = language
+        let epoch = generationRequestEpoch
         generationTasks[hadith.internalId] = Task { [weak self] in
             guard let self else { return }
-            defer { generationTasks.removeValue(forKey: hadith.internalId) }
+            defer {
+                if epoch == generationRequestEpoch { generationTasks.removeValue(forKey: hadith.internalId) }
+            }
+            guard !Task.isCancelled else { return }
             await generateTranslation(hadith, requestedLanguage: requestedLanguage)
         }
     }
 
     func resetTranslationRequestsForAccount() {
         cancelScrollProgress()
-        automaticTranslationTask?.cancel()
-        automaticRequests = ReaderAutomaticTranslationLedger()
         translationAllowances = [:]
         translations = translations.filter { _, state in
             if case .loaded = state { return true }
             return false
         }
+        cancelGenerationRequests()
+    }
+
+    private func cancelGenerationRequests() {
+        generationRequestEpoch += 1
         for task in generationTasks.values { task.cancel() }
         generationTasks = [:]
-        refreshAutomaticTranslationPreference()
     }
 
     var hasQuotaFailure: Bool {
@@ -2017,7 +1985,6 @@ final class ReaderModel {
     /// a font, size, visibility, or locale change the raw offset is stale; the
     /// last stable semantic anchor recovers the exact position.
     func reanchorAfterLayoutChange() {
-        invalidateAutomaticTranslationVisibility()
         guard phase == .reading,
               pages.indices.contains(pageIndex),
               let anchor = lastStableAnchor,

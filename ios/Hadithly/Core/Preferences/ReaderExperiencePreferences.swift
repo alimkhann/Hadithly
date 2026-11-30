@@ -27,9 +27,6 @@ enum ReaderPageTransition: String, CaseIterable {
 @Observable
 final class ReaderExperiencePreferences {
     private let defaults: UserDefaults
-    var automaticallyTranslates: Bool {
-        didSet { defaults.set(automaticallyTranslates, forKey: "reader.automaticTranslation") }
-    }
     var pageTransition: ReaderPageTransition {
         didSet { defaults.set(pageTransition.rawValue, forKey: "reader.pageTransition") }
     }
@@ -37,7 +34,6 @@ final class ReaderExperiencePreferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        automaticallyTranslates = defaults.object(forKey: "reader.automaticTranslation") as? Bool ?? true
         pageTransition = defaults.string(forKey: "reader.pageTransition").flatMap(ReaderPageTransition.init(rawValue:)) ?? .slide
     }
 
@@ -54,14 +50,4 @@ final class ReaderExperiencePreferences {
         showsActionHint = false
     }
 #endif
-}
-
-struct ReaderAutomaticTranslationLedger {
-    private struct Request: Hashable { let hadithId: String; let locale: String }
-    private var attempted: Set<Request> = []
-
-    mutating func claim(hadithId: String, locale: String, hasTranslation: Bool, hasRequestState: Bool) -> Bool {
-        guard !hasTranslation, !hasRequestState else { return false }
-        return attempted.insert(Request(hadithId: hadithId, locale: locale)).inserted
-    }
 }

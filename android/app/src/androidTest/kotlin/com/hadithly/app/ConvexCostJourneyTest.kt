@@ -24,11 +24,9 @@ class ConvexCostJourneyTest {
         assertTrue(BuildConfig.CONVEX_URL.contains("festive-cobra-664"))
         assertNull("Use the task-owned guest emulator", Clerk.user)
         val original = app.preferences.preferences.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val onboarded = app.settings.onboardingCompleted.value
         try {
             compose.runOnIdle {
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.setUILocale("en")
                 app.preferences.setTranslationLocale("en")
                 app.settings.setOnboardingCompleted(true)
@@ -58,7 +56,6 @@ class ConvexCostJourneyTest {
             compose.runOnIdle {
                 app.preferences.setUILocale(original.uiLocale)
                 app.preferences.setTranslationLocale(original.translationLocale)
-                app.readerExperience.setAutomaticTranslation(automatic)
                 app.settings.setOnboardingCompleted(onboarded)
             }
         }
@@ -70,12 +67,10 @@ class ConvexCostJourneyTest {
         assertNull("Use a guest emulator, never sign out an existing account", Clerk.user)
         val original = app.preferences.preferences.value
         assertTrue("Pin the default reading sizes", original.arabicFontSize == 26f && original.translationFontSize == 16f)
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val onboarded = app.settings.onboardingCompleted.value
         val started = System.currentTimeMillis() - (SystemClock.uptimeMillis() - Process.getStartUptimeMillis())
         try {
             compose.runOnIdle {
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.setUILocale("en")
                 app.preferences.setTranslationLocale("en")
                 app.settings.setOnboardingCompleted(true)
@@ -125,7 +120,6 @@ class ConvexCostJourneyTest {
             compose.runOnIdle {
                 app.preferences.setUILocale(original.uiLocale)
                 app.preferences.setTranslationLocale(original.translationLocale)
-                app.readerExperience.setAutomaticTranslation(automatic)
                 app.settings.setOnboardingCompleted(onboarded)
             }
         }

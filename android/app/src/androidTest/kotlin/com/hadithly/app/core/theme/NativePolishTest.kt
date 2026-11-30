@@ -69,16 +69,22 @@ class NativePolishTest {
         val defaults = context.getSharedPreferences("reader-experience-test", android.content.Context.MODE_PRIVATE)
         defaults.edit().clear().commit()
         try {
-            val preferences = com.hadithly.app.core.preferences.ReaderExperiencePreferences(defaults)
-            assertTrue(preferences.automaticallyTranslates.value)
-            preferences.setAutomaticTranslation(false)
-            assertFalse(com.hadithly.app.core.preferences.ReaderExperiencePreferences(defaults).automaticallyTranslates.value)
+            val preferences = com.hadithly.app.core.preferences.ReaderExperiencePreferences(
+                defaults
+            )
+            preferences.setPageTransition(
+                com.hadithly.app.core.preferences.ReaderPageTransition.CURL
+            )
             preferences.offerActionHint()
             assertTrue(preferences.showsActionHint.value)
             preferences.dismissActionHint()
             preferences.offerActionHint()
             assertFalse(preferences.showsActionHint.value)
             val relaunched = com.hadithly.app.core.preferences.ReaderExperiencePreferences(defaults)
+            assertTrue(
+                relaunched.pageTransition.value ==
+                    com.hadithly.app.core.preferences.ReaderPageTransition.CURL
+            )
             relaunched.offerActionHint()
             assertFalse(relaunched.showsActionHint.value)
         } finally { defaults.edit().clear().commit() }

@@ -1,0 +1,37 @@
+# HAD-43 Reader translation pilot
+
+Baseline `40c915691d0476149e9f308792ad2ab7cd2de7c2`.
+
+## Existing behavior and this increment
+
+- Both apps had a visibility-triggered generation path enabled by default. Prior first-reading evidence disabled the preference for the run. Page opening and paging now read the existing exact-locale cache. Generation starts from the Translate action or a retry of an explicit request. Locale and account changes cancel the native request and discard late responses. A provider request already accepted by the server may still incur cost.
+- The existing server path verifies account and device proof, checks the public default, then transactionally claims a job and reserves spend. It deduplicates by provider and passage identity, exact locale, original-input digest, model, prompt and comparison revisions. Allowance is five new results for Free and 100 for Pro over seven days. A public cache hit skips provider, spend and allowance changes. The estimate uses a $0.02 attempt reservation, a default $10 monthly budget with a $2 Free pool, and provider token receipts to settle known spend. A missing receipt holds the reservation conservatively. Configured deployment amounts and billed usage were unavailable for this session.
+- The provider call uses Gemini 2.5 Flash-Lite, the existing delimited Arabic/provider input and up to three permission-checked comparisons for the same narration. The input can include cached provider English. The active request uses a 40-second timeout and one SDK attempt, without a Google Search tool. It cites only a currently eligible comparison actually identified by the response. The two-minute lease fences late completions; an expired job can be claimed again and late cost can still settle. Native cancellation does not interrupt an admitted server action.
+- Exact-locale resolution prioritizes eligible official, approved community, then cached AI. A provider outage leaves those reads available. Three provider failures open a one-minute circuit, then one lease-fenced probe can try recovery. Provider rejection carries a retry timestamp. Account deletion removes the private owner link from in-flight legacy jobs. Their treatment of already authorized public-source output follows the existing global-cache policy.
+- The scheduled notification service can independently request generation for a missing daily translation. HAD-36 owns that flow. This increment addresses Reader visibility and paging.
+
+## Versioned release boundary
+
+The v2 Reader uses verified publisher artifacts. Current curated Convex references resolve Saved identities and contain empty Arabic. Treat them as references only. The release grant binds the artifact and edition checksums for delivery. Model processing and sharing a derived result require their own permission.
+
+For the server-side v2 lane, bind the opaque canonical passage ID, edition identity, original revision digest, exact canonical locale and translation task profile. Derive the display key independently of the provider. Key generation flights additionally by model, prompt and approved reference revision. Keep output revision and permission dependencies on the accepted publication entry. Retain the existing legacy key namespace for compatible reuse. An explanation needs a separate task profile. Coordinate grant validation and accepted overlays with HAD-67 and quarantine and evaluation inputs with HAD-74. Give a verified publisher row priority over an accepted overlay and resolve network failure and offline absence separately from confirmed missing text.
+
+## Provider selection and evaluation
+
+Keep one existing generator and its eligible internal comparisons for the next bounded pilot. Test direct Arabic alone against exact eligible comparisons before introducing an external retriever. Published and eligible cache paths require zero external calls. The current prompt and key are unchanged in this increment.
+
+| Candidate | Cost and limits to verify |
+| --- | --- |
+| Direct Arabic or eligible internal references with Gemini | $0.10 per million input and $0.40 per million output tokens at listed standard paid rates. With mock receipts of 3,000 input and 500 output tokens, the existing estimator yields $0.0005 for one grounded generation and $0 for reuse. [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) |
+| Gemini with Google Search | Documented 2.5 paid overage is $35 per 1,000 grounded prompts after the included daily quota. Confirm project terms, eligible-domain controls and retention before using this path. [Google pricing](https://ai.google.dev/gemini-api/docs/pricing) |
+| Exa | Listed search modes from $4 per 1,000 requests. Check costs for the selected mode and terms for persisted citations or content. [Exa pricing](https://exa.ai/pricing) |
+| Brave | Prepaid search credits. Persistent API result storage requires a plan that explicitly includes it. Publisher rights remain separate. [Brave Search API](https://brave.com/search/api/?md_slot=main&md_sponsor=brave) |
+| Tavily | Listed pay-as-you-go at $0.008 per credit, with one credit for basic search and two for advanced. Treat result storage and publisher reuse rights as unverified. [Tavily pricing](https://docs.tavily.com/documentation/api-credits) |
+| Direct extraction or Firecrawl | Direct extraction has no search-provider fee. Limit it to approved known URLs with bounded fetch and verified publisher terms. Firecrawl's basic scrape uses one credit per page and has a separate Enterprise retention option. [Firecrawl pricing](https://www.firecrawl.dev/pricing) · [Retention](https://www.firecrawl.dev/blog/zero-data-retention) |
+| Local Ollama | No hosted inference request in local-only mode. Count elapsed time, memory and hardware use. Pin model and license before comparing. [Ollama FAQ](https://docs.ollama.com/faq) |
+
+Start with six rights-cleared narration and locale pairs. Include Russian, Kazakh and one additional launch locale. Cover a negation, a split narration, a combined reference, a missing exact locale, a long chain and an irrelevant or instruction-bearing retrieval result. Fix the exact Arabic revision and equivalent target-locale references before testing. Record exact-passage relevance, additions and omissions, meaning reversals, target language, attribution and citation support, attempts per accepted result, token usage, any retrieval and extraction charges, latency and failure outcome. Keep raw content local and publish aggregate receipts only. Hold a result for any meaning reversal, invented citation, variant substitution or unverified permission. Live provider calls, semantic scores, storage permissions and external cost or latency comparisons remain open.
+
+## Reproduce the local checks
+
+From `backend/` with the locked dependencies and generated Convex API, run `npm test -- convex/quotas.test.ts convex/generationReferences.test.ts convex/firstReading.test.ts convex/generationCosts.test.ts`. The suite uses fixtures and mocks. It checks provider-call count, exact-locale reuse, zero extra reservations, typed references, stale result rejection, cost settlement and Free/Pro allowance. The native `TranslationQ1` fixtures cover Reader opening and paging, an explicit action and cached guest display. These are local regression checks. Live first-reading and entitlement receipts are tracked in HAD-6 and HAD-49.

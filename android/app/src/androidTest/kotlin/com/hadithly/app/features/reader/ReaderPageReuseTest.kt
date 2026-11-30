@@ -238,8 +238,6 @@ class ReaderPageReuseTest {
 
     @Test fun renderedLongJourneyKeepsPublicPayloadsBounded() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
-        val automaticTranslation = app.readerExperience.automaticallyTranslates.value
-        app.readerExperience.setAutomaticTranslation(false)
         val original = app.preferences.preferences.value
         val directory = java.io.File(app.cacheDir, "reuse-journey-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
@@ -293,7 +291,6 @@ class ReaderPageReuseTest {
             compose.runOnIdle { model.closeReaderSession(); assertTrue(model.state.value.pages.isEmpty()) }
         } finally {
             compose.runOnIdle { app.preferences.adoptServer(original) }
-            app.readerExperience.setAutomaticTranslation(automaticTranslation)
             owner.viewModelStore.clear(); scope.cancel(); directory.deleteRecursively()
         }
     }

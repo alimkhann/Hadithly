@@ -279,7 +279,6 @@ environment.readerExperience.pageTransition == .fastFade
                         || environment.offline.isPublishedCollection(collectionSlug)
                         ? nil : environment.readerPages
                 )
-                model?.automaticTranslationEnabled = { environment.readerExperience.automaticallyTranslates }
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
                 model?.beginMeasurement()
@@ -694,9 +693,6 @@ environment.readerExperience.pageTransition == .fastFade
         // A layout-affecting preference change (font, size, visibility,
         // translation locale) invalidates the raw offset; the semantic
         // anchor restores the exact position against the new signature.
-        .onChange(of: environment.readerExperience.automaticallyTranslates) { _, _ in
-            model.refreshAutomaticTranslationPreference()
-        }
         .onChange(of: environment.preferences.preferences.layoutProjection) { _, _ in
             if showSettings { settingsLayoutChanged = true }
             else { model.reanchorAfterLayoutChange() }
@@ -1253,7 +1249,6 @@ private struct ReaderProfileInput: Equatable {
     let contentVersion: String?
     let pageIndex: Int
     let volumeId: String?
-    let automaticGenerationEnabled: Bool
 }
 
 private struct ReaderProfileMetadata: View {
@@ -1269,8 +1264,7 @@ private struct ReaderProfileMetadata: View {
             loadedTranslations: model.translations.compactMapValues { state -> String? in
                 if case .loaded(let value) = state { return value.translation }; return nil
             }, pageKey: page?.pageKey, contentVersion: page?.contentVersion,
-            pageIndex: model.pageIndex, volumeId: model.selectedVolumeId,
-            automaticGenerationEnabled: model.automaticTranslationEnabled())
+            pageIndex: model.pageIndex, volumeId: model.selectedVolumeId)
     }
 
     var body: some View {
@@ -1300,7 +1294,7 @@ private struct ReaderProfileMetadata: View {
                     "hadiths": page.items.map(\.providerHadithId),
                     "textSHA256": SHA256.hash(data: Data(texts.utf8)).map { String(format: "%02x", $0) }.joined(),
                     "textBytes": texts.utf8.count,
-                    "automaticGenerationEnabled": model.automaticTranslationEnabled(),
+                    "automaticGenerationEnabled": false,
                     "preferences": displayPreferences,
                     "thermalState": ProcessInfo.processInfo.thermalState.rawValue,
                     "lowPowerMode": ProcessInfo.processInfo.isLowPowerModeEnabled,
@@ -3004,7 +2998,9 @@ struct HadithBlock: View {
                 Text("No translation yet")
                     .foregroundStyle(palette.textSecondary)
             }
-        } else if activeTranslation == nil, language == "en", let english = hadith.englishText, !english.isEmpty {
+        } else if activeTranslation?.source != "official", language == "en", let english = hadith.englishText,
+            !english.isEmpty
+        {
             translationText(english)
         } else {
             let retryAt = translationRetryAt

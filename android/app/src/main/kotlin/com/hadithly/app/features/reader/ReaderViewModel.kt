@@ -31,6 +31,7 @@ import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -523,7 +524,6 @@ class ReaderViewModel(
     }
 
     private var translationJob: Job? = null
-    private val automaticRequests = com.hadithly.app.core.preferences.ReaderAutomaticTranslationLedger()
     private val generationJobs = mutableMapOf<String, Job>()
     private var publicationJob: Job? = null
     private var publicationDeadlineJob: Job? = null
@@ -577,8 +577,7 @@ class ReaderViewModel(
         translationJob?.cancel()
         publicationJob?.cancel()
         publicationDeadlineJob?.cancel()
-        generationJobs.values.forEach { it.cancel() }
-        generationJobs.clear()
+        cancelGenerationRequests()
         lastStableAnchor = null
         lastCapturedAnchor = null
         _state.update { it.copy(pages = emptyList(), translations = emptyMap(), translationAllowances = emptyMap()) }
@@ -1142,6 +1141,7 @@ class ReaderViewModel(
         preparedEpoch++
         cancelPendingTurn()
         app.preferences.setTranslationLocale(code)
+        cancelGenerationRequests()
         cancelTranslationRun()
         _state.update { it.copy(language = code, translations = emptyMap(), translationAllowances = emptyMap()) }
         scheduleTranslationsForCurrentPage()
@@ -1431,6 +1431,8 @@ class ReaderViewModel(
         )
         val id = hadith.internalId
         val requestedAccountId = Clerk.user?.id
+        val requestContext = currentCoroutineContext()
+        fun isCurrent() = requestContext.isActive && _state.value.language == language && Clerk.user?.id == requestedAccountId
         if (!translationRequests.isSignedIn()) {
             app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultSignInRequired)
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Failed(TranslationFailure.RequiresSignIn))) }
@@ -1440,7 +1442,7 @@ class ReaderViewModel(
         try {
             val cached = translationRequests.stored(hadith, language)
             if (cached != null) {
-                if (_state.value.language == language && Clerk.user?.id == requestedAccountId) {
+                if (isCurrent()) {
                     _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Loaded(cached))) }
                     app.analytics.record(com.hadithly.app.core.analytics.AnalyticsMetric.translationResultCache)
                     watchLoadedPublications()
@@ -1449,14 +1451,15 @@ class ReaderViewModel(
                 return
             }
             refreshTranslationAllowance(id, language, requestedAccountId)
+            if (!isCurrent()) return
             val result = translationRequests.generate(id, language)
-            if (_state.value.language != language || Clerk.user?.id != requestedAccountId) return
+            if (!isCurrent()) return
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Loaded(result))) }
             app.analytics.record(if (result.cached) com.hadithly.app.core.analytics.AnalyticsMetric.translationResultCache else com.hadithly.app.core.analytics.AnalyticsMetric.translationResultGenerated)
             watchLoadedPublications()
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {
-            if (_state.value.language != language || Clerk.user?.id != requestedAccountId) return
+            if (!isCurrent()) return
             _state.update { it.copy(translations = it.translations + (id to TranslationUiState.Failed(TranslationFailure.of(errorMessage(error))))) }
             app.analytics.record(when (TranslationFailure.of(errorMessage(error))) {
                 TranslationFailure.QuotaExceeded -> com.hadithly.app.core.analytics.AnalyticsMetric.translationResultQuota
@@ -1503,36 +1506,32 @@ class ReaderViewModel(
         }
     }
 
-    /** The only reader path that creates a new global translation. */
-    fun automaticallyTranslateVisible(ids: List<String>) {
-        val preferences = app.preferences.preferences.value
-        if (!app.readerExperience.automaticallyTranslates.value || !preferences.translationVisible || !app.isSignedIn() || hasQuotaFailure()) return
-        val state = _state.value
-        currentPageHadiths().filter { it.internalId in ids }.forEach { hadith ->
-            if (automaticRequests.claim(hadith.internalId, state.language,
-                hasTranslation = state.language == "en" && !hadith.englishText.isNullOrEmpty(),
-                hasRequestState = state.translations[hadith.internalId] != null)) retryTranslation(hadith)
-        }
-    }
-
     fun retryTranslation(hadith: ReaderHadith) {
         if (generationJobs[hadith.internalId]?.isActive == true) return
         val language = _state.value.language
-        generationJobs[hadith.internalId] = viewModelScope.launch {
-            try { generateTranslation(hadith, language) }
-            finally { generationJobs.remove(hadith.internalId) }
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                generateTranslation(hadith, language)
+            } finally {
+                val currentJob = currentCoroutineContext()[Job]
+                if (generationJobs[hadith.internalId] === currentJob) {
+                    generationJobs.remove(hadith.internalId)
+                }
+            }
         }
+        generationJobs[hadith.internalId] = job
+        job.start()
     }
 
     fun resetTranslationRequestsForAccount() {
-        automaticRequests.reset()
         _state.update { it.copy(translationAllowances = emptyMap(), translations = it.translations.filterValues { state -> state is TranslationUiState.Loaded }) }
-        generationJobs.values.forEach { it.cancel() }
-        generationJobs.clear()
+        cancelGenerationRequests()
     }
 
-    fun hasQuotaFailure(): Boolean = _state.value.translations.values.any { translationState ->
-        translationState is TranslationUiState.Failed && translationState.failure == TranslationFailure.QuotaExceeded
+    private fun cancelGenerationRequests() {
+        val active = generationJobs.values.toList()
+        generationJobs.clear()
+        active.forEach { it.cancel() }
     }
 
     /** Purchase retry resumes only explicitly requested, quota-rejected hadiths. */

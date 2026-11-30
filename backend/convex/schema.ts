@@ -123,6 +123,10 @@ export default defineSchema({
     outcome: v.union(v.literal("published"), v.literal("cached"), v.literal("failed"), v.literal("stale")),
     groundingUsed: v.boolean(), failureReason: v.optional(generationFailureReason), createdAt: v.number(),
   }).index("by_job_attempt", ["jobId", "attempt"]).index("by_time", ["createdAt"]),
+  aiTranslationProviderHealth: defineTable({
+    model: v.string(), consecutiveFailures: v.number(), openUntil: v.number(),
+    probe: v.optional(v.object({ jobId: v.id("aiGenerationJobs"), attempt: v.number(), expiresAt: v.number() })),
+  }).index("by_model", ["model"]),
   aiRateLimits: defineTable({ key: v.string(), userId: v.optional(v.id("users")), startedAt: v.number(), count: v.number() })
     .index("by_key", ["key"]).index("by_user", ["userId"]),
   aiSpendBudgets: defineTable({ monthKey: v.string(), committedMicroUsd: v.number(), freeCommittedMicroUsd: v.optional(v.number()) }).index("by_month", ["monthKey"]),
