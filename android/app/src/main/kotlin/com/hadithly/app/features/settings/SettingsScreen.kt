@@ -126,7 +126,11 @@ fun SettingsScreen(onShowSignIn: () -> Unit) {
     BackHandler(enabled = route != null) { route = null }
     val destination = route
     if (destination == null) {
-        SettingsRoot(scrollState = rootScrollState, onOpen = { route = it }, onShowSignIn = onShowSignIn)
+        SettingsRoot(
+            scrollState = rootScrollState,
+            onOpen = { route = it },
+            onShowSignIn = onShowSignIn
+        )
     } else {
         SettingsDestinationScreen(destination = destination, onBack = { route = null }, onShowSignIn = onShowSignIn)
     }
@@ -169,7 +173,7 @@ private fun SettingsDestinationScreen(
 private fun SettingsRoot(
     scrollState: ScrollState,
     onOpen: (SettingsDestination) -> Unit,
-    onShowSignIn: () -> Unit,
+    onShowSignIn: () -> Unit
 ) {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
@@ -192,7 +196,11 @@ private fun SettingsRoot(
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().background(colors.background).verticalScroll(scrollState).padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .verticalScroll(scrollState)
+            .padding(16.dp)
     ) {
         Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         if (signedIn) {
