@@ -1587,10 +1587,18 @@ class OfflineStore(
                 kind = if (introduction) "unverified" else sourceClaim.kind,
                 normalizedGrade = sourceClaim.normalizedGrade.takeUnless { introduction },
                 claimScope = if (introduction) "none" else sourceClaim.claimScope,
-                sourceLabel = if (introduction) "Authenticity not verified" else sourceClaim.sourceLabel,
+                sourceLabel = if (introduction) {
+                    "Authenticity not verified"
+                } else {
+                    sourceClaim.sourceLabel
+                },
                 sourceName = sourceClaim.sourceName,
                 sourceUrl = sourceClaim.sourceUrl,
-                verificationMethod = if (introduction) "unavailable" else sourceClaim.verificationMethod
+                verificationMethod = if (introduction) {
+                    "unavailable"
+                } else {
+                    sourceClaim.verificationMethod
+                }
             ),
             sourceEditions = row.sourceEditions
         )
