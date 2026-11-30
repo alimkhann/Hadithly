@@ -263,6 +263,45 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.map(\.providerHadithId), ["1"])
     }
 
+    func testColdOfflinePageRecoversVerifiedPreviousBase() async throws {
+        let v1 = String(repeating: "a", count: 64)
+        let v2 = String(repeating: "b", count: 64)
+        let newerTime = 1_700_000_100_000
+        let first = Self.baseDump(versionHex: v1, ids: ["1"])
+        let updated = Self.baseDump(versionHex: v2, ids: ["1"], generatedAt: newerTime)
+        let m1 = Self.manifest(versionHex: v1, bytes: first)
+        let m2 = Self.manifest(versionHex: v2, bytes: updated, generatedAt: newerTime)
+        let transport = FakeTransport()
+        transport.handler = { _ in first }
+        let server = FakeManifests(bases: [m1])
+        let (store, root) = makeStore(transport: transport, manifests: server)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m1.contentVersion)
+        transport.handler = { _ in updated }
+        server.bases = [m2]
+        store.noteManifests(bases: [m2])
+        XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
+        await waitUntil(store.registry.record(for: "bukhari").activeBase == m2.contentVersion)
+
+        let activeFile = root.appendingPathComponent("bukhari/base/od1-\(v2)/dump.json")
+        let tampered = String(decoding: updated, as: UTF8.self).replacingOccurrences(of: " · bbbb", with: " · cccc")
+        try Data(tampered.utf8).write(to: activeFile)
+        let reopened = OfflineStore(rootURL: root, chunkDirectory: root.appendingPathComponent("empty-cache"))
+        let client = ConvexClientWithAuth(deploymentUrl: "http://127.0.0.1:9", authProvider: ClerkConvexAuthProvider())
+        let reader = ReaderModel(convex: client, collectionSlug: "bukhari", collectionName: "Bukhari",
+            language: "en", isSignedIn: { false }, openVolumeId: "2", openHadithNumber: "1", targetSource: .continueReading)
+        defer { reader.stop() }
+        reader.offlineStore = reopened
+        reader.outlineFetchForUITest = { throw OfflineFetchTimeout.timedOut }
+        reader.pageFetchForUITest = { _, _, _ in throw OfflineFetchTimeout.timedOut }
+        reader.start()
+        await waitUntil(!reader.currentPageHadiths.isEmpty)
+        XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah_now:bukhari:1")
+        XCTAssertEqual(reader.currentPageHadiths.first?.arabicText, "نص 1 · aaaa")
+        XCTAssertEqual(reopened.registry.record(for: "bukhari").activeBase, m1.contentVersion)
+    }
+
     func testReplacementMissingSavedAnchorsIsRefused() async throws {
         try await assertReplacementMissingSavedAnchorsIsRefused()
     }

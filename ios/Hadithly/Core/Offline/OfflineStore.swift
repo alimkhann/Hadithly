@@ -1236,7 +1236,7 @@ final class OfflineStore {
         let hadStaged = record.stagedBase != nil || !record.stagedPacks.isEmpty
         let previousBase = record.activeBase
         if let staged = record.stagedBase {
-            if slug == DevelopmentContent.slug || bases[slug]?.schemaVersion == 2 {
+            if staged.hasPrefix("od1:") || slug == DevelopmentContent.slug || bases[slug]?.schemaVersion == 2 {
                 record.previousBase = previousBase
             }
             record.activeBase = staged
@@ -1302,12 +1302,48 @@ final class OfflineStore {
     func loadActiveDump(slug: String) -> OfflineBaseDump? {
         if slug == DevelopmentContent.slug, developmentManifest == nil { return nil }
         if let cached = dumpCache[slug] { return cached }
-        guard let version = registry.record(for: slug).activeBase else { return nil }
-        guard let dump = readBaseDump(slug: slug, version: version) else {
-            if slug == DevelopmentContent.slug { return recoverDevelopmentPack(excluding: version) }
-            return nil
+        let record = registry.record(for: slug)
+        guard let version = record.activeBase else { return nil }
+        let dump: OfflineBaseDump?
+        if version.hasPrefix("od1:"),
+            let active = stagedManifest(for: slug, kind: "base", version: version)
+        {
+            guard active.schemaVersion == 1, active.kind == "base", active.collectionSlug == slug,
+                active.contentVersion == version, active.license.permitsOfflineUse
+            else { return nil }
+            dump = verifiedLegacyDump(active) ?? recoverLegacyBase(record, from: active)
+        } else {
+            dump = readBaseDump(slug: slug, version: version)
+            if dump == nil, slug == DevelopmentContent.slug { return recoverDevelopmentPack(excluding: version) }
         }
         dumpCache[slug] = dump
+        return dump
+    }
+
+    private func verifiedLegacyDump(_ manifest: OfflineManifest) -> OfflineBaseDump? {
+        let dir = versionDir(for: manifest.collectionSlug, kind: "base", version: manifest.contentVersion, locale: nil)
+        guard let bytes = try? Data(contentsOf: dir.appendingPathComponent("dump.json")),
+            (try? manifest.assertValid(for: bytes)) != nil,
+            let dump = try? verifiedBase(bytes, manifest: manifest),
+            dump.collectionSlug == manifest.collectionSlug, dump.contentVersion == manifest.contentVersion,
+            dump.license == manifest.license
+        else { return nil }
+        return dump
+    }
+
+    private func recoverLegacyBase(_ record: OfflineCollectionRecord, from active: OfflineManifest) -> OfflineBaseDump? {
+        let slug = active.collectionSlug
+        guard let version = record.previousBase, version != active.contentVersion, version.hasPrefix("od1:"),
+            let previous = stagedManifest(for: slug, kind: "base", version: version),
+            previous.schemaVersion == 1, previous.kind == "base", previous.collectionSlug == slug,
+            previous.contentVersion == version, previous.license == active.license,
+            let dump = verifiedLegacyDump(previous)
+        else { return nil }
+        setRecord(slug) {
+            $0.activeBase = version
+            $0.activeBaseGeneratedAt = previous.generatedAt
+            $0.previousBase = nil
+        }
         return dump
     }
 

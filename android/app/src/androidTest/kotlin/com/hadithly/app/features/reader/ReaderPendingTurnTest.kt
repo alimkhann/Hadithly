@@ -571,20 +571,64 @@ class ReaderPendingTurnTest {
         } finally { scope.cancel(); directory.deleteRecursively() }
     }
 
-    private fun verifiedOfflineStore(root: File, scope: CoroutineScope, includeNextVolume: Boolean = false): OfflineStore {
+    @Test fun coldOfflineContinueRecoversVerifiedPreviousBase() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val directory = File(app.cacheDir, "cold-recovery-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val owner = ViewModelStore()
+        try {
+            val offline = File(directory, "offline")
+            val first = verifiedOfflineStore(offline, scope)
+            compose.waitUntil(10_000) { first.recordFor("bukhari").activeBase == "od1:${"a".repeat(64)}" }
+            val updated = verifiedOfflineStore(offline, scope, revision = 'b')
+            compose.waitUntil(10_000) { updated.recordFor("bukhari").activeBase == "od1:${"b".repeat(64)}" }
+            val active = File(offline, "bukhari/base/od1-${"b".repeat(64)}/dump.json")
+            active.writeText(active.readText().replace("نص 5 b", "نص 5 c"))
+
+            val cold = OfflineStore(root = offline, chunkDirectory = File(directory, "empty-cache"))
+            lateinit var reader: ReaderViewModel
+            compose.runOnUiThread {
+                reader = ReaderViewModel(app, "bukhari", "2", "5", null, ReaderTargetSource.CONTINUE_READING,
+                    library = UserLibraryModel(GuestDataStore(context), scope),
+                    offlineStore = cold,
+                    hasDefaultNetwork = { false },
+                    outlineLoader = { error("An offline open must not fetch the outline") },
+                    pageLoader = { _, _, _ -> error("An offline open must not fetch a page") },
+                    translationReads = noTranslationReads)
+                owner.put("reader", reader)
+            }
+            compose.waitUntil(10_000) { reader.state.value.pages.any { it.items.isNotEmpty() } }
+            val pages = reader.state.value.pages
+            assertEquals("نص 5", pages.flatMap { it.items }.single { it.providerHadithId == "5" }.arabicText)
+            assertEquals("od1:${"a".repeat(64)}", cold.recordFor("bukhari").activeBase)
+        } finally {
+            compose.runOnUiThread { owner.clear() }
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun verifiedOfflineStore(
+        root: File,
+        scope: CoroutineScope,
+        includeNextVolume: Boolean = false,
+        revision: Char = 'a',
+    ): OfflineStore {
         val license = OfflineLicenseRecord(
             sourceKey = "sunnah_now", sourceName = "Sunnah.now", sourceUrl = "https://sunnah.now",
             terms = OfflineLicenseTerms(kind = "verified", licenseName = "Fixture grant",
                 licenseUrl = "https://example.invalid/license", permitsDisplay = true,
                 permitsRedistribution = false, permitsOfflineDistribution = true, verifiedAt = 1700000000000.0),
         )
-        val version = "a".repeat(64)
+        val version = revision.toString().repeat(64)
+        val generatedAt = 1700000000000.0 + (revision - 'a')
         val dump = OfflineBaseDump(format = OfflineDumps.BASE_FORMAT, schemaVersion = 1.0,
             collectionSlug = "bukhari", collectionName = "Fixture", contentVersion = "od1:$version",
-            generatedAt = 1700000000000.0, license = license, hadiths = (1..if (includeNextVolume) 12 else 11).map { number ->
+            generatedAt = generatedAt, license = license, hadiths = (1..if (includeNextVolume) 12 else 11).map { number ->
                 OfflineDumpHadith(canonicalId = "sunnah_now:bukhari:$number", provider = "sunnah_now",
                     collectionSlug = "bukhari", providerHadithId = "$number", volumeId = if (number == 12) "3" else "2",
-                    arabicText = "نص $number", referenceDisplay = "Hadith $number", collectionName = "Fixture",
+                    arabicText = if (revision == 'a') "نص $number" else "نص $number $revision", referenceDisplay = "Hadith $number", collectionName = "Fixture",
                     authenticity = OfflineAuthenticity(kind = "collection_scope", normalizedGrade = "sahih",
                         claimScope = "collection", sourceLabel = "Fixture", sourceName = "Fixture",
                         sourceUrl = "https://example.invalid", verificationMethod = "manual_collection_mapping"))
@@ -592,7 +636,7 @@ class ReaderPendingTurnTest {
         val bytes = Json.encodeToString(OfflineBaseDump.serializer(), dump).toByteArray(Charsets.UTF_8)
         val manifest = OfflineManifest(format = OfflineDumps.MANIFEST_FORMAT, schemaVersion = 1.0, kind = "base",
             collectionSlug = "bukhari", contentVersion = "od1:$version", byteSize = bytes.size.toDouble(),
-            sha256 = OfflineDumps.sha256Hex(bytes), minAppVersion = "0.1.0", generatedAt = 1700000000000.0,
+            sha256 = OfflineDumps.sha256Hex(bytes), minAppVersion = "0.1.0", generatedAt = generatedAt,
             license = license, compatiblePacks = emptyList(), downloadUrl = "https://example.invalid/bukhari.json")
         val transport = object : OfflineDownloadTransport {
             override suspend fun downloadToFile(url: String, tmpFile: File, offset: Long, progress: (Double) -> Unit) {

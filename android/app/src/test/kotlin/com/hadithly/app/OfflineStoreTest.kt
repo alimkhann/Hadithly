@@ -277,6 +277,43 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun coldOfflinePageRecoversVerifiedPreviousBase() = runBlocking {
+        val v1 = hex('a')
+        val v2 = hex('b')
+        val newerTime = 1700000100000.0
+        val first = baseBytes(v1, listOf("1"))
+        val updated = baseBytes(v2, listOf("1"), generatedAt = newerTime)
+        val m1 = manifest(v1, first)
+        val m2 = manifest(v2, updated, generatedAt = newerTime)
+        val transport = FakeTransport().apply { handler = { first } }
+        val downloads = SupervisorJob()
+        val server = FakeManifests(listOf(m1))
+        val (store, root) = makeStore(
+            transport,
+            server,
+            scope = CoroutineScope(downloads + Dispatchers.Default),
+        )
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        downloads.children.toList().forEach { it.join() }
+        assertEquals(m1.contentVersion, store.recordFor("bukhari").activeBase)
+        transport.handler = { updated }
+        server.bases = listOf(m2)
+        store.noteManifests(listOf(m2))
+        assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
+        downloads.children.toList().forEach { it.join() }
+        assertEquals(m2.contentVersion, store.recordFor("bukhari").activeBase)
+        downloads.cancel()
+
+        val activeFile = File(root, "bukhari/base/od1-$v2/dump.json")
+        activeFile.writeText(updated.decodeToString().replace(" · bbbb", " · cccc"))
+        val reopened = OfflineStore(root = root, chunkDirectory = File(root, "empty-cache"))
+        val item = reopened.offlinePage("bukhari", "2", 0, null, "1")?.items?.firstOrNull()
+        assertEquals("sunnah_now:bukhari:1", item?.canonicalId)
+        assertEquals("نص 1 · aaaa", item?.arabicText)
+        assertEquals(m1.contentVersion, reopened.recordFor("bukhari").activeBase)
+    }
+
+    @Test
     fun replacementMissingSavedAnchorsIsRefused() = assertReplacementMissingSavedAnchorsIsRefused()
 
     @Test
