@@ -39,6 +39,13 @@ export async function admitRate(ctx: MutationCtx, key: string, limit: number, us
   return null;
 }
 
+const PROVIDER_FAILURE_THRESHOLD = 3;
+const PROVIDER_COOLDOWN_MS = 60_000;
+
+function translationProviderHealth(ctx: MutationCtx) {
+  return ctx.db.query("aiTranslationProviderHealth").withIndex("by_model", q => q.eq("model", GENERATION_MODEL)).unique();
+}
+
 type Admission =
   | { kind: "cached"; translation: Doc<"translations"> }
   | { kind: "busy"; retryAt: number }
@@ -72,6 +79,9 @@ export const admit = internalMutation({
     const user = clerkId ? await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique() : null;
     if (args.signal !== "service" && !user) return { kind: "rejected", code: "Unauthenticated", retryAt: null };
     if (args.signal === "service" && args.clerkId) return { kind: "rejected", code: "INVALID_GENERATION_ORIGIN", retryAt: null };
+    const health = await translationProviderHealth(ctx);
+    const providerRetryAt = Math.max(health?.openUntil ?? 0, health?.probe?.expiresAt ?? 0);
+    if (providerRetryAt > now) return { kind: "rejected", code: "AI_PROVIDER_UNAVAILABLE", retryAt: providerRetryAt };
     if (user) {
       const allowance = await allowanceFor(ctx, user, now);
       if (!allowance.remaining) return { kind: "rejected", code: "AI_GENERATION_QUOTA_EXCEEDED", retryAt: allowance.retryAt };
@@ -97,6 +107,9 @@ export const admit = internalMutation({
       origin: user ? "user" : "service", status: "pending", attempt, expiresAt: now + LEASE_MS, createdAt: now, translationId: undefined } satisfies Omit<Doc<"aiGenerationJobs">, "_id" | "_creationTime">;
     const jobId = job ? job._id : await ctx.db.insert("aiGenerationJobs", fields);
     if (job) await ctx.db.patch(job._id, fields);
+    if (health && health.openUntil > 0) {
+      await ctx.db.patch(health._id, { probe: { jobId, attempt, expiresAt: fields.expiresAt } });
+    }
     await ctx.db.insert("aiSpendReservations", { jobId, attempt, monthKey: spend.monthKey, reservedMicroUsd: spend.reservedMicroUsd, freePool, settled: false });
     return { kind: "claimed", jobId, attempt, hadith, references };
   },
@@ -133,6 +146,23 @@ async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: bool
   if (budget) await ctx.db.patch(budget._id, { committedMicroUsd: budget.committedMicroUsd + reservedMicroUsd, freeCommittedMicroUsd: freeCommitted + (freePool ? reservedMicroUsd : 0) });
   else await ctx.db.insert("aiSpendBudgets", { monthKey, committedMicroUsd: reservedMicroUsd, freeCommittedMicroUsd: freePool ? reservedMicroUsd : 0 });
   return { kind: "reserved", monthKey, reservedMicroUsd };
+}
+
+async function recordProviderOutcome(ctx: MutationCtx, job: Doc<"aiGenerationJobs">, attempt: number,
+  telemetry: { tokenUsageKnown: boolean; failureReason?: string }, hasOutput: boolean, now: number) {
+  const failed = telemetry.failureReason === "provider_error" || telemetry.failureReason === "service_unavailable";
+  if (!failed && !telemetry.tokenUsageKnown && !hasOutput) return;
+  const health = await translationProviderHealth(ctx);
+  const probe = health?.probe?.jobId === job._id && health.probe.attempt === attempt;
+  if (health?.openUntil && !probe) return;
+  if (!failed) {
+    if (health) await ctx.db.delete(health._id);
+    return;
+  }
+  const consecutiveFailures = Math.min(PROVIDER_FAILURE_THRESHOLD, (health?.consecutiveFailures ?? 0) + 1);
+  const openUntil = consecutiveFailures === PROVIDER_FAILURE_THRESHOLD ? now + PROVIDER_COOLDOWN_MS : 0;
+  if (health) await ctx.db.patch(health._id, { consecutiveFailures, openUntil, probe: undefined });
+  else await ctx.db.insert("aiTranslationProviderHealth", { model: GENERATION_MODEL, consecutiveFailures, openUntil });
 }
 
 export const finish = internalMutation({
@@ -201,6 +231,7 @@ export const finish = internalMutation({
     await ctx.db.insert("aiCostEvents", { ...numericTelemetry, jobId: job._id, attempt: args.attempt, model: GENERATION_MODEL,
       ...(outcome === "failed" ? { failureReason: args.output ? "completion_rejected" as const : failureReason } : {}),
       pricingVersion: PRICING_VERSION, estimatedMicroUsd, groundingUsed, outcome, createdAt: now });
+    if (!stale) await recordProviderOutcome(ctx, job, args.attempt, args.telemetry, !!args.output, now);
     if (!stale) await ctx.db.patch(job._id, { status: translation ? "completed" : "failed", translationId: translation?._id, expiresAt: now });
     return translation ? { translation, cached: outcome === "cached" } : null;
   },

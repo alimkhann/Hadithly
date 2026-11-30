@@ -214,12 +214,6 @@ struct ReaderPreferenceSections: View {
                 }
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
                 Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
-                automaticTranslationToggle
-                    .padding(16)
-                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                    .padding(.top, 8)
-                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-                    .font(.caption).foregroundStyle(palette.textSecondary)
             }
         } else {
             Section("Reader settings") {
@@ -239,21 +233,7 @@ struct ReaderPreferenceSections: View {
                 Text("At least one text layer stays visible.")
             }
             .listRowBackground(palette.surface)
-            Section {
-                automaticTranslationToggle
-            } footer: {
-                Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
-            }
-            .listRowBackground(palette.surface)
         }
-    }
-
-    private var automaticTranslationToggle: some View {
-        Toggle("Automatic translation", isOn: Binding(
-            get: { environment.readerExperience.automaticallyTranslates },
-            set: { environment.readerExperience.automaticallyTranslates = $0 }
-        ))
-        .accessibilityIdentifier("\(prefix).automaticTranslation")
     }
 
     private func link(_ panel: ReaderPreferencePanel, value: String) -> some View {

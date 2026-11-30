@@ -95,7 +95,10 @@ final class NativeFinishingUITests: XCTestCase {
             let slug = try XCTUnwrap(reading["collectionSlug"] as? String)
             let app = XCUIApplication()
             app.launchArguments = ["-NativeFinishingFixture"]
-            app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "demo", "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_TRANSLATION_LOCALE": locale, "FIRST_READING_NO_GENERATION": "1"]
+            app.launchEnvironment = [
+                "HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "demo", "FINISH_THEME": "light", "FINISH_LOCALE": "en",
+                "FINISH_TRANSLATION_LOCALE": locale,
+            ]
             app.launch()
             let open = app.buttons["onboarding.openReading"]
             XCTAssertTrue(open.waitForExistence(timeout: 20), "Live first reading for \(locale)")

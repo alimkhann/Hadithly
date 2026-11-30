@@ -107,7 +107,6 @@ class ReaderRecentPositionTest {
     @Test fun renderedContinueReadingRestoresSemanticAnchorAndFraction() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = java.io.File(app.cacheDir, "continue-render-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -123,7 +122,6 @@ class ReaderRecentPositionTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
@@ -161,7 +159,6 @@ class ReaderRecentPositionTest {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)
-                app.readerExperience.setAutomaticTranslation(automatic)
             }
             scope.cancel(); directory.deleteRecursively()
         }
@@ -173,7 +170,6 @@ class ReaderRecentPositionTest {
     private fun renderedPrivateDefaultReturn(revokeWhileInactive: Boolean) {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = java.io.File(app.cacheDir, "private-growth-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -188,7 +184,6 @@ class ReaderRecentPositionTest {
         lateinit var model: ReaderViewModel
         try {
             compose.runOnUiThread {
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
@@ -301,7 +296,6 @@ class ReaderRecentPositionTest {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)
-                app.readerExperience.setAutomaticTranslation(automatic)
             }
             scope.cancel(); directory.deleteRecursively()
         }

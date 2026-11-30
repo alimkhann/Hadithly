@@ -414,3 +414,45 @@ describe("Q2 free spend isolation", () => {
     expect(await f.t.mutation(internal.quotas.admit, { hadithId: f.hadithIds[2], language: "ru", signal: "service" })).toMatchObject({ kind: "rejected", code: "AI_SERVICE_LIMIT" });
   });
 });
+
+test("reader reuse is exact, free across accounts, and superseded by publisher text", async () => {
+  const f = await fixture();
+  const hadithInternalIds = ["sunnah_now:bukhari:1"];
+  const defaults = (language: string) => f.t.query(api.translations.getReaderDefaults, { hadithInternalIds, language });
+  expect(await defaults("ru")).toEqual([{ hadithInternalId: hadithInternalIds[0], translation: null }]);
+  const claim = await f.admit();
+  if (claim.kind !== "claimed") throw new Error("Missing generation claim");
+  await f.t.mutation(internal.quotas.finish, { jobId: claim.jobId, attempt: claim.attempt, telemetry, output });
+  const reader = f.t.withIdentity({ subject: "different-reader", tokenIdentifier: "fixture:different-reader" });
+  await reader.mutation(api.users.ensureCurrentUser, {});
+  const cached = await reader.action(api.actions.ai.translateHadith, { hadithInternalId: hadithInternalIds[0], targetLanguage: "ru" });
+  expect(cached).toMatchObject({ cached: true, translation: output.translation, source: "gemini_ai" });
+  expect(await reader.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, remaining: 5 });
+  expect(await defaults("kk")).toEqual([{ hadithInternalId: hadithInternalIds[0], translation: null }]);
+  await f.t.run(ctx => ctx.db.insert("translations", { hadithId: f.hadithIds[0], language: "ru", content: "Published fixture", source: "official", sourceLabel: "Publisher", isDefault: true, status: "live", groundingUsed: false, createdAt: Date.now(), updatedAt: Date.now() }));
+  expect(await defaults("ru")).toMatchObject([{ translation: { content: "Published fixture", source: "official" } }]);
+  expect(provider).not.toHaveBeenCalled();
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").take(4))).toHaveLength(1);
+});
+
+test("provider outages preserve cache reads and permit one recovery attempt", async () => {
+  const f = await fixture();
+  const failed = { ...telemetry, tokenUsageKnown: false, failureReason: "provider_error" as const };
+  for (let i = 0; i < 3; i++) {
+    const job = await f.admit(i);
+    if (job.kind !== "claimed") throw new Error("Missing generation claim");
+    await f.t.mutation(internal.quotas.finish, { jobId: job.jobId, attempt: job.attempt, telemetry: failed });
+  }
+  expect(await f.admit(3)).toMatchObject({ kind: "rejected", code: "AI_PROVIDER_UNAVAILABLE", retryAt: Date.now() + 60_000 });
+  await f.t.run(ctx => ctx.db.insert("translations", { hadithId: f.hadithIds[3], language: "ru", content: "Existing", source: "official", sourceLabel: "Publisher", isDefault: true, status: "live", groundingUsed: false, createdAt: Date.now(), updatedAt: Date.now() }));
+  expect(await f.admit(3)).toMatchObject({ kind: "cached" });
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").take(4))).toHaveLength(3);
+  vi.setSystemTime(Date.now() + 60_000);
+  const recovery = await Promise.all([f.admit(4), f.admit(5)]);
+  expect(recovery.filter(result => result.kind === "claimed")).toHaveLength(1);
+  expect(recovery).toContainEqual({ kind: "rejected", code: "AI_PROVIDER_UNAVAILABLE", retryAt: Date.now() + LEASE_MS });
+  const job = recovery.find(result => result.kind === "claimed");
+  if (!job) throw new Error("Missing recovery claim");
+  await f.t.mutation(internal.quotas.finish, { jobId: job.jobId, attempt: job.attempt, telemetry, output });
+  expect(await f.admit(6)).toMatchObject({ kind: "claimed" });
+});

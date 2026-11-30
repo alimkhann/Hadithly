@@ -3,18 +3,17 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { publicTranslationAvailable, translationExpiry } from "./lib/evidencePublication";
-import { generationIdentity, generationLanguage } from "./lib/generationPolicy";
+import { generationLanguage } from "./lib/generationPolicy";
 import { canonicalizeLocaleTag } from "./lib/preferences";
+
+const translationPriority = { official: 0, community: 1, gemini_ai: 2 } as const;
 
 export async function availableDefault(ctx: QueryCtx | MutationCtx, hadith: Doc<"hadiths">, language: string) {
   const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
     q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).collect();
-  const key = (await generationIdentity(hadith, language)).generationKey;
-  rows.sort((a, b) => Number(a.source === "gemini_ai") - Number(b.source === "gemini_ai"));
+  rows.sort((a, b) => translationPriority[a.source] - translationPriority[b.source]);
   for (const row of rows) {
-    if (row.source === "gemini_ai" && row.generationKey && row.generationKey !== (row.generationReferences?.length ?
-      (await generationIdentity(hadith, language, row.generationReferences)).generationKey : key)) continue;
-    if (await publicTranslationAvailable(ctx, row)) return row;
+    if (row.content.trim() && await publicTranslationAvailable(ctx, row)) return row;
   }
   return null;
 }

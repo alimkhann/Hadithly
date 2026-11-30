@@ -107,7 +107,7 @@ final class ReaderR5UITests: XCTestCase {
 
     func testCollectionZoomReaderIgnoresDismissalDrag() {
         let app = XCUIApplication()
-        app.launchArguments = ["-onboarding.completed", "YES", "-reader.automaticTranslation", "NO", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         defer { app.terminate() }
 
@@ -1534,7 +1534,7 @@ final class ReaderR5UITests: XCTestCase {
 
     func testConvexCostColdLaunchLibraryAndTenPageMoves() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-onboarding.completed", "YES", "-reader.automaticTranslation", "NO", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         let started = Date()
         app.launch()
         defer { app.terminate() }
@@ -1575,7 +1575,7 @@ final class ReaderR5UITests: XCTestCase {
 
     func testConvexCostContentsJumpWithGenerationOff() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-onboarding.completed", "YES", "-reader.automaticTranslation", "NO", "-AppleLanguages", "(en)"]
+        app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))

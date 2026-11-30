@@ -1966,19 +1966,6 @@ private fun ReaderPage(
             }
     }
 
-    val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
-    val automatic by experience.automaticallyTranslates.collectAsStateWithLifecycle()
-    val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(listState, isActivePage, automatic, preferences.translationVisible, state.language, activeSession?.id) {
-        if (!isActivePage || !automatic || !preferences.translationVisible) return@LaunchedEffect
-        snapshotFlow {
-            val info = listState.layoutInfo
-            info.visibleItemsInfo.mapNotNull { item ->
-                readerHadithIndex(item.index, hadiths.size)?.let { hadiths[it].internalId }
-            }
-        }.distinctUntilChanged().debounce(450).collect(viewModel::automaticallyTranslateVisible)
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -3463,7 +3450,7 @@ internal fun TranslationSection(
         return
     }
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
-    if (stored == null && language == "en" && !hadith.englishText.isNullOrEmpty()) {
+    if (stored?.source != "official" && language == "en" && !hadith.englishText.isNullOrEmpty()) {
         TranslationText(text = hadith.englishText, fontSize = fontSize, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)
         return
     }

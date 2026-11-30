@@ -32,7 +32,6 @@ class FirstReadingLiveTest {
         val app = compose.activity.application as HadithlyApplication
         val original = app.preferences.preferences.value
         val completed = app.settings.onboardingCompleted.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val prefs = app.getSharedPreferences("onboarding", 0)
         val old = prefs.all
         try {
@@ -49,7 +48,6 @@ class FirstReadingLiveTest {
             compose.runOnIdle { app.settings.setOnboardingCompleted(true) }
             compose.runOnIdle {
                 prefs.edit().clear().putInt("step", 2).commit()
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.setUILocale("en")
                 app.preferences.setTranslationLocale(locale)
                 app.settings.setOnboardingCompleted(false)
@@ -78,7 +76,6 @@ class FirstReadingLiveTest {
             compose.runOnIdle {
                 app.preferences.setUILocale(original.uiLocale)
                 app.preferences.setTranslationLocale(original.translationLocale)
-                app.readerExperience.setAutomaticTranslation(automatic)
                 app.settings.setOnboardingCompleted(completed)
                 val edit = prefs.edit().clear()
                 old.forEach { (key, value) -> when(value) { is Int -> edit.putInt(key, value); is Boolean -> edit.putBoolean(key, value); is String -> edit.putString(key, value) } }

@@ -491,7 +491,6 @@ class ReaderPendingTurnTest {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val original = app.preferences.preferences.value
         val originalTransition = app.readerExperience.pageTransition.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = File(app.cacheDir, "pending-offline-render-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -504,7 +503,6 @@ class ReaderPendingTurnTest {
             val first = store.offlinePage("bukhari", "2", 0, "en")!!
             assertEquals(2, first.totalPagesInt)
             compose.runOnUiThread {
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = false, readingDirection = com.hadithly.app.core.preferences.ReadingDirection.LTR,
                     updatedAt = original.updatedAt + 1))
@@ -541,7 +539,6 @@ class ReaderPendingTurnTest {
             compose.runOnUiThread {
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)
-                app.readerExperience.setAutomaticTranslation(automatic)
             }
             scope.cancel(); directory.deleteRecursively()
         }
@@ -837,7 +834,6 @@ class ReaderPendingTurnTest {
         if (curl && !reducedMotion) assertTrue("Run curl checks with animator_duration_scale greater than 0", motionScale > 0f)
         val original = app.preferences.preferences.value
         val originalTransition = app.readerExperience.pageTransition.value
-        val automatic = app.readerExperience.automaticallyTranslates.value
         val directory = File(app.cacheDir, "three-volume-matrix-${System.nanoTime()}").apply { mkdirs() }
         val context = object : android.content.ContextWrapper(app) { override fun getFilesDir() = directory }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -891,7 +887,6 @@ class ReaderPendingTurnTest {
                     fastFade -> com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE
                     else -> com.hadithly.app.core.preferences.ReaderPageTransition.SLIDE
                 })
-                app.readerExperience.setAutomaticTranslation(false)
                 app.preferences.adoptServer(original.copy(uiLocale = "en", translationLocale = "en", arabicVisible = true,
                     translationVisible = true, arabicFontSize = if (rtl) 34f else 26f,
                     translationFontSize = if (rtl) 20f else 16f,
@@ -1249,7 +1244,6 @@ class ReaderPendingTurnTest {
                 app.readerExperience.setPageTransition(originalTransition)
                 owner.viewModelStore.clear()
                 app.preferences.adoptServer(original)
-                app.readerExperience.setAutomaticTranslation(automatic)
             }
             scope.cancel(); directory.deleteRecursively()
         }
