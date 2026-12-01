@@ -512,7 +512,7 @@ fun TranslationSubmissionSheet(
             }
             else -> {
                 TranslationSubmissionFields(
-                    reference = hadith.referenceDisplay, language = readerState.language,
+                    reference = hadith.referenceDisplay, language = submissionLanguage,
                     content = content, onContentChange = { content = it },
                     urlInput = urlInput, onUrlChange = { urlInput = it }, choices = choices,
                     editable = localLoaded && draft == null, canRemove = draft == null,
