@@ -39,12 +39,10 @@ import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -289,13 +287,18 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
         }
     }
 
-    if (showCreateFolder) AlertDialog(
-        onDismissRequest = { showCreateFolder = false },
-        title = { Text(stringResource(R.string.saved_new_folder)) },
-        text = { OutlinedTextField(folderName, { folderName = it }, label = { Text(stringResource(R.string.saved_folder_name)) }, singleLine = true) },
-        confirmButton = { Button(onClick = { createScope?.let { app.library.createFolder(folderName, it) }; folderName = ""; showCreateFolder = false }) { Text(stringResource(R.string.saved_create)) } },
-        dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text(stringResource(R.string.saved_cancel)) } },
-    )
+    if (showCreateFolder) {
+        SavedFolderDialog(
+            draft = folderName,
+            onDraftChange = { folderName = it },
+            onDismiss = { showCreateFolder = false },
+            onCreate = {
+                createScope?.let { app.library.createFolder(folderName, it) }
+                folderName = ""
+                showCreateFolder = false
+            }
+        )
+    }
     removal?.let { request -> AlertDialog(onDismissRequest = { removal = null }, title = { Text(stringResource(R.string.saved_remove_title)) }, text = { Text(stringResource(R.string.saved_removal_undo_message)) }, confirmButton = { TextButton(onClick = { performRemoval(request); removal = null }) { Text(stringResource(R.string.saved_remove)) } }, dismissButton = { Column { TextButton(onClick = { app.savedSafety.confirmsRemoval = false; performRemoval(request); removal = null }) { Text(stringResource(R.string.saved_remove_dont_ask)) }; TextButton(onClick = { removal = null }) { Text(stringResource(R.string.saved_cancel)) } } }) }
 }
 
