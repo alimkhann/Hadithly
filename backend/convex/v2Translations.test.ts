@@ -270,6 +270,90 @@ test("shared reports are private, idempotent and bound to the displayed revision
   expect(await db.run(ctx => ctx.db.query("v2TranslationReports").take(1))).toEqual([]);
 });
 
+test("v2 correction evidence uses the exact shared revision, private upload and explicit consent", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const arabic = "نص أصلي للتجربة";
+  const release = await releaseFixture(db, "correction-evidence", arabic);
+  const source = await release.register();
+  const sharedContent = "Existing synthetic translation.";
+  const grantId = await db.mutation(internal.v2Translations.recordSharingGrant, {
+    ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+    scope: { originalKey: source.originalKey, locale: "ru", kind: "gemini_ai", contentSHA256: hash(sharedContent) },
+  });
+  const revisionId = await db.mutation(internal.v2Translations.publishApproved, {
+    ...release.target, grantId, expectedRevision: null, content: sharedContent,
+  });
+  const owner = db.withIdentity({ subject: "correction-owner", tokenIdentifier: "fixture:correction-owner" });
+  const other = db.withIdentity({ subject: "correction-other", tokenIdentifier: "fixture:correction-other" });
+  await owner.mutation(api.users.ensureCurrentUser, {});
+  await other.mutation(api.users.ensureCurrentUser, {});
+  const v2Target = { ...release.target, locale: "ru", originalRevision: source.originalRevision, revisionId };
+  const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=", "base64"));
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const args = {
+    expectedSubject: "correction-owner", v2Target, language: "ru", draftKey: "v2-correction-draft-1",
+    proposedContent: "Private synthetic correction.",
+    items: [{ kind: "file" as const, clientItemKey: "v2-evidence-1", displayName: "fixture.png",
+      declaredMime: "image/png" as const, declaredSize: png.length, declaredSha256: sha256 }],
+  };
+  await expect(db.mutation(api.evidence.createEvidenceDraft, args)).rejects.toThrow("Unauthenticated");
+  await expect(other.mutation(api.evidence.createEvidenceDraft, args)).rejects.toThrow("V2_CORRECTION_ACCOUNT_CHANGED");
+  for (const changes of [{ originalRevision: hash("wrong") }, { canonicalId: otherCanonicalId }]) {
+    await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, v2Target: { ...v2Target, ...changes } }))
+      .rejects.toThrow("V2_TRANSLATION_REVISION_CHANGED");
+  }
+  const draft = await owner.mutation(api.evidence.createEvidenceDraft, args);
+  const { submissionId } = draft;
+  expect(await owner.mutation(api.evidence.createEvidenceDraft, args)).toEqual(draft);
+  expect(await db.run(ctx => ctx.db.get("communitySubmissions", submissionId))).toMatchObject({ v2Target });
+  expect(await db.run(ctx => ctx.db.query("hadiths").take(1))).toEqual([]);
+  await expect(owner.mutation(api.evidence.createEvidenceDraft, { ...args, v2Target: { ...v2Target, originalRevision: hash("wrong") } }))
+    .rejects.toThrow("Draft key belongs to another translation");
+  await expect(other.query(api.evidence.getOwnEvidenceDraft, { submissionId })).rejects.toThrow("Evidence draft not found");
+  await expect(owner.mutation(api.evidence.finalizeEvidenceDraft, { submissionId })).rejects.toThrow("Contribution consent is required");
+  const itemId = draft.items[0]!.itemId;
+  const upload = { method: "POST", headers: { "content-type": "image/png", "x-evidence-submission-id": submissionId, "x-evidence-item-id": itemId }, body: png };
+  expect((await other.fetch("/evidence/upload", upload)).status).toBe(400);
+  expect((await owner.fetch("/evidence/upload", upload)).status).toBe(200);
+  const finalize = { submissionId, contributionConsentVersion: "e3-contribution-v1" as const };
+  expect(await owner.mutation(api.evidence.finalizeEvidenceDraft, finalize)).toEqual({ status: "awaiting_processing" });
+  expect(await owner.mutation(api.evidence.finalizeEvidenceDraft, finalize)).toEqual({ status: "awaiting_processing" });
+  const claim = await db.mutation(internal.evidenceProcessing.claim, { itemId });
+  expect(claim?.source.kind).toBe("file");
+  expect(await db.mutation(internal.evidenceProcessing.finish, { itemId, token: claim!.token, result: {
+    kind: "ready", mime: "image/png", sha256, text: "Synthetic supporting text.",
+    spans: [{ start: 0, end: 25, source: { kind: "page_box", page: 1, x: 0, y: 0, width: 1, height: 1 } }],
+  } })).toBe(true);
+  expect(await owner.query(api.evidence.getOwnEvidenceForTarget, { language: "ru", v2Target }))
+    .toMatchObject({ submissionId, status: "evidence_ready", items: [{ state: "ready" }] });
+  expect(await other.query(api.evidence.getOwnEvidenceForTarget, { language: "ru", v2Target })).toBeNull();
+  const exported = await owner.query(api.users.exportCurrentUserData, {});
+  expect(exported.submissions).toMatchObject([{ v2Target, proposedContent: args.proposedContent }]);
+  expect(JSON.stringify(exported)).not.toContain("Synthetic supporting text.");
+  expect(await db.mutation(internal.evidenceReview.claim, { submissionId, reviewEnabled: true })).toBeNull();
+  expect(await db.run(ctx => ctx.db.query("evidenceReviewSpendEvents").take(1))).toEqual([]);
+  expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "shared", translation: { revisionId } } }]);
+
+  const stale = await owner.mutation(api.evidence.createEvidenceDraft, {
+    ...args, draftKey: "v2-correction-draft-2",
+    items: [{ kind: "url", clientItemKey: "v2-evidence-2", url: "https://example.test/source" }],
+  });
+  const publisher = await releaseFixture(db, "correction-publisher", arabic, true, release.contentVersion);
+  await publisher.register();
+  await expect(owner.mutation(api.evidence.finalizeEvidenceDraft, { ...finalize, submissionId: stale.submissionId }))
+    .rejects.toThrow("V2_TRANSLATION_REVISION_CHANGED");
+  await expect(owner.mutation(api.evidence.createEvidenceDraft, {
+    ...args, draftKey: "v2-correction-draft-3", v2Target: { ...v2Target, contentVersion: publisher.contentVersion },
+  })).rejects.toThrow("V2_TRANSLATION_REVISION_CHANGED");
+  expect(await resolve(db, publisher.contentVersion)).toMatchObject([{ outcome: { state: "publisher" } }]);
+  const deletion = await owner.mutation(api.users.prepareAccountDeletion, {});
+  await owner.mutation(api.users.deleteCurrentUser, { authorization: deletion.authorization });
+  expect(await db.run(ctx => ctx.db.get("communitySubmissions", submissionId))).toBeNull();
+  expect(await db.run(ctx => ctx.db.get("evidenceItems", itemId))).toBeNull();
+  expect(await db.run(ctx => ctx.db.query("evidenceExtractions").take(1))).toEqual([]);
+});
+
 test("requires a separate processing grant and rejects an original fetched after revocation", async () => {
   vi.useFakeTimers();
   const db = deployment();

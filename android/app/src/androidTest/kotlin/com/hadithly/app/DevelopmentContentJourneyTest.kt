@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -114,6 +115,13 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("report.submit").performClick()
         waitFor("report.signIn")
         assertEquals(0, compose.onAllNodesWithTag("report.confirmation").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onNodeWithTag("reader.sharedTranslationSource", useUnmergedTree = true)
+            .performTouchInput { longClick() }
+        waitFor("reader.suggestTranslation")
+        compose.onNodeWithTag("reader.suggestTranslation").performClick()
+        waitFor("submission.signInRequired")
     }
 
     @Test fun downloadedSharedTranslationResolvesFromTheInstalledBase() {

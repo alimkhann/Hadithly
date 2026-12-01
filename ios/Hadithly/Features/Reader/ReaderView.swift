@@ -2616,6 +2616,7 @@ struct HadithBlock: View {
     @State private var isEditingNote = false
     @State private var isSharing = false
     @State private var isSubmittingTranslation = false
+    @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
     @Environment(AppEnvironment.self) private var environment
@@ -2746,8 +2747,9 @@ struct HadithBlock: View {
             TranslationSubmissionSheet(
                 model: model,
                 hadith: hadith,
-                existingTranslation: activeTranslation,
-                initialContent: displayedTranslation ?? ""
+                existingTranslation: correctionSelection == nil ? activeTranslation : nil,
+                initialContent: correctionSelection?.content ?? displayedTranslation ?? "",
+                correction: correctionSelection?.target
             )
             .presentationDetents([.large])
         }
@@ -2816,8 +2818,10 @@ struct HadithBlock: View {
             .accessibilityAction(named: "Share") {
                 shareHadith()
             }
-            .accessibilityAction(named: "Suggest a translation") {
-                isSubmittingTranslation = true
+            .accessibilityActions {
+                if canSuggestTranslation {
+                    Button("Suggest a translation", action: suggestTranslation)
+                }
             }
             .modifier(
                 HadithReportAction(
@@ -2940,12 +2944,12 @@ struct HadithBlock: View {
             .accessibilityIdentifier("reader.reportTranslation")
         }
 
-        Button {
-            isSubmittingTranslation = true
-        } label: {
-            Label("Suggest a translation", systemImage: "text.bubble")
+        if canSuggestTranslation {
+            Button(action: suggestTranslation) {
+                Label("Suggest a translation", systemImage: "text.bubble")
+            }
+            .accessibilityIdentifier("reader.suggestTranslation")
         }
-        .accessibilityIdentifier("reader.suggestTranslation")
     }
 
     private func copyHadith() {
@@ -3299,10 +3303,31 @@ struct HadithBlock: View {
         return translation
     }
 
+    private var visibleSharedTranslation: CuratedTranslationState.Shared? {
+        guard let editions = hadith.sourceEditions, preferences.translationVisible, language != "ar",
+            editions[language]?.first?.text == nil,
+            let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language
+        else { return nil }
+        return shared
+    }
+
+    private var canSuggestTranslation: Bool {
+        hadith.sourceEditions == nil || visibleSharedTranslation != nil
+    }
+
+    private func suggestTranslation() {
+        if hadith.sourceEditions != nil {
+            guard let shared = visibleSharedTranslation,
+                let target = model.correctionTarget(for: hadith, translation: shared)
+            else { return }
+            correctionSelection = (target, shared.content)
+        }
+        isSubmittingTranslation = true
+    }
+
     private var reportableTranslation: TranslationReportSelection? {
-        if let editions = hadith.sourceEditions {
-            guard preferences.translationVisible, language != "ar", editions[language]?.first?.text == nil,
-                let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language,
+        if hadith.sourceEditions != nil {
+            guard let shared = visibleSharedTranslation,
                 let submit = model.sharedTranslationReport(for: hadith, translation: shared)
             else { return nil }
             return TranslationReportSelection(id: shared.revisionId, submit: submit)

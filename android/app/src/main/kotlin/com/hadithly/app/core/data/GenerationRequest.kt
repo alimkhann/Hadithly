@@ -52,6 +52,17 @@ data class CuratedGenerationTarget(
     )
 }
 
+data class CuratedCorrectionTarget(
+    val passage: CuratedGenerationTarget,
+    val originalRevision: String,
+    val revisionId: String
+) {
+    fun arguments() = passage.arguments() + mapOf(
+        "originalRevision" to originalRevision,
+        "revisionId" to revisionId
+    )
+}
+
 @Serializable
 data class CuratedGenerationChallenge(val kind: String, val challenge: GenerationChallenge? = null)
 

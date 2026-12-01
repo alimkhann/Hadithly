@@ -20,6 +20,7 @@ import {
   derivedTranslationKind,
   exactTranslationLocale,
   isTranslationCanonicalId,
+  MAX_SHARED_TRANSLATION_BYTES,
   readTranslationSource,
   translationComparison,
   translationSource,
@@ -292,7 +293,7 @@ export const publishApproved = internalMutation({
     const grant = await ctx.db.get("v2TranslationSharingGrants", grantId);
     if (!source || !grantIsCurrent(grant, now) || grant.originalKey !== source.originalKey ||
       source.publishedLocales.includes(grant.locale) || !content.trim() ||
-      new TextEncoder().encode(content).byteLength > 24_000 ||
+      new TextEncoder().encode(content).byteLength > MAX_SHARED_TRANSLATION_BYTES ||
       await translationTextDigest(content) !== grant.contentSHA256) {
       throw new Error("V2_TRANSLATION_SHARING_GRANT_MISMATCH");
     }

@@ -367,6 +367,7 @@ struct TranslationSubmissionSheet: View {
     let hadith: ReaderHadith
     let existingTranslation: ReaderTranslation?
     let initialContent: String
+    let correction: CuratedCorrectionTarget?
 
     @State private var content: String
     @State private var urlText = ""
@@ -391,11 +392,15 @@ struct TranslationSubmissionSheet: View {
 #endif
     }
 
-    init(model: ReaderModel, hadith: ReaderHadith, existingTranslation: ReaderTranslation?, initialContent: String) {
+    init(
+        model: ReaderModel, hadith: ReaderHadith, existingTranslation: ReaderTranslation?,
+        initialContent: String, correction: CuratedCorrectionTarget? = nil
+    ) {
         self.model = model
         self.hadith = hadith
         self.existingTranslation = existingTranslation
         self.initialContent = initialContent
+        self.correction = correction
         _content = State(initialValue: initialContent)
     }
 
@@ -481,7 +486,8 @@ struct TranslationSubmissionSheet: View {
                     .background(palette.interactiveSoft, in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(hadith.referenceDisplay).font(.headline)
-                    Text(SupportedLanguages.all.first(where: { $0.code == model.language })?.name ?? model.language)
+                    let name = SupportedLanguages.all.first(where: { $0.code == submissionLanguage })?.name
+                    Text(name ?? submissionLanguage)
                         .font(.subheadline).foregroundStyle(palette.textSecondary)
                 }
                 Spacer(minLength: 0)
@@ -652,8 +658,20 @@ struct TranslationSubmissionSheet: View {
         }
     }
 
-    private var ownerLanguageKey: String { "\(Clerk.shared.user?.id ?? "guest").\(model.language)" }
-    private var localKey: String { "evidence.draft.\(ownerLanguageKey).\(hadith.internalId)" }
+    private var submissionLanguage: String { correction?.passage.locale ?? model.language }
+    private var ownerLanguageKey: String { "\(Clerk.shared.user?.id ?? "guest").\(submissionLanguage)" }
+    private var localKey: String {
+        let prefix = "evidence.draft.\(ownerLanguageKey).\(hadith.internalId)"
+        guard let correction else { return prefix }
+        return "\(prefix).\(correction.passage.contentVersion).\(correction.revisionId)"
+    }
+
+    private var targetArguments: [String: ConvexEncodable?] {
+        if let correction {
+            return ["language": submissionLanguage, "v2Target": correction.arguments as ConvexEncodable?]
+        }
+        return ["language": submissionLanguage, "hadithInternalId": hadith.internalId]
+    }
 
     private func addURL() {
         let raw = urlText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -761,13 +779,16 @@ struct TranslationSubmissionSheet: View {
     private func loadLegacyProposal() async {
         guard model.canContribute, Clerk.shared.user != nil else { return }
         let requestedKey = localKey
-        let owned = environment.convex.subscribe(to: "evidence:getOwnEvidenceForTarget", with: ["hadithInternalId": hadith.internalId as ConvexEncodable?, "language": model.language as ConvexEncodable?], yielding: EvidenceDraftView?.self)
+        let owned = environment.convex.subscribe(
+            to: "evidence:getOwnEvidenceForTarget", with: targetArguments, yielding: EvidenceDraftView?.self
+        )
         if let latest = try? await owned.values.first(where: { _ in true }), let latest {
             guard !Task.isCancelled, localKey == requestedKey else { return }
             draft = latest
             content = latest.proposedContent
             return
         }
+        guard correction == nil else { return }
         let stream = environment.convex.subscribe(
             to: "evidence:getOwnLegacyProposal",
             with: ["hadithInternalId": hadith.internalId as ConvexEncodable?, "language": model.language as ConvexEncodable?],
@@ -811,6 +832,7 @@ struct TranslationSubmissionSheet: View {
         }
 #endif
         let submissionOwner = ownerLanguageKey
+        let submissionSubject = Clerk.shared.user?.id
         isSubmitting = true
         errorMessage = nil
         defer {
@@ -842,13 +864,11 @@ struct TranslationSubmissionSheet: View {
                     }
                     return ["kind": "file", "clientItemKey": choice.id, "declaredMime": choice.mime, "declaredSize": Double(choice.size ?? 0), "declaredSha256": choice.sha256, "displayName": choice.label] as [String: ConvexEncodable?]
                 }
-                var args: [String: ConvexEncodable?] = [
-                    "hadithInternalId": hadith.internalId,
-                    "language": model.language,
-                    "proposedContent": content.trimmingCharacters(in: .whitespacesAndNewlines),
-                    "draftKey": draftKey,
-                    "items": descriptors as ConvexEncodable?,
-                ]
+                var args = targetArguments
+                args["proposedContent"] = content.trimmingCharacters(in: .whitespacesAndNewlines)
+                args["draftKey"] = draftKey
+                args["items"] = descriptors as ConvexEncodable?
+                if correction != nil { args["expectedSubject"] = submissionSubject }
                 if let existingTranslation { args["replacesTranslationId"] = existingTranslation.translationId }
                 if let legacySubmissionId { args["legacySubmissionId"] = legacySubmissionId }
                 current = try await environment.convex.mutation("evidence:createEvidenceDraft", with: args)

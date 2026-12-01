@@ -71,6 +71,14 @@ final class DevelopmentContentUITests: XCTestCase {
         app.buttons["report.submit"].tap()
         XCTAssertTrue(app.staticTexts["report.signIn"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.otherElements["report.confirmation"].exists)
+        app.navigationBars["Report translation"].buttons["Cancel"].tap()
+
+        reveal(text, in: app)
+        text.press(forDuration: 1)
+        let suggest = app.buttons["reader.suggestTranslation"].firstMatch
+        XCTAssertTrue(suggest.waitForExistence(timeout: 5))
+        suggest.tap()
+        XCTAssertTrue(app.staticTexts["submission.signInRequired"].waitForExistence(timeout: 5))
         app.terminate()
     }
 

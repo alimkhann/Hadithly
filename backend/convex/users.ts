@@ -330,6 +330,7 @@ export const exportCurrentUserData = query({
         })),
       },
       submissions: submissions.map((row) => ({
+        ...(row.v2Target ? { v2Target: row.v2Target } : {}),
         language: row.language,
         proposedContent: row.proposedContent,
         status: row.status,

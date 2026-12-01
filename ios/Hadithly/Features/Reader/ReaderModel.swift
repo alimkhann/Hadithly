@@ -1960,7 +1960,7 @@ final class ReaderModel {
 
     // MARK: - Translation contributions
 
-    var canContribute: Bool { !isCuratedCollection && isSignedIn() }
+    var canContribute: Bool { isSignedIn() }
 
     func reportTranslation(_ translation: ReaderTranslation, reason: String) async throws {
         let _: TranslationReportResult = try await convex.action(
@@ -1972,24 +1972,31 @@ final class ReaderModel {
         )
     }
 
-    func sharedTranslationReport(
+    func correctionTarget(
         for hadith: ReaderHadith, translation: CuratedTranslationState.Shared
-    ) -> ((String) async throws -> Void)? {
+    ) -> CuratedCorrectionTarget? {
         guard let manifest = developmentManifest, manifest.collectionSlug == hadith.collectionSlug else {
             return nil
         }
-        let account = Clerk.shared.user?.id
-        let target = CuratedGenerationTarget(
-            collectionSlug: manifest.collectionSlug, contentVersion: manifest.contentVersion,
-            canonicalId: hadith.canonicalId, locale: translation.locale
+        return CuratedCorrectionTarget(
+            passage: CuratedGenerationTarget(
+                collectionSlug: manifest.collectionSlug, contentVersion: manifest.contentVersion,
+                canonicalId: hadith.canonicalId, locale: translation.locale
+            ),
+            originalRevision: translation.originalRevision, revisionId: translation.revisionId
         )
+    }
+
+    func sharedTranslationReport(
+        for hadith: ReaderHadith, translation: CuratedTranslationState.Shared
+    ) -> ((String) async throws -> Void)? {
+        guard let target = correctionTarget(for: hadith, translation: translation) else { return nil }
+        let account = Clerk.shared.user?.id
         return { reason in
             guard let account, self.isSignedIn(), Clerk.shared.user?.id == account else {
                 throw ClientError.ServerError(msg: "V2_TRANSLATION_REPORT_SIGN_IN")
             }
             var arguments = target.arguments
-            arguments["revisionId"] = translation.revisionId
-            arguments["originalRevision"] = translation.originalRevision
             arguments["expectedSubject"] = account
             arguments["reason"] = reason
             let _: TranslationReportResult = try await self.convex.mutation(

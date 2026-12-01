@@ -60,6 +60,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.EvidenceCitation
 import com.hadithly.app.core.data.EvidenceAppealState
 import com.clerk.api.Clerk
+import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.EvidenceDraftView
 import com.hadithly.app.core.data.EvidenceClientPolicy
 import com.hadithly.app.core.data.EvidenceLocalDrafts
@@ -271,6 +272,7 @@ fun TranslationSubmissionSheet(
     hadith: ReaderHadith,
     existingTranslation: ReaderTranslation?,
     initialContent: String,
+    correction: CuratedCorrectionTarget? = null,
     onDone: () -> Unit,
 ) {
     val app = HadithlyApplication.instance()
@@ -281,7 +283,14 @@ fun TranslationSubmissionSheet(
     val activeSession by Clerk.sessionFlow.collectAsState()
     val readerState by viewModel.state.collectAsState()
     val accountId = if (activeSession?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE) activeSession?.user?.id else null
-    val localKey = "evidence.draft.${accountId ?: "guest"}.${hadith.internalId}.${readerState.language}"
+    val submissionLanguage = correction?.passage?.locale ?: readerState.language
+    val draftPrefix =
+        "evidence.draft.${accountId ?: "guest"}.${hadith.internalId}.$submissionLanguage"
+    val localKey = if (correction == null) {
+        draftPrefix
+    } else {
+        "$draftPrefix.${correction.passage.contentVersion}.${correction.revisionId}"
+    }
     val localPrefs = remember { context.getSharedPreferences(EvidenceLocalDrafts.PREFERENCES_NAME, 0) }
     var content by remember(localKey) { mutableStateOf(initialContent) }
     var urlInput by remember(localKey) { mutableStateOf("") }
@@ -390,13 +399,24 @@ fun TranslationSubmissionSheet(
             }
         }
         if (active == null && viewModel.canContribute && accountId != null) {
-            val latest = runCatching { repository.getOwnEvidenceForTarget(hadith.internalId, viewModel.state.value.language) }.getOrNull()
-            if (latest != null) { draft = latest; content = latest.proposedContent }
-            else runCatching { repository.getOwnLegacyProposal(hadith.internalId, viewModel.state.value.language) }
-                .getOrNull()?.let { legacy ->
+            val latest = runCatching {
+                repository.getOwnEvidenceForTarget(
+                    hadith.internalId,
+                    submissionLanguage,
+                    correction
+                )
+            }.getOrNull()
+            if (latest != null) {
+                draft = latest
+                content = latest.proposedContent
+            } else if (correction == null) {
+                runCatching {
+                    repository.getOwnLegacyProposal(hadith.internalId, submissionLanguage)
+                }.getOrNull()?.let { legacy ->
                     legacySubmissionId = legacy.submissionId
                     content = legacy.proposedContent
                 }
+            }
         }
         localLoaded = true
     }
@@ -542,11 +562,13 @@ fun TranslationSubmissionSheet(
                                 val retrying = draft != null
                                 val current = draft?.let { repository.getOwnEvidenceDraft(it.submissionId) ?: kotlin.error("Draft status is unavailable") } ?: repository.createEvidenceDraft(
                                     hadithInternalId = hadith.internalId,
-                                    language = viewModel.state.value.language,
+                                    language = submissionLanguage,
                                     proposedContent = content.trim(),
                                     replacesTranslationId = existingTranslation?.translationId,
                                     legacySubmissionId = legacySubmissionId,
                                     draftKey = draftKey,
+                                    correction = correction,
+                                    expectedSubject = accountId,
                                     items = choices.map { choice ->
                                         if (choice.kind == "url") mapOf("kind" to "url", "clientItemKey" to choice.id, "url" to choice.url)
                                         else mapOf("kind" to "file", "clientItemKey" to choice.id, "declaredMime" to choice.mime, "declaredSize" to choice.size?.toDouble(), "declaredSha256" to choice.sha256, "displayName" to choice.label)
