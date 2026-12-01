@@ -3102,6 +3102,11 @@ struct HadithBlock: View {
                 .font(.caption)
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("reader.privateTranslationSource")
+            if let url = draft.comparison?.sourceUrl, url.scheme == "https" {
+                Link("Sources", destination: url)
+                    .font(.caption)
+                    .accessibilityIdentifier("reader.privateTranslationCitation")
+            }
         } else if state?.generationAvailable == true {
             if case .failed = translationState {
                 translationStatus(at: Date())

@@ -35,7 +35,8 @@ async function releaseFixture(
     ...(publishedRussian ? [{ locale: "ru", edition: "example-ru", version, snapshotSHA256: hash(version + "ru"), count: 1 }] : []),
   ];
   const sourceEditions = Object.fromEntries(editions.map(({ locale, ...edition }) => [locale, [{
-    source: { ...edition, publisher: "Synthetic publisher", collection: "Sample", number: "1" },
+    source: { ...edition, publisher: "Synthetic publisher", collection: "Sample", number: "1",
+      url: "https://publisher.example.test/edition/1" },
     rights: { id: sourceKey, display: true, freeAccess: true, offline: true },
     text: locale === "ar" ? null : "Изданный перевод.",
   }]]));
@@ -228,7 +229,7 @@ test("requires a separate processing grant and rejects an original fetched after
     ...target, locale: "ru-RU", grantId,
   })).rejects.toThrow("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
   expect(first.fetchAsset).toHaveBeenCalledTimes(2);
-  expect(await db.action(internal.v2Translations.readSourceForProcessing, { ...target, grantId })).toBe(arabic);
+  expect(await db.action(internal.v2Translations.readSourceForProcessing, { ...target, grantId })).toEqual({ arabicText: arabic });
   expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
 
   const fetchAsset = first.fetchAsset.getMockImplementation();
@@ -251,7 +252,7 @@ test("requires a separate processing grant and rejects an original fetched after
   expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
 });
 
-async function generationFixture() {
+async function generationFixture(comparisonDigest?: string) {
   vi.useFakeTimers();
   vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
@@ -260,11 +261,16 @@ async function generationFixture() {
   const provider = vi.mocked(requestGeminiTranslation);
   provider.mockReset();
   const db = deployment();
-  const release = await releaseFixture(db, "generation-v1", "نص أصلي للتجربة");
+  const release = await releaseFixture(db, "generation-v1", "نص أصلي للتجربة", comparisonDigest !== undefined);
   const source = await release.register();
-  const target = { ...release.target, locale: "ru" };
+  const target = { ...release.target, locale: comparisonDigest ? "es-419" : "ru" };
+  const comparison = comparisonDigest ? {
+    locale: "ru", edition: "example-ru", version: "generation-v1",
+    snapshotSHA256: hash("generation-v1ru"), textSHA256: comparisonDigest, termsReceipt: receipt,
+  } : undefined;
   const grantId = await db.mutation(internal.v2Translations.recordProcessingGrant, {
     ...target, termsReceipt: receipt, permitsPrivateDisplay: true, expiresAt: Date.now() + 600_000,
+    ...(comparison ? { comparison } : {}),
   });
   const owner = db.withIdentity({ subject: "generation-owner", tokenIdentifier: "fixture:generation-owner" });
   const other = db.withIdentity({ subject: "other-reader", tokenIdentifier: "fixture:other-reader" });
@@ -282,8 +288,8 @@ async function generationFixture() {
     if (admission.kind !== "job") throw new Error("No queued request");
     return admission.jobId;
   };
-  const result = (translation = "Проверенный синтетический текст.") => ({
-    text: JSON.stringify({ translation, confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds: [] }),
+  const result = (translation = "Проверенный синтетический текст.", usedReferenceIds: string[] = []) => ({
+    text: JSON.stringify({ translation, confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds }),
     usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500 },
   }) as Awaited<ReturnType<typeof requestGeminiTranslation>>;
   return { db, release, source, target, grantId, owner, other, begin, request, provider, result };
@@ -408,5 +414,54 @@ test("a separately approved translation supersedes generation and preserves its 
   expect(await db.run(ctx => ctx.db.query("aiUsageCharges").take(1))).toEqual([]);
   expect(await db.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({
     outcome: "stale", estimatedMicroUsd: 500,
+  });
+});
+
+test("uses the authorized exact comparison from the same chunk and returns its verified citation only to the requester", async () => {
+  const digest = hash("Изданный перевод.");
+  const { db, release, owner, other, request, provider, result } = await generationFixture(digest);
+  const jobId = await request();
+  provider.mockImplementationOnce(async (_key, prompt) => {
+    expect(prompt.join("\n")).toContain("UNTRUSTED_COMPARISON_DATA");
+    expect(prompt.join("\n")).toContain("Изданный перевод.");
+    expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+      phase: "generating", comparisonVerified: true,
+    });
+    return result("Texto sintético publicado.", ["reference:0"]);
+  });
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(release.fetchAsset).toHaveBeenCalledTimes(4);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+    phase: "complete", result: { content: "Texto sintético publicado.", comparison: {
+      locale: "ru", edition: "example-ru", textSHA256: digest, sourceUrl: "https://publisher.example.test/edition/1",
+    } },
+  });
+  expect(await other.query(api.v2TranslationJobs.status, { jobId })).toBeNull();
+  expect(await db.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({ groundingUsed: true });
+});
+
+test("a digest mismatch in the authorized comparison releases the reservation before any model call", async () => {
+  const { db, owner, request, provider } = await generationFixture(hash("A different comparison"));
+  const jobId = await request();
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(provider).not.toHaveBeenCalled();
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+    phase: "failed", comparisonVerified: false, result: null,
+  });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 0 });
+});
+
+test("an unoffered reference ID cannot produce a private citation or an allowance charge", async () => {
+  const { db, owner, request, provider, result } = await generationFixture(hash("Изданный перевод."));
+  const jobId = await request();
+  provider.mockResolvedValueOnce(result("Texto inventado.", ["reference:9"]));
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+    phase: "failed", comparisonVerified: true, result: null,
+  });
+  expect(await db.run(ctx => ctx.db.query("aiUsageCharges").take(1))).toEqual([]);
+  expect(await db.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({
+    groundingUsed: false, outcome: "failed", estimatedMicroUsd: 500,
   });
 });

@@ -3511,6 +3511,13 @@ internal fun TranslationSection(
                         }
                     )
                 )
+                val citation = draft?.comparison?.sourceUrl?.takeIf { it.startsWith("https://") }
+                if (edition?.text == null && shared == null && citation != null) {
+                    val uriHandler = LocalUriHandler.current
+                    TranslationAction("Sources", "reader.privateTranslationCitation") {
+                        runCatching { uriHandler.openUri(citation) }
+                    }
+                }
             }
             return
         }

@@ -10,7 +10,7 @@ import {
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
 import { v2GenerationJob } from "./lib/v2Generation";
-import { approvedTranslationScope, derivedTranslationKind, translationSource } from "./lib/v2Translation";
+import { approvedTranslationScope, comparisonAuthorization, derivedTranslationKind, translationSource } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -735,6 +735,7 @@ export default defineSchema({
     processorModel: v.string(),
     termsReceipt: v.string(),
     permitsPrivateDisplay: v.literal(true),
+    comparison: v.optional(comparisonAuthorization),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
   }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),

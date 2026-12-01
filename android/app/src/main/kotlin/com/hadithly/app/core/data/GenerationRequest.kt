@@ -66,10 +66,25 @@ data class CuratedGenerationStatus(
     val result: Result? = null,
     val retryAt: Double? = null,
     val sourceVerifiedAt: Double? = null,
-    val providerStartedAt: Double? = null
+    val providerStartedAt: Double? = null,
+    val comparisonVerified: Boolean = false
 ) {
     @Serializable
-    data class Result(val content: String, val expiresAt: Double, val model: String? = null)
+    data class Result(
+        val content: String,
+        val expiresAt: Double,
+        val model: String? = null,
+        val comparison: Comparison? = null
+    )
+
+    @Serializable
+    data class Comparison(
+        val locale: String,
+        val edition: String,
+        val version: String,
+        val sourceUrl: String,
+        val textSHA256: String
+    )
 }
 
 @Serializable

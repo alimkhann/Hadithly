@@ -8,7 +8,7 @@ import {
   V2_ATTEMPT_LIMIT, V2_ATTEMPT_WINDOW_MS, V2_GENERATION_ENABLED, V2_PRIVATE_RESULT_MS,
   V2_RETRY_DELAY_MS, supportsV2GenerationLocale, v2GenerationKey, v2GenerationTarget, type V2GenerationTarget,
 } from "./lib/v2Generation";
-import { translationTextDigest } from "./lib/v2Translation";
+import { comparisonProvenance, translationTextDigest } from "./lib/v2Translation";
 import {
   canStartGenerationProvider, clearGenerationProbe, recordGenerationReservation, recordProviderOutcome,
   reserveGenerationAttempt, settleGenerationAttempt,
@@ -61,7 +61,7 @@ export async function generationRequestContext(ctx: QueryCtx, target: V2Generati
   if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" as const };
   const grant = lookup.state === "missing" && await processingContextFor(ctx, target);
   if (!grant || grant.expiresAt <= Date.now() + LEASE_MS) return { state: "unavailable" as const };
-  return { state: "ready" as const, grant, generationKey: await v2GenerationKey(grant.originalKey, target.locale, grant.grantId) };
+  return { state: "ready" as const, grant, generationKey: await v2GenerationKey(grant.originalKey, target.locale, grant.grantId, grant.comparison?.textSHA256) };
 }
 
 export const requestContext = internalQuery({
@@ -132,14 +132,20 @@ export const claim = internalMutation({
 });
 
 export const startProvider = internalMutation({
-  args: { ...attemptArgs, sourceDigest: v.string() },
+  args: { ...attemptArgs, sourceDigest: v.string(), comparison: v.optional(comparisonProvenance) },
   returns: v.boolean(),
-  handler: async (ctx, { jobId, attempt, sourceDigest }) => {
+  handler: async (ctx, { jobId, attempt, sourceDigest, comparison }) => {
     const now = Date.now();
     const job = await ctx.db.get("aiGenerationJobs", jobId);
     if (!activeAttempt(job, attempt, now) || job.v2.phase !== "verifying_source") return false;
+    const grant = await currentGrant(ctx, job);
+    const expected = grant?.comparison;
+    const comparisonMatches = expected
+      ? !!comparison && comparison.locale === expected.locale && comparison.edition === expected.edition &&
+        comparison.version === expected.version && comparison.textSHA256 === expected.textSHA256
+      : !comparison;
     if (!V2_GENERATION_ENABLED() || !job.userId || !await ctx.db.get("users", job.userId) ||
-      sourceDigest !== job.sourceDigest || !await currentGrant(ctx, job)) {
+      sourceDigest !== job.sourceDigest || !grant || !comparisonMatches) {
       await closeWithoutProvider(ctx, job, "superseded");
       return false;
     }
@@ -148,7 +154,8 @@ export const startProvider = internalMutation({
       return false;
     }
     await ctx.db.patch("aiGenerationJobs", jobId, {
-      v2: { ...job.v2, phase: "generating", sourceVerifiedAt: now, providerStartedAt: now },
+      v2: { ...job.v2, phase: "generating", sourceVerifiedAt: now, providerStartedAt: now,
+        ...(comparison ? { verifiedComparison: comparison } : {}) },
     });
     return true;
   },
@@ -156,13 +163,13 @@ export const startProvider = internalMutation({
 
 async function recordAttempt(
   ctx: MutationCtx, job: Job, telemetry: Telemetry,
-  outcome: "private" | "failed" | "stale",
+  outcome: "private" | "failed" | "stale", groundingUsed = false,
 ) {
   const estimatedMicroUsd = await settleGenerationAttempt(ctx, job._id, job.attempt, telemetry);
   const { failureReason, ...numericTelemetry } = telemetry;
   await ctx.db.insert("aiCostEvents", {
     ...numericTelemetry, jobId: job._id, attempt: job.attempt, model: GENERATION_MODEL,
-    pricingVersion: PRICING_VERSION, estimatedMicroUsd, groundingUsed: false, outcome,
+    pricingVersion: PRICING_VERSION, estimatedMicroUsd, groundingUsed, outcome,
     ...(outcome === "failed" && failureReason ? { failureReason } : {}), createdAt: Date.now(),
   });
 }
@@ -178,9 +185,9 @@ async function closeWithoutProvider(ctx: MutationCtx, job: Job, phase: Infer<typ
 }
 
 export const finish = internalMutation({
-  args: { ...attemptArgs, telemetry: telemetryValidator, result: v.optional(v.string()) },
+  args: { ...attemptArgs, telemetry: telemetryValidator, result: v.optional(v.string()), usedComparison: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { jobId, attempt, telemetry, result }) => {
+  handler: async (ctx, { jobId, attempt, telemetry, result, usedComparison }) => {
     const job = await ctx.db.get("aiGenerationJobs", jobId);
     if (!job?.v2 || job.status !== "pending" || job.attempt !== attempt) return null;
     const current = job as Job;
@@ -193,8 +200,10 @@ export const finish = internalMutation({
     const grant = V2_GENERATION_ENABLED() && job.v2.phase === "generating" && job.expiresAt > now &&
       job.userId && await ctx.db.get("users", job.userId) && await currentGrant(ctx, current);
     const text = result?.trim();
-    const accepted = !!grant && !!text && new TextEncoder().encode(text).byteLength <= 24_000;
-    await recordAttempt(ctx, current, telemetry, accepted ? "private" : grant ? "failed" : "stale");
+    const comparison = usedComparison ? job.v2.verifiedComparison : undefined;
+    const accepted = !!grant && !!text && (!usedComparison || !!comparison) &&
+      new TextEncoder().encode(text).byteLength <= 24_000;
+    await recordAttempt(ctx, current, telemetry, accepted ? "private" : grant ? "failed" : "stale", !!comparison);
     await recordProviderOutcome(ctx, job, attempt, telemetry, result !== undefined, now);
     await clearGenerationProbe(ctx, jobId, attempt);
     if (accepted) {
@@ -202,7 +211,7 @@ export const finish = internalMutation({
       const eventId = await ctx.db.insert("aiUsageEvents", { generationKey: job.generationKey, v2JobId: jobId, createdAt: now });
       await ctx.db.insert("aiUsageCharges", { userId: job.userId!, eventId, createdAt: now });
       await ctx.db.patch("aiGenerationJobs", jobId, {
-        status: "completed", expiresAt: now, v2: { ...job.v2, phase: "complete", result: { content: text, expiresAt } },
+        status: "completed", expiresAt: now, v2: { ...job.v2, phase: "complete", result: { content: text, expiresAt, ...(comparison ? { comparison } : {}) } },
       });
       await ctx.scheduler.runAt(expiresAt, internal.v2TranslationJobs.purgeResult, { jobId, attempt });
     } else {
@@ -275,6 +284,7 @@ export const status = query({
       originalRevision: job.sourceDigest,
       phase: !grant ? "superseded" : job.v2.phase === "complete" && !result ? "superseded" : job.v2.phase,
       sourceVerifiedAt: job.v2.sourceVerifiedAt ?? null,
+      comparisonVerified: !!job.v2.verifiedComparison,
       providerStartedAt: job.v2.providerStartedAt ?? null,
       retryAt: job.v2.retryAt ?? null,
       result,

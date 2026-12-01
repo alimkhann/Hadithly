@@ -289,8 +289,13 @@ struct CuratedGenerationUpdate: Decodable {
     }
 
     struct Result: Decodable {
+        struct Comparison: Decodable {
+            let sourceUrl: URL
+        }
+
         let content: String
         let expiresAt: Double
+        let comparison: Comparison?
     }
 
     let target: CuratedGenerationTarget

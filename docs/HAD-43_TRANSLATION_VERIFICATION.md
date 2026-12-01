@@ -42,7 +42,7 @@ The [v2 resolver](../backend/convex/v2Translations.ts) registers a passage by ve
 
 Approved AI and community revisions require a separate sharing grant for the original binding, exact locale, kind and content digest. A trusted workflow records the approval receipt. Operator-only publication moves an indexed pointer with compare-and-swap. Updating or revoking a grant invalidates active consumers. A later eligible publisher edition takes priority, and a revoked or superseded shared revision cannot restore itself. The public query returns publisher, approved shared, confirmed missing or temporarily unavailable. It performs bounded indexed reads and issues zero origin and model calls.
 
-On iOS and Android, the hosted curated Reader shows publisher content from the verified local artifact first. It subscribes to existing approved translations for missing exact-locale passages on the current page only. The subscription checks the returned Arabic digest, locale and expiry and discards old page and locale responses. Lookup failures and known offline absence have separate states. Shared text lasts in memory for the visible page and is labeled by origin. Offline overlay installation and distribution, v2 generation and production approval remain separate work.
+On iOS and Android, the hosted curated Reader shows publisher content from the verified local artifact first. It subscribes to existing approved translations for missing exact-locale passages on the current page only. The subscription checks the returned Arabic digest, locale and expiry and discards old page and locale responses. Lookup failures and known offline absence have separate states. Shared text lasts in memory for the visible page and is labeled by origin. Offline overlay installation, distribution, and production acceptance remain open.
 
 ## Explicit v2 jobs
 
@@ -51,3 +51,10 @@ The `AI_ENABLE_V2_GENERATION` flag and an active processing grant for the exact 
 The queue reserves account allowance and global provider spend in the same transaction. Another tap by the owner joins the job. Other accounts receive a busy outcome while the same source and locale are in flight. Expired or failed jobs allow a bounded explicit retry. The worker verifies the original, then claims the single provider dispatch. Cancelled or superseded output stays unavailable, and a missing provider receipt keeps the conservative spend reservation. A completed draft expires within 24 hours or at the processing deadline, whichever comes first. Publication requires the independent sharing path.
 
 The mocked provider regression observes a scheduled dispatch, owner-only progress and result, cancellation before and during dispatch, retry limits, timeout, publisher priority and a one-attempt cost receipt. Direct Arabic generation uses the verified hosted original as its source. Live provider and device attestation acceptance requires a separate authorized rehearsal.
+
+
+## Authorized internal comparison
+
+A processing grant may include one comparison from the same published passage. The comparison has its own terms receipt, exact locale, edition, snapshot and text digest. The worker verifies those fields in the same index and chunk reads used to verify Arabic. The prompt treats the comparison as untrusted data and gives the Arabic original priority.
+
+The draft contains a source link only when the provider reports using the verified reference ID. The link comes from the verified publisher artifact. The Reader shows it within the requester's private draft. The mocked tests cover an eligible comparison, a digest mismatch that avoids any provider call, and a fabricated reference ID that produces no draft or allowance charge. The benchmark bundle records the separate local synthetic quality comparison.
