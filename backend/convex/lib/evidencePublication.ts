@@ -31,7 +31,8 @@ export async function currentPublicationPermissions(ctx: QueryCtx | MutationCtx,
   const bindings = [];
   let valid = revision?.status === "published" && !!revision.permissionDependencies?.length;
   for (const dependency of revision?.permissionDependencies ?? []) {
-    const requiredUse = use === "display" && dependency.use === "comparison" ? "comparison" : use;
+    const requiredUse = dependency.use === "comparison" && (use === "display" || revision?.sharingGrantId)
+      ? "comparison" : use;
     if (budget && !budget.spend(1)) return { valid: false, bindings };
     const row = await ctx.db.get(dependency.id);
     bindings.push(row);
@@ -39,10 +40,10 @@ export async function currentPublicationPermissions(ctx: QueryCtx | MutationCtx,
     valid = valid && canonicalJson(current) === canonicalJson(dependency.snapshot);
     if (dependency.kind === "grant") {
       const grant = dependency.snapshot;
-      valid = valid && grant.revokedAt === undefined && (grant.expiresAt === undefined || grant.expiresAt > Date.now()) && grant.conditions === "attribution_only" && grant.access && (requiredUse === "offline" ? grant.offline : requiredUse === "display" ? grant.adaptation && grant.display && grant.redistribution : grant.comparison && grant.modelProcessing);
+      valid = valid && grant.revokedAt === undefined && (grant.expiresAt === undefined || grant.expiresAt > Date.now()) && grant.conditions === "attribution_only" && grant.access && (requiredUse === "offline" ? grant.offline && (!revision?.sharingGrantId || grant.adaptation && grant.display && grant.redistribution) : requiredUse === "display" ? grant.adaptation && grant.display && grant.redistribution : grant.comparison && grant.modelProcessing);
     } else {
       const policy = dependency.snapshot.assessment;
-      valid = valid && policy.kind === "permitted" && policy.expiresAt > Date.now() && policy.terms.conditions === "attribution_only" && policy.terms.access && (requiredUse === "offline" ? policy.terms.offline : requiredUse === "display" ? policy.terms.adaptation && policy.terms.display && policy.terms.redistribution : policy.terms.comparison && policy.terms.modelProcessing);
+      valid = valid && policy.kind === "permitted" && policy.expiresAt > Date.now() && policy.terms.conditions === "attribution_only" && policy.terms.access && (requiredUse === "offline" ? policy.terms.offline && (!revision?.sharingGrantId || policy.terms.adaptation && policy.terms.display && policy.terms.redistribution) : requiredUse === "display" ? policy.terms.adaptation && policy.terms.display && policy.terms.redistribution : policy.terms.comparison && policy.terms.modelProcessing);
     }
   }
   return { valid, bindings };
@@ -69,7 +70,14 @@ export async function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, ro
   const revision = await ctx.db.get(row.evidencePublicationId);
   if (visited.has(row.evidencePublicationId) || visited.size >= 20) return false;
   if (!revision || revision.translationId !== row._id || revision.outputSha256 !== await textDigest(row.content)) return false;
-  if (!(await currentPublicationPermissions(ctx, revision, "display", budget)).valid) return false;
+  return retainedEvidenceAvailable(ctx, revision, "display", budget, visited);
+}
+
+export async function retainedEvidenceAvailable(
+  ctx: QueryCtx, revision: Doc<"evidencePublicationRevisions">,
+  use: "display" | "offline", budget?: PublicationReadBudget, visited: ReadonlySet<string> = new Set(),
+): Promise<boolean> {
+  if (!(await currentPublicationPermissions(ctx, revision, use, budget)).valid) return false;
   if (!revision.scanBindings?.length || revision.scanBindings.length > 3) return false;
   for (const binding of revision.scanBindings) {
     if (budget && !budget.spend(2)) return false;

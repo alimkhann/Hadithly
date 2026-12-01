@@ -12,6 +12,7 @@ import { injectionSuspected } from "./lib/evidenceReviewPolicy";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
 import { deleteEvidenceForSubmission } from "./evidence";
 import { deleteContribution } from "./translations";
+import { correctionGrantAvailable, generationLookup } from "./v2Translations";
 
 type Case = Doc<"evidenceCases">;
 type Actor = Doc<"evidenceAuditFacts">["actor"];
@@ -49,6 +50,12 @@ export async function revokeEvidencePublication(ctx: MutationCtx, submissionId: 
   for (const revision of revisions) {
     if (revision.status !== "published") continue;
     await ctx.db.patch(revision._id, { status: "revoked" });
+    if (revision.sharingGrantId) {
+      const grant = await ctx.db.get("v2TranslationSharingGrants", revision.sharingGrantId);
+      if (grant?.correction?.submissionId === submissionId && grant.revokedAt === undefined) {
+        await ctx.db.patch("v2TranslationSharingGrants", grant._id, { revokedAt: Date.now() });
+      }
+    }
     const translation = revision.translationId ? await ctx.db.get(revision.translationId) : null;
     if (translation) {
       await ctx.db.patch(translation._id, { status: "archived", isDefault: false, updatedAt: Date.now() });
@@ -113,11 +120,20 @@ export const requestAppeal = mutation({
     const existing = await ctx.db.query("evidenceAppeals").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first();
     if (existing && existing.status !== "not_requested") return { status: existing.status };
     if (!appealAllowed(submission.status, submission.expiresAt, false, Date.now())) throw new Error("The appeal window is closed");
+    if (submission.v2Target) {
+      const current = await generationLookup(ctx, submission.v2Target);
+      if (current.state !== "shared" || current.translation.revisionId !== submission.v2Target.revisionId ||
+        current.translation.originalRevision !== submission.v2Target.originalRevision) throw new Error("V2_TRANSLATION_REVISION_CHANGED");
+    }
     const reason = privateExplanation(args.reason);
     await admitEvidenceRequest(ctx, user._id, "appeal");
     if (existing) await ctx.db.delete(existing._id);
     await ctx.db.insert("evidenceAppeals", { submissionId: submission._id, ownerUserId: user._id, status: "processing", reason, expiresAt: submission.expiresAt, createdAt: Date.now() });
-    await queueEvidenceCase(ctx, { kind: "appeal", target: { kind: "submission", submissionId: submission._id }, reason: "contributor_appeal", expiresAt: submission.expiresAt ?? Date.now() });
+    if (submission.v2Target) {
+      await ctx.db.patch("communitySubmissions", submission._id, { status: "v2_evidence_ready" });
+    } else {
+      await queueEvidenceCase(ctx, { kind: "appeal", target: { kind: "submission", submissionId: submission._id }, reason: "contributor_appeal", expiresAt: submission.expiresAt ?? Date.now() });
+    }
     return { status: "processing" };
   },
 });
@@ -150,7 +166,7 @@ export const dispatch = internalMutation({ args: {}, handler: async ctx => {
     }
     const submissionId = row.target.submissionId;
     const submission = await ctx.db.get(submissionId);
-    if (!submission || ["expired", "infected", "draft", "awaiting_processing"].includes(submission.status)) { await finishEvidenceCase(ctx, row._id, "private", []); continue; }
+    if (!submission || submission.v2Target || ["expired", "infected", "draft", "awaiting_processing"].includes(submission.status)) { await finishEvidenceCase(ctx, row._id, "private", []); continue; }
     if (submission.status === "under_review") continue;
     const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q => q.eq("submissionId", submissionId)).unique();
     if (job?.status === "running") continue;
@@ -168,6 +184,13 @@ export const reassessPublished = internalMutation({
   args: { paginationOpts: paginationOptsValidator }, handler: async (ctx, args): Promise<void> => {
     const page = await ctx.db.query("evidencePublicationRevisions").withIndex("by_status", q => q.eq("status", "published")).paginate(args.paginationOpts);
     for (const revision of page.page) {
+      if (revision.sharingGrantId) {
+        const grant = await ctx.db.get("v2TranslationSharingGrants", revision.sharingGrantId);
+        if (!grant || !await correctionGrantAvailable(ctx, grant)) {
+          await revokeEvidencePublication(ctx, revision.submissionId, "rights");
+        }
+        continue;
+      }
       const translation = revision.translationId ? await ctx.db.get(revision.translationId) : null;
       if (!await publicTranslationAvailable(ctx, translation)) {
         await revokeEvidencePublication(ctx, revision.submissionId, "rights");

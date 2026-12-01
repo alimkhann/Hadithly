@@ -1,14 +1,15 @@
 import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { activeAuthorizedRelease } from "./contentReleases";
-import { evidenceUser, privateExplanation } from "./evidenceCases";
+import { evidenceUser, privateExplanation, revokeEvidencePublication } from "./evidenceCases";
 import { contentDeliveryOrigin } from "./lib/contentRelease";
 import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
+import { retainedEvidenceAvailable, PublicationReadBudget } from "./lib/evidencePublication";
 import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
@@ -278,15 +279,58 @@ export const recordSharingGrant = internalMutation({
   },
 });
 
-export const publishApproved = internalMutation({
-  args: {
-    ...passageArgs,
-    grantId: v.id("v2TranslationSharingGrants"),
-    expectedRevision: v.union(v.id("v2TranslationRevisions"), v.null()),
-    content: v.string(),
+export const recordCorrectionApproval = internalMutation({
+  args: { submissionId: v.id("communitySubmissions"), packetSHA256: v.string(), approvalReceipt: v.string(), expiresAt: v.number() },
+  returns: v.id("v2TranslationSharingGrants"),
+  handler: async (ctx, { submissionId, packetSHA256, approvalReceipt, expiresAt }) => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    const target = submission?.v2Target;
+    if (!target || submission.status !== "v2_evidence_ready" || !sha256.test(packetSHA256) ||
+      !sha256.test(approvalReceipt) || approvalReceipt === packetSHA256 || !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= Date.now() || (submission.expiresAt ?? 0) <= Date.now()) {
+      throw new Error("INVALID_V2_CORRECTION_APPROVAL");
+    }
+    const release = await activeAuthorizedRelease(ctx, target.collectionSlug, target.contentVersion);
+    const source = release && await sourceFor(ctx, release._id, target.canonicalId);
+    const current = await outcomeFor(ctx, release, source, target.locale, Date.now());
+    if (!release || !source || expiresAt > release.offlineAccessUntil || current.state !== "shared" ||
+      current.translation.revisionId !== target.revisionId || source.originalRevision !== target.originalRevision) {
+      throw new Error("V2_TRANSLATION_REVISION_CHANGED");
+    }
+    const existing = await ctx.db.query("v2TranslationSharingGrants").withIndex("by_correction_approval", q =>
+      q.eq("correction.submissionId", submissionId).eq("approvalReceipt", approvalReceipt),
+    ).unique();
+    if (existing) {
+      if (!grantIsCurrent(existing, Date.now()) || existing.correction?.packetSHA256 !== packetSHA256 ||
+        existing.expiresAt !== expiresAt) throw new Error("INVALID_V2_CORRECTION_APPROVAL");
+      return existing._id;
+    }
+    const grantId = await ctx.db.insert("v2TranslationSharingGrants", {
+      originalKey: source.originalKey, locale: target.locale, kind: "community",
+      contentSHA256: await translationTextDigest(submission.proposedContent), approvalReceipt, expiresAt,
+      correction: { submissionId, packetSHA256 },
+    });
+    await ctx.scheduler.runAt(expiresAt, internal.v2Translations.expireSharing, { grantId });
+    return grantId;
   },
+});
+
+const publishArgs = v.object({
+  ...passageArgs,
+  grantId: v.id("v2TranslationSharingGrants"),
+  expectedRevision: v.union(v.id("v2TranslationRevisions"), v.null()),
+  content: v.string(),
+});
+
+export const publishApproved = internalMutation({
+  args: publishArgs,
   returns: v.id("v2TranslationRevisions"),
-  handler: async (ctx, { collectionSlug, contentVersion, canonicalId, grantId, expectedRevision, content }) => {
+  handler: publishWithGrant,
+});
+
+export async function publishWithGrant(
+  ctx: MutationCtx, { collectionSlug, contentVersion, canonicalId, grantId, expectedRevision, content }: Infer<typeof publishArgs>,
+): Promise<Id<"v2TranslationRevisions">> {
     const now = Date.now();
     const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
     const source = release && await sourceFor(ctx, release._id, canonicalId);
@@ -294,7 +338,8 @@ export const publishApproved = internalMutation({
     if (!source || !grantIsCurrent(grant, now) || grant.originalKey !== source.originalKey ||
       source.publishedLocales.includes(grant.locale) || !content.trim() ||
       new TextEncoder().encode(content).byteLength > MAX_SHARED_TRANSLATION_BYTES ||
-      await translationTextDigest(content) !== grant.contentSHA256) {
+      await translationTextDigest(content) !== grant.contentSHA256 ||
+      grant.correction && !await correctionGrantAvailable(ctx, grant)) {
       throw new Error("V2_TRANSLATION_SHARING_GRANT_MISMATCH");
     }
     const head = await headFor(ctx, grant.originalKey, grant.locale);
@@ -312,8 +357,18 @@ export const publishApproved = internalMutation({
     if (head) await ctx.db.patch("v2TranslationHeads", head._id, { revisionId });
     else await ctx.db.insert("v2TranslationHeads", { originalKey: grant.originalKey, locale: grant.locale, revisionId });
     return revisionId;
-  },
-});
+}
+
+export async function correctionGrantAvailable(
+  ctx: QueryCtx, grant: Doc<"v2TranslationSharingGrants">, use: "display" | "offline" = "display",
+): Promise<boolean> {
+  const correction = grant.correction;
+  if (!correction?.publicationId || !grantIsCurrent(grant, Date.now())) return false;
+  const revision = await ctx.db.get("evidencePublicationRevisions", correction.publicationId);
+  if (!revision || revision.sharingGrantId !== grant._id || revision.submissionId !== correction.submissionId ||
+    revision.snapshotSha256 !== correction.packetSHA256 || revision.outputSha256 !== grant.contentSHA256) return false;
+  return retainedEvidenceAvailable(ctx, revision, use, new PublicationReadBudget(40));
+}
 
 export const expireSharing = internalMutation({
   args: { grantId: v.id("v2TranslationSharingGrants") },
@@ -323,6 +378,7 @@ export const expireSharing = internalMutation({
     const now = Date.now();
     if (grant && grant.expiredAt === undefined && grant.expiresAt <= now) {
       await ctx.db.patch("v2TranslationSharingGrants", grantId, { expiredAt: now });
+      if (grant.correction?.publicationId) await revokeEvidencePublication(ctx, grant.correction.submissionId, "expired");
     }
     return null;
   },
@@ -335,6 +391,7 @@ export const revokeSharing = internalMutation({
     const grant = await ctx.db.get("v2TranslationSharingGrants", grantId);
     if (grant && grant.revokedAt === undefined) {
       await ctx.db.patch("v2TranslationSharingGrants", grantId, { revokedAt: Date.now() });
+      if (grant.correction?.publicationId) await revokeEvidencePublication(ctx, grant.correction.submissionId, "rights");
     }
     return null;
   },
@@ -342,14 +399,16 @@ export const revokeSharing = internalMutation({
 
 export async function outcomeFor(
   ctx: QueryCtx, release: Doc<"contentReleases"> | null, source: Doc<"v2TranslationSources"> | null,
-  locale: string, now: number,
+  locale: string, now: number, use: "display" | "offline" = "display",
 ): Promise<Infer<typeof outcome>> {
   if (!source || !release) return { state: "unavailable" };
   if (source.publishedLocales.includes(locale)) return { state: "publisher" };
   const head = await headFor(ctx, source.originalKey, locale);
   const revision = head && await ctx.db.get("v2TranslationRevisions", head.revisionId);
   const grant = revision && await ctx.db.get("v2TranslationSharingGrants", revision.grantId);
-  if (!revision || !grantIsCurrent(grant, now)) return { state: "missing" };
+  if (!revision || !grantIsCurrent(grant, now) || grant.correction && !await correctionGrantAvailable(ctx, grant, use)) {
+    return { state: "missing" };
+  }
   if (revision.originalKey !== source.originalKey || revision.locale !== locale ||
     grant.originalKey !== revision.originalKey || grant.locale !== revision.locale || grant.kind !== revision.kind) {
     return { state: "unavailable" };

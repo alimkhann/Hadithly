@@ -78,10 +78,13 @@ async function ownDraft(ctx: QueryCtx | MutationCtx, submissionId: Id<"community
   return { user, submission };
 }
 
-function sameV2Target(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
+function sameV2Passage(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
   return a.collectionSlug === b.collectionSlug && a.contentVersion === b.contentVersion &&
-    a.canonicalId === b.canonicalId && a.locale === b.locale &&
-    a.originalRevision === b.originalRevision && a.revisionId === b.revisionId;
+    a.canonicalId === b.canonicalId && a.locale === b.locale && a.originalRevision === b.originalRevision;
+}
+
+function sameV2Target(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
+  return a.revisionId === b.revisionId && sameV2Passage(a, b);
 }
 
 async function requireCurrentV2Target(ctx: QueryCtx, target: V2CorrectionTarget) {
@@ -212,7 +215,14 @@ export const getOwnEvidenceForTarget = query({
       ).order("desc").take(10);
       const submission = rows.find(row => row.v2Target && sameV2Target(row.v2Target, target) &&
         row.status !== "draft" && row.status !== "expired" && (row.expiresAt ?? Number.MAX_SAFE_INTEGER) > Date.now());
-      return submission ? projectOwnDraft(ctx, submission) : null;
+      if (submission) return projectOwnDraft(ctx, submission);
+      const revision = await ctx.db.get("v2TranslationRevisions", target.revisionId);
+      const grant = revision ? await ctx.db.get("v2TranslationSharingGrants", revision.grantId) : null;
+      const acceptedId = grant?.correction?.publicationId ? grant.correction.submissionId : undefined;
+      const accepted = acceptedId ? await ctx.db.get("communitySubmissions", acceptedId) : null;
+      if (accepted?.submittedBy === user._id && accepted.status === "approved" && accepted.v2Target &&
+        sameV2Passage(accepted.v2Target, target)) return projectOwnDraft(ctx, accepted);
+      return null;
     }
     const hadith = args.hadithInternalId === undefined ? null : await resolveHadith(ctx, args.hadithInternalId);
     if (!hadith) return null;
@@ -294,6 +304,18 @@ export async function deleteEvidenceForSubmission(ctx: MutationCtx, submissionId
     await ctx.db.delete(row._id);
   }
   const submission = await ctx.db.get(submissionId);
+  if (submission?.v2Target) {
+    const grants = ctx.db.query("v2TranslationSharingGrants").withIndex("by_correction_approval", q =>
+      q.eq("correction.submissionId", submissionId),
+    );
+    for await (const grant of grants) {
+      const revision = await ctx.db.query("v2TranslationRevisions").withIndex("by_grant", q =>
+        q.eq("grantId", grant._id),
+      ).unique();
+      if (revision) await ctx.db.delete("v2TranslationRevisions", revision._id);
+      await ctx.db.delete("v2TranslationSharingGrants", grant._id);
+    }
+  }
   if (submission?.auditReceipt) await appendEvidenceAudit(ctx, { receipt: submission.auditReceipt, actor: automatedActor, reason: "withdrawal", before: submission.status, after: "deleted", models: [] });
   for (const table of ["evidenceProvenance", "evidenceLicenseAssessments", "evidenceReviewPasses", "evidencePublicationRevisions", "evidenceReviewJobs", "evidenceDeletionStates", "evidenceAbuseEvents", "evidencePermissionGrants", "evidenceSourceDependencies", "evidenceAppeals"] as const) {
     const rows = await ctx.db.query(table).withIndex("by_submission", q => q.eq("submissionId", submissionId)).collect();
@@ -328,7 +350,8 @@ export const deleteEvidenceDraft = mutation({
     const user = await currentUser(ctx), submission = await ctx.db.get(args.submissionId);
     if (!submission) return true;
     if (submission.submittedBy !== user._id) throw new Error("Evidence draft not found");
-    if (!["draft", "awaiting_processing", "evidence_ready", "v2_evidence_ready", "processing_failed", "infected", "expired", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"].includes(submission.status)) throw new Error("Evidence submission cannot be deleted here");
+    const withdrawableV2 = submission.v2Target && submission.status === "approved";
+    if (!withdrawableV2 && !["draft", "awaiting_processing", "evidence_ready", "v2_evidence_ready", "processing_failed", "infected", "expired", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"].includes(submission.status)) throw new Error("Evidence submission cannot be deleted here");
     await deleteEvidenceForSubmission(ctx, submission._id);
     await ctx.db.delete(submission._id);
     return true;

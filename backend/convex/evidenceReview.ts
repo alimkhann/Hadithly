@@ -1,11 +1,11 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { paginationOptsValidator } from "convex/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { storageHashMatches } from "./evidence";
-import { assessPermission, decidePublication, injectionSuspected, pathWithinPolicy, permissionGrant, POLICY_VERSION, REVIEW_MODELS, reviewPass, sourcePolicy, textDigest } from "./lib/evidenceReviewPolicy";
+import { assessPermission, decidePublication, injectionSuspected, pathWithinPolicy, permissionGrant, POLICY_VERSION, REVIEW_MODELS, independentReviewPair, reviewPass, sourcePolicy, textDigest } from "./lib/evidenceReviewPolicy";
 import type { PermissionGrant, ReviewPacket, ReviewSource } from "./lib/evidenceReviewPolicy";
 import { currentPublicationPermissions, publicTranslationAvailable } from "./lib/evidencePublication";
 import { canonicalJson } from "./lib/offlineDumps";
@@ -13,6 +13,9 @@ import { APPEAL_WINDOW_MS, DAY_MS, sampleAudit } from "./lib/evidenceCasePolicy"
 import { appendEvidenceAudit, automatedActor } from "./lib/evidenceAudit";
 import { finishEvidenceCase, queueEvidenceCase, revokeEvidencePublication } from "./evidenceCases";
 import { RELATED_TRANSLATION_LANGUAGES } from "./lib/generationPolicy";
+import { activeAuthorizedRelease } from "./contentReleases";
+import { outcomeFor, publishWithGrant, sourceFor } from "./v2Translations";
+import { isTranslationCanonicalId, readTranslationSource, translationTextDigest } from "./lib/v2Translation";
 
 export const CONSENT_VERSION = "e3-contribution-v1";
 const SUNNAH_COM_COLLECTIONS: Readonly<Record<string, string>> = {
@@ -32,12 +35,12 @@ function kindForUrl(url: string): "evidence" | "sunnah_com" {
 async function policyFor(ctx: Ctx, url: string, kind: "evidence" | "sunnah_now" | "sunnah_com") {
   return ctx.db.query("evidenceSourcePolicies").withIndex("by_origin_kind", q => q.eq("policy.origin", new URL(url).origin).eq("policy.sourceKind", kind)).unique();
 }
-async function permissionFor(ctx: Ctx, input: { kind: PermissionGrant["sourceKind"]; sha256: string; text: string; url: string; canonicalId: string; language: string; publication: boolean; reference?: string; arabicReference?: string; submissionId?: Id<"communitySubmissions"> }) {
+async function permissionFor(ctx: Ctx, input: { kind: PermissionGrant["sourceKind"]; sha256: string; text: string; url: string; canonicalId: string; language: string; publication: boolean; reference?: string; arabicReference?: string; submissionId?: Id<"communitySubmissions">; scoped?: boolean }) {
   const textSha256 = await textDigest(input.text);
   const policy = input.url && (input.kind === "evidence" || input.kind === "sunnah_now" || input.kind === "sunnah_com") ? await policyFor(ctx, input.url, input.kind) : null;
   const args = { artifactSha256: input.sha256, textSha256, sourceUrl: input.url, canonicalId: input.canonicalId, language: input.language, publication: input.publication, now: Date.now() };
-  const grants = await ctx.db.query("evidencePermissionGrants").withIndex("by_scope", q => q.eq("grant.artifactSha256", input.sha256).eq("grant.textSha256", textSha256).eq("grant.canonicalId", input.canonicalId).eq("grant.sourceKind", input.kind).eq("grant.sourceUrl", input.url).eq("submissionId", input.url ? undefined : input.submissionId).eq("grant.language", input.language)).collect();
-  for (const row of grants) {
+  const grants = ctx.db.query("evidencePermissionGrants").withIndex("by_scope", q => q.eq("grant.artifactSha256", input.sha256).eq("grant.textSha256", textSha256).eq("grant.canonicalId", input.canonicalId).eq("grant.sourceKind", input.kind).eq("grant.sourceUrl", input.url).eq("submissionId", input.url && !input.scoped ? undefined : input.submissionId).eq("grant.language", input.language));
+  for await (const row of grants) {
     if (row.grant.sourceKind === input.kind && assessPermission({ ...args, grant: row.grant }) === "affirmative" && policy?.policy.assessment.kind !== "avoid") return { status: "affirmative" as const, grant: row.grant, grantId: row._id, policy, textSha256 };
   }
   // A reviewed source policy grants rights. Exact canonical reference checks
@@ -51,7 +54,7 @@ async function permissionFor(ctx: Ctx, input: { kind: PermissionGrant["sourceKin
     input.kind === "sunnah_com" && !!collection && !!input.arabicReference && normalize(input.arabicReference).length >= 8 &&
       new URL(input.url).pathname.startsWith(`/${SUNNAH_COM_COLLECTIONS[collection] ?? collection}:`) && content.includes(` ${normalize(input.arabicReference)} `) ||
     input.kind === "evidence" && !!reference && content.includes(` ${reference} `);
-  if (matchesReference && safePublicUrl(input.url) && policy && assessed?.kind === "permitted" && assessed.expiresAt > Date.now() && pathWithinPolicy(new URL(input.url).pathname, assessed.pathPrefix) && assessed.languages.includes(input.language)) {
+  if (!input.scoped && matchesReference && safePublicUrl(input.url) && policy && assessed?.kind === "permitted" && assessed.expiresAt > Date.now() && pathWithinPolicy(new URL(input.url).pathname, assessed.pathPrefix) && assessed.languages.includes(input.language)) {
     const grant: PermissionGrant = { ...assessed.terms, sourceKind: input.kind, sourceUrl: input.url, artifactSha256: input.sha256, textSha256, canonicalId: input.canonicalId, language: input.language,
       citation: { url: input.url, title: assessed.terms.attribution, location: input.reference ?? input.canonicalId }, verifiedAt: policy.policy.checkedAt, expiresAt: assessed.expiresAt };
     const status = assessPermission({ ...args, grant });
@@ -59,20 +62,39 @@ async function permissionFor(ctx: Ctx, input: { kind: PermissionGrant["sourceKin
   }
   return { status: policy?.policy.assessment.kind === "avoid" ? "denied" as const : "ambiguous" as const, grant: null, policy, textSha256 };
 }
-async function evidenceLanguage(ctx: Ctx, input: { sha256: string; text: string; url: string; kind: "evidence" | "sunnah_com"; canonicalId: string; submissionId: Id<"communitySubmissions"> }) {
+async function evidenceLanguage(ctx: Ctx, input: { sha256: string; text: string; url: string; kind: "evidence" | "sunnah_com"; canonicalId: string; submissionId: Id<"communitySubmissions">; scoped: boolean }) {
   const hash = await textDigest(input.text);
-  const grants = await ctx.db.query("evidencePermissionGrants").withIndex("by_scope", q => q.eq("grant.artifactSha256", input.sha256).eq("grant.textSha256", hash).eq("grant.canonicalId", input.canonicalId).eq("grant.sourceKind", input.kind).eq("grant.sourceUrl", input.url).eq("submissionId", input.url ? undefined : input.submissionId)).take(30);
+  const grants = await ctx.db.query("evidencePermissionGrants").withIndex("by_scope", q => q.eq("grant.artifactSha256", input.sha256).eq("grant.textSha256", hash).eq("grant.canonicalId", input.canonicalId).eq("grant.sourceKind", input.kind).eq("grant.sourceUrl", input.url).eq("submissionId", input.url && !input.scoped ? undefined : input.submissionId)).take(30);
   const languages = [...new Set(grants.filter(row => row.grant.sourceKind === input.kind && row.grant.textSha256 === hash && row.grant.sourceUrl === input.url && row.grant.canonicalId === input.canonicalId && row.grant.revokedAt === undefined).map(row => row.grant.language))];
   if (languages.length === 1) return languages[0] ?? "und";
   const policy = input.url ? await policyFor(ctx, input.url, input.kind) : null;
   return policy?.policy.assessment.kind === "permitted" && policy.policy.assessment.languages.length === 1 ? policy.policy.assessment.languages[0] ?? "und" : "und";
 }
 
-async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">) {
-  if (!submission.hadithId || submission.v2Target) return null;
-  const hadith = await ctx.db.get(submission.hadithId);
-  if (!hadith || !await ctx.db.get(submission.submittedBy)) return null;
-  const canonicalId = hadith.canonicalId ?? `${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}`;
+const v2Original = v.object({ arabicText: v.string(), originalUrl: v.string() });
+type V2Original = Infer<typeof v2Original>;
+
+async function v2ReviewContext(ctx: Ctx, submission: Doc<"communitySubmissions">, original: V2Original) {
+  const target = submission.v2Target;
+  if (!target || submission.hadithId || !safePublicUrl(original.originalUrl) ||
+    await translationTextDigest(original.arabicText) !== target.originalRevision) return null;
+  const release = await activeAuthorizedRelease(ctx, target.collectionSlug, target.contentVersion);
+  const source = release && await sourceFor(ctx, release._id, target.canonicalId);
+  const resolved = await outcomeFor(ctx, release, source, target.locale, Date.now());
+  if (!release || !source || resolved.state !== "shared" || resolved.translation.revisionId !== target.revisionId ||
+    resolved.translation.originalRevision !== target.originalRevision || resolved.translation.content === submission.proposedContent) return null;
+  return { target, source, release, prior: resolved.translation, original };
+}
+
+async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">, original?: V2Original) {
+  if (!await ctx.db.get(submission.submittedBy)) return null;
+  const hadith = !submission.v2Target && submission.hadithId ? await ctx.db.get(submission.hadithId) : null;
+  const v2 = original && await v2ReviewContext(ctx, submission, original);
+  if (!hadith && !v2) return null;
+  const canonicalId = v2 ? v2.target.canonicalId : hadith!.canonicalId ??
+    `${hadith!.provider}:${hadith!.collectionSlug}:${hadith!.providerHadithId}`;
+  const reference = hadith?.referenceDisplay ?? v2!.source.passageNumber;
+  const arabicText = hadith?.arabicText ?? v2!.original.arabicText;
   const items = (await ctx.db.query("evidenceItems").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect()).sort((a, b) => a._id.localeCompare(b._id));
   const extractions = await ctx.db.query("evidenceExtractions").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect();
   const abuseRows = await ctx.db.query("evidenceAbuseEvents").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect();
@@ -111,8 +133,8 @@ async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">) {
     if (storageId) scanBindings.push({ itemId: item._id, storageId, sha256: extraction.sha256 });
     if (!stored || !storageHashMatches(stored.sha256, extraction.sha256) || item.source.kind === "file" && item.source.sha256 !== extraction.sha256) clean = false;
     const kind = url ? kindForUrl(url) : "evidence";
-    const language = await evidenceLanguage(ctx, { kind, sha256: extraction.sha256, text: extraction.text, url, canonicalId, submissionId: submission._id });
-    const permission = await permissionFor(ctx, { kind, sha256: extraction.sha256, text: extraction.text, url, canonicalId, language, publication: true, reference: hadith.referenceDisplay, arabicReference: hadith.arabicText, submissionId: submission._id });
+    const language = await evidenceLanguage(ctx, { kind, sha256: extraction.sha256, text: extraction.text, url, canonicalId, submissionId: submission._id, scoped: !!v2 });
+    const permission = await permissionFor(ctx, { kind, sha256: extraction.sha256, text: extraction.text, url, canonicalId, language, publication: true, reference, arabicReference: arabicText, submissionId: submission._id, scoped: !!v2 });
     assessments.push({ itemId: item._id, sha256: extraction.sha256, textSha256: permission.textSha256, language, status: permission.status, grant: permission.grant, grantId: "grantId" in permission ? permission.grantId : undefined });
     licensed = licensed && permission.status === "affirmative"; provenance = provenance && !!permission.grant;
     if (permission.grant) {
@@ -121,21 +143,42 @@ async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">) {
     }
     bindings.push({ item, extraction, stored, permission, accessPolicies });
   }
-  const url = hadith.provider === "sunnah_now" ? "https://sunnah.now/" : hadith.provider === "sunnah_com" ? `https://sunnah.com/${SUNNAH_COM_COLLECTIONS[hadith.collectionSlug] ?? hadith.collectionSlug}:${hadith.providerHadithId}` : "https://hadithly.app";
-  const arabic = await permissionFor(ctx, { kind: hadith.provider === "sunnah_now" ? "sunnah_now" : hadith.provider === "sunnah_com" ? "sunnah_com" : "approved_translation", sha256: await textDigest(hadith.arabicText), text: hadith.arabicText, url, canonicalId, language: "ar", publication: true, arabicReference: hadith.arabicText });
+  const url = v2 ? v2.original.originalUrl : hadith?.provider === "sunnah_now" ? "https://sunnah.now/" :
+    hadith?.provider === "sunnah_com" ? `https://sunnah.com/${SUNNAH_COM_COLLECTIONS[hadith.collectionSlug] ?? hadith.collectionSlug}:${hadith.providerHadithId}` : "https://hadithly.app";
+  const arabic = await permissionFor(ctx, {
+    kind: v2 ? "v2_original" : hadith?.provider === "sunnah_now" ? "sunnah_now" : hadith?.provider === "sunnah_com" ? "sunnah_com" : "approved_translation",
+    sha256: await textDigest(arabicText), text: arabicText, url, canonicalId, language: "ar", publication: true,
+    arabicReference: arabicText, submissionId: v2 ? submission._id : undefined, scoped: !!v2,
+  });
   licensed = licensed && arabic.status === "affirmative"; provenance = provenance && !!arabic.grant;
   if (arabic.grant) {
-    sources.push({ id: "arabic:0", kind: "arabic", language: "ar", text: hadith.arabicText, citation: arabic.grant.citation, spans: [] });
+    sources.push({ id: "arabic:0", kind: "arabic", language: "ar", text: arabicText, citation: arabic.grant.citation, spans: [] });
     retain(arabic);
   }
   bindings.push({ hadith, arabic });
-  if (hadith.provider === "sunnah_now" && hadith.englishText) {
+  if (v2) {
+    const { prior, target, source } = v2;
+    const previous = await permissionFor(ctx, {
+      kind: prior.kind === "gemini_ai" ? "ai_translation" : "approved_translation",
+      sha256: await translationTextDigest(prior.content), text: prior.content, url: "", canonicalId,
+      language: target.locale, publication: false, submissionId: submission._id, scoped: true,
+    });
+    licensed = licensed && previous.status === "affirmative";
+    provenance = provenance && !!previous.grant;
+    if (previous.grant) {
+      retain(previous, "comparison");
+      sources.push({ id: "prior:0", kind: "prior_translation", language: target.locale, text: prior.content,
+        citation: previous.grant.citation, spans: [] });
+    }
+    bindings.push({ prior, target, source, previous });
+  }
+  if (hadith?.provider === "sunnah_now" && hadith.englishText) {
     const english = await permissionFor(ctx, { kind: "sunnah_now", sha256: await textDigest(hadith.englishText), text: hadith.englishText, url, canonicalId, language: "en", publication: false });
     if (english.grant) sources.push({ id: "sunnah_now:english", kind: "sunnah_now", language: "en", text: hadith.englishText, citation: english.grant.citation, spans: [] });
     if (english.grant) retain(english, "comparison");
     bindings.push({ english });
   }
-  for (const language of [...new Set([submission.language, ...(RELATED_TRANSLATION_LANGUAGES[submission.language] ?? [])])]) {
+  if (hadith) for (const language of [...new Set([submission.language, ...(RELATED_TRANSLATION_LANGUAGES[submission.language] ?? [])])]) {
     const candidates = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).take(10);
     for (const candidate of candidates) {
       if (candidate.status !== "live" || candidate.legacyEvidenceMissing || sources.length >= 12) continue;
@@ -168,18 +211,29 @@ async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">) {
   const serializedPacket = JSON.stringify(packet);
   if (serializedPacket.length > 120_000 || new TextEncoder().encode(serializedPacket).length > 131_072) clean = false;
   const abuse = abuseRows.some(row => row.status !== "none") || deletionRows.some(row => row.status !== "active");
-  const defaults = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", hadith._id).eq("language", submission.language).eq("isDefault", true)).collect();
+  const defaults = [];
+  if (hadith) {
+    const rows = ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
+      q.eq("hadithId", hadith._id).eq("language", submission.language).eq("isDefault", true),
+    );
+    for await (const row of rows) defaults.push(row);
+  }
   const binding = await textDigest(canonicalJson({ packet, bindings, defaults, consent: submission.contributionConsentVersion, replacement: submission.replacesTranslationId, abuseRows, deletionRows }));
-  return { packet, clean, licensed, provenance, abuse, assessments, permissions, permissionDependencies, comparisonPublicationIds, scanBindings, accessDependencies, binding };
+  return { packet, clean, licensed, provenance, abuse, assessments, permissions, permissionDependencies, comparisonPublicationIds, scanBindings, accessDependencies, binding, v2 };
 }
 
 export const recordPermission = internalMutation({
   args: { grant: permissionGrant, submissionId: v.optional(v.id("communitySubmissions")) },
   handler: async (ctx, { grant, submissionId }) => {
+    const submission = submissionId ? await ctx.db.get(submissionId) : null;
+    const scoped = !!submission?.v2Target;
+    const canonicalMatch = scoped
+      ? isTranslationCanonicalId(grant.canonicalId) && grant.canonicalId === submission?.v2Target?.canonicalId
+      : /^(sunnah_now|sunnah_com|local_dump):[a-z][a-z0-9_-]*:[0-9.]+$/.test(grant.canonicalId);
     if (![grant.artifactSha256, grant.textSha256, grant.permissionSha256].every(value => /^[a-f0-9]{64}$/.test(value)) || !safePublicUrl(grant.citation.url) || !safePublicUrl(grant.permissionUrl) || grant.sourceUrl && !safePublicUrl(grant.sourceUrl) ||
-        !grant.rightsHolder.trim() || !grant.attribution.trim() || !grant.licenseName.trim() || grant.verifiedAt > Date.now() || !/^(sunnah_now|sunnah_com|local_dump):[a-z][a-z0-9_-]*:[0-9.]+$/.test(grant.canonicalId) || !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(grant.language) || injectionSuspected(JSON.stringify(grant.citation))) throw new Error("Invalid permission record");
-    if (!grant.sourceUrl && (!submissionId || !await ctx.db.get(submissionId))) throw new Error("Private artifact permission requires a submission");
-    const scopeSubmissionId = grant.sourceUrl ? undefined : submissionId;
+        !grant.rightsHolder.trim() || !grant.attribution.trim() || !grant.licenseName.trim() || grant.verifiedAt > Date.now() || !canonicalMatch || !scoped && grant.sourceKind === "v2_original" || !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(grant.language) || injectionSuspected(JSON.stringify(grant.citation))) throw new Error("Invalid permission record");
+    if (!grant.sourceUrl && !submission) throw new Error("Private artifact permission requires a submission");
+    const scopeSubmissionId = grant.sourceUrl && !scoped ? undefined : submissionId;
     const existing = await ctx.db.query("evidencePermissionGrants").withIndex("by_scope", q => q.eq("grant.artifactSha256", grant.artifactSha256).eq("grant.textSha256", grant.textSha256).eq("grant.canonicalId", grant.canonicalId).eq("grant.sourceKind", grant.sourceKind).eq("grant.sourceUrl", grant.sourceUrl).eq("submissionId", scopeSubmissionId).eq("grant.language", grant.language)).unique();
     const id = existing?._id ?? await ctx.db.insert("evidencePermissionGrants", { grant, submissionId: scopeSubmissionId, createdAt: Date.now() });
     if (existing) await ctx.db.patch(id, { grant });
@@ -204,7 +258,7 @@ export const recordSourcePolicy = internalMutation({
 });
 async function reassessHeldSubmission(ctx: MutationCtx, submissionId: Id<"communitySubmissions">): Promise<void> {
     const submission = await ctx.db.get(submissionId);
-    if (!submission || !["held", "revoked"].includes(submission.status)) return;
+    if (!submission || submission.v2Target || !["held", "revoked"].includes(submission.status)) return;
     if ((submission.expiresAt ?? 0) <= Date.now()) return;
     const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q => q.eq("submissionId", submission._id)).unique();
     if (!job || submission.status !== "revoked" && !job.reasons.every(reason => ["license", "provenance", "support", "scan"].includes(reason))) return;
@@ -250,6 +304,182 @@ async function recordAssessments(ctx: MutationCtx, submissionId: Id<"communitySu
     await ctx.db.insert("evidenceLicenseAssessments", { submissionId, evidenceItemId: item.itemId, status: item.status, grantId: item.grantId, createdAt: Date.now() });
   }
 }
+const correctionResult = v.object({
+  status: v.union(v.literal("approved"), v.literal("rejected"), v.literal("held")),
+  revisionId: v.optional(v.id("v2TranslationRevisions")),
+});
+const correctionPass = v.object({ ...reviewPass.fields, packetSHA256: v.string() });
+
+async function completedV2Correction(ctx: Ctx, submission: Doc<"communitySubmissions">) {
+  if (submission.status !== "approved") return null;
+  const publication = await ctx.db.query("evidencePublicationRevisions").withIndex("by_submission", q =>
+    q.eq("submissionId", submission._id),
+  ).order("desc").first();
+  if (publication?.status !== "published" || !publication.sharingGrantId || !publication.snapshotSha256) return null;
+  const grantId = publication.sharingGrantId;
+  const revision = await ctx.db.query("v2TranslationRevisions").withIndex("by_grant", q =>
+    q.eq("grantId", grantId),
+  ).unique();
+  return revision ? { grantId, revisionId: revision._id, packetSHA256: publication.snapshotSha256 } : null;
+}
+
+export const v2CorrectionState = internalQuery({
+  args: { submissionId: v.id("communitySubmissions") },
+  handler: async (ctx, { submissionId }) => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    if (!submission?.v2Target) return null;
+    return {
+      target: submission.v2Target,
+      status: submission.status,
+      completed: await completedV2Correction(ctx, submission),
+    };
+  },
+});
+
+async function readV2Original(ctx: ActionCtx, target: NonNullable<Doc<"communitySubmissions">["v2Target"]>): Promise<V2Original> {
+  const manifest = await ctx.runQuery(internal.contentReleases.getManifest, { collectionSlug: target.collectionSlug });
+  if (!manifest || manifest.contentVersion !== target.contentVersion) throw new Error("V2_CORRECTION_TARGET_CHANGED");
+  const verified = await readTranslationSource(manifest, target.canonicalId);
+  if (!verified.originalUrl || verified.source.originalRevision !== target.originalRevision) {
+    throw new Error("V2_CORRECTION_TARGET_CHANGED");
+  }
+  return { arabicText: verified.arabicText, originalUrl: verified.originalUrl };
+}
+
+export const v2CorrectionPacket = internalQuery({
+  args: { submissionId: v.id("communitySubmissions"), original: v2Original },
+  handler: async (ctx, { submissionId, original }) => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    if (!submission || submission.status !== "v2_evidence_ready" || (submission.expiresAt ?? 0) <= Date.now()) return null;
+    const snapshot = await snapshotFor(ctx, submission, original);
+    if (!snapshot?.v2) return null;
+    const decision = decidePublication({ ...snapshot, passes: [] });
+    const reasons = decision.reasons.filter(reason => reason !== "independence");
+    return {
+      packetSHA256: snapshot.binding,
+      packet: reasons.length ? null : JSON.stringify(snapshot.packet),
+      reasons,
+    };
+  },
+});
+
+export const prepareV2Correction = internalAction({
+  args: { submissionId: v.id("communitySubmissions") },
+  returns: v.object({ packetSHA256: v.string(), packet: v.union(v.null(), v.string()), reasons: v.array(v.string()) }),
+  handler: async (ctx, { submissionId }): Promise<{ packetSHA256: string; packet: string | null; reasons: string[] }> => {
+    const state = await ctx.runQuery(internal.evidenceReview.v2CorrectionState, { submissionId });
+    if (state?.status !== "v2_evidence_ready") throw new Error("V2_CORRECTION_NOT_READY");
+    const original = await readV2Original(ctx, state.target);
+    const packet = await ctx.runQuery(internal.evidenceReview.v2CorrectionPacket, { submissionId, original });
+    if (!packet) throw new Error("V2_CORRECTION_TARGET_CHANGED");
+    return packet;
+  },
+});
+
+const applyCorrectionArgs = {
+  submissionId: v.id("communitySubmissions"),
+  packetSHA256: v.string(),
+  passes: v.array(correctionPass),
+  grantId: v.optional(v.id("v2TranslationSharingGrants")),
+};
+
+/** Import independent review results for a prepared packet without invoking a reviewer. */
+export const applyV2Correction = internalAction({
+  args: applyCorrectionArgs,
+  returns: correctionResult,
+  handler: async (ctx, args): Promise<Infer<typeof correctionResult>> => {
+    const state = await ctx.runQuery(internal.evidenceReview.v2CorrectionState, { submissionId: args.submissionId });
+    if (state?.completed && state.completed.grantId === args.grantId && state.completed.packetSHA256 === args.packetSHA256) {
+      return { status: "approved", revisionId: state.completed.revisionId };
+    }
+    if (state?.status !== "v2_evidence_ready") throw new Error("V2_CORRECTION_NOT_READY");
+    const original = await readV2Original(ctx, state.target);
+    return ctx.runMutation(internal.evidenceReview.finishV2Correction, { ...args, original });
+  },
+});
+
+export const finishV2Correction = internalMutation({
+  args: { ...applyCorrectionArgs, original: v2Original },
+  returns: correctionResult,
+  handler: async (ctx, { submissionId, packetSHA256, passes, grantId, original }): Promise<Infer<typeof correctionResult>> => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    if (!submission?.v2Target) throw new Error("V2_CORRECTION_NOT_READY");
+    const completed = await completedV2Correction(ctx, submission);
+    if (completed && completed.grantId === grantId && completed.packetSHA256 === packetSHA256) {
+      return { status: "approved", revisionId: completed.revisionId };
+    }
+    if (submission.status !== "v2_evidence_ready" || (submission.expiresAt ?? 0) <= Date.now()) {
+      throw new Error("V2_CORRECTION_NOT_READY");
+    }
+    const snapshot = await snapshotFor(ctx, submission, original);
+    if (!snapshot?.v2 || snapshot.binding !== packetSHA256 || passes.some(pass => pass.packetSHA256 !== packetSHA256)) {
+      throw new Error("V2_CORRECTION_PACKET_CHANGED");
+    }
+    const { target, source, release } = snapshot.v2;
+    const preliminary = decidePublication({ ...snapshot, passes: [] });
+    const canReview = preliminary.reasons.every(reason => reason === "independence");
+    if (canReview ? !independentReviewPair(passes) : passes.length !== 0) {
+      throw new Error("INVALID_V2_CORRECTION_REVIEW_PASSES");
+    }
+    const reviews = passes.map(({ packetSHA256: _binding, ...pass }) => pass);
+    if (reviews.some(pass => !/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(pass.modelVersion) || pass.requestId.length > 200)) {
+      throw new Error("INVALID_V2_CORRECTION_REVIEW_PASSES");
+    }
+    const decision = decidePublication({ ...snapshot, passes: reviews });
+    const now = Date.now();
+    const receipt = submission.auditReceipt ?? crypto.randomUUID();
+    const models = reviews.map(pass => ({ model: pass.model, revision: pass.modelVersion }));
+    const status = decision.kind === "publish" ? "approved" : decision.kind === "reject" ? "rejected" : "held";
+    let revisionId: Id<"v2TranslationRevisions"> | undefined;
+    if (decision.kind === "publish") {
+      const grant = grantId ? await ctx.db.get("v2TranslationSharingGrants", grantId) : null;
+      const expiresAt = Math.min(release.offlineAccessUntil, ...snapshot.permissions.map(permission =>
+        permission.expiresAt ?? release.offlineAccessUntil));
+      if (!grant?.correction || grant.correction.submissionId !== submissionId || grant.correction.publicationId ||
+        grant.correction.packetSHA256 !== packetSHA256 || grant.originalKey !== source.originalKey ||
+        grant.locale !== target.locale || grant.kind !== "community" || grant.revokedAt !== undefined ||
+        grant.expiredAt !== undefined || grant.expiresAt <= now || grant.expiresAt > expiresAt) {
+        throw new Error("V2_CORRECTION_SHARING_APPROVAL_REQUIRED");
+      }
+      const publicationId = await ctx.db.insert("evidencePublicationRevisions", {
+        submissionId, sharingGrantId: grant._id, status: "published", snapshotSha256: packetSHA256,
+        policyVersion: POLICY_VERSION, outputSha256: await translationTextDigest(submission.proposedContent),
+        citations: snapshot.assessments.flatMap(item => item.grant ? [item.grant.citation] : []),
+        permissionDependencies: snapshot.permissionDependencies, scanBindings: snapshot.scanBindings,
+        accessDependencies: snapshot.accessDependencies,
+        permissions: snapshot.permissions.map(grant => ({
+          licenseName: grant.licenseName, permissionUrl: grant.permissionUrl, attribution: grant.attribution,
+          offline: grant.offline,
+        })),
+        createdAt: now,
+      });
+      await ctx.db.patch("v2TranslationSharingGrants", grant._id, { correction: { ...grant.correction, publicationId } });
+      revisionId = await publishWithGrant(ctx, {
+        ...target, grantId: grant._id, expectedRevision: target.revisionId, content: submission.proposedContent,
+      });
+    }
+    for (const result of reviews) await ctx.db.insert("evidenceReviewPasses", {
+      submissionId, status: "complete", snapshotSha256: packetSHA256, policyVersion: POLICY_VERSION, result, createdAt: now,
+    });
+    await recordAssessments(ctx, submissionId, snapshot);
+    const appeal = await ctx.db.query("evidenceAppeals").withIndex("by_submission", q =>
+      q.eq("submissionId", submissionId),
+    ).first();
+    if (appeal?.status === "processing") {
+      await ctx.db.patch("evidenceAppeals", appeal._id, { status: status === "approved" ? "published" : "private" });
+    }
+    await ctx.db.patch("communitySubmissions", submissionId, {
+      status, auditReceipt: receipt, reviewedAt: now,
+      ...(status === "approved" ? { expiresAt: undefined, firstRejectedAt: undefined } :
+        status === "rejected" ? { firstRejectedAt: submission.firstRejectedAt ?? now,
+          expiresAt: (submission.firstRejectedAt ?? now) + APPEAL_WINDOW_MS } : {}),
+    });
+    await appendEvidenceAudit(ctx, { receipt, actor: automatedActor, reason: "review", before: "v2_evidence_ready",
+      after: status === "approved" ? "published" : status, models });
+    return { status, revisionId };
+  },
+});
+
 async function releaseWorker(ctx: MutationCtx, token: string) {
   const lease = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "reviewer")).unique();
   if (lease?.token === token) await ctx.db.delete(lease._id);

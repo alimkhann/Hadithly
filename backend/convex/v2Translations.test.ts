@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
-import { REVIEW_MODELS, type ReviewVerdict } from "./lib/evidenceReviewPolicy";
+import { REVIEW_MODELS, type PermissionGrant, type ReviewPacket, type ReviewVerdict } from "./lib/evidenceReviewPolicy";
+import { passes as reviewPassFixtures } from "../test/evidenceFixtures";
 import { requestGeminiTranslation } from "./actions/translationProvider";
 
 vi.mock("./actions/translationProvider", () => ({ requestGeminiTranslation: vi.fn() }));
@@ -352,6 +353,155 @@ test("v2 correction evidence uses the exact shared revision, private upload and 
   expect(await db.run(ctx => ctx.db.get("communitySubmissions", submissionId))).toBeNull();
   expect(await db.run(ctx => ctx.db.get("evidenceItems", itemId))).toBeNull();
   expect(await db.run(ctx => ctx.db.query("evidenceExtractions").take(1))).toEqual([]);
+});
+
+test("reviewed v2 corrections require independent approval and invalidate on evidence withdrawal", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const arabic = "نص أصلي للتجربة";
+  const release = await releaseFixture(db, "v2-reviewed", arabic);
+  const source = await release.register();
+  const prior = "Prior synthetic rendering with an error.";
+  const priorGrant = await db.mutation(internal.v2Translations.recordSharingGrant, {
+    ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+    scope: { originalKey: source.originalKey, locale: "ru", kind: "gemini_ai", contentSHA256: hash(prior) },
+  });
+  const previous = await db.mutation(internal.v2Translations.publishApproved, {
+    ...release.target, grantId: priorGrant, expectedRevision: null, content: prior,
+  });
+  const writer = db.withIdentity({ subject: "v2-writer", tokenIdentifier: "fixture:v2-writer" });
+  const outsider = db.withIdentity({ subject: "v2-outsider", tokenIdentifier: "fixture:v2-outsider" });
+  await writer.mutation(api.users.ensureCurrentUser, {});
+  await outsider.mutation(api.users.ensureCurrentUser, {});
+  const v2Target = { ...release.target, locale: "ru", originalRevision: source.originalRevision, revisionId: previous };
+  const contents = "Corrected synthetic rendering.";
+  const bytes = new TextEncoder().encode("owned quarantine artifact");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const draft = await writer.mutation(api.evidence.createEvidenceDraft, {
+    v2Target, expectedSubject: "v2-writer", language: "ru", proposedContent: contents, draftKey: "reviewed-correction-1",
+    items: [{ kind: "file", clientItemKey: "reviewed-source-1", displayName: "fixture.png", declaredMime: "image/png",
+      declaredSize: bytes.length, declaredSha256: sha256 }],
+  });
+  const { submissionId } = draft, itemId = draft.items[0]!.itemId;
+  const storageId = await db.run(async ctx => {
+    const id = await ctx.storage.store(new Blob([bytes], { type: "image/png" }));
+    const item = await ctx.db.get("evidenceItems", itemId);
+    if (item?.source.kind !== "file") throw new Error("Missing quarantined file slot");
+    await ctx.db.patch("evidenceItems", itemId, { state: "quarantined_unscanned", source: {
+      ...item.source, storageId: id, verifiedMime: "image/png", sha256, size: bytes.length,
+    } });
+    return id;
+  });
+  await writer.mutation(api.evidence.finalizeEvidenceDraft, { submissionId, contributionConsentVersion: "e3-contribution-v1" });
+  const claim = await db.mutation(internal.evidenceProcessing.claim, { itemId });
+  const supportingText = "Supporting synthetic source text.";
+  await db.mutation(internal.evidenceProcessing.finish, { itemId, token: claim!.token, result: {
+    kind: "ready", mime: "image/png", sha256, text: supportingText,
+    spans: [{ start: 0, end: supportingText.length, source: { kind: "page_box", page: 1, x: 0, y: 0, width: 1, height: 1 } }],
+  } });
+  const prepare = () => db.action(internal.evidenceReview.prepareV2Correction, { submissionId });
+  expect(await prepare()).toMatchObject({ packet: null, reasons: expect.arrayContaining(["license", "provenance"]) });
+
+  const url = "https://publisher.example.test/edition/1";
+  const rights = {
+    canonicalId, citation: { url, title: "Synthetic source", location: "1" },
+    rightsHolder: "Fixture author", permissionUrl: "https://publisher.example.test/terms", permissionSha256: hash("license"),
+    licenseName: "Fixture license", attribution: "Fixture author", access: true, comparison: true, modelProcessing: true,
+    adaptation: true, display: true, redistribution: true, offline: true, conditions: "attribution_only" as const,
+    verifiedAt: Date.now(), expiresAt: Date.now() + 70_000,
+  };
+  const evidenceGrant = { ...rights, sourceKind: "evidence" as const, sourceUrl: "", artifactSha256: sha256,
+    textSha256: hash(supportingText), language: "ru" };
+  const recordPermission = (grant: PermissionGrant) =>
+    db.mutation(internal.evidenceReview.recordPermission, { grant, submissionId });
+  await recordPermission({ ...rights, sourceKind: "v2_original", sourceUrl: url, artifactSha256: hash(arabic),
+    textSha256: hash(arabic), language: "ar" });
+  await recordPermission({ ...rights, sourceKind: "ai_translation", sourceUrl: "", artifactSha256: hash(prior),
+    textSha256: hash(prior), language: "ru", display: false, redistribution: false, offline: false, adaptation: false });
+  await recordPermission(evidenceGrant);
+
+  const first = await prepare();
+  if (!first.packet) throw new Error("Missing rights-eligible packet: " + first.reasons.join(","));
+  const packet = JSON.parse(first.packet) as ReviewPacket;
+  expect(packet.untrustedData.sources.map(item => item.kind)).toEqual(["evidence", "arabic", "prior_translation"]);
+  const reviews = (value: typeof first) => {
+    if (!value.packet) throw new Error("Missing correction packet");
+    return reviewPassFixtures(JSON.parse(value.packet) as ReviewPacket).map(pass => {
+      const baseline = pass.verdict.comparisons.find(row => row.sourceId === "prior:0");
+      if (!baseline) throw new Error("Missing prior comparison");
+      baseline.consistent = false;
+      baseline.contradiction = true;
+      return { ...pass, packetSHA256: value.packetSHA256 };
+    });
+  };
+  const reject = reviews(first);
+  reject[1]!.verdict.contradiction = true;
+  expect(await db.action(internal.evidenceReview.applyV2Correction, {
+    submissionId, packetSHA256: first.packetSHA256, passes: reject,
+  })).toEqual({ status: "rejected" });
+  const appeal = { submissionId, reason: "Please recheck the exact Arabic and supporting passage." };
+  await expect(outsider.mutation(api.evidenceCases.requestAppeal, appeal)).rejects.toThrow("Suggestion not found");
+  expect(await writer.mutation(api.evidenceCases.requestAppeal, appeal)).toEqual({ status: "processing" });
+  expect(await writer.mutation(api.evidenceCases.requestAppeal, appeal)).toEqual({ status: "processing" });
+  const heldHead = await resolve(db, release.contentVersion);
+  expect(heldHead).toMatchObject([{ outcome: { state: "shared", translation: { revisionId: previous } } }]);
+
+  const prepared = await prepare();
+  expect(prepared.packetSHA256).not.toBe(first.packetSHA256);
+  const request = { submissionId, packetSHA256: prepared.packetSHA256, passes: reviews(prepared) };
+  await expect(db.action(internal.evidenceReview.applyV2Correction, { ...request, passes: reviews(first) }))
+    .rejects.toThrow("V2_CORRECTION_PACKET_CHANGED");
+  await expect(db.action(internal.evidenceReview.applyV2Correction, request))
+    .rejects.toThrow("V2_CORRECTION_SHARING_APPROVAL_REQUIRED");
+  const approval = { submissionId, packetSHA256: prepared.packetSHA256, approvalReceipt: hash("independent correction approval"),
+    expiresAt: Date.now() + 55_000 };
+  const grantId = await db.mutation(internal.v2Translations.recordCorrectionApproval, approval);
+  expect(await db.mutation(internal.v2Translations.recordCorrectionApproval, approval)).toBe(grantId);
+  await expect(db.mutation(internal.v2Translations.publishApproved, {
+    ...release.target, grantId, expectedRevision: previous, content: contents,
+  })).rejects.toThrow("V2_TRANSLATION_SHARING_GRANT_MISMATCH");
+
+  const overlayTarget = { collectionSlug, contentVersion: release.contentVersion, locale: "ru" };
+  const overlayScope = { ...overlayTarget, offlineAccessUntil: Date.now() + 40_000 };
+  const before = await db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...overlayScope, members: [{ canonicalId, revisionId: previous }], approvalReceipt: hash("prior offline approval"), expectedOverlayId: null,
+  });
+  const [applied, replay] = await Promise.all([
+    db.action(internal.evidenceReview.applyV2Correction, { ...request, grantId }),
+    db.action(internal.evidenceReview.applyV2Correction, { ...request, grantId }),
+  ]);
+  expect(applied.status).toBe("approved");
+  expect(replay).toEqual(applied);
+  if (!applied.revisionId) throw new Error("No published correction");
+  expect((await writer.query(api.evidence.getOwnEvidenceDraft, { submissionId })).appeal.status).toBe("published");
+  const publishedTarget = { ...v2Target, revisionId: applied.revisionId };
+  expect(await writer.query(api.evidence.getOwnEvidenceForTarget, { language: "ru", v2Target: publishedTarget }))
+    .toMatchObject({ submissionId, status: "approved" });
+  expect(await outsider.query(api.evidence.getOwnEvidenceForTarget, { language: "ru", v2Target: publishedTarget })).toBeNull();
+  expect(await resolve(db, release.contentVersion)).toMatchObject([{
+    outcome: { state: "shared", translation: { kind: "community", content: contents, revisionId: applied.revisionId } },
+  }]);
+  expect(await db.query(api.v2TranslationOverlays.download, { ...overlayTarget, knownVersion: before.version })).toEqual({ state: "absent" });
+  await db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...overlayScope, members: [{ canonicalId, revisionId: applied.revisionId }],
+    approvalReceipt: hash("correction offline approval"), expectedOverlayId: before.overlayId,
+  });
+  const download = await db.query(api.v2TranslationOverlays.download, overlayTarget);
+  expect(download).toMatchObject({ state: "ready" });
+  expect(JSON.stringify(download)).not.toContain(supportingText);
+  expect(JSON.stringify(download)).not.toContain("v2-writer");
+  expect(await db.run(ctx => ctx.db.query("evidenceReviewSpendEvents").take(1))).toEqual([]);
+
+  await recordPermission({ ...evidenceGrant, revokedAt: Date.now() });
+  expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+  expect(await db.query(api.v2TranslationOverlays.download, overlayTarget)).toEqual({ state: "absent" });
+  await db.mutation(internal.evidenceCases.reassessPublished, { paginationOpts: { cursor: null, numItems: 25 } });
+  expect(await writer.query(api.evidence.getOwnEvidenceDraft, { submissionId })).toMatchObject({ status: "revoked" });
+  expect(await writer.mutation(api.evidence.deleteEvidenceDraft, { submissionId })).toBe(true);
+  expect(await db.run(ctx => ctx.storage.get(storageId))).toBeNull();
+  expect(await db.run(ctx => ctx.db.get("v2TranslationRevisions", applied.revisionId!))).toBeNull();
+  expect(await db.run(ctx => ctx.db.get("v2TranslationSharingGrants", grantId))).toBeNull();
+  expect(await db.run(ctx => ctx.db.get("v2TranslationRevisions", previous))).not.toBeNull();
 });
 
 test("requires a separate processing grant and rejects an original fetched after revocation", async () => {
