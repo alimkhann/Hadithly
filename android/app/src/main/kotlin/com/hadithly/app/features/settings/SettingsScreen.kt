@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -106,6 +107,7 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.paletteSwitchColors
+import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.launch
@@ -200,7 +202,7 @@ private fun SettingsRoot(
             .fillMaxSize()
             .background(colors.background)
             .verticalScroll(scrollState)
-            .padding(16.dp)
+            .padding(mainTabContentPadding(PaddingValues(16.dp)))
     ) {
         Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         if (signedIn) {
@@ -1377,7 +1379,10 @@ private fun ScrollColumn(content: @Composable androidx.compose.foundation.layout
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().background(colors.background).verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier = Modifier.fillMaxSize()
+            .background(colors.background)
+            .verticalScroll(rememberScrollState())
+            .padding(mainTabContentPadding(PaddingValues(16.dp))),
         content = content,
     )
 }

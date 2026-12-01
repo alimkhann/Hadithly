@@ -50,6 +50,7 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
@@ -105,6 +106,9 @@ internal fun LibraryContent(
 ) {
     val collections = Collections.all + curatedCollections
     val colors = LocalHadithlyColors.current
+    val listPadding = mainTabContentPadding(
+        PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)
+    )
 
     val layoutToggleLabel = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
     val largeText = LocalDensity.current.fontScale >= 1.3f
@@ -130,7 +134,7 @@ internal fun LibraryContent(
         if (showsGrid) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(if (largeText) 1 else 2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                contentPadding = listPadding,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -158,7 +162,7 @@ internal fun LibraryContent(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
