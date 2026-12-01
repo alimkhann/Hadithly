@@ -288,10 +288,18 @@ private fun ListCollection(position: Int, name: String, loading: Boolean, summar
 }
 
 @Composable
-internal fun ProgressSlot(summary: CollectionProgressSummary?, loading: Boolean) {
+internal fun ProgressSlot(
+    summary: CollectionProgressSummary?,
+    loading: Boolean,
+    modifier: Modifier = Modifier
+) {
     val number = java.text.NumberFormat.getIntegerInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     if (summary == null && loading) {
-        com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading reading progress")
+        com.hadithly.app.core.theme.ContentSkeleton(
+            com.hadithly.app.core.theme.SkeletonKind.Compact,
+            label = "Loading reading progress",
+            modifier = modifier
+        )
         return
     }
     val colors = LocalHadithlyColors.current
@@ -304,7 +312,7 @@ internal fun ProgressSlot(summary: CollectionProgressSummary?, loading: Boolean)
         "stale" -> nativeText("Position unavailable")
         else -> nativeText("Progress unavailable")
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().height(3.dp).background(colors.surfaceElevated, androidx.compose.foundation.shape.RoundedCornerShape(99.dp))) {
             val fraction = summary?.takeIf { it.state == "in_progress" && (it.totalHadiths ?: 0.0) > 0.0 }
                 ?.let { (it.readOrdinal ?: 0.0) / (it.totalHadiths ?: 1.0) }?.coerceIn(0.0, 1.0)
