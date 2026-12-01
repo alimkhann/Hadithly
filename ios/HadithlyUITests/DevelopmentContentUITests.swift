@@ -61,6 +61,32 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testDownloadedSharedTranslationRendersWithoutOnlineLookup() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD67_OFFLINE_OVERLAY"] == "1")
+        let slug = "synthetic-catalog-fixture"
+        let app = launch(seedEnglish: true)
+        app.tabBars.buttons["Settings"].tap()
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let download = app.buttons["settings.offline.\(slug).download"]
+        reveal(download, in: app)
+        download.tap()
+        let overlay = app.buttons["settings.offline.\(slug).downloadOverlay"]
+        XCTAssertTrue(overlay.waitForExistence(timeout: 25))
+        reveal(overlay, in: app)
+        overlay.tap()
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: overlay)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 12), .completed)
+        app.terminate()
+
+        let reader = openReader(collection: slug, seedEnglish: true, offlineOverlayFixture: true)
+        XCTAssertTrue(reader.staticTexts["Synthetic shared translation for the v2 Reader."].waitForExistence(timeout: 20))
+        XCTAssertEqual(reader.staticTexts["reader.sharedTranslationSource"].firstMatch.label, "AI translation")
+        XCTAssertFalse(reader.buttons["reader.generateTranslation"].exists)
+        reader.terminate()
+    }
+
     func testPublishedCatalogOpensBothCollections() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_PUBLISHED_CONTENT"] == "1")
         for collection in [slug, "synthetic-catalog-fixture"] {
@@ -213,8 +239,8 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
-    private func openReader(collection: String? = nil, seedEnglish: Bool = false) -> XCUIApplication {
-        let app = launch(seedEnglish: seedEnglish)
+    private func openReader(collection: String? = nil, seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
+        let app = launch(seedEnglish: seedEnglish, offlineOverlayFixture: offlineOverlayFixture)
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.\(collection ?? slug)"]
         XCTAssertTrue(row.waitForExistence(timeout: 12))
@@ -232,11 +258,15 @@ final class DevelopmentContentUITests: XCTestCase {
         menu.tap()
     }
 
-    private func launch(seedEnglish: Bool = false) -> XCUIApplication {
+    private func launch(seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
         if seedEnglish {
             app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
+        }
+        if offlineOverlayFixture {
+            app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
+            app.launchArguments.append("-reader.offlineOverlayFixture")
         }
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 15))

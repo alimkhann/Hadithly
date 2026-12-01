@@ -1643,7 +1643,7 @@ final class ReaderModel {
             guard let self, !Task.isCancelled, translationGeneration == generation else { return }
             if offline {
                 publicationDeadlineTask?.cancel()
-                curatedTranslations = fallback.mapValues { _ in CuratedTranslationState(state: .offline) }
+                useInstalledTranslations(manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
                 return
             }
             let originals = Dictionary(
@@ -1680,12 +1680,23 @@ final class ReaderModel {
             let disconnected = await Self.networkIsOffline()
             guard !Task.isCancelled, translationGeneration == generation else { return }
             publicationDeadlineTask?.cancel()
-            curatedTranslations =
-                disconnected ? fallback.mapValues { _ in CuratedTranslationState(state: .offline) } : fallback
+            if disconnected {
+                useInstalledTranslations(manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
+            } else {
+                curatedTranslations = fallback
+            }
         }
     }
 
-    private func scheduleCuratedTranslationExpiry(generation: Int) {
+    private func useInstalledTranslations(_ manifest: OfflineManifest, language: String, hadiths: [ReaderHadith], generation: Int) {
+        let installed = offlineStore?.installedSharedTranslations(manifest: manifest, locale: language, hadiths: hadiths) ?? [:]
+        curatedTranslations = Dictionary(uniqueKeysWithValues: hadiths.map {
+            ($0.internalId, installed[$0.internalId] ?? CuratedTranslationState(state: .offline))
+        })
+        scheduleCuratedTranslationExpiry(generation: generation, expiredState: .offline)
+    }
+
+    private func scheduleCuratedTranslationExpiry(generation: Int, expiredState: CuratedTranslationState.State = .unavailable) {
         publicationDeadlineTask?.cancel()
         publicationDeadlineTask = Task { [weak self] in
             while let deadline = self?.curatedTranslations.values.compactMap({ $0.translation?.validUntil }).min() {
@@ -1694,7 +1705,7 @@ final class ReaderModel {
                 let now = Date().timeIntervalSince1970 * 1000
                 curatedTranslations = curatedTranslations.mapValues { value in
                     guard let expiry = value.translation?.validUntil, expiry <= now else { return value }
-                    return CuratedTranslationState(state: .unavailable)
+                    return CuratedTranslationState(state: expiredState)
                 }
             }
         }
@@ -1769,6 +1780,7 @@ final class ReaderModel {
     }
 
     private static func networkIsOffline() async -> Bool {
+        if AutomationContext.allows("-reader.offlineOverlayFixture") { return true }
         let monitor = NWPathMonitor()
         let (paths, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
         monitor.pathUpdateHandler = { path in

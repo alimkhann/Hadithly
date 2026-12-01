@@ -713,6 +713,7 @@ private fun OfflineCollectionRow(
     val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val status = store.status(slug, locale)
+    var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
         Text(
@@ -803,6 +804,34 @@ private fun OfflineCollectionRow(
                             },
                             modifier = Modifier.testTag("settings.offline.$slug.update"),
                         ) { Text(nativeText("Update"), color = colors.accent) }
+                    } else if (store.canSyncTranslationOverlay(slug, locale)) {
+                        TextButton(
+                            onClick = {
+                                syncingTranslation = true
+                                scope.launch {
+                                    try {
+                                        val state = store.syncTranslationOverlay(slug, locale)
+                                        val notice = when (state) {
+                                            "ready", "unchanged" -> "Downloaded"
+                                            "absent" -> "No offline file is published for this collection yet."
+                                            else -> "Could not reach the server. Try again when you are online."
+                                        }
+                                        onNotice(resources.nativeText(notice))
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
+                                        onNotice(resources.nativeText("Could not reach the server. Try again when you are online."))
+                                    } catch (_: Exception) {
+                                        onNotice(resources.nativeText("This file failed validation. Your installed copy still works."))
+                                    } finally {
+                                        syncingTranslation = false
+                                    }
+                                }
+                            },
+                            enabled = !syncingTranslation,
+                            modifier = Modifier.testTag("settings.offline.$slug.downloadOverlay"),
+                        ) {
+                            Text(nativeText(if (syncingTranslation) "Checking…" else "Download translation"), color = colors.accent)
+                        }
                     } else if (store.packManifest(slug, locale) != null &&
                         store.recordFor(slug).activePacks[locale] == null
                     ) {

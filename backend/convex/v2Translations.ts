@@ -38,7 +38,7 @@ const outcome = v.union(
   v.object({ state: v.literal("unavailable") }),
 );
 
-function sourceFor(ctx: QueryCtx, releaseId: Id<"contentReleases">, canonicalId: string) {
+export function sourceFor(ctx: QueryCtx, releaseId: Id<"contentReleases">, canonicalId: string) {
   return ctx.db.query("v2TranslationSources").withIndex("by_release_and_canonical", q =>
     q.eq("releaseId", releaseId).eq("canonicalId", canonicalId),
   ).unique();
@@ -271,7 +271,7 @@ export const revokeSharing = internalMutation({
   },
 });
 
-async function outcomeFor(
+export async function outcomeFor(
   ctx: QueryCtx, release: Doc<"contentReleases"> | null, source: Doc<"v2TranslationSources"> | null,
   locale: string, now: number,
 ): Promise<Infer<typeof outcome>> {

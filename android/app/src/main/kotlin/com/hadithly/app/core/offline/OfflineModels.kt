@@ -151,3 +151,30 @@ object OfflineModels {
 
     fun packKey(slug: String, locale: String): String = "$slug#$locale"
 }
+
+
+@Serializable
+data class OfflineTranslationOverlayResponse(
+    val state: String,
+    val version: String? = null,
+    val payload: String? = null,
+)
+
+@Serializable
+data class InstalledTranslationOverlay(
+    val schemaVersion: Int,
+    val collectionSlug: String,
+    val contentVersion: String,
+    val locale: String,
+    val offlineAccessUntil: Double,
+    val translations: List<Translation>,
+) {
+    @Serializable
+    data class Translation(
+        val canonicalId: String,
+        val revisionId: String,
+        val originalRevision: String,
+        val kind: String,
+        val content: String,
+    )
+}

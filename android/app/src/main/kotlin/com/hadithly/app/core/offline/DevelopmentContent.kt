@@ -133,7 +133,8 @@ data class PublishedContentCatalog(val items: List<PublishedContentCollection>, 
 data class PublishedContentProvider(
     val catalog: suspend (String?) -> PublishedContentCatalog,
     val manifest: suspend (String) -> OfflineManifest?,
-    val installedAccess: (String, String) -> Flow<InstalledContentAccess?>
+    val installedAccess: (String, String) -> Flow<InstalledContentAccess?>,
+    val translationOverlay: (suspend (String, String, String, String?) -> OfflineTranslationOverlayResponse)? = null
 )
 
 @Serializable

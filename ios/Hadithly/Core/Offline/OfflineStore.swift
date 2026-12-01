@@ -64,6 +64,7 @@ final class OfflineStore {
     private var runTasks: [String: Task<Void, Never>] = [:]
     private var dumpCache: [String: OfflineBaseDump] = [:]
     private var packCache: [String: OfflineTranslationPack] = [:]
+    private var overlaySyncs: Set<URL> = []
 
     init(
         rootURL: URL? = nil,
@@ -728,6 +729,94 @@ final class OfflineStore {
             let manifest = stagedManifest(for: slug, kind: "base", version: version), manifest.schemaVersion == 2
         else { return curatedManifest(for: slug) }
         return manifest
+    }
+
+    func canSyncTranslationOverlay(slug: String, locale: String) -> Bool {
+        guard let manifest = installedCuratedManifest(for: slug), locale != "ar" else { return false }
+        let publishedCount = manifest.editions?.first { $0.locale == locale }?.count ?? 0
+        return publishedCount < manifest.chunks.count && installedOverlayAccess(manifest)
+            && publishedContentProvider?.translationOverlay != nil
+    }
+
+    private func installedOverlayAccess(_ manifest: OfflineManifest) -> Bool {
+        manifest.offlineAccessUntil != nil && hasPublishedAccess(manifest)
+            && registry.record(for: manifest.collectionSlug).activeBase == manifest.contentVersion
+    }
+
+    private func overlayURL(manifest: OfflineManifest, locale: String) -> URL {
+        let directory = versionDir(for: manifest.collectionSlug, kind: "base", version: manifest.contentVersion, locale: nil)
+        let localeKey = OfflineDumpValidation.sha256Hex(Data(locale.utf8))
+        return directory.appendingPathComponent("translation-overlay-\(localeKey)")
+    }
+
+    private func readOverlay(manifest: OfflineManifest, locale: String) -> (String, InstalledTranslationOverlay)? {
+        let url = overlayURL(manifest: manifest, locale: locale)
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            size <= InstalledTranslationOverlay.maxBytes + 65,
+            let bytes = try? Data(contentsOf: url), bytes.count > 65, bytes[64] == 10,
+            let version = String(data: bytes.prefix(64), encoding: .utf8),
+            let overlay = try? InstalledTranslationOverlay.verified(
+                Data(bytes.dropFirst(65)), version: version, manifest: manifest, locale: locale)
+        else { return nil }
+        return (version, overlay)
+    }
+
+    func syncTranslationOverlay(slug: String, locale: String) async throws -> OfflineTranslationOverlayResponse.State {
+        guard canSyncTranslationOverlay(slug: slug, locale: locale),
+            let manifest = installedCuratedManifest(for: slug), let fetch = publishedContentProvider?.translationOverlay
+        else { return .unavailable }
+        let url = overlayURL(manifest: manifest, locale: locale)
+        guard overlaySyncs.insert(url).inserted else { return .unavailable }
+        defer { overlaySyncs.remove(url) }
+        let known = readOverlay(manifest: manifest, locale: locale)?.0
+        var response = try await OfflineModels.withFetchTimeout(seconds: 6) {
+            try await fetch(slug, manifest.contentVersion, locale, known)
+        }
+        try Task.checkCancellation()
+        guard installedOverlayAccess(manifest) else { return .unavailable }
+        if response.state == .changed {
+            if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+            response = try await OfflineModels.withFetchTimeout(seconds: 6) {
+                try await fetch(slug, manifest.contentVersion, locale, nil)
+            }
+            try Task.checkCancellation()
+            guard installedOverlayAccess(manifest) else { return .unavailable }
+        }
+        switch response.state {
+        case .ready:
+            guard let version = response.version, let payload = response.payload, payload.utf8.count <= InstalledTranslationOverlay.maxBytes
+            else { throw OfflineDownloadError.noData }
+            let bytes = Data(payload.utf8)
+            _ = try InstalledTranslationOverlay.verified(bytes, version: version, manifest: manifest, locale: locale)
+            var saved = Data((version + "\n").utf8)
+            saved.append(bytes)
+            try saved.write(to: url, options: .atomic)
+        case .absent:
+            if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+        case .unchanged:
+            guard known != nil else { throw OfflineDownloadError.noData }
+        case .unavailable:
+            break
+        case .changed:
+            throw OfflineDownloadError.noData
+        }
+        return response.state
+    }
+
+    func installedSharedTranslations(
+        manifest: OfflineManifest, locale: String, hadiths: [ReaderHadith]
+    ) -> [String: CuratedTranslationState] {
+        guard installedOverlayAccess(manifest), let (_, overlay) = readOverlay(manifest: manifest, locale: locale)
+        else { return [:] }
+        let rows = Dictionary(uniqueKeysWithValues: overlay.translations.map { ($0.canonicalId, $0) })
+        return Dictionary(uniqueKeysWithValues: hadiths.compactMap { hadith in
+            guard let row = rows[hadith.canonicalId],
+                row.originalRevision == OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8))
+            else { return nil }
+            return (hadith.internalId, CuratedTranslationState(state: .shared, translation: .init(
+                revisionId: row.revisionId, originalRevision: row.originalRevision, locale: locale, kind: row.kind,
+                content: row.content, validUntil: overlay.offlineAccessUntil)))
+        })
     }
 
     func packManifest(for slug: String, locale: String) -> OfflineManifest? {
