@@ -181,7 +181,10 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             .verticalScroll(rememberScrollState())
             .padding(mainTabContentPadding())
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
+        ) {
             Text(stringResource(R.string.app_today), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = homeColors.textPrimary)
             Text(
                 todayGreeting(Clerk.user?.username?.takeIf { it.isNotBlank() } ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }),

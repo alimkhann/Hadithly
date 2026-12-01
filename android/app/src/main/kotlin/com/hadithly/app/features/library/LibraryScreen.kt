@@ -115,7 +115,12 @@ internal fun LibraryContent(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = 16.dp,
+                end = 8.dp,
+                top = 16.dp,
+                bottom = 4.dp
+            )
         ) {
             Text(stringResource(R.string.app_library), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, modifier = Modifier.weight(1f))
             IconButton(
