@@ -760,6 +760,17 @@ export default defineSchema({
     revisionId: v.id("v2TranslationRevisions"),
   }).index("by_original_and_locale", ["originalKey", "locale"]),
 
+  v2TranslationOfflineOverlays: defineTable({
+    releaseId: v.id("contentReleases"),
+    locale: v.string(),
+    members: v.array(v.object({ canonicalId: v.string(), revisionId: v.id("v2TranslationRevisions") })),
+    approvalReceipt: v.string(),
+    version: v.string(),
+    offlineAccessUntil: v.number(),
+    revokedAt: v.optional(v.number()),
+    expiredAt: v.optional(v.number()),
+  }).index("by_release_locale", ["releaseId", "locale"]).index("by_approval_receipt", ["approvalReceipt"]),
+
   offlineArtifacts: defineTable({
     kind: v.union(v.literal("base"), v.literal("pack")),
     collectionSlug: v.string(),

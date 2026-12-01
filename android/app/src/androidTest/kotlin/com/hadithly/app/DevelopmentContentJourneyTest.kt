@@ -20,6 +20,11 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.viewModelScope
+import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.features.reader.ReaderViewModel
+import kotlinx.coroutines.cancel
 import com.hadithly.app.core.offline.DevelopmentContent
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -99,6 +104,56 @@ class DevelopmentContentJourneyTest {
             0,
             compose.onAllNodesWithTag("reader.generateTranslation").fetchSemanticsNodes().size
         )
+    }
+
+    @Test fun downloadedSharedTranslationResolvesFromTheInstalledBase() {
+        assumeTrue(
+            "Requires the isolated HAD-67 overlay fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:3210"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        val slug = "synthetic-catalog-fixture"
+        installCollection(app, slug)
+        val overlay = "settings.offline.$slug.downloadOverlay"
+        reveal(overlay)
+        compose.onNodeWithTag(overlay).performScrollTo().performClick()
+        compose.waitUntil(15_000) {
+            val version = app.offline.recordFor(slug).activeBase ?: return@waitUntil false
+            val directory = java.io.File(
+                app.filesDir,
+                "offline/$slug/base/${com.hadithly.app.core.offline.OfflineModels.directoryName(
+                    version
+                )}"
+            )
+            directory.listFiles()?.any { it.name.startsWith("translation-overlay-") } == true
+        }
+        val model = compose.runOnIdle {
+            ReaderViewModel(
+                app = app,
+                collectionSlug = slug,
+                openVolumeId = "1",
+                openHadithNumber = null,
+                openPosition = null,
+                targetSource = ReaderTargetSource.COLLECTION,
+                hasDefaultNetwork = { false }
+            )
+        }
+        try {
+            compose.waitUntil(20_000) {
+                model.state.value.curatedTranslations.values.any {
+                    it.translation?.content == "Synthetic shared translation for the v2 Reader." &&
+                        it.translation.kind == "gemini_ai"
+                }
+            }
+            assertEquals(
+                false,
+                model.state.value.curatedTranslations.values.any {
+                    it.generationAvailable
+                }
+            )
+        } finally {
+            compose.runOnIdle { model.viewModelScope.cancel() }
+        }
     }
 
     @Test fun publishedCatalogOpensSyntheticCollection() {

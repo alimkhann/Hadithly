@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { requestGeminiTranslation } from "./actions/translationProvider";
 
@@ -464,4 +465,100 @@ test("an unoffered reference ID cannot produce a private citation or an allowanc
   expect(await db.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({
     groundingUsed: false, outcome: "failed", estimatedMicroUsd: 500,
   });
+});
+
+test("downloads only the separately approved exact offline snapshot and conditional requests still check revocation", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const release = await releaseFixture(db, "v1", "نص أصلي للتجربة");
+  const source = await release.register();
+  const { collectionSlug, contentVersion } = release.target;
+  const target = { collectionSlug, contentVersion, locale: "ru" };
+  const content = "Синтетический перевод.";
+  const grantId = await db.mutation(internal.v2Translations.recordSharingGrant, {
+    ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+    scope: { originalKey: source.originalKey, locale: "ru", kind: "gemini_ai", contentSHA256: hash(content) },
+  });
+  const revisionId = await db.mutation(internal.v2Translations.publishApproved, {
+    ...release.target, grantId, expectedRevision: null, content,
+  });
+  expect(await db.query(api.v2TranslationOverlays.download, target)).toEqual({ state: "absent" });
+  const offlineAccessUntil = Date.now() + 50_000;
+  const approval = { ...target, offlineAccessUntil, approvalReceipt: hash("Offline consent"),
+    expectedOverlayId: null, members: [{ canonicalId, revisionId }] };
+  await expect(db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...approval, members: [{ canonicalId: otherCanonicalId, revisionId }],
+  })).rejects.toThrow("V2_TRANSLATION_OFFLINE_MEMBERS_UNAVAILABLE");
+  await expect(db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...approval, offlineAccessUntil: Date.now() + 100_000,
+  })).rejects.toThrow("V2_TRANSLATION_OFFLINE_MEMBERS_UNAVAILABLE");
+  const { overlayId, version } = await db.mutation(internal.v2TranslationOverlays.authorize, approval);
+  expect(await db.mutation(internal.v2TranslationOverlays.authorize, approval)).toEqual({ overlayId, version });
+
+  const reader = db.withIdentity({ subject: "offline-reader", tokenIdentifier: "fixture:offline-reader" });
+  const installed = await reader.query(api.v2TranslationOverlays.download, target);
+  expect(installed.state).toBe("ready");
+  if (installed.state !== "ready") throw new Error("Missing approved overlay");
+  expect(version).toBe(hash(installed.payload));
+  expect(JSON.parse(installed.payload)).toEqual({
+    schemaVersion: 1, ...target, offlineAccessUntil,
+    translations: [{ canonicalId, revisionId, originalRevision: source.originalRevision, kind: "gemini_ai", content }],
+  });
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, knownVersion: version })).toEqual({ state: "unchanged" });
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, locale: "ru-RU" })).toEqual({ state: "absent" });
+  await db.mutation(internal.v2TranslationOverlays.revoke, { overlayId });
+  expect(await reader.query(api.v2TranslationOverlays.download, { ...target, knownVersion: version })).toEqual({ state: "absent" });
+  expect(await resolve(db, contentVersion)).toMatchObject([{ outcome: { state: "shared" } }]);
+  await expect(db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...approval, expectedOverlayId: overlayId,
+  })).rejects.toThrow("V2_TRANSLATION_OFFLINE_APPROVAL_ALREADY_USED");
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+  expect(release.fetchAsset).toHaveBeenCalledTimes(2);
+});
+
+test("a shared correction invalidates its previous offline receipt and an expired or superseded overlay sends no bytes", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const first = await releaseFixture(db, "v1", "نص أصلي للتجربة");
+  const source = await first.register();
+  const target = { collectionSlug, contentVersion: first.contentVersion, locale: "ru" };
+  async function publish(content: string, expectedRevision: Id<"v2TranslationRevisions"> | null) {
+    const grantId = await db.mutation(internal.v2Translations.recordSharingGrant, {
+      ...first.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+      scope: { originalKey: source.originalKey, locale: "ru", kind: "community", contentSHA256: hash(content) },
+    });
+    return db.mutation(internal.v2Translations.publishApproved, { ...first.target, grantId, expectedRevision, content });
+  }
+  const revisionId = await publish("Первый перевод.", null);
+  const approval = { ...target, offlineAccessUntil: Date.now() + 50_000, approvalReceipt: hash("Offline consent 1"),
+    expectedOverlayId: null, members: [{ canonicalId, revisionId }] };
+  const firstOverlay = await db.mutation(internal.v2TranslationOverlays.authorize, approval);
+  const correctedId = await publish("Уточнённый перевод.", revisionId);
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, knownVersion: firstOverlay.version }))
+    .toEqual({ state: "absent" });
+  const correction = { ...approval, approvalReceipt: hash("Offline consent 2"),
+    members: [{ canonicalId, revisionId: correctedId }] };
+  await expect(db.mutation(internal.v2TranslationOverlays.authorize, correction))
+    .rejects.toThrow("V2_TRANSLATION_OFFLINE_OVERLAY_CHANGED");
+  const corrected = await db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...correction, expectedOverlayId: firstOverlay.overlayId,
+  });
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, knownVersion: firstOverlay.version }))
+    .toEqual({ state: "changed" });
+  const updated = await db.query(api.v2TranslationOverlays.download, target);
+  expect(updated).toMatchObject({ state: "ready", version: corrected.version });
+  expect(corrected.version).not.toBe(firstOverlay.version);
+
+  vi.setSystemTime(approval.offlineAccessUntil);
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, knownVersion: corrected.version }))
+    .toEqual({ state: "absent" });
+  const renewed = await db.mutation(internal.v2TranslationOverlays.authorize, {
+    ...correction, approvalReceipt: hash("Offline consent 3"), offlineAccessUntil: Date.now() + 20_000,
+    expectedOverlayId: corrected.overlayId,
+  });
+  const next = await releaseFixture(db, "v2", "نص أصلي للتجربة", true, first.contentVersion);
+  await next.register();
+  expect(await db.query(api.v2TranslationOverlays.download, { ...target, knownVersion: renewed.version }))
+    .toEqual({ state: "absent" });
+  expect(await resolve(db, next.contentVersion)).toMatchObject([{ outcome: { state: "publisher" } }]);
 });

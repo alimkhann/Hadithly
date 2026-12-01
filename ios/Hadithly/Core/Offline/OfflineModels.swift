@@ -172,4 +172,46 @@ enum OfflineFetchTimeout: Error {
     case timedOut
 }
 
+struct OfflineTranslationOverlayResponse: Decodable, Sendable {
+    enum State: String, Decodable, Sendable { case unavailable, absent, unchanged, changed, ready }
+    let state: State
+    let version: String?
+    let payload: String?
+}
 
+struct InstalledTranslationOverlay: Decodable, Sendable {
+    struct Translation: Decodable, Sendable {
+        let canonicalId: String
+        let revisionId: String
+        let originalRevision: String
+        let kind: String
+        let content: String
+    }
+
+    static let maxBytes = 512 * 1024
+    let schemaVersion: Int
+    let collectionSlug: String
+    let contentVersion: String
+    let locale: String
+    let offlineAccessUntil: Double
+    let translations: [Translation]
+
+    static func verified(_ bytes: Data, version: String, manifest: OfflineManifest, locale: String) throws -> Self {
+        let availableIDs = Set(manifest.chunks.map(\.canonicalId))
+        guard bytes.count <= maxBytes, OfflineDumpValidation.sha256Hex(bytes) == version,
+            let deadline = manifest.offlineAccessUntil
+        else { throw OfflineDownloadError.noData }
+        let overlay = try JSONDecoder().decode(Self.self, from: bytes)
+        guard overlay.schemaVersion == 1, overlay.collectionSlug == manifest.collectionSlug,
+            overlay.contentVersion == manifest.contentVersion, overlay.locale == locale,
+            overlay.offlineAccessUntil > Date().timeIntervalSince1970 * 1000, overlay.offlineAccessUntil <= deadline,
+            (1...48).contains(overlay.translations.count),
+            Set(overlay.translations.map(\.canonicalId)).count == overlay.translations.count,
+            overlay.translations.allSatisfy({
+                availableIDs.contains($0.canonicalId) && !$0.revisionId.isEmpty
+                    && ($0.kind == "gemini_ai" || $0.kind == "community") && !$0.content.isEmpty
+            })
+        else { throw OfflineDownloadError.noData }
+        return overlay
+    }
+}

@@ -14,6 +14,7 @@ import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.preferences.PreferencesStore
@@ -194,6 +195,18 @@ class HadithlyApplication : Application() {
                         "contentReleases:getInstalledAccess",
                         mapOf("collectionSlug" to slug, "contentVersion" to version)
                     )
+                },
+                translationOverlay = { slug, version, locale, knownVersion ->
+                    val arguments = buildMap {
+                        put("collectionSlug", slug)
+                        put("contentVersion", version)
+                        put("locale", locale)
+                        if (knownVersion != null) put("knownVersion", knownVersion)
+                    }
+                    repository.subscribe<OfflineTranslationOverlayResponse>(
+                        "v2TranslationOverlays:download",
+                        arguments
+                    ).first()
                 }
             ),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },

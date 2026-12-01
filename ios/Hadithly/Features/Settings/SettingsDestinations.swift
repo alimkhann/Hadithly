@@ -587,6 +587,7 @@ struct OfflineCollectionRow: View {
     let locale: String
     let onNotice: (String) -> Void
     @State private var displayedProgress = 0.0
+    @State private var syncingTranslation = false
 
     var body: some View {
         let store = environment.offline
@@ -695,6 +696,24 @@ struct OfflineCollectionRow: View {
                         }
                     }
                         .accessibilityIdentifier("settings.offline.\(slug).update")
+                } else if store.canSyncTranslationOverlay(slug: slug, locale: locale) {
+                    Button(syncingTranslation ? "Checking…" : "Download translation") {
+                        syncingTranslation = true
+                        Task {
+                            defer { syncingTranslation = false }
+                            let state = try? await store.syncTranslationOverlay(slug: slug, locale: locale)
+                            let notice: String.LocalizationValue =
+                                switch state {
+                                case .ready, .unchanged: "Downloaded"
+                                case .absent: "No offline file is published for this collection yet."
+                                case .unavailable, .changed, nil:
+                                    "Could not reach the server. Try again when you are online."
+                                }
+                            onNotice(String(localized: notice, locale: uiLocale))
+                        }
+                    }
+                    .disabled(syncingTranslation)
+                    .accessibilityIdentifier("settings.offline.\(slug).downloadOverlay")
                 } else if store.packManifest(for: slug, locale: locale) != nil,
                           store.registry.record(for: slug).activePacks[locale] == nil
                 {

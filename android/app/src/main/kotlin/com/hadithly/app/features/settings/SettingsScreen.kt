@@ -110,6 +110,7 @@ import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -713,6 +714,7 @@ private fun OfflineCollectionRow(
     val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
     val status = store.status(slug, locale)
+    var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
         Text(
@@ -803,6 +805,52 @@ private fun OfflineCollectionRow(
                             },
                             modifier = Modifier.testTag("settings.offline.$slug.update"),
                         ) { Text(nativeText("Update"), color = colors.accent) }
+                    } else if (store.canSyncTranslationOverlay(slug, locale)) {
+                        val downloaded = resources.nativeText("Downloaded")
+                        val noTranslation = resources.nativeText(
+                            "No offline file is published for this collection yet."
+                        )
+                        val unreachable = resources.nativeText(
+                            "Could not reach the server. Try again when you are online."
+                        )
+                        TextButton(
+                            onClick = {
+                                syncingTranslation = true
+                                scope.launch {
+                                    try {
+                                        val state = store.syncTranslationOverlay(slug, locale)
+                                        val notice = when (state) {
+                                            "ready", "unchanged" -> downloaded
+                                            "absent" -> noTranslation
+                                            else -> unreachable
+                                        }
+                                        onNotice(notice)
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        if (cancelled !is TimeoutCancellationException) {
+                                            throw cancelled
+                                        }
+                                        onNotice(unreachable)
+                                    } catch (_: Exception) {
+                                        onNotice(
+                                            resources.nativeText(
+                                                "This file failed validation. Your installed copy still works."
+                                            )
+                                        )
+                                    } finally {
+                                        syncingTranslation = false
+                                    }
+                                }
+                            },
+                            enabled = !syncingTranslation,
+                            modifier = Modifier.testTag("settings.offline.$slug.downloadOverlay")
+                        ) {
+                            Text(
+                                nativeText(
+                                    if (syncingTranslation) "Checking…" else "Download translation"
+                                ),
+                                color = colors.accent
+                            )
+                        }
                     } else if (store.packManifest(slug, locale) != null &&
                         store.recordFor(slug).activePacks[locale] == null
                     ) {
