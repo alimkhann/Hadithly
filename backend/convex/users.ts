@@ -219,7 +219,7 @@ export const exportCurrentUserData = query({
       };
     }
 
-    const [folders, items, progress, bookmarks, favorites, notes, submissions, evidenceItems, sharedTranslationReports] =
+    const [folders, items, progress, bookmarks, favorites, notes, submissions, evidenceItems] =
       await Promise.all([
         ctx.db.query("savedFolders").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
         ctx.db.query("savedItems").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
@@ -229,8 +229,14 @@ export const exportCurrentUserData = query({
         ctx.db.query("notes").withIndex("by_user_hadith", (q) => q.eq("userId", user._id)).collect(),
         ctx.db.query("communitySubmissions").withIndex("by_submitted_by", (q) => q.eq("submittedBy", user._id)).collect(),
         ctx.db.query("evidenceItems").withIndex("by_owner", (q) => q.eq("ownerUserId", user._id)).collect(),
-        ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id)).collect(),
       ]);
+
+    const sharedTranslationReports = [];
+    for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
+      if (report.expiresAt <= generatedAt) continue;
+      const { collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt } = report;
+      sharedTranslationReports.push({ collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt });
+    }
 
     const syncStreams = await ctx.db.query("librarySyncStreams").withIndex("by_user", q => q.eq("userId", user._id)).collect();
     const syncRetirements = await ctx.db.query("librarySyncRetirements").withIndex("by_user", q => q.eq("userId", user._id)).collect();
@@ -329,11 +335,7 @@ export const exportCurrentUserData = query({
         status: row.status,
         createdAt: row.createdAt,
       })),
-      sharedTranslationReports: sharedTranslationReports.filter(row => row.expiresAt > generatedAt).map(
-        ({ collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt }) => ({
-          collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt,
-        }),
-      ),
+      sharedTranslationReports,
       evidenceItems: evidenceItems.map((item) => ({
         submissionId: item.submissionId,
         kind: item.source.kind,
@@ -378,7 +380,6 @@ export const deleteCurrentUser = mutation({
       contributedTranslations,
       generatedTranslations,
       reports,
-      sharedTranslationReports,
       auditRows,
     ] = await Promise.all([
       ctx.db.query("bookmarks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect(),
@@ -392,7 +393,6 @@ export const deleteCurrentUser = mutation({
       ctx.db.query("translations").withIndex("by_contributor_user", (q) => q.eq("contributorUserId", user._id)).collect(),
       ctx.db.query("translations").withIndex("by_generated_user", (q) => q.eq("generatedByUserId", user._id)).collect(),
       ctx.db.query("translationReports").withIndex("by_reporter", (q) => q.eq("reporterUserId", user._id)).collect(),
-      ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id)).collect(),
       ctx.db.query("adminAuditLog").withIndex("by_actor", (q) => q.eq("actorUserId", user._id)).collect(),
     ]);
 
@@ -416,9 +416,12 @@ export const deleteCurrentUser = mutation({
       ...pushTokens,
       ...submissions,
       ...reports,
-      ...sharedTranslationReports,
     ]) {
       await ctx.db.delete(row._id);
+    }
+
+    for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
+      await ctx.db.delete("v2TranslationReports", report._id);
     }
 
     const contributedIds = new Set(contributedTranslations.map((row) => row._id.toString()));

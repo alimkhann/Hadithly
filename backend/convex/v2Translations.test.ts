@@ -244,7 +244,7 @@ test("shared reports are private, idempotent and bound to the displayed revision
   ])).toEqual([{ ok: true }, { ok: true }]);
   const item = { ...target, reason: report.reason, createdAt: Date.now() };
   expect((await review()).page).toEqual([item]);
-  expect(await db.run(ctx => ctx.db.query("evidenceRequestEvents").collect())).toHaveLength(1);
+  expect(await db.run(ctx => ctx.db.query("evidenceRequestEvents").take(2))).toHaveLength(1);
   expect((await reader.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([item]);
   expect((await other.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([]);
   expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "shared", translation: { revisionId } } }]);
