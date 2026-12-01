@@ -447,11 +447,15 @@ fun TranslationSubmissionSheet(
     LaunchedEffect(localKey, draft?.submissionId) {
         val submissionId = draft?.submissionId ?: return@LaunchedEffect
         try {
-            repository.observeEvidenceDraft(submissionId).collect { remote -> draft = remote }
+            repository.observeEvidenceDraft(submissionId).collect { remote ->
+                if (draft?.submissionId == submissionId) draft = remote
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            error = "Evidence status is unavailable. Try again when connected."
+            if (draft?.submissionId == submissionId) {
+                error = "Evidence status is unavailable. Try again when connected."
+            }
         }
     }
 
