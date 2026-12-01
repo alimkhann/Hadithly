@@ -9,9 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +35,9 @@ fun HadithReadingText(
     translationFontSize: TextUnit = 16.sp,
     translationLineHeight: TextUnit = 22.sp,
     modifier: Modifier = Modifier,
+    overflow: TextOverflow = TextOverflow.Clip,
+    onArabicTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    onTranslationTextLayout: ((TextLayoutResult) -> Unit)? = null
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
         if (arabicVisible) {
@@ -47,6 +52,8 @@ fun HadithReadingText(
                 ),
                 color = textColor,
                 maxLines = translationLineLimit,
+                overflow = overflow,
+                onTextLayout = onArabicTextLayout,
                 modifier = Modifier.fillMaxWidth().testTag("hadith.text.arabic"),
             )
         }
@@ -62,6 +69,8 @@ fun HadithReadingText(
                 ),
                 color = textColor,
                 maxLines = translationLineLimit,
+                overflow = overflow,
+                onTextLayout = onTranslationTextLayout
             )
         }
     }

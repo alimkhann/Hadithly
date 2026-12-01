@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -93,12 +94,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-/** Shared short/long policy. Today stays a preview, never a second reader. */
+/** Legacy character heuristic, retained for compatibility. DailyCard uses its rendered text layout. */
 object TodayContentPolicy {
     const val COLLAPSED_CHARACTER_LIMIT = 680
     fun needsCollapsedPreview(arabic: String, translation: String?): Boolean =
         arabic.length + (translation?.length ?: 0) > COLLAPSED_CHARACTER_LIMIT
 }
+
+private const val DAILY_PREVIEW_LINE_LIMIT = 7
 
 private const val DAILY_CACHE_KEY = "today.daily-hadith.cache.v1"
 
@@ -226,13 +229,43 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
 @Composable private fun SectionTitle(title: String, colors: HadithlyColors, modifier: Modifier = Modifier) = Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, modifier = modifier)
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
-@Composable private fun DailyCard(hadith: DailyHadith, preferences: ReaderPreferences, colors: HadithlyColors, offline: Boolean, library: UserLibraryModel, onOpenTarget: (ReaderOpenTarget) -> Unit) {
+@Composable
+internal fun DailyCard(
+    hadith: DailyHadith,
+    preferences: ReaderPreferences,
+    colors: HadithlyColors,
+    offline: Boolean,
+    library: UserLibraryModel,
+    onOpenTarget: (ReaderOpenTarget) -> Unit
+) {
     val context = LocalContext.current; val clipboard = LocalClipboard.current
     val clipboardScope = androidx.compose.runtime.rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }; var note by remember { mutableStateOf(false) }; var sourceSheet by remember { mutableStateOf(false) }; var noteText by remember { mutableStateOf(library.noteContentFor(hadith._id) ?: "") }
+    val visibleArabic = hadith.arabicText.takeIf { preferences.arabicVisible }
+    val visibleTranslation = hadith.translation?.text.takeIf { preferences.translationVisible }
+    var expanded by remember(hadith._id, visibleArabic, visibleTranslation) {
+        mutableStateOf(false)
+    }
+    var arabicOverflow by remember(visibleArabic) { mutableStateOf(false) }
+    var translationOverflow by remember(visibleTranslation) { mutableStateOf(false) }
+    val hasPreviewOverflow =
+        (visibleArabic != null && arabicOverflow) ||
+            (visibleTranslation != null && translationOverflow)
+    val onArabicLayout: ((TextLayoutResult) -> Unit)? = if (expanded) {
+        null
+    } else {
+        { arabicOverflow = it.multiParagraph.didExceedMaxLines }
+    }
+    val onTranslationLayout: ((TextLayoutResult) -> Unit)? = if (expanded) {
+        null
+    } else {
+        { translationOverflow = it.multiParagraph.didExceedMaxLines }
+    }
+    var menu by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf(false) }
+    var sourceSheet by remember { mutableStateOf(false) }
+    var noteText by remember { mutableStateOf(library.noteContentFor(hadith._id) ?: "") }
     val app = com.hadithly.app.HadithlyApplication.instance(); var pendingRemoval by remember { mutableStateOf<String?>(null) }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val collapse = TodayContentPolicy.needsCollapsedPreview(hadith.arabicText, hadith.translation?.text)
     val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
     val origin = rememberReaderCardOrigin(18.dp)
     fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId,
@@ -274,19 +307,42 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
                     arabicFontSize = preferences.arabicFontSize.sp,
                     arabicFontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(preferences.arabicFont),
                     arabicLineHeight = (preferences.arabicFontSize * 1.75f).sp,
-                    translationLineLimit = if (expanded || !collapse) Int.MAX_VALUE else 7,
+                    translationLineLimit = if (expanded) {
+                        Int.MAX_VALUE
+                    } else {
+                        DAILY_PREVIEW_LINE_LIMIT
+                    },
+                    overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    onArabicTextLayout = onArabicLayout,
+                    onTranslationTextLayout = onTranslationLayout
                 )
                 if (preferences.translationVisible && hadith.translation == null) {
                     Text(nativeText("No %1\$s translation is available yet.", preferences.translationLocale), fontSize = 12.sp, color = colors.textSecondary)
                 }
-                if (collapse) TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("today.expand")) { Text(nativeText(if (expanded) "Show less" else "Read more"), color = colors.accent) }
+                if (expanded || hasPreviewOverflow) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("today.expand")
+                    ) {
+                        Text(
+                            nativeText(if (expanded) "Show less" else "Read more"),
+                            color = colors.accent
+                        )
+                    }
+                }
             }
         }
         val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
         Box(modifier = Modifier.fillMaxWidth().then(origin.modifier).clip(RoundedCornerShape(18.dp)).background(colors.surface)
             .animateContentSize(if (motionAllowed) tween(com.hadithly.app.core.theme.InterfaceMotion.STEP) else snap())
             .combinedClickable(onClick = { open() }, onLongClick = { menu = true }).semantics { customActions = actions }.testTag("today.dailyCard")) {
-            if (expanded && collapse) Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { inner() } else inner()
+            if (expanded) {
+                Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    inner()
+                }
+            } else {
+                inner()
+            }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(nativeText(if (library.isBookmarked(hadith._id)) "Remove bookmark" else "Add bookmark")) }, onClick = { requestBookmark(); menu = false })

@@ -13,11 +13,12 @@ class TodayTest {
         assertFalse(shouldRequestOnboardingNotifications(true, false, false))
         assertFalse(shouldRequestOnboardingNotifications(true, true, true))
     }
-    @Test fun `short daily reading stays fully visible`() {
+
+    @Test fun `legacy character heuristic classifies short strings`() {
         assertFalse(TodayContentPolicy.needsCollapsedPreview("نص قصير", "Short translation"))
     }
 
-    @Test fun `extreme daily reading uses collapsed preview`() {
+    @Test fun `legacy character heuristic classifies long strings`() {
         assertTrue(TodayContentPolicy.needsCollapsedPreview(
             "نص ".repeat(300),
             "translation ".repeat(300),
