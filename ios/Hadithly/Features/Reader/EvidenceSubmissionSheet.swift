@@ -348,7 +348,9 @@ enum EvidenceClientPolicy {
 }
 
 enum EvidenceDraftRequest {
-    static func target(hadithID: String, language: String, correction: CuratedCorrectionTarget?) -> [String: ConvexEncodable?] {
+    static func target(
+        hadithID: String, language: String, correction: CuratedCorrectionTarget?
+    ) -> [String: ConvexEncodable?] {
         if let correction {
             return ["language": language, "v2Target": correction.arguments as ConvexEncodable?]
         }
@@ -937,7 +939,8 @@ struct TranslationSubmissionSheet: View {
                 try await upload(file: file, item: item, mime: choice.mime ?? item.declaredMime, submissionId: current.submissionId)
                 try ensureCurrentOwner(submissionOwner)
             }
-            let _: EvidenceSubmitResult = try await environment.convex.mutation("evidence:finalizeEvidenceDraft", with: EvidenceDraftRequest.finalize(current.submissionId))
+            let _: EvidenceSubmitResult = try await environment.convex.mutation(
+                "evidence:finalizeEvidenceDraft", with: EvidenceDraftRequest.finalize(current.submissionId))
             try ensureCurrentOwner(submissionOwner)
             draft = try await fetchDraft(current.submissionId)
             try ensureCurrentOwner(submissionOwner)
@@ -1000,7 +1003,9 @@ struct TranslationSubmissionSheet: View {
         components.host = String(host.dropLast(".convex.cloud".count)) + ".convex.site"
         components.path = "/evidence/upload"
         guard let url = components.url else { throw NSError(domain: "Evidence", code: 6) }
-        try await EvidenceUpload.send(file: file, to: url, token: token, mime: mime, submissionId: submissionId, itemId: item.itemId) { value in
+        try await EvidenceUpload.send(
+            file: file, to: url, token: token, mime: mime, submissionId: submissionId, itemId: item.itemId
+        ) { value in
             Task { @MainActor in progress = value }
         }
     }

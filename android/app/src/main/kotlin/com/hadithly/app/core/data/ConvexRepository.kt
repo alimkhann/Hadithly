@@ -40,11 +40,15 @@ data class InitialNotificationPreferences(val enabled: Boolean, val dailyTime: S
  */
 class ConvexRepository internal constructor(
     context: Context,
-    val convex: ConvexClientWithAuth<String>,
-) : LibraryReadTransport, LibrarySyncTransport {
+    val convex: ConvexClientWithAuth<String>
+) : LibraryReadTransport,
+    LibrarySyncTransport {
     constructor(context: Context) : this(
         context,
-        createClerkConvexClient(deploymentUrl = BuildConfig.CONVEX_URL, context = context.applicationContext),
+        createClerkConvexClient(
+            deploymentUrl = BuildConfig.CONVEX_URL,
+            context = context.applicationContext
+        )
     )
 
     private val appContext = context.applicationContext
@@ -403,10 +407,12 @@ class ConvexRepository internal constructor(
         itemId: String,
         mime: String,
         file: File,
-        onProgress: (Double) -> Unit,
+        onProgress: (Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         val fileSize = file.length()
-        require(EvidenceClientPolicy.acceptsFileSize(fileSize)) { "Each evidence file must be 10 MB or smaller." }
+        require(EvidenceClientPolicy.acceptsFileSize(fileSize)) {
+            "Each evidence file must be 10 MB or smaller."
+        }
         val connection = (endpoint.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
@@ -433,7 +439,8 @@ class ConvexRepository internal constructor(
                     }
                 }
             }
-            if (connection.responseCode != 200) error("Evidence upload failed (HTTP ${connection.responseCode}).")
+            val status = connection.responseCode
+            if (status != 200) error("Evidence upload failed (HTTP $status).")
         } finally {
             connection.disconnect()
         }
