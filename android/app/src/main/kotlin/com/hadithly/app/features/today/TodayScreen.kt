@@ -22,9 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.DailyHadith
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
@@ -83,7 +79,6 @@ import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.features.reader.ReaderShare
-import com.hadithly.app.features.library.CollectionCover
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import com.hadithly.app.features.library.LibraryViewModel
 import com.hadithly.app.features.reader.ReaderGrade
@@ -223,49 +218,8 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             }
         }
         SectionTitle(stringResource(R.string.app_library), homeColors, Modifier.padding(horizontal = 16.dp))
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(Collections.all, key = { _, collection -> collection.first }) { index, (slug, name) ->
-                val origin = rememberReaderCardOrigin(5.dp)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.width(142.dp).combinedClickable(onClick = {
-                        val target = ReaderOpenTarget.collection(
-                            slug,
-                            name,
-                            progress,
-                            origin.capture()
-                        )
-                        onOpenTarget(target)
-                    }).testTag("today.library.$slug"),
-                ) {
-                    CollectionCover(index + 1, Modifier.width(126.dp).height(164.dp).then(origin.modifier))
-                    com.hadithly.app.features.library.CollectionTitle(index + 1, name)
-                    HomeCollectionProgress(summaries[slug], progressLoading)
-                }
-            }
-        }
+        TodayCollectionShelf(progress, summaries, progressLoading, onOpenTarget)
         Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable private fun HomeCollectionProgress(summary: com.hadithly.app.core.data.CollectionProgressSummary?, loading: Boolean) {
-    if (summary == null && loading) {
-        com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading reading progress")
-        return
-    }
-    val colors = LocalHadithlyColors.current
-    val fraction = summary?.takeIf { it.state == "in_progress" && (it.totalHadiths ?: 0.0) > 0.0 }
-        ?.let { ((it.readOrdinal ?: 0.0) / (it.totalHadiths ?: 1.0)).coerceIn(0.0, 1.0) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(colors.surfaceElevated, RoundedCornerShape(99.dp))) {
-            if (fraction != null) Box(Modifier.fillMaxWidth(fraction.toFloat()).height(3.dp).background(colors.accent, RoundedCornerShape(99.dp)))
-        }
-        val number = java.text.NumberFormat.getIntegerInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
-        val label = if (summary?.state == "in_progress") {
-            if (summary.readOrdinal != null && (summary.totalHadiths ?: 0.0) > 0.0) nativeText("Hadith %1$@ of %2$@", number.format(summary.readOrdinal.toInt()), number.format(summary.totalHadiths?.toInt()))
-            else nativeText("Continue reading")
-        } else nativeText("Not started")
-        Text(label, fontSize = 11.sp, color = colors.textSecondary, maxLines = 1)
     }
 }
 
