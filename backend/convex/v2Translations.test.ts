@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
-import { REVIEW_MODELS, type PermissionGrant, type ReviewPacket, type ReviewVerdict } from "./lib/evidenceReviewPolicy";
+import { REVIEW_LEASE_MS, REVIEW_MODELS, type PermissionGrant, type ReviewPacket, type ReviewVerdict } from "./lib/evidenceReviewPolicy";
 import { passes as reviewPassFixtures } from "../test/evidenceFixtures";
 import { requestGeminiTranslation } from "./actions/translationProvider";
 
@@ -355,7 +355,7 @@ test("v2 correction evidence uses the exact shared revision, private upload and 
   expect(await db.run(ctx => ctx.db.query("evidenceExtractions").take(1))).toEqual([]);
 });
 
-test("reviewed v2 corrections require independent approval and invalidate on evidence withdrawal", async () => {
+async function correctionReviewFixture(sharedLifetime = 90_000, rightsLifetime = 70_000) {
   vi.useFakeTimers();
   const db = deployment();
   const arabic = "نص أصلي للتجربة";
@@ -363,7 +363,7 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
   const source = await release.register();
   const prior = "Prior synthetic rendering with an error.";
   const priorGrant = await db.mutation(internal.v2Translations.recordSharingGrant, {
-    ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+    ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + sharedLifetime,
     scope: { originalKey: source.originalKey, locale: "ru", kind: "gemini_ai", contentSHA256: hash(prior) },
   });
   const previous = await db.mutation(internal.v2Translations.publishApproved, {
@@ -408,7 +408,7 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
     rightsHolder: "Fixture author", permissionUrl: "https://publisher.example.test/terms", permissionSha256: hash("license"),
     licenseName: "Fixture license", attribution: "Fixture author", access: true, comparison: true, modelProcessing: true,
     adaptation: true, display: true, redistribution: true, offline: true, conditions: "attribution_only" as const,
-    verifiedAt: Date.now(), expiresAt: Date.now() + 70_000,
+    verifiedAt: Date.now(), expiresAt: Date.now() + rightsLifetime,
   };
   const evidenceGrant = { ...rights, sourceKind: "evidence" as const, sourceUrl: "", artifactSha256: sha256,
     textSha256: hash(supportingText), language: "ru" };
@@ -419,6 +419,15 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
   await recordPermission({ ...rights, sourceKind: "ai_translation", sourceUrl: "", artifactSha256: hash(prior),
     textSha256: hash(prior), language: "ru", display: false, redistribution: false, offline: false, adaptation: false });
   await recordPermission(evidenceGrant);
+
+
+  return { db, release, previous, writer, outsider, v2Target, contents, storageId, supportingText,
+    submissionId, prepare, recordPermission, evidenceGrant };
+}
+
+test("reviewed v2 corrections require independent approval and invalidate on evidence withdrawal", async () => {
+  const { db, release, previous, writer, outsider, v2Target, contents, storageId, supportingText,
+    submissionId, prepare, recordPermission, evidenceGrant } = await correctionReviewFixture();
 
   const first = await prepare();
   if (!first.packet) throw new Error("Missing rights-eligible packet: " + first.reasons.join(","));
@@ -502,6 +511,174 @@ test("reviewed v2 corrections require independent approval and invalidate on evi
   expect(await db.run(ctx => ctx.db.get("v2TranslationRevisions", applied.revisionId!))).toBeNull();
   expect(await db.run(ctx => ctx.db.get("v2TranslationSharingGrants", grantId))).toBeNull();
   expect(await db.run(ctx => ctx.db.get("v2TranslationRevisions", previous))).not.toBeNull();
+});
+
+function enableV2Reviewer(monthly = 20_000) {
+  vi.stubEnv("EVIDENCE_V2_REVIEW_ENABLED", "1");
+  vi.stubEnv("EVIDENCE_REVIEW_PAID_CONFIRMED", "1");
+  vi.stubEnv("GEMINI_API_KEY", "inert-v2-review-fixture");
+  vi.stubEnv("EVIDENCE_V2_REVIEW_MAX_PAIR_MICRO_USD", "2500");
+  vi.stubEnv("EVIDENCE_V2_REVIEW_MONTHLY_MICRO_USD", String(monthly));
+}
+
+async function workerApproval(f: Awaited<ReturnType<typeof correctionReviewFixture>>, receiptName: string) {
+  const prepared = await f.prepare();
+  if (!prepared.packet) throw new Error("Missing eligible reviewer packet");
+  return f.db.mutation(internal.v2Translations.recordCorrectionApproval, {
+    submissionId: f.submissionId, packetSHA256: prepared.packetSHA256, approvalReceipt: hash(receiptName),
+    expiresAt: Date.now() + 2_400_000,
+  });
+}
+
+function reviewerFixture(f: Awaited<ReturnType<typeof correctionReviewFixture>>, status: () => number = () => 200) {
+  const requests: ReviewPacket[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith(origin + "/")) return f.release.fetchAsset(input);
+    if (!url.startsWith("https://generativelanguage.googleapis.com/")) throw new Error("Unexpected origin");
+    const request = JSON.parse(String(init?.body)) as {
+      contents: Array<{ parts: Array<{ text: string }> }>;
+      tools: unknown[];
+      systemInstruction: { parts: Array<{ text: string }> };
+    };
+    expect(request.tools).toEqual([]);
+    expect(request.systemInstruction.parts[0]!.text).toContain("A faithful correction can contradict this prior rendering.");
+    const packet = JSON.parse(request.contents[0]!.parts[0]!.text) as ReviewPacket;
+    requests.push(packet);
+    const debit = await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first());
+    expect(debit?.v2ReservedMicroUsd).toBe((debit?.attempts ?? 0) * 2500);
+    expect(debit?.attempts).toBeGreaterThan(0);
+    const code = status();
+    if (code !== 200) return new Response(null, { status: code });
+    const index = url.includes(REVIEW_MODELS[0]) ? 0 : 1;
+    const verdict = reviewPassFixtures(packet)[index]!.verdict;
+    const prior = verdict.comparisons.find(row => row.sourceId === "prior:0");
+    if (!prior) throw new Error("No prior translation in review packet");
+    prior.consistent = false;
+    prior.contradiction = true;
+    return Response.json({ modelVersion: REVIEW_MODELS[index], responseId: "synthetic-candidate-" + index,
+      candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(verdict) }] } }] });
+  });
+  return requests;
+}
+
+test("v2 reviewer requires production opt-in and one already approved packet, then reserves once before both requests", async () => {
+  const f = await correctionReviewFixture(3_600_000, 3_600_000);
+  const grantId = await workerApproval(f, "worker-approved");
+  const requests = reviewerFixture(f);
+  const dispatch = () => f.db.action(internal.actions.evidenceReview.reviewV2Correction, { grantId });
+  const reads = f.release.fetchAsset.mock.calls.length;
+  await dispatch();
+  expect(requests).toHaveLength(0);
+  expect(f.release.fetchAsset).toHaveBeenCalledTimes(reads);
+  enableV2Reviewer();
+  vi.stubEnv("EVIDENCE_V2_REVIEW_MONTHLY_MICRO_USD", "2499");
+  await dispatch();
+  expect(requests).toHaveLength(0);
+  expect(f.release.fetchAsset).toHaveBeenCalledTimes(reads);
+  enableV2Reviewer();
+  await Promise.all([dispatch(), dispatch()]);
+  expect(requests).toHaveLength(2);
+  expect(f.release.fetchAsset).toHaveBeenCalledTimes(reads + 2);
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first())).toMatchObject({
+    attempts: 1, v2ReservedMicroUsd: 2500,
+  });
+  expect(await resolve(f.db, f.release.contentVersion)).toMatchObject([{
+    outcome: { state: "shared", translation: { kind: "community", content: f.contents } },
+  }]);
+  await dispatch();
+  expect(requests).toHaveLength(2);
+  expect(f.release.fetchAsset).toHaveBeenCalledTimes(reads + 2);
+});
+
+test("a revoked v2 evidence permission stops both reviewers before reservation", async () => {
+  const f = await correctionReviewFixture(3_600_000, 3_600_000);
+  const grantId = await workerApproval(f, "worker-rights-change");
+  const requests = reviewerFixture(f);
+  await f.recordPermission({ ...f.evidenceGrant, revokedAt: Date.now() });
+  enableV2Reviewer();
+  await f.db.action(internal.actions.evidenceReview.reviewV2Correction, { grantId });
+  expect(requests).toHaveLength(0);
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first())).toBeNull();
+  expect(await f.writer.query(api.evidence.getOwnEvidenceDraft, { submissionId: f.submissionId }))
+    .toMatchObject({ status: "review_unavailable" });
+  expect(await resolve(f.db, f.release.contentVersion)).toMatchObject([{
+    outcome: { state: "shared", translation: { revisionId: f.previous } },
+  }]);
+});
+
+test("rate limiting preserves the first reservation, delays retry and respects the monthly dollar budget", async () => {
+  const f = await correctionReviewFixture(3_600_000, 3_600_000);
+  const grantId = await workerApproval(f, "worker-rate-limited");
+  let responseStatus = 429;
+  const requests = reviewerFixture(f, () => responseStatus);
+  enableV2Reviewer(2500);
+  const dispatch = () => f.db.action(internal.actions.evidenceReview.reviewV2Correction, { grantId });
+  await dispatch();
+  expect(requests).toHaveLength(2);
+  const grant = await f.db.run(ctx => ctx.db.get("v2TranslationSharingGrants", grantId));
+  const retryAt = grant?.correction?.reviewDueAt;
+  expect(retryAt).toBe(Date.now() + 600_000);
+  await dispatch();
+  expect(requests).toHaveLength(2);
+  responseStatus = 200;
+  vi.setSystemTime(retryAt!);
+  await dispatch();
+  expect(requests).toHaveLength(2);
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first()))
+    .toMatchObject({ attempts: 1, v2ReservedMicroUsd: 2500 });
+  enableV2Reviewer(5000);
+  await dispatch();
+  expect(requests).toHaveLength(4);
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first()))
+    .toMatchObject({ attempts: 2, v2ReservedMicroUsd: 5000 });
+  expect(await resolve(f.db, f.release.contentVersion)).toMatchObject([{
+    outcome: { state: "shared", translation: { kind: "community" } },
+  }]);
+});
+
+test("expired reviewer leases retain their debit and fence late corrections", async () => {
+  const f = await correctionReviewFixture(3_600_000, 3_600_000);
+  const grantId = await workerApproval(f, "worker-expired-lease");
+  enableV2Reviewer();
+  const claim = await f.db.mutation(internal.evidenceReview.beginV2Review, { grantId });
+  if (!claim) throw new Error("Missing leased correction");
+  const original = await f.db.action(internal.evidenceReview.loadV2CorrectionOriginal, { target: claim.target });
+  const args = { submissionId: claim.submissionId, token: claim.token, original };
+  const packet = await f.db.mutation(internal.evidenceReview.authorizeV2Review, args);
+  if (!packet) throw new Error("Correction was not reserved");
+  expect(await f.db.mutation(internal.evidenceReview.authorizeV2Review, args)).toBeNull();
+  vi.setSystemTime(Date.now() + REVIEW_LEASE_MS);
+  await f.db.mutation(internal.evidenceReview.dispatch, {});
+  await expect(f.db.mutation(internal.evidenceReview.finishV2Correction, {
+    ...args, grantId, packetSHA256: claim.packetSHA256,
+    passes: reviewPassFixtures(packet).map(pass => ({ ...pass, packetSHA256: claim.packetSHA256 })),
+  })).rejects.toThrow("V2_CORRECTION_NOT_READY");
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first()))
+    .toMatchObject({ attempts: 1, v2ReservedMicroUsd: 2500 });
+  expect(await resolve(f.db, f.release.contentVersion)).toMatchObject([{
+    outcome: { state: "shared", translation: { revisionId: f.previous } },
+  }]);
+});
+
+test("v2 reviewer stops after three transiently failed pairs", async () => {
+  const f = await correctionReviewFixture(3_600_000, 3_600_000);
+  const grantId = await workerApproval(f, "worker-retry-limit");
+  const requests = reviewerFixture(f, () => 503);
+  enableV2Reviewer();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await f.db.action(internal.actions.evidenceReview.reviewV2Correction, { grantId });
+    expect(requests).toHaveLength(attempt * 2);
+    const grant = await f.db.run(ctx => ctx.db.get("v2TranslationSharingGrants", grantId));
+    if (attempt < 3) vi.setSystemTime(grant!.correction!.reviewDueAt!);
+    else expect(grant!.correction!.reviewDueAt).toBeUndefined();
+  }
+  await f.db.action(internal.actions.evidenceReview.reviewV2Correction, { grantId });
+  expect(requests).toHaveLength(6);
+  expect(await f.writer.query(api.evidence.getOwnEvidenceDraft, { submissionId: f.submissionId }))
+    .toMatchObject({ status: "review_unavailable" });
+  expect(await f.db.run(ctx => ctx.db.query("reviewMonthlyBudgets").first()))
+    .toMatchObject({ attempts: 3, v2ReservedMicroUsd: 7500 });
 });
 
 test("requires a separate processing grant and rejects an original fetched after revocation", async () => {

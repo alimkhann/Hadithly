@@ -43,7 +43,9 @@ export default defineSchema({
   operationsMail: defineTable({ kind: noticeKind, reference: v.string(), expiresAt: v.number(), providerId: v.optional(v.string()),
     state: v.union(v.literal("queued"), v.literal("attempted"), v.literal("sent"), v.literal("delivered"), v.literal("bounced"), v.literal("complained")) })
     .index("by_kind_reference", ["kind", "reference"]).index("by_provider", ["providerId"]).index("by_state", ["state"]).index("by_expiry", ["expiresAt"]),
-  reviewMonthlyBudgets: defineTable({ month: v.string(), attempts: v.number() }).index("by_month", ["month"]),
+  reviewMonthlyBudgets: defineTable({
+    month: v.string(), attempts: v.number(), v2ReservedMicroUsd: v.optional(v.number()),
+  }).index("by_month", ["month"]),
   analyticsReceipts: defineTable({ batchId: v.string(), expiresAt: v.number() })
     .index("by_batch", ["batchId"]).index("by_expiry", ["expiresAt"]),
   analyticsBuckets: defineTable({ day: v.string(), platform: v.union(v.literal("ios"), v.literal("android")),
@@ -459,6 +461,8 @@ export default defineSchema({
     status: v.union(v.literal("running"), v.literal("complete"), v.literal("failed")),
     policyVersion: v.string(), reasons: v.array(v.string()), createdAt: v.number(),
     caseId: v.optional(v.id("evidenceCases")),
+    v2GrantId: v.optional(v.id("v2TranslationSharingGrants")),
+    v2AuthorizedAt: v.optional(v.number()),
   }).index("by_submission", ["submissionId"]).index("by_status_deadline", ["status", "deadline"]),
   evidenceProvenance: defineTable({ submissionId: v.id("communitySubmissions"), evidenceItemId: v.id("evidenceItems"),
     status: v.union(v.literal("unassessed"), v.literal("verified"), v.literal("unresolved")),
@@ -757,12 +761,15 @@ export default defineSchema({
       submissionId: v.id("communitySubmissions"),
       packetSHA256: v.string(),
       publicationId: v.optional(v.id("evidencePublicationRevisions")),
+      reviewDueAt: v.optional(v.number()),
+      reviewAttempts: v.optional(v.number()),
     })),
     approvalReceipt: v.string(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
-  }).index("by_correction_approval", ["correction.submissionId", "approvalReceipt"]),
+  }).index("by_correction_approval", ["correction.submissionId", "approvalReceipt"])
+    .index("by_correction_review_due", ["correction.reviewDueAt"]),
   v2TranslationRevisions: defineTable({
     originalKey: v.string(),
     locale: v.string(),
