@@ -272,7 +272,7 @@ struct EvidenceSubmissionFixture: View {
 }
 #endif
 
-private struct EvidenceDraftView: Decodable {
+struct EvidenceDraftView: Decodable {
     struct Item: Decodable, Identifiable {
         let itemId: String
         let clientItemKey: String
@@ -292,7 +292,7 @@ private struct EvidenceDraftView: Decodable {
     let appeal: EvidenceAppealState?
 }
 
-private struct EvidenceSubmitResult: Decodable { let status: String }
+struct EvidenceSubmitResult: Decodable { let status: String }
 private struct LegacyEvidenceProposal: Decodable { let submissionId: String; let proposedContent: String }
 
 private struct EvidenceChoice: Identifiable, Codable, Equatable {
@@ -344,6 +344,55 @@ enum EvidenceClientPolicy {
               url.scheme == "https", url.host?.isEmpty == false,
               url.user == nil, url.password == nil else { return nil }
         return url
+    }
+}
+
+enum EvidenceDraftRequest {
+    static func target(
+        hadithID: String, language: String, correction: CuratedCorrectionTarget?
+    ) -> [String: ConvexEncodable?] {
+        if let correction {
+            return ["language": language, "v2Target": correction.arguments as ConvexEncodable?]
+        }
+        return ["language": language, "hadithInternalId": hadithID]
+    }
+
+    static func create(
+        target: [String: ConvexEncodable?], proposedContent: String, draftKey: String, items: [ConvexEncodable?],
+        expectedSubject: String?, replacesTranslationId: String? = nil, legacySubmissionId: String? = nil
+    ) -> [String: ConvexEncodable?] {
+        var args = target
+        args["proposedContent"] = proposedContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        args["draftKey"] = draftKey
+        args["items"] = items
+        if let expectedSubject { args["expectedSubject"] = expectedSubject }
+        if let replacesTranslationId { args["replacesTranslationId"] = replacesTranslationId }
+        if let legacySubmissionId { args["legacySubmissionId"] = legacySubmissionId }
+        return args
+    }
+
+    static func finalize(_ submissionId: String) -> [String: ConvexEncodable?] {
+        ["submissionId": submissionId, "contributionConsentVersion": "e3-contribution-v1"]
+    }
+}
+
+enum EvidenceUpload {
+    static func send(
+        file: URL, to endpoint: URL, token: String, mime: String?,
+        submissionId: String, itemId: String, progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(mime, forHTTPHeaderField: "Content-Type")
+        request.setValue(submissionId, forHTTPHeaderField: "X-Evidence-Submission-Id")
+        request.setValue(itemId, forHTTPHeaderField: "X-Evidence-Item-Id")
+        let delegate = EvidenceUploadProgress(report: progress)
+        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file, delegate: delegate)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            let body = String(data: data, encoding: .utf8) ?? "Upload failed"
+            throw NSError(domain: "Evidence", code: 7, userInfo: [NSLocalizedDescriptionKey: body])
+        }
     }
 }
 
@@ -671,10 +720,7 @@ struct TranslationSubmissionSheet: View {
     }
 
     private var targetArguments: [String: ConvexEncodable?] {
-        if let correction {
-            return ["language": submissionLanguage, "v2Target": correction.arguments as ConvexEncodable?]
-        }
-        return ["language": submissionLanguage, "hadithInternalId": hadith.internalId]
+        EvidenceDraftRequest.target(hadithID: hadith.internalId, language: submissionLanguage, correction: correction)
     }
 
     private func addURL() {
@@ -868,13 +914,11 @@ struct TranslationSubmissionSheet: View {
                     }
                     return ["kind": "file", "clientItemKey": choice.id, "declaredMime": choice.mime, "declaredSize": Double(choice.size ?? 0), "declaredSha256": choice.sha256, "displayName": choice.label] as [String: ConvexEncodable?]
                 }
-                var args = targetArguments
-                args["proposedContent"] = content.trimmingCharacters(in: .whitespacesAndNewlines)
-                args["draftKey"] = draftKey
-                args["items"] = descriptors as ConvexEncodable?
-                if correction != nil { args["expectedSubject"] = submissionSubject }
-                if let existingTranslation { args["replacesTranslationId"] = existingTranslation.translationId }
-                if let legacySubmissionId { args["legacySubmissionId"] = legacySubmissionId }
+                let args = EvidenceDraftRequest.create(
+                    target: targetArguments, proposedContent: content, draftKey: draftKey, items: descriptors,
+                    expectedSubject: correction == nil ? nil : submissionSubject,
+                    replacesTranslationId: existingTranslation?.translationId, legacySubmissionId: legacySubmissionId
+                )
                 current = try await environment.convex.mutation("evidence:createEvidenceDraft", with: args)
                 try ensureCurrentOwner(submissionOwner)
                 draft = current
@@ -895,7 +939,8 @@ struct TranslationSubmissionSheet: View {
                 try await upload(file: file, item: item, mime: choice.mime ?? item.declaredMime, submissionId: current.submissionId)
                 try ensureCurrentOwner(submissionOwner)
             }
-            let _: EvidenceSubmitResult = try await environment.convex.mutation("evidence:finalizeEvidenceDraft", with: ["submissionId": current.submissionId as ConvexEncodable?, "contributionConsentVersion": "e3-contribution-v1" as ConvexEncodable?])
+            let _: EvidenceSubmitResult = try await environment.convex.mutation(
+                "evidence:finalizeEvidenceDraft", with: EvidenceDraftRequest.finalize(current.submissionId))
             try ensureCurrentOwner(submissionOwner)
             draft = try await fetchDraft(current.submissionId)
             try ensureCurrentOwner(submissionOwner)
@@ -958,17 +1003,10 @@ struct TranslationSubmissionSheet: View {
         components.host = String(host.dropLast(".convex.cloud".count)) + ".convex.site"
         components.path = "/evidence/upload"
         guard let url = components.url else { throw NSError(domain: "Evidence", code: 6) }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(mime, forHTTPHeaderField: "Content-Type")
-        request.setValue(submissionId, forHTTPHeaderField: "X-Evidence-Submission-Id")
-        request.setValue(item.itemId, forHTTPHeaderField: "X-Evidence-Item-Id")
-        let delegate = EvidenceUploadProgress { value in Task { @MainActor in progress = value } }
-        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file, delegate: delegate)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            let body = String(data: data, encoding: .utf8) ?? "Upload failed"
-            throw NSError(domain: "Evidence", code: 7, userInfo: [NSLocalizedDescriptionKey: body])
+        try await EvidenceUpload.send(
+            file: file, to: url, token: token, mime: mime, submissionId: submissionId, itemId: item.itemId
+        ) { value in
+            Task { @MainActor in progress = value }
         }
     }
 }

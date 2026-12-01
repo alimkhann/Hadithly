@@ -103,4 +103,183 @@ final class EvidenceProcessingLiveTests: XCTestCase {
             throw error
         }
     }
+
+    @MainActor
+    func testLoopbackV2CorrectionAccountSwitchAndUpload() async throws {
+        let cloud = "http://127.0.0.1:3290"
+        guard AppConfig().convexURL == cloud else { throw XCTSkip("Requires the disposable v2 correction fixture") }
+        let (fixtureData, response) = try await URLSession.shared.data(
+            from: URL(string: "http://127.0.0.1:3292/native-correction/ios")!)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let fixture = try JSONDecoder().decode(CorrectionFixture.self, from: fixtureData)
+        let auth = LoopbackAuth(token: fixture.token)
+        let client = ConvexClientWithAuth(deploymentUrl: cloud, authProvider: auth)
+        _ = try await client.loginFromCache().get()
+
+        let png = try XCTUnwrap(Data(base64Encoded: fixture.png))
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        try png.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let target = fixture.target
+        let scope = EvidenceDraftRequest.target(hadithID: "unused", language: target.passage.locale, correction: target)
+        let endpoint = URL(string: "http://127.0.0.1:3291/evidence/upload")!
+        let descriptor: [String: ConvexEncodable?] = [
+            "kind": "file", "clientItemKey": "swift-fixture-png", "declaredMime": "image/png",
+            "declaredSize": Double(png.count),
+            "declaredSha256": SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined(),
+            "displayName": "swift-fixture.png",
+        ]
+        func create(_ draftKey: String, correction: CuratedCorrectionTarget = target) async throws -> EvidenceDraftView
+        {
+            let args = EvidenceDraftRequest.create(
+                target: EvidenceDraftRequest.target(
+                    hadithID: "unused", language: correction.passage.locale, correction: correction),
+                proposedContent: "Исправление для проверки.", draftKey: draftKey, items: [descriptor],
+                expectedSubject: fixture.subject
+            )
+            return try await client.mutation("evidence:createEvidenceDraft", with: args)
+        }
+        func latest() async throws -> EvidenceDraftView? {
+            for try await draft in client.subscribe(
+                to: "evidence:getOwnEvidenceForTarget", with: scope, yielding: EvidenceDraftView?.self
+            ).values {
+                return draft
+            }
+            throw CancellationError()
+        }
+        func fetch(_ draft: EvidenceDraftView) async throws -> EvidenceDraftView {
+            for try await snapshot in client.subscribe(
+                to: "evidence:getOwnEvidenceDraft", with: ["submissionId": draft.submissionId],
+                yielding: EvidenceDraftView.self
+            ).values {
+                return snapshot
+            }
+            throw CancellationError()
+        }
+        func upload(
+            _ draft: EvidenceDraftView, token: String, progress: @escaping @Sendable (Double) -> Void = { _ in }
+        ) async throws {
+            let item = try XCTUnwrap(draft.items.first)
+            try await EvidenceUpload.send(
+                file: file, to: endpoint, token: token, mime: "image/png", submissionId: draft.submissionId,
+                itemId: item.itemId, progress: progress)
+        }
+        func delete(_ draft: EvidenceDraftView) async throws {
+            let deleted: Bool = try await client.mutation(
+                "evidence:deleteEvidenceDraft", with: ["submissionId": draft.submissionId])
+            XCTAssertTrue(deleted)
+        }
+
+        let stale = CuratedCorrectionTarget(
+            passage: target.passage, originalRevision: String(repeating: "a", count: 64), revisionId: target.revisionId)
+        await expectCorrectionFailure("V2_TRANSLATION_REVISION_CHANGED") {
+            _ = try await create(UUID().uuidString, correction: stale)
+        }
+        let cancelled = try await create(UUID().uuidString)
+        try await delete(cancelled)
+        let cancelledSnapshot = try await fetch(cancelled)
+        XCTAssertEqual(cancelledSnapshot.status, "expired")
+        await expectCorrectionFailure("Evidence upload not found") { try await upload(cancelled, token: fixture.token) }
+
+        let draftKey = UUID().uuidString
+        let draft = try await create(draftKey)
+        let repeated = try await create(draftKey)
+        XCTAssertEqual(repeated.submissionId, draft.submissionId)
+        XCTAssertEqual(draft.items.map(\.state), ["reserved"])
+        let ownedDraft = try await fetch(draft)
+        XCTAssertEqual(ownedDraft.submissionId, draft.submissionId)
+
+        await client.logout()
+        await expectCorrectionFailure("Unauthenticated") { _ = try await fetch(draft) }
+        auth.token = fixture.otherToken
+        _ = try await client.loginFromCache().get()
+        let foreignDraft = try await latest()
+        XCTAssertNil(foreignDraft)
+        await expectCorrectionFailure("Evidence draft not found") { _ = try await fetch(draft) }
+        await expectCorrectionFailure("V2_CORRECTION_ACCOUNT_CHANGED") { _ = try await create(UUID().uuidString) }
+        await expectCorrectionFailure("Evidence draft not found") { try await delete(draft) }
+        await expectCorrectionFailure("Evidence upload not found") {
+            try await upload(draft, token: fixture.otherToken)
+        }
+
+        await client.logout()
+        auth.token = fixture.token
+        _ = try await client.loginFromCache().get()
+        let resumed = try await fetch(draft)
+        XCTAssertEqual(resumed.submissionId, draft.submissionId)
+        let progress = expectation(description: "Native upload reported all bytes sent")
+        progress.assertForOverFulfill = false
+        try await upload(draft, token: fixture.token) { if $0 == 1 { progress.fulfill() } }
+        await fulfillment(of: [progress], timeout: 5)
+        let quarantined = try await fetch(draft)
+        XCTAssertEqual(quarantined.items.map(\.state), ["quarantined_unscanned"])
+
+        let submission = ["submissionId": draft.submissionId]
+        await expectCorrectionFailure("Contribution consent is required") {
+            let _: EvidenceSubmitResult = try await client.mutation("evidence:finalizeEvidenceDraft", with: submission)
+        }
+        let finalized: EvidenceSubmitResult = try await client.mutation(
+            "evidence:finalizeEvidenceDraft",
+            with: EvidenceDraftRequest.finalize(draft.submissionId)
+        )
+        XCTAssertEqual(finalized.status, "awaiting_processing")
+        let submitted = try await latest()
+        XCTAssertEqual(submitted?.submissionId, draft.submissionId)
+        await client.logout()
+        auth.token = fixture.otherToken
+        _ = try await client.loginFromCache().get()
+        let privateSubmission = try await latest()
+        XCTAssertNil(privateSubmission)
+        await client.logout()
+        auth.token = fixture.token
+        _ = try await client.loginFromCache().get()
+        try await delete(draft)
+        let removed = try await latest()
+        XCTAssertNil(removed)
+        await client.logout()
+    }
+
+    @MainActor
+    private func expectCorrectionFailure(_ message: String, operation: () async throws -> Void, line: UInt = #line)
+        async
+    {
+        do {
+            try await operation()
+            XCTFail("Expected failure containing \(message)", line: line)
+        } catch {
+            let description = String(describing: error) + " " + error.localizedDescription
+            XCTAssertTrue(description.localizedCaseInsensitiveContains(message), description, line: line)
+        }
+    }
+
+    private struct CorrectionFixture: Decodable {
+        let subject: String
+        let token: String
+        let otherToken: String
+        let png: String
+        let collectionSlug: String
+        let contentVersion: String
+        let canonicalId: String
+        let locale: String
+        let originalRevision: String
+        let revisionId: String
+
+        var target: CuratedCorrectionTarget {
+            .init(
+                passage: .init(
+                    collectionSlug: collectionSlug, contentVersion: contentVersion, canonicalId: canonicalId,
+                    locale: locale),
+                originalRevision: originalRevision, revisionId: revisionId)
+        }
+    }
+
+    @MainActor
+    private final class LoopbackAuth: AuthProvider {
+        var token: String
+        init(token: String) { self.token = token }
+        func login(onIdToken: @Sendable @escaping (String?) -> Void) async throws -> String { token }
+        func loginFromCache(onIdToken: @Sendable @escaping (String?) -> Void) async throws -> String { token }
+        func logout() async throws {}
+        nonisolated func extractIdToken(from authResult: String) -> String { authResult }
+    }
 }
