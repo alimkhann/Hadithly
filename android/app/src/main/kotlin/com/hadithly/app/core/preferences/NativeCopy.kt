@@ -29,6 +29,7 @@ internal fun android.content.res.Resources.nativeText(source: String, vararg arg
 }
 
 private fun nativeCopyResource(source: String): Int? = when (source) {
+    "Verifying source" -> R.string.native_15a7460d7712
     "Describe a meaning, wording, or attribution concern. Reports are private and are not votes or ratings." -> R.string.native_004e9ce2b80f
     "Save username" -> R.string.native_00cb857374a6
     "Start a new suggestion" -> R.string.native_03c47f10db6d

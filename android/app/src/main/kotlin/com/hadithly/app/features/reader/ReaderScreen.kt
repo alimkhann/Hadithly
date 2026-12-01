@@ -203,7 +203,6 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
-import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.ReaderPageResult
@@ -1909,6 +1908,7 @@ private fun ReaderPage(
         hadiths,
         state.translations,
         state.curatedTranslations,
+        state.curatedGeneration,
         preferences.arabicVisible,
         preferences.translationVisible
     ) {
@@ -2084,6 +2084,12 @@ private fun ReaderPage(
                             hadith = hadith,
                             translationState = state.translations[hadith.internalId],
                             curatedTranslation = state.curatedTranslations[hadith.internalId],
+                            curatedGeneration = state.curatedGeneration[hadith.internalId],
+                            startingCuratedGeneration =
+                            hadith.internalId in state.startingCuratedGeneration,
+                            onCancelCuratedGeneration = {
+                                viewModel.cancelCuratedGeneration(hadith)
+                            },
                             allowance = state.translationAllowances[hadith.internalId],
                             language = state.language,
                             arabicFontSize = arabicFontSize,
@@ -2862,7 +2868,10 @@ internal fun HadithBlock(
     onReport: (ReaderTranslation) -> Unit,
     onShowPaywall: () -> Unit,
     library: UserLibraryModel? = null,
-    curatedTranslation: CuratedTranslationState? = null
+    curatedTranslation: CuratedTranslationState? = null,
+    curatedGeneration: CuratedGenerationStatus? = null,
+    startingCuratedGeneration: Boolean = false,
+    onCancelCuratedGeneration: () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -3061,6 +3070,9 @@ internal fun HadithBlock(
                     hadith = hadith,
                     translationState = translationState,
                     curatedTranslation = curatedTranslation,
+                    curatedGeneration = curatedGeneration,
+                    startingCuratedGeneration = startingCuratedGeneration,
+                    onCancelCuratedGeneration = onCancelCuratedGeneration,
                     language = language,
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
@@ -3432,13 +3444,28 @@ internal fun TranslationSection(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
-    curatedTranslation: CuratedTranslationState? = null
+    curatedTranslation: CuratedTranslationState? = null,
+    curatedGeneration: CuratedGenerationStatus? = null,
+    startingCuratedGeneration: Boolean = false,
+    onCancelCuratedGeneration: () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
     hadith.sourceEditions?.let { editions ->
         val edition = editions[language]?.firstOrNull()
         val shared = curatedTranslation?.translation
-        val text = edition?.text ?: shared?.content
+        val expiry = curatedGeneration?.result?.expiresAt
+        var now by remember(expiry) { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(expiry) {
+            if (expiry != null && expiry > now) {
+                delay((expiry - now).toLong().coerceAtLeast(1))
+                now = System.currentTimeMillis()
+            }
+        }
+        val draft =
+            curatedGeneration?.result?.takeIf {
+                curatedTranslation?.generationAvailable == true && it.expiresAt > now
+            }
+        val text = edition?.text ?: shared?.content ?: draft?.content
         if (text != null) {
             Column {
                 TranslationText(
@@ -3455,6 +3482,8 @@ internal fun TranslationSection(
                 Text(
                     if (edition?.text != null) {
                         edition.source.label
+                    } else if (draft != null && shared == null) {
+                        nativeText("AI translation")
                     } else {
                         nativeText(
                             if (shared?.kind ==
@@ -3473,25 +3502,59 @@ internal fun TranslationSection(
                             null
                         ) {
                             "reader.publisherEdition"
-                        } else {
+                        } else if (shared != null) {
                             "reader.sharedTranslationSource"
+                        } else {
+                            "reader.privateTranslationSource"
                         }
                     )
                 )
             }
-        } else if (language != "ar") {
+            return
+        }
+        val eligible = curatedTranslation?.generationAvailable == true
+        if (language == "ar") return
+        if (!eligible || translationState !is TranslationUiState.Failed) {
             val status = when (curatedTranslation?.state) {
                 "checking" -> "Loading…"
                 "offline" -> "Offline"
                 "unavailable", "publisher", "shared" -> "Translation temporarily unavailable"
                 else -> "No translation yet"
             }
-            Text(nativeText(status), color = colors.textSecondary)
+            val phase = curatedGeneration?.phase
+            val active =
+                eligible &&
+                    (
+                        startingCuratedGeneration ||
+                            phase in setOf("queued", "verifying_source", "generating")
+                        )
+            Column {
+                val label =
+                    when {
+                        active && phase == "generating" -> "Translating"
+                        active && phase == "verifying_source" -> "Verifying source"
+                        active -> "Loading…"
+                        eligible && phase == "failed" -> "Translation temporarily unavailable"
+                        else -> status
+                    }
+                Text(nativeText(label), color = colors.textSecondary)
+                if (active && phase != null) {
+                    TranslationAction(
+                        "Cancel",
+                        "reader.cancelPrivateTranslation",
+                        onClick = onCancelCuratedGeneration
+                    )
+                } else if (eligible && !active) {
+                    TranslationAction("Translate", "reader.generateTranslation", onClick = onRetry)
+                }
+            }
+            return
         }
-        return
     }
     val stored = (translationState as? TranslationUiState.Loaded)?.translation
-    if (stored?.source != "official" && language == "en" && !hadith.englishText.isNullOrEmpty()) {
+    if (hadith.sourceEditions == null && stored?.source != "official" && language == "en" &&
+        !hadith.englishText.isNullOrEmpty()
+    ) {
         TranslationText(text = hadith.englishText, fontSize = fontSize, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)
         return
     }

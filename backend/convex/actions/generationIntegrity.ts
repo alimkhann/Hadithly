@@ -16,14 +16,17 @@ function proofBytes(value: string) {
 }
 
 export async function verifyGenerationProof(ctx: ActionCtx, input: {
-  clerkId: string; hadithId: Id<"hadiths">; language: string; challengeId?: Id<"generationChallenges">; proof?: Infer<typeof integrityProof>;
-}): Promise<{ signal: "app_attest" | "play_integrity" | "unavailable_dev"; verifiedGenerationKey: string }> {
+  clerkId: string; language: string; challengeId?: Id<"generationChallenges">; proof?: Infer<typeof integrityProof>;
+} & ({ hadithId: Id<"hadiths"> } | { generationKey: string })): Promise<{ signal: "app_attest" | "play_integrity" | "unavailable_dev"; verifiedGenerationKey: string }> {
   if (!input.challengeId || !input.proof) throw new Error("AI_INTEGRITY_REQUIRED");
   const proof = input.proof;
-  const { challenge, credential } = await ctx.runQuery(internal.generationIntegrity.verificationContext, {
-    challengeId: input.challengeId, clerkId: input.clerkId, hadithId: input.hadithId, language: input.language,
+  const lookup = {
+    challengeId: input.challengeId, clerkId: input.clerkId, language: input.language,
     ...(proof.kind === "app_attest" ? { keyId: proof.keyId } : {}),
-  });
+  };
+  const { challenge, credential } = "hadithId" in input
+    ? await ctx.runQuery(internal.generationIntegrity.verificationContext, { ...lookup, hadithId: input.hadithId })
+    : await ctx.runQuery(internal.generationIntegrity.verificationV2Context, { ...lookup, generationKey: input.generationKey });
   const payload = `${challenge.nonce}:${challenge.generationKey}`;
   if (proof.kind === "unavailable") {
     if (!allowUnattestedDevelopment()) throw new Error("AI_INTEGRITY_REQUIRED");

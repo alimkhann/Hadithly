@@ -3012,8 +3012,7 @@ struct HadithBlock: View {
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("reader.sharedTranslationSource")
                 } else {
-                    Text(curatedTranslationStatus(state?.state))
-                        .foregroundStyle(palette.textSecondary)
+                    curatedGenerationSection(state)
                 }
             }
         } else if activeTranslation?.source != "official", language == "en", let english = hadith.englishText,
@@ -3076,6 +3075,63 @@ struct HadithBlock: View {
                 announcement.accessibilitySpeechAnnouncementPriority = .low
                 AccessibilityNotification.Announcement(announcement).post()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func curatedGenerationSection(_ state: CuratedTranslationState?) -> some View {
+        let id = hadith.internalId
+        let update = model.curatedGeneration[id]
+        let expiry = update?.result?.expiresAt ?? 0
+        let tick = Date(timeIntervalSince1970: expiry / 1000)
+        TimelineView(.explicit([tick])) { context in
+            curatedGenerationContent(state, update: update, now: max(context.date, Date()))
+        }
+    }
+
+    @ViewBuilder
+    private func curatedGenerationContent(
+        _ state: CuratedTranslationState?, update: CuratedGenerationUpdate?, now: Date
+    ) -> some View {
+        let id = hadith.internalId
+        if state?.generationAvailable == true, let draft = update?.result,
+            draft.expiresAt > now.timeIntervalSince1970 * 1000
+        {
+            translationText(draft.content)
+            Text("AI translation")
+                .font(.caption)
+                .foregroundStyle(palette.textSecondary)
+                .accessibilityIdentifier("reader.privateTranslationSource")
+        } else if state?.generationAvailable == true {
+            if case .failed = translationState {
+                translationStatus(at: Date())
+            } else if model.startingCuratedGeneration.contains(id) || update?.phase == .queued
+                || update?.phase == .verifyingSource || update?.phase == .generating
+            {
+                let progress: LocalizedStringKey =
+                    switch update?.phase {
+                    case .generating: "Translating"
+                    case .verifyingSource: "Verifying source"
+                    default: "Loading…"
+                    }
+                Text(progress)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.translationLoading")
+                if update != nil {
+                    translationAction("Cancel", id: "reader.cancelPrivateTranslation") {
+                        model.cancelCuratedGeneration(for: hadith)
+                    }
+                }
+            } else {
+                Text(
+                    LocalizedStringKey(
+                        update?.phase == .failed ? "Translation temporarily unavailable" : "No translation yet")
+                )
+                .foregroundStyle(palette.textSecondary)
+                translationAction("Translate", id: "reader.generateTranslation", action: onRetry)
+            }
+        } else {
+            Text(curatedTranslationStatus(state?.state)).foregroundStyle(palette.textSecondary)
         }
     }
 

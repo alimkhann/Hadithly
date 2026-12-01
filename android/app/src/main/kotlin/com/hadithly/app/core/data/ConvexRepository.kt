@@ -208,8 +208,41 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
             ))
         }
 
-    fun observeFirstReading(translationLocale: String): Flow<FirstReadingResult> =
-        subscribe("firstReading:get", mapOf("timezone" to ZoneId.systemDefault().id, "translationLocale" to translationLocale))
+    suspend fun startCuratedGeneration(target: CuratedGenerationTarget): String? =
+        withContext(Dispatchers.IO) {
+            val arguments = mapOf("target" to target.arguments())
+            val ticket = convex.mutation<CuratedGenerationChallenge>(
+                "generationIntegrity:beginV2Challenge",
+                arguments
+            )
+            if (ticket.kind == "cached") return@withContext null
+            val challenge = checkNotNull(ticket.challenge) { "AI_SOURCE_UNAVAILABLE" }
+            val proof = generationRequest.proof(challenge)
+            coroutineContext.ensureActive()
+            convex
+                .action<CuratedGenerationAdmission>(
+                    "actions/v2TranslationGeneration:start",
+                    arguments + mapOf("challengeId" to challenge.challengeId, "proof" to proof)
+                ).jobId
+        }
+
+    fun watchCuratedGeneration(jobId: String): Flow<CuratedGenerationStatus?> =
+        subscribe<CuratedGenerationStatus?>(
+            "v2TranslationJobs:status",
+            mapOf("jobId" to jobId)
+        ).flowOn(Dispatchers.IO)
+
+    suspend fun cancelCuratedGeneration(jobId: String): Boolean = withContext(Dispatchers.IO) {
+        convex.mutation<Boolean>("v2TranslationJobs:cancel", mapOf("jobId" to jobId))
+    }
+
+    fun observeFirstReading(translationLocale: String): Flow<FirstReadingResult> = subscribe(
+        "firstReading:get",
+        mapOf(
+            "timezone" to ZoneId.systemDefault().id,
+            "translationLocale" to translationLocale
+        )
+    )
 
     suspend fun getDailyHadith(translationLocale: String): DailyHadith? =
         withContext(Dispatchers.IO) {

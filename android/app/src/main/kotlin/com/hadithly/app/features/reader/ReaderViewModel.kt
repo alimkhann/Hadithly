@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.CuratedGenerationStatus
+import com.hadithly.app.core.data.CuratedGenerationTarget
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
@@ -40,6 +42,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -144,8 +147,13 @@ class ReaderViewModel(
         if (preferences.arabicVisible && hadith.arabicText.isNotEmpty()) return true
         if (!preferences.translationVisible) return false
         val translation = (_state.value.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
-        if (_state.value.curatedTranslations[hadith.internalId]?.translation != null) return true
-        return translation?.translation?.isNotEmpty() == true || _state.value.language == "en" && !hadith.englishText.isNullOrEmpty()
+        if (_state.value.curatedTranslations[hadith.internalId]?.translation != null ||
+            _state.value.curatedGeneration[hadith.internalId]?.result != null
+        ) {
+            return true
+        }
+        return translation?.translation?.isNotEmpty() == true ||
+            _state.value.language == "en" && !hadith.englishText.isNullOrEmpty()
     }
     fun observeVisibleEntry(providerHadithId: String, minY: Double, height: Double, viewport: Double) {
         val hadith = currentPageHadiths().firstOrNull { it.providerHadithId == providerHadithId } ?: return
@@ -191,7 +199,10 @@ class ReaderViewModel(
         val language: String = "en",
         val translations: Map<String, TranslationUiState> = emptyMap(),
         val curatedTranslations: Map<String, CuratedTranslationState> = emptyMap(),
-        val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> = emptyMap(),
+        val curatedGeneration: Map<String, CuratedGenerationStatus> = emptyMap(),
+        val startingCuratedGeneration: Set<String> = emptySet(),
+        val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> =
+            emptyMap(),
         val verticalLanding: ReaderVerticalLandingRequest? = null,
         val pendingTurn: PendingTurn? = null,
         val preparedCacheRevision: Long = 0,
@@ -536,6 +547,7 @@ class ReaderViewModel(
 
     private var translationJob: Job? = null
     private val generationJobs = mutableMapOf<String, Job>()
+    private val curatedJobIds = mutableMapOf<String, String>()
     private var publicationJob: Job? = null
     private var publicationDeadlineJob: Job? = null
     private var translationGeneration = 0
@@ -1441,6 +1453,7 @@ class ReaderViewModel(
     }
 
     private fun scheduleCuratedTranslations(hadiths: List<ReaderHadith>, language: String) {
+        cancelGenerationRequests()
         cancelTranslationRun()
         val generation = translationGeneration
         val manifest = developmentManifest ?: return
@@ -1554,6 +1567,115 @@ class ReaderViewModel(
         }
     }
 
+    private suspend fun generateCuratedTranslation(hadith: ReaderHadith, language: String) {
+        val id = hadith.internalId
+        val manifest = developmentManifest ?: return
+        if (manifest.offlineAccessUntil == null ||
+            _state.value.curatedTranslations[id]?.generationAvailable != true
+        ) {
+            return
+        }
+        val account = Clerk.user?.id
+        if (!translationRequests.isSignedIn() || account == null) {
+            _state.update {
+                it.copy(
+                    translations =
+                    it.translations +
+                        (id to TranslationUiState.Failed(TranslationFailure.RequiresSignIn))
+                )
+            }
+            return
+        }
+        val target =
+            CuratedGenerationTarget(
+                manifest.collectionSlug,
+                manifest.contentVersion,
+                hadith.canonicalId,
+                language
+            )
+        val digest = OfflineDumps.sha256Hex(hadith.arabicText.encodeToByteArray())
+        val requestContext = currentCoroutineContext()
+
+        fun isCurrent() = requestContext.isActive && translationRequests.isSignedIn() &&
+            Clerk.user?.id == account && _state.value.language == language &&
+            developmentManifest?.contentVersion == target.contentVersion &&
+            currentPageHadiths().any { it.internalId == id }
+
+        _state.update {
+            it.copy(
+                translations = it.translations - id,
+                curatedGeneration = it.curatedGeneration - id,
+                startingCuratedGeneration = it.startingCuratedGeneration + id
+            )
+        }
+        try {
+            val jobId = app.repository.startCuratedGeneration(target) ?: return
+            if (!isCurrent()) return
+            curatedJobIds[id] = jobId
+            app.repository.watchCuratedGeneration(jobId).firstOrNull { event ->
+                if (!isCurrent()) return@firstOrNull true
+                val verified = event?.takeIf {
+                    it.target == target && it.originalRevision == digest
+                }
+                _state.update {
+                    it.copy(
+                        startingCuratedGeneration = it.startingCuratedGeneration - id,
+                        curatedGeneration = if (verified !=
+                            null
+                        ) {
+                            it.curatedGeneration + (id to verified)
+                        } else {
+                            it.curatedGeneration -
+                                id
+                        }
+                    )
+                }
+                verified == null || verified.phase in setOf("failed", "cancelled", "superseded")
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (!isCurrent()) return
+            _state.update {
+                it.copy(
+                    curatedGeneration = it.curatedGeneration - id,
+                    translations =
+                    it.translations +
+                        (
+                            id to
+                                TranslationUiState.Failed(
+                                    TranslationFailure.of(errorMessage(error))
+                                )
+                            )
+                )
+            }
+            refreshTranslationAllowance(id, language, account)
+        } finally {
+            if (generationJobs[id] === requestContext[Job]) {
+                curatedJobIds.remove(id)
+                _state.update {
+                    it.copy(
+                        startingCuratedGeneration =
+                        it.startingCuratedGeneration - id
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelCuratedGeneration(hadith: ReaderHadith) {
+        val jobId = curatedJobIds[hadith.internalId] ?: return
+        viewModelScope.launch {
+            try {
+                app.repository.cancelCuratedGeneration(jobId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The active subscription still reports the provider or job outcome.
+            }
+        }
+    }
+
     private suspend fun generateTranslation(hadith: ReaderHadith, language: String) {
         if (isDevelopmentContent) return
         app.analytics.record(
@@ -1644,7 +1766,11 @@ class ReaderViewModel(
         val language = _state.value.language
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                generateTranslation(hadith, language)
+                if (hadith.sourceEditions == null) {
+                    generateTranslation(hadith, language)
+                } else {
+                    generateCuratedTranslation(hadith, language)
+                }
             } finally {
                 val currentJob = currentCoroutineContext()[Job]
                 if (generationJobs[hadith.internalId] === currentJob) {
@@ -1664,6 +1790,10 @@ class ReaderViewModel(
     private fun cancelGenerationRequests() {
         val active = generationJobs.values.toList()
         generationJobs.clear()
+        curatedJobIds.clear()
+        _state.update {
+            it.copy(curatedGeneration = emptyMap(), startingCuratedGeneration = emptySet())
+        }
         active.forEach { it.cancel() }
     }
 

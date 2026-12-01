@@ -104,8 +104,14 @@ final class ReaderModel {
         let preferences = currentPreferences()
         if preferences.arabicVisible, !hadith.arabicText.isEmpty { return true }
         guard preferences.translationVisible else { return false }
-        if case .loaded(let translation) = translations[hadith.internalId], !translation.translation.isEmpty { return true }
-        if curatedTranslations[hadith.internalId]?.translation != nil { return true }
+        if case .loaded(let translation) = translations[hadith.internalId], !translation.translation.isEmpty {
+            return true
+        }
+        if curatedTranslations[hadith.internalId]?.translation != nil
+            || curatedGeneration[hadith.internalId]?.result != nil
+        {
+            return true
+        }
         return language == "en" && !(hadith.englishText ?? "").isEmpty
     }
     func observeVisibleContent(hadiths: [ReaderHadith], frames: [String: ReaderAnchorFrame], viewport: Double) {
@@ -177,6 +183,9 @@ final class ReaderModel {
     // Translation state, keyed by hadith internal id.
     private(set) var translations: [String: TranslationState] = [:]
     private(set) var curatedTranslations: [String: CuratedTranslationState] = [:]
+    private(set) var curatedGeneration: [String: CuratedGenerationUpdate] = [:]
+    private(set) var startingCuratedGeneration: Set<String> = []
+    private var curatedJobIds: [String: String] = [:]
     private(set) var translationAllowances: [String: TranslationAllowance] = [:]
     private var generationTasks: [String: Task<Void, Never>] = [:]
     private var generationRequestEpoch = 0
@@ -1609,6 +1618,7 @@ final class ReaderModel {
     }
 
     private func scheduleCuratedTranslations(for hadiths: [ReaderHadith]) {
+        cancelGenerationRequests()
         translationTask?.cancel()
         publicationDeadlineTask?.cancel()
         translationGeneration += 1
@@ -1687,6 +1697,74 @@ final class ReaderModel {
                     return CuratedTranslationState(state: .unavailable)
                 }
             }
+        }
+    }
+
+    private func generateCuratedTranslation(_ hadith: ReaderHadith, requestedLanguage: String) async {
+        let id = hadith.internalId
+        guard let manifest = developmentManifest, manifest.offlineAccessUntil != nil,
+            curatedTranslations[id]?.generationAvailable == true
+        else { return }
+        guard isSignedIn(), let account = Clerk.shared.user?.id else {
+            translations[id] = .failed(.requiresSignIn)
+            return
+        }
+        let target = CuratedGenerationTarget(
+            collectionSlug: manifest.collectionSlug, contentVersion: manifest.contentVersion,
+            canonicalId: hadith.canonicalId, locale: requestedLanguage)
+        let digest = OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8))
+        let epoch = generationRequestEpoch
+        func isCurrent() -> Bool {
+            !Task.isCancelled && generationRequestEpoch == epoch && language == requestedLanguage && isSignedIn()
+                && Clerk.shared.user?.id == account && developmentManifest?.contentVersion == target.contentVersion
+                && currentPageHadiths.contains { $0.internalId == id }
+        }
+        translations[id] = nil
+        curatedGeneration[id] = nil
+        startingCuratedGeneration.insert(id)
+        defer {
+            if epoch == generationRequestEpoch {
+                startingCuratedGeneration.remove(id)
+                curatedJobIds[id] = nil
+            }
+        }
+        do {
+            let arguments = try await GenerationRequest.curatedArguments(target: target, convex: convex)
+            guard isCurrent(), let arguments else { return }
+            let admission: CuratedGenerationAdmission = try await convex.action(
+                "actions/v2TranslationGeneration:start", with: arguments)
+            guard isCurrent(), admission.kind == "job", let jobId = admission.jobId else { return }
+            curatedJobIds[id] = jobId
+            for try await event in convex.subscribe(
+                to: "v2TranslationJobs:status", with: ["jobId": jobId], yielding: CuratedGenerationUpdate?.self
+            ).values {
+                guard isCurrent() else { return }
+                guard let event, event.target == target, event.originalRevision == digest else {
+                    curatedGeneration[id] = nil
+                    return
+                }
+                startingCuratedGeneration.remove(id)
+                if let result = event.result, result.expiresAt <= Date().timeIntervalSince1970 * 1000 {
+                    curatedGeneration[id] = nil
+                } else {
+                    curatedGeneration[id] = event
+                }
+                if event.phase == .failed || event.phase == .cancelled || event.phase == .superseded { return }
+            }
+            if isCurrent() { curatedGeneration[id] = nil }
+        } catch {
+            if isCurrent(), !(error is CancellationError) {
+                curatedGeneration[id] = nil
+                translations[id] = .failed(TranslationFailure(error: error))
+                await refreshTranslationAllowance(for: id, language: requestedLanguage, accountId: account)
+            }
+        }
+    }
+
+    func cancelCuratedGeneration(for hadith: ReaderHadith) {
+        guard let jobId = curatedJobIds[hadith.internalId] else { return }
+        Task {
+            let _: Bool? = try? await convex.mutation("v2TranslationJobs:cancel", with: ["jobId": jobId])
         }
     }
 
@@ -1817,7 +1895,11 @@ final class ReaderModel {
                 if epoch == generationRequestEpoch { generationTasks.removeValue(forKey: hadith.internalId) }
             }
             guard !Task.isCancelled else { return }
-            await generateTranslation(hadith, requestedLanguage: requestedLanguage)
+            if hadith.sourceEditions != nil {
+                await generateCuratedTranslation(hadith, requestedLanguage: requestedLanguage)
+            } else {
+                await generateTranslation(hadith, requestedLanguage: requestedLanguage)
+            }
         }
     }
 
@@ -1835,6 +1917,9 @@ final class ReaderModel {
         generationRequestEpoch += 1
         for task in generationTasks.values { task.cancel() }
         generationTasks = [:]
+        curatedGeneration = [:]
+        startingCuratedGeneration = []
+        curatedJobIds = [:]
     }
 
     var hasQuotaFailure: Bool {

@@ -424,7 +424,10 @@ export const deleteCurrentUser = mutation({
     for (const row of await ctx.db.query("aiUsageCharges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
     // Keep the global lease and immutable success facts. A late completion can
     // still cache public content, but cannot charge a deleted/recreated account.
-    for (const row of await ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id)).collect()) await ctx.db.patch(row._id, { userId: undefined });
+    for await (const row of ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id))) await ctx.db.patch(row._id, {
+      userId: undefined,
+      ...(row.v2 ? { v2: { ...row.v2, result: undefined } } : {}),
+    });
     for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("generationCredentials").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("subscriptionWebhookTargets").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);

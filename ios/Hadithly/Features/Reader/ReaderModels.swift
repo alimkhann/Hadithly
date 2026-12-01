@@ -260,6 +260,44 @@ struct CuratedTranslationState: Decodable {
 
     let state: State
     var translation: Shared?
+    var generationAvailable: Bool?
+}
+
+struct CuratedGenerationTarget: Decodable, Equatable {
+    let collectionSlug: String
+    let contentVersion: String
+    let canonicalId: String
+    let locale: String
+
+    var arguments: [String: ConvexEncodable?] {
+        [
+            "collectionSlug": collectionSlug, "contentVersion": contentVersion, "canonicalId": canonicalId,
+            "locale": locale,
+        ]
+    }
+}
+
+struct CuratedGenerationAdmission: Decodable {
+    let kind: String
+    let jobId: String?
+}
+
+struct CuratedGenerationUpdate: Decodable {
+    enum Phase: String, Decodable {
+        case queued, generating, complete, failed, cancelled, superseded
+        case verifyingSource = "verifying_source"
+    }
+
+    struct Result: Decodable {
+        let content: String
+        let expiresAt: Double
+    }
+
+    let target: CuratedGenerationTarget
+    let originalRevision: String
+    let phase: Phase
+    let result: Result?
+    let retryAt: Double?
 }
 
 struct PublicationAvailability: Decodable {
