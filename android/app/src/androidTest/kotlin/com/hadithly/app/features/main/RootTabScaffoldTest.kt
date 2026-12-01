@@ -28,6 +28,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
@@ -43,7 +46,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
@@ -241,6 +246,48 @@ class RootTabScaffoldTest {
         compose.runOnIdle { assertTrue(commits.isEmpty()) }
     }
 
+    @Test
+    fun wideRtlLargeDockCapsuleFillsItsSegmentWithoutMovingHitTargets() {
+        val commits = mutableListOf<Int>()
+        lateinit var layoutDensity: Density
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(820.dp, 375.dp)) then
+                    DeviceConfigurationOverride.FontScale(2f)
+            ) {
+                LocalizedPreview(ReaderTheme.DARK, "ar") {
+                    layoutDensity = LocalDensity.current
+                    var tab by remember { mutableIntStateOf(1) }
+                    RootTabScaffold(selected = tab, onSelect = {
+                        commits += it
+                        tab = it
+                    }) {}
+                }
+            }
+        }
+
+        val tags = listOf("tabs.today", "tabs.library", "tabs.saved", "tabs.settings")
+        val before = tags.map(::bounds)
+        assertTrue(before.zipWithNext().all { (start, end) -> start.left > end.left })
+        assertTrue(before.all { it.center.y == before.first().center.y })
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+        assertEquals(
+            1,
+            compose.onAllNodes(
+                group and hasAnyAncestor(hasTestTag("tabs.bar")),
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().size
+        )
+        assertPillEncloses("tabs.library", layoutDensity)
+
+        val root = compose.onRoot()
+        root.performTouchInput { click(before.last().center) }
+        compose.onNode(hasTestTag("tabs.settings")).assertIsSelected()
+        assertPillEncloses("tabs.settings", layoutDensity)
+        assertEquals(before, tags.map(::bounds))
+        compose.runOnIdle { assertEquals(listOf(3), commits) }
+    }
+
     private fun setRtlLargeDock(commits: MutableList<Int>) {
         compose.setContent {
             LocalizedPreview(ReaderTheme.DARK, "ar") {
@@ -256,11 +303,17 @@ class RootTabScaffoldTest {
         }
     }
 
-    private fun assertPillEncloses(tag: String) {
+    private fun assertPillEncloses(tag: String, density: Density = compose.density) {
         fun exact(suffix: String) =
             compose.onNode(hasTestTag("$tag.$suffix"), useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
         val pill = exact("pill")
+        val cell = bounds(tag)
+        val inset = with(density) { 3.dp.toPx() }
+        assertEquals(inset, pill.left - cell.left, 1.5f)
+        assertEquals(inset, cell.right - pill.right, 1.5f)
+        assertEquals(inset, pill.top - cell.top, 1.5f)
+        assertEquals(inset, cell.bottom - pill.bottom, 1.5f)
         for (element in listOf(exact("icon"), exact("label"))) {
             assertTrue(
                 "Pill encloses icon and label",
