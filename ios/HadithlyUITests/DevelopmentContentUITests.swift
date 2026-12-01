@@ -69,10 +69,16 @@ final class DevelopmentContentUITests: XCTestCase {
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
-        let download = app.buttons["settings.offline.\(slug).download"]
-        reveal(download, in: app)
-        download.tap()
+        let row = app.descendants(matching: .any)["settings.offline.\(slug).row"]
+        reveal(row, in: app)
         let overlay = app.buttons["settings.offline.\(slug).downloadOverlay"]
+        if !overlay.exists {
+            let download = app.buttons["settings.offline.\(slug).download"]
+            let update = app.buttons["settings.offline.\(slug).update"]
+            let action = update.exists ? update : download
+            XCTAssertTrue(action.waitForExistence(timeout: 10), row.debugDescription)
+            action.tap()
+        }
         XCTAssertTrue(overlay.waitForExistence(timeout: 25))
         reveal(overlay, in: app)
         overlay.tap()
@@ -84,6 +90,10 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(reader.staticTexts["Synthetic shared translation for the v2 Reader."].waitForExistence(timeout: 20))
         XCTAssertEqual(reader.staticTexts["reader.sharedTranslationSource"].firstMatch.label, "AI translation")
         XCTAssertFalse(reader.buttons["reader.generateTranslation"].exists)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "v2-downloaded-shared-translation"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         reader.terminate()
     }
 
