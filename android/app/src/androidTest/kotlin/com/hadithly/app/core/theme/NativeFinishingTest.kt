@@ -1177,8 +1177,17 @@ class NativeFinishingTest {
                 capture("reader-search-empty")
             }
             if (next == "saved-main") {
-                compose.onNodeWithTag("saved.filter.notes").performClick().assertIsSelected()
+                val filter = compose.onNodeWithTag("saved.filter.trigger")
+                filter.performClick()
+                compose.onNodeWithTag("saved.filter.notes").performClick()
+                filter.assertTextContains("Notes")
                 capture("reader-saved-main-notes")
+                filter.performClick()
+                compose.onNodeWithTag("saved.filter.notes").assertIsSelected().performClick()
+                compose.onNodeWithTag("saved.createFolder").performClick()
+                compose.onNodeWithText("Folder name").assertExists()
+                compose.onNodeWithText("Cancel").performClick()
+                filter.assertTextContains("Notes")
             }
             if (next == "saved") {
                 compose.onNodeWithTag("reader.saved.tab.notes").performClick().assertIsSelected()

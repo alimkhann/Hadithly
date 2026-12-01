@@ -2,40 +2,48 @@
 
 package com.hadithly.app.features.saved
 
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.R
-
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,32 +52,42 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hadithly.app.R
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
-import com.hadithly.app.features.main.rememberApp
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 
-private enum class SavedFilter { All, Bookmarks, Favorites, Notes }
+internal enum class SavedFilter(val titleRes: Int, val key: String) {
+    All(R.string.saved_all, "all"),
+    Bookmarks(R.string.saved_bookmarks, "bookmarks"),
+    Favorites(R.string.saved_favorites, "favorites"),
+    Notes(R.string.saved_notes, "notes")
+}
+
 private data class RemovalRequest(val facet: SavedFacet, val item: SavedItemEntry, val ref: HadithRef, val scope: String)
 
 @Composable
@@ -86,7 +104,7 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     val bookmarkRemoved = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemoved = stringResource(R.string.saved_favorite_removed)
     val noteDeleted = stringResource(R.string.saved_note_deleted)
-    var filter by remember { mutableStateOf(SavedFilter.All) }
+    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var folderId by remember { mutableStateOf<String?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var createScope by remember { mutableStateOf<String?>(null) }
@@ -103,7 +121,6 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
         val matches = when (filter) { SavedFilter.All -> true; SavedFilter.Bookmarks -> item.bookmarkCreatedAt != null; SavedFilter.Favorites -> item.favoriteCreatedAt != null; SavedFilter.Notes -> item.noteContent != null }
         matches && (folderId == null || item.folderId == folderId)
     }.sortedByDescending { it.sortDate }
-    fun filterTitle(value: SavedFilter) = when (value) { SavedFilter.All -> R.string.saved_all; SavedFilter.Bookmarks -> R.string.saved_bookmarks; SavedFilter.Favorites -> R.string.saved_favorites; SavedFilter.Notes -> R.string.saved_notes }
 
     fun performRemoval(request: RemovalRequest) {
         if (!app.library.isActionCurrent(request.scope)) return
@@ -126,69 +143,149 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { ReaderPrefetch.warmEntryCache(app.repository, app.library.progress.value, app.readerPages) }
     }
-    Column(Modifier.fillMaxSize().background(colors.background).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.saved_title), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            IconButton(onClick = { createScope = actionScope; showCreateFolder = true }, modifier = Modifier.testTag("saved.createFolder")) { Icon(Icons.Filled.Folder, stringResource(R.string.saved_create_folder), tint = colors.accent) }
+    SavedScrollableContent(
+        filter = filter,
+        onFilterSelect = { filter = it },
+        onCreateFolder = {
+            createScope = actionScope
+            showCreateFolder = true
         }
+    ) {
         if (folders.isNotEmpty()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton(onClick = { folderId = null }) { Icon(Icons.Filled.FolderOff, null, tint = if (folderId == null) colors.accent else colors.textSecondary); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.saved_all_folders), color = if (folderId == null) colors.accent else colors.textSecondary) }
-            folders.forEach { folder ->
-                val selected = folderId == folder.id
-                Row(Modifier.combinedClickable(onClick = { folderId = folder.id }, onLongClick = { folderMenuScope = actionScope; folderMenu = folder }).background(if (selected) colors.accentSoft else colors.surfaceElevated, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Folder, null, tint = if (selected) colors.accent else colors.textSecondary); Spacer(Modifier.width(4.dp)); Text(folder.name, color = if (selected) colors.accent else colors.textSecondary) }
-                DropdownMenu(expanded = folderMenu?.id == folder.id, onDismissRequest = { folderMenu = null }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.saved_delete_folder)) }, onClick = { val message = folderDeletedMessage(folder.name); if (folderId == folder.id) folderId = null; folderMenuScope?.let { app.library.deleteFolder(folder, message, it) }; folderMenu = null })
-                }
-            }
-        }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (saved.isEmpty() && loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Loading) {
-            com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Rows, label = "Loading saved items", modifier = Modifier.padding(top = 20.dp))
-        } else if (saved.isEmpty() && loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Failed) {
-            Column(Modifier.padding(top = 32.dp)) {
-                Text(nativeText("Saved items could not load"), color = colors.textPrimary)
-                TextButton(onClick = app.library::refresh) { Text(nativeText("Try again"), color = colors.interactive) }
-            }
-        } else if (visible.isEmpty()) {
-            SavedEmptyState(filter.ordinal, folderId != null, Icons.Filled.Bookmark, Modifier.fillMaxSize())
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().testTag("saved.list")) {
-                items(visible, key = { it.hadithId }) { item ->
-                    val origin = rememberReaderCardOrigin()
-                    Box(Modifier.animateItem().then(origin.modifier)) {
-                        val open: (HadithRef) -> Unit = { ref ->
-                                onOpenTarget(ReaderOpenTarget.saved(ref, origin.capture()))
+            item(key = "saved-folders", contentType = "folders") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { folderId = null },
+                        modifier = Modifier.semantics { selected = folderId == null }
+                    ) {
+                        val tint = if (folderId == null) colors.accent else colors.textSecondary
+                        Icon(Icons.Filled.FolderOff, null, tint = tint)
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.saved_all_folders), color = tint)
+                    }
+                    folders.forEach { folder ->
+                        val isSelected = folderId == folder.id
+                        val fill = if (isSelected) colors.accentSoft else colors.surfaceElevated
+                        Box {
+                            Row(
+                                Modifier
+                                    .heightIn(min = 48.dp)
+                                    .combinedClickable(
+                                        onClick = { folderId = folder.id },
+                                        onLongClick = {
+                                            folderMenuScope = actionScope
+                                            folderMenu = folder
+                                        }
+                                    )
+                                    .semantics { selected = isSelected }
+                                    .background(fill, RoundedCornerShape(50))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val tint = if (isSelected) colors.accent else colors.textSecondary
+                                Icon(Icons.Filled.Folder, null, tint = tint)
+                                Spacer(Modifier.width(4.dp))
+                                Text(folder.name, color = tint)
+                            }
+                            DropdownMenu(
+                                expanded = folderMenu?.id == folder.id,
+                                onDismissRequest = { folderMenu = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.saved_delete_folder)) },
+                                    onClick = {
+                                        val message = folderDeletedMessage(folder.name)
+                                        if (folderId == folder.id) folderId = null
+                                        folderMenuScope?.let {
+                                            app.library.deleteFolder(folder, message, it)
+                                        }
+                                        folderMenu = null
+                                    }
+                                )
+                            }
                         }
-                        SharedSavedItemRow(
-                            item = item,
-                            folders = folders,
-                            showFolder = folderId == null,
-                            onOpen = open,
-                            onRemove = ::requestRemoval,
-                            onMove = { app.library.assignFolder(item.hadithId, it, actionScope) },
-                            onCopy = { ref ->
-                                val text = listOfNotNull(ref.arabicText, ref.englishText, ref.referenceDisplay).joinToString("\n\n")
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                    .setPrimaryClip(ClipData.newPlainText(ref.referenceDisplay, text))
-                            },
-                            onShare = { ref ->
-                                val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}")
-                                context.startActivity(Intent.createChooser(intent, null))
-                            },
-                            onSuggestTranslation = open,
-                            loadPreview = app.repository::loadSavedPreview,
-                            preferences = preferences,
-                            loadTranslation = app.repository::savedPreviewTranslation,
-                        )
                     }
                 }
             }
         }
+        when {
+            saved.isEmpty() &&
+                loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Loading -> {
+                item(key = "saved-loading") {
+                    com.hadithly.app.core.theme.ContentSkeleton(
+                        com.hadithly.app.core.theme.SkeletonKind.Rows,
+                        label = "Loading saved items",
+                        modifier = Modifier.padding(top = 20.dp)
+                    )
+                }
+            }
+            saved.isEmpty() &&
+                loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Failed -> {
+                item(key = "saved-load-error") {
+                    Column(Modifier.padding(top = 32.dp)) {
+                        Text(nativeText("Saved items could not load"), color = colors.textPrimary)
+                        TextButton(onClick = app.library::refresh) {
+                            Text(nativeText("Try again"), color = colors.interactive)
+                        }
+                    }
+                }
+            }
+            visible.isEmpty() -> {
+                item(key = "saved-empty") {
+                    SavedEmptyState(
+                        filter.ordinal,
+                        folderId != null,
+                        Icons.Filled.Bookmark,
+                        Modifier.padding(top = 16.dp)
+                    )
+                }
+            }
+            else -> items(visible, key = {
+                "saved-hadith-${it.hadithId}"
+            }, contentType = { "saved-hadith" }) { item ->
+                val origin = rememberReaderCardOrigin()
+                Box(Modifier.animateItem().then(origin.modifier)) {
+                    val open: (HadithRef) -> Unit = { ref ->
+                        onOpenTarget(ReaderOpenTarget.saved(ref, origin.capture()))
+                    }
+                    SharedSavedItemRow(
+                        item = item,
+                        folders = folders,
+                        showFolder = folderId == null,
+                        onOpen = open,
+                        onRemove = ::requestRemoval,
+                        onMove = { app.library.assignFolder(item.hadithId, it, actionScope) },
+                        onCopy = { ref ->
+                            val text = listOfNotNull(
+                                ref.arabicText,
+                                ref.englishText,
+                                ref.referenceDisplay
+                            ).joinToString("\n\n")
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                as ClipboardManager
+                            val clip = ClipData.newPlainText(ref.referenceDisplay, text)
+                            clipboard.setPrimaryClip(clip)
+                        },
+                        onShare = { ref ->
+                            val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}"
+                                )
+                            context.startActivity(Intent.createChooser(intent, null))
+                        },
+                        onSuggestTranslation = open,
+                        loadPreview = app.repository::loadSavedPreview,
+                        preferences = preferences,
+                        loadTranslation = app.repository::savedPreviewTranslation
+                    )
+                }
+            }
         }
-        SavedFilterBar(filter.ordinal, { filter = SavedFilter.entries[it] }, "saved.filter", Modifier.padding(top = 8.dp))
     }
 
     if (showCreateFolder) AlertDialog(
@@ -199,4 +296,142 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
         dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text(stringResource(R.string.saved_cancel)) } },
     )
     removal?.let { request -> AlertDialog(onDismissRequest = { removal = null }, title = { Text(stringResource(R.string.saved_remove_title)) }, text = { Text(stringResource(R.string.saved_removal_undo_message)) }, confirmButton = { TextButton(onClick = { performRemoval(request); removal = null }) { Text(stringResource(R.string.saved_remove)) } }, dismissButton = { Column { TextButton(onClick = { app.savedSafety.confirmsRemoval = false; performRemoval(request); removal = null }) { Text(stringResource(R.string.saved_remove_dont_ask)) }; TextButton(onClick = { removal = null }) { Text(stringResource(R.string.saved_cancel)) } } }) }
+}
+
+@Composable
+internal fun SavedScrollableContent(
+    filter: SavedFilter,
+    onFilterSelect: (SavedFilter) -> Unit,
+    onCreateFolder: () -> Unit,
+    state: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit
+) {
+    LazyColumn(
+        state = state,
+        modifier = Modifier.fillMaxSize().background(
+            LocalHadithlyColors.current.background
+        ).testTag("saved.list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "saved-toolbar", contentType = "heading") {
+            SavedToolbar(filter, onFilterSelect, onCreateFolder)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun SavedToolbar(
+    filter: SavedFilter,
+    onFilterSelect: (SavedFilter) -> Unit,
+    onCreateFolder: () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 600.dp) {
+            val actionWidth = maxWidth * 0.65f
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SavedHeading(Modifier.weight(1f))
+                SavedToolbarActions(
+                    filter,
+                    onFilterSelect,
+                    onCreateFolder,
+                    Modifier.widthIn(max = actionWidth)
+                )
+            }
+        } else {
+            Column {
+                SavedHeading()
+                SavedToolbarActions(filter, onFilterSelect, onCreateFolder)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedHeading(modifier: Modifier = Modifier) {
+    Text(
+        stringResource(R.string.saved_title),
+        fontSize = 30.sp,
+        fontWeight = FontWeight.Bold,
+        color = LocalHadithlyColors.current.textPrimary,
+        modifier = modifier.semantics { heading() }
+    )
+}
+
+@Composable
+private fun SavedToolbarActions(
+    filter: SavedFilter,
+    onFilterSelect: (SavedFilter) -> Unit,
+    onCreateFolder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LocalHadithlyColors.current
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SavedFilterDropdown(filter, onFilterSelect)
+        TextButton(
+            onClick = onCreateFolder,
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.interactive),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("saved.createFolder")
+        ) {
+            Icon(Icons.Filled.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.saved_new_folder))
+        }
+    }
+}
+
+@Composable
+private fun SavedFilterDropdown(filter: SavedFilter, onSelect: (SavedFilter) -> Unit) {
+    val colors = LocalHadithlyColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val description = nativeText("Saved filter")
+    val expansion = nativeText(if (expanded) "Expanded" else "Collapsed")
+    Box {
+        TextButton(
+            onClick = { expanded = !expanded },
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("saved.filter.trigger").semantics {
+                contentDescription = description
+                stateDescription = expansion
+            }
+        ) {
+            Text(stringResource(filter.titleRes))
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SavedFilter.entries.forEach { option ->
+                val isSelected = option == filter
+                DropdownMenuItem(
+                    text = { Text(stringResource(option.titleRes)) },
+                    leadingIcon = {
+                        if (isSelected) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            Spacer(Modifier.size(24.dp))
+                        }
+                    },
+                    modifier = Modifier.testTag("saved.filter.${option.key}").semantics {
+                        selected =
+                            isSelected
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    }
+                )
+            }
+        }
+    }
 }
