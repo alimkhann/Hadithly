@@ -1440,6 +1440,7 @@ final class ReaderModel {
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
+                if isCuratedCollection { scheduleTranslationsForCurrentPage() }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {

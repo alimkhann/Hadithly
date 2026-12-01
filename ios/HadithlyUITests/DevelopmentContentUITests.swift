@@ -46,6 +46,8 @@ final class DevelopmentContentUITests: XCTestCase {
     func testHostedReaderDisplaysApprovedSharedTranslation() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD43_V2_TRANSLATION"] == "1")
         let app = openReader(collection: "synthetic-catalog-fixture", seedEnglish: true)
+        let original = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 20))
         let text = app.staticTexts["Synthetic shared translation for the v2 Reader."]
         XCTAssertTrue(text.waitForExistence(timeout: 20))
         let source = app.staticTexts["reader.sharedTranslationSource"].firstMatch
