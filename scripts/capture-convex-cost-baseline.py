@@ -2,12 +2,24 @@
 """Capture aggregate usage through the installed read-only Convex CLI."""
 
 import argparse
-from datetime import datetime, timezone
 import json
 import math
-from pathlib import Path
 import re
 import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+METRIC_UNITS = {
+    "functionCalls": "calls",
+    "databaseIoGb": "GB",
+    "dataEgressGb": "GB",
+    "searchQueryGb": "Query-GB",
+    "actionComputeConvexGbHours": "GB-hours",
+    "actionComputeNodeJsGbHours": "GB-hours",
+    "actionComputeCpuGbHours": "GB-hours",
+    "queryMutationComputeGbHours": "GB-hours",
+    "aiGatewayCostDollars": "dollars",
+}
 
 
 def main():
@@ -49,16 +61,11 @@ def main():
         if seed_status not in {"complete", "pending", "partial"}:
             raise ValueError("Unrecognized usage backfill status")
         metrics = {}
-        for name in (
-            "functionCalls", "databaseIoGb", "dataEgressGb", "searchQueryGb",
-            "actionComputeConvexGbHours", "actionComputeNodeJsGbHours",
-            "actionComputeCpuGbHours", "queryMutationComputeGbHours",
-            "aiGatewayCostDollars",
-        ):
+        for name, unit in METRIC_UNITS.items():
             if name not in raw["metrics"]:
                 continue
             metric = raw["metrics"][name]
-            if metric["unit"] not in {"calls", "GB", "GB-hours", "Query-GB", "dollars"}:
+            if metric["unit"] != unit:
                 raise ValueError(f"Unrecognized unit for {name}")
             usage = {key: metric["usage"][key] for key in ("current_day", "current_month")}
             if any(type(value) not in (float, int) or not math.isfinite(value) or value < 0
@@ -148,6 +155,9 @@ def main():
             "scope": "execution completions within requested UTC window; attribution needs workload evidence" if window else "ambient logs including requested history; not a controlled idle or native workload",
             "requestedWindow": {"sinceUtc": args.since, "untilUtc": args.until} if window else None,
             "historyReachesWindowStart": min(available_timestamps) <= window[0] if window and available_timestamps else None,
+            "observedCompletionAtOrAfterWindowEnd": (
+                max(available_timestamps) >= window[1] if window and available_timestamps else None
+            ),
             "captureSeconds": args.log_sample_seconds, "requestedHistoryEvents": args.log_history,
             "firstEventUtc": datetime.fromtimestamp(min(timestamps), timezone.utc).isoformat() if timestamps else None,
             "lastEventUtc": datetime.fromtimestamp(max(timestamps), timezone.utc).isoformat() if timestamps else None,
