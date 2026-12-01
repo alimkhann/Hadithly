@@ -13,13 +13,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+internal fun quietNavigationUsesTwoColumns(fontScale: Float): Boolean = fontScale > 1.5f
+
 data class QuietDestination(val title: String, val icon: ImageVector, val selectedIcon: ImageVector = icon, val tag: String)
 
 /** Material owns selection, ripple, focus and semantics; the surface stays quiet. */
 @Composable
 fun QuietNavigationBar(destinations: List<QuietDestination>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
-    val largeText = LocalDensity.current.fontScale > 1.5f
+    val largeText = quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)
     Surface(modifier, shape = RoundedCornerShape(28.dp), color = colors.surface.copy(alpha = .97f),
         border = BorderStroke(.5.dp, colors.divider.copy(alpha = .55f))) {
         Column {

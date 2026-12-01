@@ -18,8 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
+import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
 
 internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
     "Hold a hadith while reading to bookmark it, favorite it, or add a note.",
@@ -82,6 +85,11 @@ internal fun SavedFilterBar(
         }
     }
     val layoutDirection = LocalLayoutDirection.current
+    val columns = if (quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)) {
+        2
+    } else {
+        destinations.size
+    }
     val currentOnSelect = rememberUpdatedState(onSelect)
     val currentSelected = rememberUpdatedState(selected)
     QuietNavigationBar(
@@ -92,15 +100,19 @@ internal fun SavedFilterBar(
             .padding(horizontal = 6.dp)
             .widthIn(max = 360.dp)
             .fillMaxWidth()
-            .pointerInput(destinations.size, layoutDirection) {
-                fun selectAt(x: Float) {
-                    if (size.width <= 0) return
-                    val fraction = (x / size.width).coerceIn(0f, 0.9999f)
-                    val orderedIndex = (fraction * destinations.size).toInt()
-                    val index = if (layoutDirection == LayoutDirection.Rtl) {
-                        destinations.lastIndex - orderedIndex
+            .pointerInput(destinations.size, columns, layoutDirection) {
+                fun selectAt(position: Offset) {
+                    if (size.width <= 0 || size.height <= 0) return
+                    val rowCount = (destinations.size + columns - 1) / columns
+                    val rowFraction = (position.y / size.height).coerceIn(0f, 0.9999f)
+                    val first = (rowFraction * rowCount).toInt() * columns
+                    val rowSize = minOf(columns, destinations.size - first)
+                    val xFraction = (position.x / size.width).coerceIn(0f, 0.9999f)
+                    val column = (xFraction * rowSize).toInt()
+                    val index = first + if (layoutDirection == LayoutDirection.Rtl) {
+                        rowSize - 1 - column
                     } else {
-                        orderedIndex
+                        column
                     }
                     if (index != currentSelected.value) {
                         currentOnSelect.value(index)
@@ -116,7 +128,7 @@ internal fun SavedFilterBar(
                         if (kotlin.math.abs(delta.x) > viewConfiguration.touchSlop &&
                             kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
                         ) {
-                            selectAt(change.position.x)
+                            selectAt(change.position)
                             change.consume()
                         }
                     }
