@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +95,12 @@ fun LibraryScreen(
     )
 }
 
+private val LibraryGridGutter = 16.dp
+private val LibraryGridGap = 16.dp
+private val LibraryGridEndPadding = 24.dp
+private val LibraryGridWideWidth = 688.dp // Three 208dp or two 320dp cards, with gutters and gaps.
+private const val LIBRARY_COVER_ASPECT = 0.66f
+
 @Composable
 internal fun LibraryContent(
     progress: List<com.hadithly.app.core.data.ProgressEntry>,
@@ -107,7 +115,12 @@ internal fun LibraryContent(
     val collections = Collections.all + curatedCollections
     val colors = LocalHadithlyColors.current
     val listPadding = mainTabContentPadding(
-        PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)
+        PaddingValues(
+            start = LibraryGridGutter,
+            end = LibraryGridGutter,
+            top = 12.dp,
+            bottom = LibraryGridEndPadding
+        )
     )
 
     val layoutToggleLabel = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
@@ -137,32 +150,54 @@ internal fun LibraryContent(
             }
         }
         if (showsGrid) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(if (largeText) 1 else 2),
-                contentPadding = listPadding,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.fillMaxSize(),
+            BoxWithConstraints(
+                Modifier.align(Alignment.CenterHorizontally)
+                    .widthIn(max = if (largeText) 800.dp else 1088.dp)
+                    .fillMaxSize()
             ) {
-                gridItemsIndexed(collections, key = { _, collection ->
-                    collection.first
-                }) { index, (slug, name) ->
-                    LaunchedEffect(slug) { onCollectionShown(slug) }
-                    GridCollection(
-                        position = index + 1,
-                        name = name,
-                        loading = loading,
-                        summary = summaryFor(
-                            slug,
-                            summaries[slug],
-                            progress
-                        ),
-                        largeText = largeText,
-                        onClick = {
-                            onOpenCollection(slug, name, it)
-                        },
-                        modifier = Modifier.testTag("library.collection.$slug")
-                    )
+                val wide = maxWidth >= LibraryGridWideWidth
+                val columns = when {
+                    largeText -> GridCells.Adaptive(minSize = 320.dp)
+                    wide -> GridCells.Adaptive(minSize = 208.dp)
+                    else -> GridCells.Fixed(2)
+                }
+                val coverLimit = if (largeText) 200.dp else 240.dp
+                // Art yields to the caption in short wide windows; text and the scroll viewport do not.
+                val captionRoom = if (largeText) 84.dp else 64.dp
+                val dockReserve = (listPadding.calculateBottomPadding() - LibraryGridEndPadding)
+                    .coerceAtLeast(0.dp)
+                val coverWidth = if (wide) {
+                    ((maxHeight - dockReserve - captionRoom) * LIBRARY_COVER_ASPECT)
+                        .coerceIn(48.dp, coverLimit)
+                } else {
+                    coverLimit
+                }
+                LazyVerticalGrid(
+                    columns = columns,
+                    contentPadding = listPadding,
+                    horizontalArrangement = Arrangement.spacedBy(LibraryGridGap),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    modifier = Modifier.fillMaxSize().testTag("library.grid")
+                ) {
+                    gridItemsIndexed(collections, key = { _, collection ->
+                        collection.first
+                    }) { index, (slug, name) ->
+                        LaunchedEffect(slug) { onCollectionShown(slug) }
+                        GridCollection(
+                            position = index + 1,
+                            name = name,
+                            loading = loading,
+                            summary = summaryFor(
+                                slug,
+                                summaries[slug],
+                                progress
+                            ),
+                            coverWidth = coverWidth,
+                            alignCoverToStart = coverWidth < coverLimit,
+                            onClick = { onOpenCollection(slug, name, it) },
+                            modifier = Modifier.testTag("library.collection.$slug")
+                        )
+                    }
                 }
             }
         } else {
@@ -202,13 +237,30 @@ private fun summaryFor(slug: String, summary: CollectionProgressSummary?, progre
 }
 
 @Composable
-private fun GridCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, largeText: Boolean, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
+private fun GridCollection(
+    position: Int,
+    name: String,
+    loading: Boolean,
+    summary: CollectionProgressSummary?,
+    coverWidth: Dp,
+    alignCoverToStart: Boolean,
+    onClick: (ReaderEntryOrigin?) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val origin = rememberReaderCardOrigin(5.dp)
     Column(
         verticalArrangement = Arrangement.spacedBy(9.dp),
         modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = "$position. $name" },
     ) {
-        CollectionCover(position, Modifier.align(Alignment.CenterHorizontally).widthIn(max = if (largeText) 200.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(0.66f).then(origin.modifier))
+        CollectionCover(
+            position,
+            Modifier.align(if (alignCoverToStart) Alignment.Start else Alignment.CenterHorizontally)
+                .widthIn(max = coverWidth)
+                .fillMaxWidth()
+                .aspectRatio(LIBRARY_COVER_ASPECT)
+                .testTag("library.cover.$position")
+                .then(origin.modifier)
+        )
         CollectionTitle(position, name)
         ProgressSlot(summary, loading)
     }
