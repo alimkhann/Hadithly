@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -23,10 +24,17 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -35,6 +43,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
@@ -140,6 +149,13 @@ class RootTabScaffoldTest {
             "The same dock tint composes differently over genuine light and dark content",
             lightUnderlay.luminance() - darkUnderlay.luminance() > 0.006f
         )
+        val appGap = (dock.bottom + with(compose.density) { 3.dp.toPx() }).toInt()
+        val gutterX = (dock.left / 2f).toInt()
+        // Verify app gutters have no tint at all; only the floating surface receives alpha.
+        assertEquals(Color.White, Color(image.getPixel(gutterX, y)))
+        assertEquals(Color.White, Color(image.getPixel(gutterX, appGap)))
+        assertPillEncloses("tabs.library")
+
         val minimumTarget = with(compose.density) { 48.dp.toPx() }
         for (tag in listOf("tabs.today", "tabs.library", "tabs.saved", "tabs.settings")) {
             val target = bounds(tag)
@@ -149,6 +165,110 @@ class RootTabScaffoldTest {
         compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
         compose.onNode(hasTestTag("tabs.settings")).performClick().assertIsSelected()
         compose.onNode(hasTestTag("tabs.library")).assertIsNotSelected()
+    }
+
+    @Test
+    fun twoRowRtlDragPreviewsThenCommitsExactlyOnceFromMeasuredTargets() {
+        val commits = mutableListOf<Int>()
+        setRtlLargeDock(commits)
+        val dock = bounds("tabs.bar")
+        val today = bounds("tabs.today")
+        val settings = bounds("tabs.settings")
+        assertTrue(
+            "Fixture actually wraps to two measured rows",
+            settings.center.y > today.center.y
+        )
+        val group = SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup)
+        val groups = compose.onAllNodes(
+            group and hasAnyAncestor(hasTestTag("tabs.bar")),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes()
+        assertEquals(1, groups.size)
+        for (tag in listOf("today", "library", "saved", "settings")) {
+            compose.onNode(hasTestTag("tabs.$tag"))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        }
+
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(today.center)
+            moveTo(settings.center)
+        }
+        compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
+        compose.onNode(hasTestTag("tabs.settings")).assertIsNotSelected()
+        assertPillEncloses("tabs.settings")
+        compose.runOnIdle { assertTrue("Preview must not navigate", commits.isEmpty()) }
+
+        root.performTouchInput { up() }
+        compose.onNode(hasTestTag("tabs.settings")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(3), commits) }
+        assertTrue("The measured target remained inside the dock", dock.contains(settings.center))
+
+        // A regular physical tap still goes through selectable, not the scrub recognizer.
+        val savedCenter = bounds("tabs.saved").center
+        root.performTouchInput { click(savedCenter) }
+        compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(3, 2), commits) }
+    }
+
+    @Test
+    fun scrubReleasedOffDockOrCanceledRestoresCommittedPill() {
+        val commits = mutableListOf<Int>()
+        setRtlLargeDock(commits)
+        val root = compose.onRoot()
+        val dock = bounds("tabs.bar")
+        val from = bounds("tabs.today").center
+        val over = bounds("tabs.settings").center
+        val outside = Offset(dock.center.x, dock.top - 16f)
+        root.performTouchInput {
+            down(from)
+            moveTo(over)
+            moveTo(outside)
+            up()
+        }
+        compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
+        assertPillEncloses("tabs.today")
+        compose.runOnIdle { assertTrue(commits.isEmpty()) }
+
+        root.performTouchInput {
+            down(from)
+            moveTo(over)
+        }
+        assertPillEncloses("tabs.settings")
+        root.performTouchInput { cancel() }
+        compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
+        assertPillEncloses("tabs.today")
+        compose.runOnIdle { assertTrue(commits.isEmpty()) }
+    }
+
+    private fun setRtlLargeDock(commits: MutableList<Int>) {
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "ar") {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 2f)) {
+                    var tab by remember { mutableIntStateOf(0) }
+                    RootTabScaffold(selected = tab, onSelect = {
+                        commits += it
+                        tab = it
+                    }) {}
+                }
+            }
+        }
+    }
+
+    private fun assertPillEncloses(tag: String) {
+        fun exact(suffix: String) =
+            compose.onNode(hasTestTag("$tag.$suffix"), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+        val pill = exact("pill")
+        for (element in listOf(exact("icon"), exact("label"))) {
+            assertTrue(
+                "Pill encloses icon and label",
+                element.left >= pill.left &&
+                    element.right <= pill.right && element.top >= pill.top &&
+                    element.bottom <= pill.bottom
+            )
+        }
     }
 
     private fun bounds(tag: String): Rect =

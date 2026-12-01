@@ -2,22 +2,28 @@ package com.hadithly.app.features.main
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -25,31 +31,36 @@ import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationItemIconPosition
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.LocalHadithlyColors
 
+private val DockCornerRadius = 28.dp
 private val NoTabDock = PaddingValues(0.dp)
 private val LocalTabDock = staticCompositionLocalOf { NoTabDock }
 
@@ -148,6 +159,10 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         )
     )
     val largeText = LocalDensity.current.fontScale > 1.5f
+    val actualSelection by rememberUpdatedState(selected)
+    val selectTab by rememberUpdatedState(onSelect)
+    val hitTargets = remember { RootDockHitTargets(destinations.size) }
+    var preview by remember { mutableStateOf<Int?>(null) }
     val dark = colors.surface.luminance() < 0.5f
     BoxWithConstraints(
         modifier = Modifier
@@ -158,55 +173,120 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
     ) {
         // Keep real type size. On a wide short window there is room for the
         // full labels alongside icons, so don't spend a second row of height.
-        val singleRow = !largeText || (maxWidth >= 720.dp && maxHeight < 480.dp)
-        val columns = if (singleRow) 4 else 2
-        val iconPosition = if (largeText) {
-            NavigationItemIconPosition.Start
+        val singleRow = if (largeText) {
+            maxWidth >= 720.dp && maxHeight < 480.dp
         } else {
-            NavigationItemIconPosition.Top
+            maxWidth >= 192.dp // Four full 48dp touch targets, even in split screen.
         }
+        val columns = if (singleRow) 4 else 2
         Surface(
             modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().testTag("tabs.bar"),
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(DockCornerRadius),
             color = colors.surface.copy(alpha = if (dark) 0.92f else 0.94f),
             border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.55f))
         ) {
-            Column {
+            Column(
+                with(hitTargets) {
+                    Modifier
+                        .selectableGroup()
+                        .rootTabDrag(
+                            columns,
+                            DockCornerRadius,
+                            { actualSelection },
+                            { preview = it },
+                            { selectTab(it) }
+                        )
+                }
+            ) {
                 destinations.chunked(columns).forEachIndexed { rowIndex, row ->
-                    ShortNavigationBar(
-                        containerColor = Color.Transparent,
-                        contentColor = colors.textPrimary,
-                        windowInsets = WindowInsets(0, 0, 0, 0)
-                    ) {
+                    Row(Modifier.fillMaxWidth()) {
                         row.forEachIndexed { column, destination ->
                             val index = rowIndex * columns + column
-                            val active = selected == index
-                            val labelWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                            ShortNavigationBarItem(
-                                selected = active,
-                                onClick = { onSelect(index) },
-                                modifier = Modifier.testTag(destination.tag),
-                                iconPosition = iconPosition,
-                                icon = { Icon(destination.icon, null, Modifier.size(22.dp)) },
-                                label = {
-                                    Text(
-                                        destination.title,
-                                        fontSize = 11.sp,
-                                        fontWeight = labelWeight,
-                                        maxLines = 2
-                                    )
-                                },
-                                colors = ShortNavigationBarItemDefaults.colors(
-                                    selectedIconColor = colors.textPrimary,
-                                    selectedTextColor = colors.textPrimary,
-                                    selectedIndicatorColor = colors.interactiveSoft,
-                                    unselectedIconColor = colors.textSecondary,
-                                    unselectedTextColor = colors.textSecondary
-                                )
+                            RootTabCell(
+                                destination = destination,
+                                leadingIcon = largeText,
+                                selected = selected == index,
+                                highlighted = (preview ?: selected) == index,
+                                onSelect = { onSelect(index) },
+                                modifier = with(hitTargets) { Modifier.weight(1f).recordTab(index) }
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RootTabCell(
+    destination: RootDestination,
+    leadingIcon: Boolean,
+    selected: Boolean,
+    highlighted: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier
+) {
+    val colors = LocalHadithlyColors.current
+    val pillShape = RoundedCornerShape(24.dp)
+    val labelStyle = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+    )
+    val tint = if (highlighted) colors.textPrimary else colors.textSecondary
+    Box(
+        modifier
+            .sizeIn(minWidth = 48.dp)
+            .heightIn(min = 64.dp)
+            .clip(pillShape)
+            .selectable(
+                selected = selected,
+                interactionSource = null,
+                indication = ripple(),
+                role = Role.Tab,
+                onClick = onSelect
+            )
+            .testTag(destination.tag),
+        contentAlignment = Alignment.Center
+    ) {
+        // Color follows the finger without a travelling animation, including Reduce Motion.
+        val capsule = Modifier
+            .background(if (highlighted) colors.interactiveSoft else Color.Transparent, pillShape)
+            .then(if (highlighted) Modifier.testTag("${destination.tag}.pill") else Modifier)
+        val icon: @Composable () -> Unit = {
+            Icon(
+                destination.icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp).testTag("${destination.tag}.icon"),
+                tint = tint
+            )
+        }
+        val label: @Composable () -> Unit = {
+            Text(
+                destination.title,
+                Modifier.testTag("${destination.tag}.label"),
+                color = tint,
+                style = labelStyle,
+                textAlign = TextAlign.Center,
+                maxLines = 2
+            )
+        }
+        if (leadingIcon) {
+            Row(
+                modifier = capsule.padding(horizontal = 12.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                icon()
+                label()
+            }
+        } else {
+            Column(
+                modifier = capsule.padding(horizontal = 10.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                icon()
+                label()
             }
         }
     }
