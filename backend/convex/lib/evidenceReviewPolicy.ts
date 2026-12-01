@@ -4,6 +4,20 @@ import type { Infer } from "convex/values";
 export const POLICY_VERSION = "e4-review-v1";
 export const REVIEW_MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite"] as const;
 export const AUTO_PUBLICATION_THRESHOLD = 0.95;
+export const REVIEW_PROVIDER_TIMEOUT_MS = 70_000;
+export const REVIEW_LEASE_MS = 180_000;
+export const REVIEW_PAIR_MONTHLY_CAP = 100;
+export const V2_REVIEW_MAX_ATTEMPTS = 3;
+export const V2_REVIEW_PROVIDER = `evidence:${REVIEW_MODELS.join("+")}`;
+
+export function v2ReviewBudget() {
+  const pairMicroUsd = Number(process.env.EVIDENCE_V2_REVIEW_MAX_PAIR_MICRO_USD);
+  const monthlyMicroUsd = Number(process.env.EVIDENCE_V2_REVIEW_MONTHLY_MICRO_USD);
+  if (process.env.EVIDENCE_V2_REVIEW_ENABLED !== "1" || process.env.EVIDENCE_REVIEW_PAID_CONFIRMED !== "1" ||
+    !process.env.GEMINI_API_KEY || !Number.isSafeInteger(pairMicroUsd) || pairMicroUsd <= 0 ||
+    !Number.isSafeInteger(monthlyMicroUsd) || monthlyMicroUsd < pairMicroUsd) return null;
+  return { pairMicroUsd, monthlyMicroUsd };
+}
 
 export const publicCitation = v.object({ url: v.string(), title: v.string(), location: v.string() });
 export const permissionGrant = v.object({

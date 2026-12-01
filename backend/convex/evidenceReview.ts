@@ -6,6 +6,9 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { storageHashMatches } from "./evidence";
 import { assessPermission, decidePublication, injectionSuspected, pathWithinPolicy, permissionGrant, POLICY_VERSION, REVIEW_MODELS, independentReviewPair, reviewPass, sourcePolicy, textDigest } from "./lib/evidenceReviewPolicy";
+import {
+  REVIEW_LEASE_MS, REVIEW_PAIR_MONTHLY_CAP, REVIEW_PROVIDER_TIMEOUT_MS, V2_REVIEW_MAX_ATTEMPTS, V2_REVIEW_PROVIDER, v2ReviewBudget,
+} from "./lib/evidenceReviewPolicy";
 import type { PermissionGrant, ReviewPacket, ReviewSource } from "./lib/evidenceReviewPolicy";
 import { currentPublicationPermissions, publicTranslationAvailable } from "./lib/evidencePublication";
 import { canonicalJson } from "./lib/offlineDumps";
@@ -15,7 +18,7 @@ import { finishEvidenceCase, queueEvidenceCase, revokeEvidencePublication } from
 import { RELATED_TRANSLATION_LANGUAGES } from "./lib/generationPolicy";
 import { activeAuthorizedRelease } from "./contentReleases";
 import { outcomeFor, publishWithGrant, sourceFor } from "./v2Translations";
-import { isTranslationCanonicalId, readTranslationSource, translationTextDigest } from "./lib/v2Translation";
+import { isTranslationCanonicalId, readTranslationSource, translationTextDigest, v2CorrectionTarget } from "./lib/v2Translation";
 
 export const CONSENT_VERSION = "e3-contribution-v1";
 const SUNNAH_COM_COLLECTIONS: Readonly<Record<string, string>> = {
@@ -346,6 +349,12 @@ async function readV2Original(ctx: ActionCtx, target: NonNullable<Doc<"community
   return { arabicText: verified.arabicText, originalUrl: verified.originalUrl };
 }
 
+export const loadV2CorrectionOriginal = internalAction({
+  args: { target: v2CorrectionTarget },
+  returns: v2Original,
+  handler: async (ctx, { target }): Promise<V2Original> => readV2Original(ctx, target),
+});
+
 export const v2CorrectionPacket = internalQuery({
   args: { submissionId: v.id("communitySubmissions"), original: v2Original },
   handler: async (ctx, { submissionId, original }) => {
@@ -399,18 +408,21 @@ export const applyV2Correction = internalAction({
 });
 
 export const finishV2Correction = internalMutation({
-  args: { ...applyCorrectionArgs, original: v2Original },
+  args: { ...applyCorrectionArgs, original: v2Original, token: v.optional(v.string()) },
   returns: correctionResult,
-  handler: async (ctx, { submissionId, packetSHA256, passes, grantId, original }): Promise<Infer<typeof correctionResult>> => {
+  handler: async (ctx, { submissionId, packetSHA256, passes, grantId, original, token }): Promise<Infer<typeof correctionResult>> => {
     const submission = await ctx.db.get("communitySubmissions", submissionId);
     if (!submission?.v2Target) throw new Error("V2_CORRECTION_NOT_READY");
     const completed = await completedV2Correction(ctx, submission);
     if (completed && completed.grantId === grantId && completed.packetSHA256 === packetSHA256) {
       return { status: "approved", revisionId: completed.revisionId };
     }
-    if (submission.status !== "v2_evidence_ready" || (submission.expiresAt ?? 0) <= Date.now()) {
+    const job = token ? await runningV2Review(ctx, submission, token) : null;
+    if (token ? job?.v2AuthorizedAt === undefined || job.deadline <= Date.now() || job.v2GrantId !== grantId ||
+      job.snapshotSha256 !== packetSHA256 || !v2ReviewBudget() : submission.status !== "v2_evidence_ready") {
       throw new Error("V2_CORRECTION_NOT_READY");
     }
+    if ((submission.expiresAt ?? 0) <= Date.now()) throw new Error("V2_CORRECTION_NOT_READY");
     const snapshot = await snapshotFor(ctx, submission, original);
     if (!snapshot?.v2 || snapshot.binding !== packetSHA256 || passes.some(pass => pass.packetSHA256 !== packetSHA256)) {
       throw new Error("V2_CORRECTION_PACKET_CHANGED");
@@ -453,7 +465,9 @@ export const finishV2Correction = internalMutation({
         })),
         createdAt: now,
       });
-      await ctx.db.patch("v2TranslationSharingGrants", grant._id, { correction: { ...grant.correction, publicationId } });
+      await ctx.db.patch("v2TranslationSharingGrants", grant._id, {
+        correction: { ...grant.correction, publicationId, reviewDueAt: undefined },
+      });
       revisionId = await publishWithGrant(ctx, {
         ...target, grantId: grant._id, expectedRevision: target.revisionId, content: submission.proposedContent,
       });
@@ -474,7 +488,12 @@ export const finishV2Correction = internalMutation({
         status === "rejected" ? { firstRejectedAt: submission.firstRejectedAt ?? now,
           expiresAt: (submission.firstRejectedAt ?? now) + APPEAL_WINDOW_MS } : {}),
     });
-    await appendEvidenceAudit(ctx, { receipt, actor: automatedActor, reason: "review", before: "v2_evidence_ready",
+    if (job) {
+      await ctx.db.patch("evidenceReviewJobs", job._id, { status: "complete", reasons: decision.reasons });
+      await releaseWorker(ctx, job.token);
+      await recordV2ReviewerHealth(ctx, null);
+    }
+    await appendEvidenceAudit(ctx, { receipt, actor: automatedActor, reason: "review", before: submission.status,
       after: status === "approved" ? "published" : status, models });
     return { status, revisionId };
   },
@@ -484,6 +503,206 @@ async function releaseWorker(ctx: MutationCtx, token: string) {
   const lease = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "reviewer")).unique();
   if (lease?.token === token) await ctx.db.delete(lease._id);
 }
+async function monthlyReviewBudget(ctx: Ctx, now: number) {
+  const month = new Date(now).toISOString().slice(0, 7);
+  const monthly = await ctx.db.query("reviewMonthlyBudgets").withIndex("by_month", q => q.eq("month", month)).unique();
+  return { month, monthly };
+}
+
+function v2ReviewerBudgetAvailable(
+  monthly: Doc<"reviewMonthlyBudgets"> | null, budget: NonNullable<ReturnType<typeof v2ReviewBudget>>,
+) {
+  return (monthly?.attempts ?? 0) < REVIEW_PAIR_MONTHLY_CAP &&
+    (monthly?.v2ReservedMicroUsd ?? 0) <= budget.monthlyMicroUsd - budget.pairMicroUsd;
+}
+
+async function reviewPairLimitReached(ctx: Ctx, submissionId: Id<"communitySubmissions">, now: number) {
+  const target = await ctx.db.query("evidenceReviewSpendEvents").withIndex("by_submission_time", q =>
+    q.eq("submissionId", submissionId).gte("createdAt", now - APPEAL_WINDOW_MS),
+  ).take(6);
+  const global = await ctx.db.query("evidenceReviewGlobalSpendEvents").withIndex("by_time", q =>
+    q.gte("createdAt", now - DAY_MS),
+  ).take(REVIEW_PAIR_MONTHLY_CAP);
+  return target.length >= 6 || global.length >= REVIEW_PAIR_MONTHLY_CAP;
+}
+
+async function reserveReviewPair(
+  ctx: MutationCtx, submissionId: Id<"communitySubmissions">, now: number,
+  { month, monthly }: Awaited<ReturnType<typeof monthlyReviewBudget>>, pairMicroUsd?: number,
+) {
+  const fields = { attempts: (monthly?.attempts ?? 0) + 1,
+    ...(pairMicroUsd === undefined ? {} : { v2ReservedMicroUsd: (monthly?.v2ReservedMicroUsd ?? 0) + pairMicroUsd }) };
+  if (monthly) await ctx.db.patch("reviewMonthlyBudgets", monthly._id, fields);
+  else await ctx.db.insert("reviewMonthlyBudgets", { month, ...fields });
+  await ctx.db.insert("evidenceReviewSpendEvents", { submissionId, createdAt: now });
+  await ctx.db.insert("evidenceReviewGlobalSpendEvents", { createdAt: now });
+}
+
+const v2WorkerFailure = v.union(
+  v.literal("source_unavailable"), v.literal("snapshot_changed"), v.literal("budget_exhausted"),
+  v.literal("provider_authorization"), v.literal("provider_limit"), v.literal("provider_unavailable"),
+  v.literal("invalid_response"), v.literal("review_timeout"),
+);
+type V2WorkerFailure = Infer<typeof v2WorkerFailure>;
+const V2_REVIEW_PAUSE_MS = 10 * 60_000;
+
+function v2ReviewerHealth(ctx: Ctx) {
+  return ctx.db.query("aiTranslationProviderHealth").withIndex("by_model", q => q.eq("model", V2_REVIEW_PROVIDER)).unique();
+}
+
+async function recordV2ReviewerHealth(ctx: MutationCtx, reason: V2WorkerFailure | null): Promise<number> {
+  const health = await v2ReviewerHealth(ctx);
+  const now = Date.now();
+  const consecutiveFailures = reason ? (health?.consecutiveFailures ?? 0) + 1 : 0;
+  const pause = reason === "provider_authorization" ? 60 * 60_000 :
+    reason === "provider_limit" || consecutiveFailures >= 3 ? V2_REVIEW_PAUSE_MS : 0;
+  const openUntil = reason ? Math.max(health?.openUntil ?? 0, pause ? now + pause : 0) : 0;
+  if (health) await ctx.db.patch("aiTranslationProviderHealth", health._id, { consecutiveFailures, openUntil });
+  else if (reason) await ctx.db.insert("aiTranslationProviderHealth", { model: V2_REVIEW_PROVIDER, consecutiveFailures, openUntil });
+  return openUntil;
+}
+
+async function runningV2Review(ctx: Ctx, submission: Doc<"communitySubmissions">, token: string) {
+  if (!submission.v2Target || submission.status !== "under_review") return null;
+  const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q =>
+    q.eq("submissionId", submission._id),
+  ).unique();
+  return job?.v2GrantId && job.status === "running" && job.token === token ? job : null;
+}
+
+function reviewGrantCurrent(grant: Doc<"v2TranslationSharingGrants"> | null, now: number) {
+  return !!grant?.correction && !grant.correction.publicationId && grant.kind === "community" &&
+    grant.revokedAt === undefined && grant.expiredAt === undefined && grant.expiresAt > now + REVIEW_LEASE_MS;
+}
+
+async function finishV2WorkerFailure(
+  ctx: MutationCtx, submission: Doc<"communitySubmissions">, job: Doc<"evidenceReviewJobs">, reason: V2WorkerFailure,
+): Promise<void> {
+  const now = Date.now();
+  const grant = job.v2GrantId ? await ctx.db.get("v2TranslationSharingGrants", job.v2GrantId) : null;
+  const correction = grant?.correction;
+  const authorized = job.v2AuthorizedAt !== undefined;
+  const providerFailure = reason !== "source_unavailable" && reason !== "snapshot_changed" && reason !== "budget_exhausted";
+  const openUntil = authorized && providerFailure ? await recordV2ReviewerHealth(ctx, reason) : 0;
+  const retryable = reason === "provider_unavailable" || reason === "provider_limit" ||
+    reason === "review_timeout" || reason === "source_unavailable";
+  const attempts = correction?.reviewAttempts ?? V2_REVIEW_MAX_ATTEMPTS;
+  const retryAt = Math.max(openUntil, now + 60_000 * 2 ** Math.max(0, attempts - 1));
+  const requeue = !!grant && !!correction && retryable && attempts < V2_REVIEW_MAX_ATTEMPTS &&
+    reviewGrantCurrent(grant, retryAt) && (submission.expiresAt ?? 0) > retryAt + REVIEW_LEASE_MS;
+  await releaseWorker(ctx, job.token);
+  await ctx.db.patch("evidenceReviewJobs", job._id, { status: "failed", reasons: [reason] });
+  if (requeue) {
+    await ctx.db.patch("communitySubmissions", submission._id, { status: "v2_evidence_ready" });
+    await ctx.db.patch("v2TranslationSharingGrants", grant._id, { correction: { ...correction, reviewDueAt: retryAt } });
+    await ctx.scheduler.runAt(retryAt, internal.actions.evidenceReview.reviewV2Correction, { grantId: grant._id });
+  } else {
+    await ctx.db.patch("communitySubmissions", submission._id, { status: "review_unavailable" });
+    const appeal = await ctx.db.query("evidenceAppeals").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first();
+    if (appeal?.status === "processing") await ctx.db.patch("evidenceAppeals", appeal._id, { status: "private" });
+  }
+  await appendEvidenceAudit(ctx, { receipt: submission.auditReceipt ?? crypto.randomUUID(), actor: automatedActor,
+    reason: requeue ? "review" : "retry_exhausted", before: "under_review",
+    after: requeue ? "v2_evidence_ready" : "review_unavailable",
+    models: authorized && providerFailure ? REVIEW_MODELS.map(model => ({ model, revision: "unavailable" })) : [] });
+}
+
+export const beginV2Review = internalMutation({
+  args: { grantId: v.id("v2TranslationSharingGrants") },
+  handler: async (ctx, { grantId }) => {
+    const budget = v2ReviewBudget();
+    if (!budget) return null;
+    const now = Date.now();
+    const grant = await ctx.db.get("v2TranslationSharingGrants", grantId);
+    const correction = grant?.correction;
+    if (!grant || !correction || correction.reviewDueAt === undefined || correction.reviewDueAt > now) return null;
+    const submission = await ctx.db.get("communitySubmissions", correction.submissionId);
+    const attempts = correction.reviewAttempts ?? 0;
+    if (!submission?.v2Target || !reviewGrantCurrent(grant, now) || attempts >= V2_REVIEW_MAX_ATTEMPTS ||
+      (submission.expiresAt ?? 0) <= now + REVIEW_LEASE_MS ||
+      !["v2_evidence_ready", "under_review"].includes(submission.status)) {
+      await ctx.db.patch("v2TranslationSharingGrants", grantId, { correction: { ...correction, reviewDueAt: undefined } });
+      return null;
+    }
+    if (submission.status !== "v2_evidence_ready") return null;
+    const worker = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "reviewer")).unique();
+    if (worker && worker.deadline > now) return null;
+
+    const health = await v2ReviewerHealth(ctx);
+    const { monthly } = await monthlyReviewBudget(ctx, now);
+    if (!v2ReviewerBudgetAvailable(monthly, budget)) return null;
+    if (health && health.openUntil > now) {
+      await ctx.db.patch("v2TranslationSharingGrants", grantId, {
+        correction: { ...correction, reviewDueAt: reviewGrantCurrent(grant, health.openUntil) ? health.openUntil : undefined },
+      });
+      return null;
+    }
+    const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q =>
+      q.eq("submissionId", submission._id),
+    ).unique();
+    if (job?.status === "running") return null;
+    if (worker) await ctx.db.delete("evidenceWorkerLease", worker._id);
+    const token = crypto.randomUUID(), deadline = now + REVIEW_LEASE_MS;
+    await ctx.db.insert("evidenceWorkerLease", { name: "reviewer", token, deadline });
+    const fields = { token, deadline, snapshotSha256: correction.packetSHA256, status: "running" as const,
+      policyVersion: POLICY_VERSION, reasons: [], createdAt: now, v2GrantId: grantId, v2AuthorizedAt: undefined };
+    if (job) await ctx.db.patch("evidenceReviewJobs", job._id, fields);
+    else await ctx.db.insert("evidenceReviewJobs", { ...fields, submissionId: submission._id });
+    await ctx.db.patch("v2TranslationSharingGrants", grantId, {
+      correction: { ...correction, reviewDueAt: undefined, reviewAttempts: attempts + 1 },
+    });
+    await ctx.db.patch("communitySubmissions", submission._id, {
+      status: "under_review", auditReceipt: submission.auditReceipt ?? crypto.randomUUID(),
+    });
+    return { submissionId: submission._id, token, target: submission.v2Target, packetSHA256: correction.packetSHA256 };
+  },
+});
+
+export const authorizeV2Review = internalMutation({
+  args: { submissionId: v.id("communitySubmissions"), token: v.string(), original: v2Original },
+  handler: async (ctx, { submissionId, token, original }) => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    const job = submission && await runningV2Review(ctx, submission, token);
+    if (!submission || !job?.v2GrantId || job.v2AuthorizedAt !== undefined) return null;
+    const now = Date.now();
+    if (job.deadline <= now + REVIEW_PROVIDER_TIMEOUT_MS + 5_000) return null;
+    const budget = v2ReviewBudget();
+    const grant = await ctx.db.get("v2TranslationSharingGrants", job.v2GrantId);
+    const snapshot = budget && reviewGrantCurrent(grant, now) ? await snapshotFor(ctx, submission, original) : null;
+    if (!snapshot?.v2 || !grant || snapshot.binding !== job.snapshotSha256 ||
+      grant.correction?.packetSHA256 !== snapshot.binding || grant.correction.submissionId !== submissionId ||
+      grant.originalKey !== snapshot.v2.source.originalKey || grant.locale !== snapshot.v2.target.locale ||
+      grant.contentSHA256 !== await translationTextDigest(submission.proposedContent) ||
+      grant.expiresAt > snapshot.v2.release.offlineAccessUntil ||
+      (submission.expiresAt ?? 0) <= job.deadline || snapshot.v2.prior.validUntil <= job.deadline ||
+      snapshot.permissions.some(permission =>
+        permission.expiresAt !== undefined && permission.expiresAt < grant.expiresAt) ||
+      decidePublication({ ...snapshot, passes: [] }).reasons.some(reason => reason !== "independence")) {
+      await finishV2WorkerFailure(ctx, submission, job, "snapshot_changed");
+      return null;
+    }
+    const monthly = await monthlyReviewBudget(ctx, now);
+    if (!budget || !v2ReviewerBudgetAvailable(monthly.monthly, budget) ||
+      await reviewPairLimitReached(ctx, submissionId, now)) {
+      await finishV2WorkerFailure(ctx, submission, job, "budget_exhausted");
+      return null;
+    }
+    await reserveReviewPair(ctx, submissionId, now, monthly, budget.pairMicroUsd);
+    await ctx.db.patch("evidenceReviewJobs", job._id, { v2AuthorizedAt: now });
+    return snapshot.packet;
+  },
+});
+
+export const failV2Review = internalMutation({
+  args: { submissionId: v.id("communitySubmissions"), token: v.string(), reason: v2WorkerFailure },
+  handler: async (ctx, { submissionId, token, reason }) => {
+    const submission = await ctx.db.get("communitySubmissions", submissionId);
+    const job = submission && await runningV2Review(ctx, submission, token);
+    if (job && submission) await finishV2WorkerFailure(ctx, submission, job, reason);
+    else await releaseWorker(ctx, token);
+  },
+});
+
 async function unavailableReview(ctx: MutationCtx, job: Doc<"evidenceReviewJobs">, submission: Doc<"communitySubmissions">, reason: string, models: Array<{ model: string; revision: string }> = REVIEW_MODELS.map(model => ({ model, revision: "unavailable" }))): Promise<void> {
   await releaseWorker(ctx, job.token);
   await ctx.db.patch(job._id, { status: "failed", reasons: ["review_unavailable", reason] });
@@ -537,23 +756,17 @@ export const claim = internalMutation({
       return null;
     }
     if (!args.reviewEnabled) return null;
-    // Reserve a pair before either provider call. Unknown failures still spend it.
-    const month = new Date().toISOString().slice(0, 7);
-    const monthly = await ctx.db.query("reviewMonthlyBudgets").withIndex("by_month", q => q.eq("month", month)).unique();
-    if ((monthly?.attempts ?? 0) >= 100) return null;
-    const targetSpend = await ctx.db.query("evidenceReviewSpendEvents").withIndex("by_submission_time", q => q.eq("submissionId", submission._id).gte("createdAt", Date.now() - APPEAL_WINDOW_MS)).take(6);
-    const globalSpend = await ctx.db.query("evidenceReviewGlobalSpendEvents").withIndex("by_time", q => q.gte("createdAt", Date.now() - DAY_MS)).take(100);
-    if (targetSpend.length >= 6 || globalSpend.length >= 100 || activeCase && activeCase.attempts >= 3) {
+    const now = Date.now();
+    const budget = await monthlyReviewBudget(ctx, now);
+    if ((budget.monthly?.attempts ?? 0) >= REVIEW_PAIR_MONTHLY_CAP) return null;
+    if (await reviewPairLimitReached(ctx, submission._id, now) || activeCase && activeCase.attempts >= 3) {
       await ctx.db.patch(submission._id, { status: "review_unavailable" });
       await finishEvidenceCase(ctx, activeCase?._id, "private", [], true, true);
       await appendEvidenceAudit(ctx, { receipt, actor: automatedActor, reason: "retry_exhausted", before: "evidence_ready", after: "review_unavailable", models: [] });
       return null;
     }
     const token = crypto.randomUUID();
-    if (monthly) await ctx.db.patch(monthly._id, { attempts: monthly.attempts + 1 });
-    else await ctx.db.insert("reviewMonthlyBudgets", { month, attempts: 1 });
-    await ctx.db.insert("evidenceReviewSpendEvents", { submissionId: submission._id, createdAt: Date.now() });
-    await ctx.db.insert("evidenceReviewGlobalSpendEvents", { createdAt: Date.now() });
+    await reserveReviewPair(ctx, submission._id, now, budget);
     if (activeCase) await ctx.db.patch(activeCase._id, { attempts: activeCase.attempts + 1, state: { kind: "running", dueAt: Date.now() + 180_000, token } });
     await ctx.db.insert("evidenceWorkerLease", { name: "reviewer", token, deadline: Date.now() + 180_000 });
     await recordAssessments(ctx, submission._id, snapshot);
@@ -633,18 +846,40 @@ export const fail = internalMutation({
     return true;
   },
 });
+async function dispatchV2Reviews(ctx: MutationCtx) {
+  const budget = v2ReviewBudget();
+  if (!budget) return;
+  const now = Date.now();
+  const worker = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "reviewer")).unique();
+  if (worker && worker.deadline > now) return;
+  const health = await v2ReviewerHealth(ctx);
+  if (health && health.openUntil > now) return;
+  const { monthly } = await monthlyReviewBudget(ctx, now);
+  if (!v2ReviewerBudgetAvailable(monthly, budget)) return;
+  const queued = await ctx.db.query("v2TranslationSharingGrants").withIndex("by_correction_review_due", q =>
+    q.gt("correction.reviewDueAt", undefined).lte("correction.reviewDueAt", now),
+  ).take(10);
+  for (const grant of queued) await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewV2Correction, { grantId: grant._id });
+}
+
 export const dispatch = internalMutation({
   args: {},
   handler: async ctx => {
     const stale = await ctx.db.query("evidenceReviewJobs").withIndex("by_status_deadline", q => q.eq("status", "running").lte("deadline", Date.now())).take(10);
-    for (const job of stale) { const submission = await ctx.db.get(job.submissionId); if (submission?.status === "under_review") await unavailableReview(ctx, job, submission, "review_timeout"); }
+    for (const job of stale) {
+      const submission = await ctx.db.get(job.submissionId);
+      if (submission?.status !== "under_review") continue;
+      if (job.v2GrantId) await finishV2WorkerFailure(ctx, submission, job, "review_timeout");
+      else await unavailableReview(ctx, job, submission, "review_timeout");
+    }
+    await dispatchV2Reviews(ctx);
     const rows = await ctx.db.query("communitySubmissions").withIndex("by_status", q => q.eq("status", "evidence_ready")).take(10);
     for (const row of rows) await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewSubmission, { submissionId: row._id });
     // Adopt completed uncertain reviews from the pre-E4 pipeline once. New jobs
     // already bind their case, so recovery cannot replenish a retry budget.
     const held = await ctx.db.query("communitySubmissions").withIndex("by_status", q => q.eq("status", "held")).take(10);
     for (const submission of held) {
-      if ((submission.expiresAt ?? 0) <= Date.now()) continue;
+      if (submission.v2Target || (submission.expiresAt ?? 0) <= Date.now()) continue;
       const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q => q.eq("submissionId", submission._id)).unique();
       if (!job || job.caseId || job.status !== "complete" || !job.reasons.length || !job.reasons.every(reason => ["confidence", "consistency", "comparisons", "citations", "independence", "invalid_review"].includes(reason))) continue;
       const caseId = await queueEvidenceCase(ctx, { kind: "exception", target: { kind: "submission", submissionId: submission._id }, reason: "review", expiresAt: submission.expiresAt ?? Date.now() });

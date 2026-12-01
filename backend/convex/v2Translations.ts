@@ -9,6 +9,7 @@ import { evidenceUser, privateExplanation, revokeEvidencePublication } from "./e
 import { contentDeliveryOrigin } from "./lib/contentRelease";
 import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
+import { v2ReviewBudget } from "./lib/evidenceReviewPolicy";
 import { retainedEvidenceAvailable, PublicationReadBudget } from "./lib/evidencePublication";
 import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
@@ -308,9 +309,10 @@ export const recordCorrectionApproval = internalMutation({
     const grantId = await ctx.db.insert("v2TranslationSharingGrants", {
       originalKey: source.originalKey, locale: target.locale, kind: "community",
       contentSHA256: await translationTextDigest(submission.proposedContent), approvalReceipt, expiresAt,
-      correction: { submissionId, packetSHA256 },
+      correction: { submissionId, packetSHA256, reviewDueAt: Date.now() },
     });
     await ctx.scheduler.runAt(expiresAt, internal.v2Translations.expireSharing, { grantId });
+    if (v2ReviewBudget()) await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewV2Correction, { grantId });
     return grantId;
   },
 });
