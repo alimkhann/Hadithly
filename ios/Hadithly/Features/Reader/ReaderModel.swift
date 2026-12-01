@@ -1643,7 +1643,8 @@ final class ReaderModel {
             guard let self, !Task.isCancelled, translationGeneration == generation else { return }
             if offline {
                 publicationDeadlineTask?.cancel()
-                useInstalledTranslations(manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
+                useInstalledTranslations(
+                    manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
                 return
             }
             let originals = Dictionary(
@@ -1681,22 +1682,29 @@ final class ReaderModel {
             guard !Task.isCancelled, translationGeneration == generation else { return }
             publicationDeadlineTask?.cancel()
             if disconnected {
-                useInstalledTranslations(manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
+                useInstalledTranslations(
+                    manifest, language: requestedLanguage, hadiths: unresolved, generation: generation)
             } else {
                 curatedTranslations = fallback
             }
         }
     }
 
-    private func useInstalledTranslations(_ manifest: OfflineManifest, language: String, hadiths: [ReaderHadith], generation: Int) {
-        let installed = offlineStore?.installedSharedTranslations(manifest: manifest, locale: language, hadiths: hadiths) ?? [:]
-        curatedTranslations = Dictionary(uniqueKeysWithValues: hadiths.map {
-            ($0.internalId, installed[$0.internalId] ?? CuratedTranslationState(state: .offline))
-        })
+    private func useInstalledTranslations(
+        _ manifest: OfflineManifest, language: String, hadiths: [ReaderHadith], generation: Int
+    ) {
+        let installed =
+            offlineStore?.installedSharedTranslations(manifest: manifest, locale: language, hadiths: hadiths) ?? [:]
+        curatedTranslations = Dictionary(
+            uniqueKeysWithValues: hadiths.map {
+                ($0.internalId, installed[$0.internalId] ?? CuratedTranslationState(state: .offline))
+            })
         scheduleCuratedTranslationExpiry(generation: generation, expiredState: .offline)
     }
 
-    private func scheduleCuratedTranslationExpiry(generation: Int, expiredState: CuratedTranslationState.State = .unavailable) {
+    private func scheduleCuratedTranslationExpiry(
+        generation: Int, expiredState: CuratedTranslationState.State = .unavailable
+    ) {
         publicationDeadlineTask?.cancel()
         publicationDeadlineTask = Task { [weak self] in
             while let deadline = self?.curatedTranslations.values.compactMap({ $0.translation?.validUntil }).min() {

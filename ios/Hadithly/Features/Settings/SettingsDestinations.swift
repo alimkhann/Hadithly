@@ -706,7 +706,8 @@ struct OfflineCollectionRow: View {
                                 switch state {
                                 case .ready, .unchanged: "Downloaded"
                                 case .absent: "No offline file is published for this collection yet."
-                                case .unavailable, .changed, nil: "Could not reach the server. Try again when you are online."
+                                case .unavailable, .changed, nil:
+                                    "Could not reach the server. Try again when you are online."
                                 }
                             onNotice(String(localized: notice, locale: uiLocale))
                         }

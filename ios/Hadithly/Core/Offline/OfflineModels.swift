@@ -172,9 +172,6 @@ enum OfflineFetchTimeout: Error {
     case timedOut
 }
 
-
-
-
 struct OfflineTranslationOverlayResponse: Decodable, Sendable {
     enum State: String, Decodable, Sendable { case unavailable, absent, unchanged, changed, ready }
     let state: State
@@ -211,8 +208,8 @@ struct InstalledTranslationOverlay: Decodable, Sendable {
             (1...48).contains(overlay.translations.count),
             Set(overlay.translations.map(\.canonicalId)).count == overlay.translations.count,
             overlay.translations.allSatisfy({
-                availableIDs.contains($0.canonicalId) && !$0.revisionId.isEmpty &&
-                    ($0.kind == "gemini_ai" || $0.kind == "community") && !$0.content.isEmpty
+                availableIDs.contains($0.canonicalId) && !$0.revisionId.isEmpty
+                    && ($0.kind == "gemini_ai" || $0.kind == "community") && !$0.content.isEmpty
             })
         else { throw OfflineDownloadError.noData }
         return overlay

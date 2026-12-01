@@ -744,7 +744,8 @@ final class OfflineStore {
     }
 
     private func overlayURL(manifest: OfflineManifest, locale: String) -> URL {
-        let directory = versionDir(for: manifest.collectionSlug, kind: "base", version: manifest.contentVersion, locale: nil)
+        let directory = versionDir(
+            for: manifest.collectionSlug, kind: "base", version: manifest.contentVersion, locale: nil)
         let localeKey = OfflineDumpValidation.sha256Hex(Data(locale.utf8))
         return directory.appendingPathComponent("translation-overlay-\(localeKey)")
     }
@@ -784,7 +785,8 @@ final class OfflineStore {
         }
         switch response.state {
         case .ready:
-            guard let version = response.version, let payload = response.payload, payload.utf8.count <= InstalledTranslationOverlay.maxBytes
+            guard let version = response.version, let payload = response.payload,
+                payload.utf8.count <= InstalledTranslationOverlay.maxBytes
             else { throw OfflineDownloadError.noData }
             let bytes = Data(payload.utf8)
             _ = try InstalledTranslationOverlay.verified(bytes, version: version, manifest: manifest, locale: locale)
@@ -809,14 +811,21 @@ final class OfflineStore {
         guard installedOverlayAccess(manifest), let (_, overlay) = readOverlay(manifest: manifest, locale: locale)
         else { return [:] }
         let rows = Dictionary(uniqueKeysWithValues: overlay.translations.map { ($0.canonicalId, $0) })
-        return Dictionary(uniqueKeysWithValues: hadiths.compactMap { hadith in
-            guard let row = rows[hadith.canonicalId],
-                row.originalRevision == OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8))
-            else { return nil }
-            return (hadith.internalId, CuratedTranslationState(state: .shared, translation: .init(
-                revisionId: row.revisionId, originalRevision: row.originalRevision, locale: locale, kind: row.kind,
-                content: row.content, validUntil: overlay.offlineAccessUntil)))
-        })
+        return Dictionary(
+            uniqueKeysWithValues: hadiths.compactMap { hadith in
+                guard let row = rows[hadith.canonicalId],
+                    row.originalRevision == OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8))
+                else { return nil }
+                return (
+                    hadith.internalId,
+                    CuratedTranslationState(
+                        state: .shared,
+                        translation: .init(
+                            revisionId: row.revisionId, originalRevision: row.originalRevision, locale: locale,
+                            kind: row.kind,
+                            content: row.content, validUntil: overlay.offlineAccessUntil))
+                )
+            })
     }
 
     func packManifest(for slug: String, locale: String) -> OfflineManifest? {

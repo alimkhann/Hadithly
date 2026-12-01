@@ -1539,19 +1539,25 @@ class ReaderViewModel(
         manifest: OfflineManifest,
         language: String,
         hadiths: List<ReaderHadith>,
-        generation: Int,
+        generation: Int
     ) {
         val installed = offlineStore.installedSharedTranslations(manifest, language, hadiths)
         if (generation != translationGeneration) return
         _state.update { state ->
-            state.copy(curatedTranslations = hadiths.associate {
-                it.internalId to (installed[it.internalId] ?: CuratedTranslationState("offline"))
-            })
+            state.copy(
+                curatedTranslations = hadiths.associate {
+                    it.internalId to
+                        (installed[it.internalId] ?: CuratedTranslationState("offline"))
+                }
+            )
         }
         scheduleCuratedTranslationExpiry(generation, expiredState = "offline")
     }
 
-    private fun scheduleCuratedTranslationExpiry(generation: Int, expiredState: String = "unavailable") {
+    private fun scheduleCuratedTranslationExpiry(
+        generation: Int,
+        expiredState: String = "unavailable"
+    ) {
         publicationDeadlineJob?.cancel()
         publicationDeadlineJob = viewModelScope.launch {
             while (generation == translationGeneration) {

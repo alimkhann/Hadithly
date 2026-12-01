@@ -130,7 +130,8 @@ struct PublishedContentProvider: Sendable {
     let catalog: @Sendable (String?) async throws -> PublishedContentCatalog
     let manifest: @Sendable (String) async throws -> OfflineManifest?
     let installedAccess: @Sendable (String, String) -> AsyncThrowingStream<InstalledContentAccess?, Error>
-    var translationOverlay: (@Sendable (String, String, String, String?) async throws -> OfflineTranslationOverlayResponse)? = nil
+    var translationOverlay:
+        (@Sendable (String, String, String, String?) async throws -> OfflineTranslationOverlayResponse)? = nil
 }
 
 struct ContentReleaseEdition: Codable, Equatable, Sendable {

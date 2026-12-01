@@ -267,7 +267,8 @@ final class AppEnvironment {
                         ]
                         if let knownVersion { args["knownVersion"] = knownVersion }
                         for try await response in client.subscribe(
-                            to: "v2TranslationOverlays:download", with: args, yielding: OfflineTranslationOverlayResponse.self
+                            to: "v2TranslationOverlays:download", with: args,
+                            yielding: OfflineTranslationOverlayResponse.self
                         ).values { return response }
                         throw OfflineDownloadError.noData
                     }))

@@ -906,36 +906,49 @@ class OfflineStore(
         bytes: ByteArray,
         version: String,
         manifest: OfflineManifest,
-        locale: String,
+        locale: String
     ): InstalledTranslationOverlay {
         require(bytes.size <= maxOverlayBytes && OfflineDumps.sha256Hex(bytes) == version)
         val deadline = requireNotNull(manifest.offlineAccessUntil)
-        val overlay = json.decodeFromString<InstalledTranslationOverlay>(bytes.decodeToString(throwOnInvalidSequence = true))
+        val overlay = json.decodeFromString<InstalledTranslationOverlay>(
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        )
         require(
             overlay.schemaVersion == 1 && overlay.collectionSlug == manifest.collectionSlug &&
                 overlay.contentVersion == manifest.contentVersion && overlay.locale == locale &&
-                overlay.offlineAccessUntil > System.currentTimeMillis() && overlay.offlineAccessUntil <= deadline
+                overlay.offlineAccessUntil > System.currentTimeMillis() &&
+                overlay.offlineAccessUntil <= deadline
         )
         val availableIds = manifest.chunks.mapTo(mutableSetOf()) { it.canonicalId }
         require(overlay.translations.size in 1..48)
-        require(overlay.translations.map { it.canonicalId }.toSet().size == overlay.translations.size)
-        require(overlay.translations.all {
-            it.canonicalId in availableIds && it.revisionId.isNotEmpty() && it.content.isNotEmpty() &&
-                (it.kind == "gemini_ai" || it.kind == "community")
-        })
+        require(
+            overlay.translations.map {
+                it.canonicalId
+            }.toSet().size == overlay.translations.size
+        )
+        require(
+            overlay.translations.all {
+                it.canonicalId in availableIds && it.revisionId.isNotEmpty() &&
+                    it.content.isNotEmpty() &&
+                    (it.kind == "gemini_ai" || it.kind == "community")
+            }
+        )
         return overlay
     }
 
-    private fun readOverlay(manifest: OfflineManifest, locale: String): Pair<String, InstalledTranslationOverlay>? =
-        runCatching {
-            val file = overlayFile(manifest, locale)
-            require(file.length() <= maxOverlayBytes + 65L)
-            val bytes = file.readBytes()
-            require(bytes.size in 66..maxOverlayBytes + 65 && bytes[64] == 10.toByte())
-            val version = bytes.decodeToString(0, 64, throwOnInvalidSequence = true)
-            val overlay = verifiedOverlay(bytes.copyOfRange(65, bytes.size), version, manifest, locale)
-            version to overlay
-        }.getOrNull()
+    private fun readOverlay(
+        manifest: OfflineManifest,
+        locale: String
+    ): Pair<String, InstalledTranslationOverlay>? = runCatching {
+        val file = overlayFile(manifest, locale)
+        require(file.length() <= maxOverlayBytes + 65L)
+        val bytes = file.readBytes()
+        require(bytes.size in 66..maxOverlayBytes + 65 && bytes[64] == 10.toByte())
+        val version = bytes.decodeToString(0, 64, throwOnInvalidSequence = true)
+        val overlay =
+            verifiedOverlay(bytes.copyOfRange(65, bytes.size), version, manifest, locale)
+        version to overlay
+    }.getOrNull()
 
     suspend fun syncTranslationOverlay(slug: String, locale: String): String {
         if (!canSyncTranslationOverlay(slug, locale)) return "unavailable"
@@ -945,7 +958,8 @@ class OfflineStore(
         if (!overlaySyncs.add(file)) return "unavailable"
         try {
             val known = withContext(Dispatchers.IO) { readOverlay(manifest, locale)?.first }
-            var response = withTimeout(6_000) { fetch(slug, manifest.contentVersion, locale, known) }
+            var response =
+                withTimeout(6_000) { fetch(slug, manifest.contentVersion, locale, known) }
             if (!installedOverlayAccess(manifest)) return "unavailable"
             if (response.state == "changed") {
                 if (file.exists()) check(file.delete())
@@ -973,18 +987,31 @@ class OfflineStore(
     suspend fun installedSharedTranslations(
         manifest: OfflineManifest,
         locale: String,
-        hadiths: List<ReaderHadith>,
+        hadiths: List<ReaderHadith>
     ): Map<String, CuratedTranslationState> {
         if (!installedOverlayAccess(manifest)) return emptyMap()
-        val overlay = withContext(Dispatchers.IO) { readOverlay(manifest, locale)?.second } ?: return emptyMap()
+        val overlay =
+            withContext(Dispatchers.IO) { readOverlay(manifest, locale)?.second }
+                ?: return emptyMap()
         if (!installedOverlayAccess(manifest)) return emptyMap()
         val rows = overlay.translations.associateBy { it.canonicalId }
         return hadiths.mapNotNull { hadith ->
             val row = rows[hadith.canonicalId] ?: return@mapNotNull null
-            if (row.originalRevision != OfflineDumps.sha256Hex(hadith.arabicText.encodeToByteArray())) return@mapNotNull null
+            if (row.originalRevision !=
+                OfflineDumps.sha256Hex(hadith.arabicText.encodeToByteArray())
+            ) {
+                return@mapNotNull null
+            }
             hadith.internalId to CuratedTranslationState(
                 "shared",
-                CuratedTranslationState.Shared(row.revisionId, row.originalRevision, locale, row.kind, row.content, overlay.offlineAccessUntil)
+                CuratedTranslationState.Shared(
+                    row.revisionId,
+                    row.originalRevision,
+                    locale,
+                    row.kind,
+                    row.content,
+                    overlay.offlineAccessUntil
+                )
             )
         }.toMap()
     }

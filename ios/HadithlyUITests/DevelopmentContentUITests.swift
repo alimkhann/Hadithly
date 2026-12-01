@@ -87,7 +87,8 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
 
         let reader = openReader(collection: slug, seedEnglish: true, offlineOverlayFixture: true)
-        XCTAssertTrue(reader.staticTexts["Synthetic shared translation for the v2 Reader."].waitForExistence(timeout: 20))
+        XCTAssertTrue(
+            reader.staticTexts["Synthetic shared translation for the v2 Reader."].waitForExistence(timeout: 20))
         XCTAssertEqual(reader.staticTexts["reader.sharedTranslationSource"].firstMatch.label, "AI translation")
         XCTAssertFalse(reader.buttons["reader.generateTranslation"].exists)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -249,7 +250,9 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
-    private func openReader(collection: String? = nil, seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
+    private func openReader(collection: String? = nil, seedEnglish: Bool = false, offlineOverlayFixture: Bool = false)
+        -> XCUIApplication
+    {
         let app = launch(seedEnglish: seedEnglish, offlineOverlayFixture: offlineOverlayFixture)
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.\(collection ?? slug)"]

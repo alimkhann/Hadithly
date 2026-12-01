@@ -110,6 +110,7 @@ import com.hadithly.app.core.theme.paletteSwitchColors
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -805,6 +806,13 @@ private fun OfflineCollectionRow(
                             modifier = Modifier.testTag("settings.offline.$slug.update"),
                         ) { Text(nativeText("Update"), color = colors.accent) }
                     } else if (store.canSyncTranslationOverlay(slug, locale)) {
+                        val downloaded = resources.nativeText("Downloaded")
+                        val noTranslation = resources.nativeText(
+                            "No offline file is published for this collection yet."
+                        )
+                        val unreachable = resources.nativeText(
+                            "Could not reach the server. Try again when you are online."
+                        )
                         TextButton(
                             onClick = {
                                 syncingTranslation = true
@@ -812,25 +820,36 @@ private fun OfflineCollectionRow(
                                     try {
                                         val state = store.syncTranslationOverlay(slug, locale)
                                         val notice = when (state) {
-                                            "ready", "unchanged" -> "Downloaded"
-                                            "absent" -> "No offline file is published for this collection yet."
-                                            else -> "Could not reach the server. Try again when you are online."
+                                            "ready", "unchanged" -> downloaded
+                                            "absent" -> noTranslation
+                                            else -> unreachable
                                         }
-                                        onNotice(resources.nativeText(notice))
+                                        onNotice(notice)
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                        if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
-                                        onNotice(resources.nativeText("Could not reach the server. Try again when you are online."))
+                                        if (cancelled !is TimeoutCancellationException) {
+                                            throw cancelled
+                                        }
+                                        onNotice(unreachable)
                                     } catch (_: Exception) {
-                                        onNotice(resources.nativeText("This file failed validation. Your installed copy still works."))
+                                        onNotice(
+                                            resources.nativeText(
+                                                "This file failed validation. Your installed copy still works."
+                                            )
+                                        )
                                     } finally {
                                         syncingTranslation = false
                                     }
                                 }
                             },
                             enabled = !syncingTranslation,
-                            modifier = Modifier.testTag("settings.offline.$slug.downloadOverlay"),
+                            modifier = Modifier.testTag("settings.offline.$slug.downloadOverlay")
                         ) {
-                            Text(nativeText(if (syncingTranslation) "Checking…" else "Download translation"), color = colors.accent)
+                            Text(
+                                nativeText(
+                                    if (syncingTranslation) "Checking…" else "Download translation"
+                                ),
+                                color = colors.accent
+                            )
                         }
                     } else if (store.packManifest(slug, locale) != null &&
                         store.recordFor(slug).activePacks[locale] == null

@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
+import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
 import com.hadithly.app.core.offline.DevelopmentContent
@@ -120,7 +121,9 @@ class DevelopmentContentJourneyTest {
             val version = app.offline.recordFor(slug).activeBase ?: return@waitUntil false
             val directory = java.io.File(
                 app.filesDir,
-                "offline/$slug/base/${com.hadithly.app.core.offline.OfflineModels.directoryName(version)}"
+                "offline/$slug/base/${com.hadithly.app.core.offline.OfflineModels.directoryName(
+                    version
+                )}"
             )
             directory.listFiles()?.any { it.name.startsWith("translation-overlay-") } == true
         }
@@ -132,7 +135,7 @@ class DevelopmentContentJourneyTest {
                 openHadithNumber = null,
                 openPosition = null,
                 targetSource = ReaderTargetSource.COLLECTION,
-                hasDefaultNetwork = { false },
+                hasDefaultNetwork = { false }
             )
         }
         try {
@@ -142,7 +145,12 @@ class DevelopmentContentJourneyTest {
                         it.translation.kind == "gemini_ai"
                 }
             }
-            assertEquals(false, model.state.value.curatedTranslations.values.any { it.generationAvailable })
+            assertEquals(
+                false,
+                model.state.value.curatedTranslations.values.any {
+                    it.generationAvailable
+                }
+            )
         } finally {
             compose.runOnIdle { model.viewModelScope.cancel() }
         }
