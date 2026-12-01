@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +40,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -258,13 +263,68 @@ internal fun ProgressSlot(summary: CollectionProgressSummary?, loading: Boolean)
     }
 }
 
+private val CollectionTitleSize = 15.sp
+private val CollectionNumberSize = 12.sp
+private val CollectionNumberGap = 6.dp
+
+private fun collectionTitleMaxLines(fontScale: Float) = if (fontScale >= 1.3f) Int.MAX_VALUE else 2
+
+/** Measure just the labels, not the lazy shelf's images or offscreen items. */
 @Composable
-fun CollectionTitle(position: Int, name: String, modifier: Modifier = Modifier, fontSize: androidx.compose.ui.unit.TextUnit = 15.sp) {
+internal fun collectionShelfTitleLines(names: List<String>, width: Dp): Int {
+    val measureText = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val baseStyle = LocalTextStyle.current
+    val numberStyle = baseStyle.copy(fontSize = CollectionNumberSize)
+    val titleStyle = baseStyle.copy(
+        fontSize = CollectionTitleSize,
+        fontWeight = FontWeight.SemiBold
+    )
+    val labelRoom = with(density) { width.roundToPx() - CollectionNumberGap.roundToPx() }
+    val maxLines = collectionTitleMaxLines(density.fontScale)
+    return remember(names, labelRoom, titleStyle, numberStyle, maxLines, measureText) {
+        names.mapIndexed { index, name ->
+            val numberWidth = measureText.measure((index + 1).toString(), numberStyle).size.width
+            measureText.measure(
+                name,
+                titleStyle,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = (labelRoom - numberWidth).coerceAtLeast(1))
+            ).lineCount
+        }.maxOrNull() ?: 1
+    }
+}
+
+@Composable
+fun CollectionTitle(
+    position: Int,
+    name: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = CollectionTitleSize,
+    minLines: Int = 1
+) {
     val colors = LocalHadithlyColors.current
-    val maxLines = if (LocalDensity.current.fontScale >= 1.3f) Int.MAX_VALUE else 2
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(position.toString(), fontSize = 12.sp, color = colors.textSecondary, modifier = Modifier.alignByBaseline().testTag("collection.number.$position"))
-        Text(name, fontSize = fontSize, fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
-            maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline().testTag("collection.name.$position"))
+    val maxLines = collectionTitleMaxLines(LocalDensity.current.fontScale)
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(CollectionNumberGap)
+    ) {
+        Text(
+            position.toString(),
+            fontSize = CollectionNumberSize,
+            color = colors.textSecondary,
+            modifier = Modifier.alignByBaseline().testTag("collection.number.$position")
+        )
+        Text(
+            name,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            minLines = minLines.coerceAtMost(maxLines),
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).alignByBaseline().testTag("collection.name.$position")
+        )
     }
 }
