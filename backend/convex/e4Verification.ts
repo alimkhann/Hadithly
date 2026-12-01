@@ -10,7 +10,7 @@ export const baseline = internalQuery({ args: {}, handler: async ctx => {
   developmentOnly();
   const hadiths = await Promise.all(TARGETS.map(target => ctx.db.query("hadiths").withIndex("by_canonical_id", q => q.eq("canonicalId", target)).unique()));
   const hadithIds = new Set(hadiths.flatMap(row => row ? [row._id] : []));
-  const submissions = (await ctx.db.query("communitySubmissions").take(100)).filter(row => hadithIds.has(row.hadithId));
+  const submissions = (await ctx.db.query("communitySubmissions").take(100)).filter(row => row.hadithId && hadithIds.has(row.hadithId));
   const submissionIds = new Set<string>(submissions.map(row => row._id));
   const translations = (await ctx.db.query("translations").take(100)).filter(row => hadithIds.has(row.hadithId));
   const translationIds = new Set<string>(translations.map(row => row._id));

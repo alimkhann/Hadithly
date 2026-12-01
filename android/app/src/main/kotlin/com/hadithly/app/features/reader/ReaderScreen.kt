@@ -204,6 +204,7 @@ import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.CuratedGenerationStatus
+import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.SavedEntry
@@ -1776,7 +1777,7 @@ private fun ReaderPage(
     val resContext = androidx.compose.ui.platform.LocalResources.current
     var sourceHadith by remember { mutableStateOf<ReaderHadith?>(null) }
     var noteTarget by remember { mutableStateOf<ReaderHadith?>(null) }
-    var submissionTarget by remember { mutableStateOf<Pair<ReaderHadith, ReaderTranslation?>?>(null) }
+    var submissionTarget by remember { mutableStateOf<ReaderEvidenceSelection?>(null) }
     var reportTarget by remember { mutableStateOf<Pair<String, suspend (String) -> Unit>?>(null) }
     var initialLanding by remember { mutableStateOf(
         if (isActivePage && verticalLanding == null) viewModel.recentLandingForPage(pageIndex) else null
@@ -2112,7 +2113,27 @@ private fun ReaderPage(
                             onRetry = { viewModel.retryTranslation(hadith) },
                             onShowSource = { sourceHadith = hadith },
                             onEditNote = { noteTarget = hadith },
-                            onSuggest = { translation -> submissionTarget = hadith to translation },
+                            onSuggest = { translation ->
+                                val initial = if (state.language == "en") {
+                                    hadith.englishText.orEmpty()
+                                } else {
+                                    translation?.translation.orEmpty()
+                                }
+                                submissionTarget = ReaderEvidenceSelection(
+                                    hadith,
+                                    initial,
+                                    translation
+                                )
+                            },
+                            onSuggestShared = { translation ->
+                                viewModel.correctionTarget(hadith, translation)?.let { target ->
+                                    submissionTarget = ReaderEvidenceSelection(
+                                        hadith,
+                                        translation.content,
+                                        correction = target
+                                    )
+                                }
+                            },
                             onReport = { translation ->
                                 val submit: suspend (String) -> Unit = { reason ->
                                     viewModel.reportTranslation(translation, reason)
@@ -2178,16 +2199,17 @@ private fun ReaderPage(
             }
         }
 
-        submissionTarget?.let { (hadith, translation) ->
+        submissionTarget?.let { selection ->
             ModalBottomSheet(
                 onDismissRequest = { submissionTarget = null },
                 containerColor = colors.background,
             ) {
                 TranslationSubmissionSheet(
                     viewModel = viewModel,
-                    hadith = hadith,
-                    existingTranslation = translation,
-                    initialContent = if (state.language == "en") hadith.englishText.orEmpty() else translation?.translation.orEmpty(),
+                    hadith = selection.hadith,
+                    existingTranslation = selection.legacyTranslation,
+                    initialContent = selection.initialContent,
+                    correction = selection.correction,
                     onDone = { submissionTarget = null },
                 )
             }
@@ -2886,7 +2908,8 @@ internal fun HadithBlock(
     curatedGeneration: CuratedGenerationStatus? = null,
     startingCuratedGeneration: Boolean = false,
     onCancelCuratedGeneration: () -> Unit = {},
-    onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null
+    onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
+    onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -3019,7 +3042,12 @@ internal fun HadithBlock(
             onCopy = { doCopy() },
             onShare = { doShare() },
             onReport = onReport,
-            onSuggest = onSuggest,
+            onSuggest = onSuggest.takeIf { editions == null },
+            onSuggestShared = if (shared != null && onSuggestShared != null) {
+                { onSuggestShared(shared) }
+            } else {
+                null
+            },
             onReportShared = if (shared != null && onReportShared != null) {
                 { onReportShared(shared) }
             } else {
@@ -3313,6 +3341,13 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
     }
 }
 
+private data class ReaderEvidenceSelection(
+    val hadith: ReaderHadith,
+    val initialContent: String,
+    val legacyTranslation: ReaderTranslation? = null,
+    val correction: CuratedCorrectionTarget? = null
+)
+
 /** One hadith context action, shared by the DropdownMenu and TalkBack custom actions. */
 internal data class HadithMenuAction(
     val testTag: String,
@@ -3337,8 +3372,9 @@ internal fun hadithMenuActions(
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onReport: (ReaderTranslation) -> Unit,
-    onSuggest: (ReaderTranslation?) -> Unit,
-    onReportShared: (() -> Unit)? = null
+    onSuggest: ((ReaderTranslation?) -> Unit)?,
+    onReportShared: (() -> Unit)? = null,
+    onSuggestShared: (() -> Unit)? = null
 ): List<HadithMenuAction> = buildList {
     add(
         HadithMenuAction(
@@ -3371,13 +3407,17 @@ internal fun hadithMenuActions(
             )
         )
     }
-    add(
-        HadithMenuAction(
-            testTag = "reader.suggestTranslation",
-            label = "Suggest translation",
-            secondary = true,
-        ) { onSuggest(loadedTranslation) },
-    )
+    val suggest = onSuggestShared ?: onSuggest?.let { { it(loadedTranslation) } }
+    if (suggest != null) {
+        add(
+            HadithMenuAction(
+                testTag = "reader.suggestTranslation",
+                label = "Suggest translation",
+                secondary = true,
+                onInvoke = suggest
+            )
+        )
+    }
 }
 
 @Composable

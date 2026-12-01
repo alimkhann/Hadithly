@@ -62,7 +62,7 @@ export const readback = internalQuery({ args: {}, handler: async ctx => {
   developmentOnly();
   const hadiths = await Promise.all(TARGETS.map(target => ctx.db.query("hadiths").withIndex("by_canonical_id", q => q.eq("canonicalId", target)).unique()));
   const hadithIds = new Set(hadiths.flatMap(row => row ? [row._id] : []));
-  const submissions = (await ctx.db.query("communitySubmissions").take(100)).filter(row => hadithIds.has(row.hadithId));
+  const submissions = (await ctx.db.query("communitySubmissions").take(100)).filter(row => row.hadithId && hadithIds.has(row.hadithId));
   const passes = [];
   for (const submission of submissions) for (const pass of await ctx.db.query("evidenceReviewPasses").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect()) if (pass.result) passes.push({ model: pass.result.model, modelVersion: pass.result.modelVersion, confidence: pass.result.verdict.confidence, injection: pass.result.verdict.injection, consistent: pass.result.verdict.consistent });
   const failures = [];

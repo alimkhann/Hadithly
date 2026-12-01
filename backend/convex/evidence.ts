@@ -10,6 +10,8 @@ import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { appealAllowed } from "./lib/evidenceCasePolicy";
 import { appendEvidenceAudit, automatedActor } from "./lib/evidenceAudit";
 import { deleteContribution } from "./translations";
+import { generationLookup } from "./v2Translations";
+import { MAX_SHARED_TRANSLATION_BYTES, v2CorrectionTarget, type V2CorrectionTarget } from "./lib/v2Translation";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const DRAFT_EXPIRY_MS = 7 * DAY;
@@ -76,10 +78,24 @@ async function ownDraft(ctx: QueryCtx | MutationCtx, submissionId: Id<"community
   return { user, submission };
 }
 
+function sameV2Target(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
+  return a.collectionSlug === b.collectionSlug && a.contentVersion === b.contentVersion &&
+    a.canonicalId === b.canonicalId && a.locale === b.locale &&
+    a.originalRevision === b.originalRevision && a.revisionId === b.revisionId;
+}
+
+async function requireCurrentV2Target(ctx: QueryCtx, target: V2CorrectionTarget) {
+  const current = await generationLookup(ctx, target);
+  if (current.state !== "shared" || current.translation.revisionId !== target.revisionId ||
+    current.translation.originalRevision !== target.originalRevision) {
+    throw new Error("V2_TRANSLATION_REVISION_CHANGED");
+  }
+}
+
 function snapshot(submission: { _id: Id<"communitySubmissions">; status: string; proposedContent: string; expiresAt?: number }, items: Array<{ _id: Id<"evidenceItems">; clientItemKey: string; state: string; retryable?: boolean; source: { kind: string; url?: string; displayName?: string; declaredMime?: string; declaredSize?: number; size?: number } }>) {
   return {
     submissionId: submission._id,
-    status: submission.status,
+    status: submission.status === "v2_evidence_ready" ? "evidence_ready" : submission.status,
     proposedContent: submission.proposedContent,
     expiresAt: submission.expiresAt ?? null,
     items: items.map(item => ({ itemId: item._id, clientItemKey: item.clientItemKey, kind: item.source.kind, state: item.state, retryable: item.state === "failed" && item.retryable === true, url: item.source.url ?? null, displayName: item.source.displayName ?? null, declaredMime: item.source.declaredMime ?? null, declaredSize: item.source.declaredSize ?? null, size: item.source.size ?? null })),
@@ -88,7 +104,8 @@ function snapshot(submission: { _id: Id<"communitySubmissions">; status: string;
 
 export const createEvidenceDraft = mutation({
   args: {
-    hadithInternalId: v.string(), language: v.string(), proposedContent: v.string(),
+    hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2CorrectionTarget),
+    expectedSubject: v.optional(v.string()), language: v.string(), proposedContent: v.string(),
     replacesTranslationId: v.optional(v.id("translations")),
     legacySubmissionId: v.optional(v.id("communitySubmissions")),
     draftKey: v.string(), items: v.array(descriptor),
@@ -96,9 +113,18 @@ export const createEvidenceDraft = mutation({
   handler: async (ctx, args) => {
     const user = await currentUser(ctx);
     const now = Date.now();
+    const { v2Target, hadithInternalId } = args;
+    if (v2Target) {
+      if (hadithInternalId !== undefined || args.legacySubmissionId || args.replacesTranslationId ||
+        args.language !== v2Target.locale) throw new Error("INVALID_V2_CORRECTION_TARGET");
+      if (args.expectedSubject !== user.clerkId) throw new Error("V2_CORRECTION_ACCOUNT_CHANGED");
+    } else if (hadithInternalId === undefined) throw new Error("Unknown hadith");
     if (!/^[A-Za-z0-9_-]{8,100}$/.test(args.draftKey)) throw new Error("Invalid draft key");
     const existing = await ctx.db.query("communitySubmissions").withIndex("by_submitter_draft_key", q => q.eq("submittedBy", user._id).eq("draftKey", args.draftKey)).unique();
     if (existing) {
+      if (v2Target ? !existing.v2Target || !sameV2Target(existing.v2Target, v2Target) : existing.v2Target) {
+        throw new Error("Draft key belongs to another translation");
+      }
       const items = await ctx.db.query("evidenceItems").withIndex("by_submission", q => q.eq("submissionId", existing._id)).collect();
       return snapshot(existing, items);
     }
@@ -112,10 +138,14 @@ export const createEvidenceDraft = mutation({
     if (args.items.length < 1 || args.items.length > 3) throw new Error("One to three evidence items are required");
     if (new Set(args.items.map(item => item.clientItemKey)).size !== args.items.length || args.items.some(item => !/^[A-Za-z0-9_-]{8,100}$/.test(item.clientItemKey))) throw new Error("Evidence item keys must be unique");
     const content = args.proposedContent.trim();
-    if (!content || [...content].length > 10_000) throw new Error("Invalid translation length");
-    const hadith = await resolveHadith(ctx, args.hadithInternalId);
-    if (!hadith) throw new Error("Unknown hadith");
-    const hadithId = hadith._id;
+    if (!content || [...content].length > 10_000 ||
+      v2Target && new TextEncoder().encode(content).byteLength > MAX_SHARED_TRANSLATION_BYTES) {
+      throw new Error("Invalid translation length");
+    }
+    const hadith = hadithInternalId === undefined ? null : await resolveHadith(ctx, hadithInternalId);
+    const hadithId = hadith?._id;
+    if (v2Target) await requireCurrentV2Target(ctx, v2Target);
+    else if (!hadithId) throw new Error("Unknown hadith");
     const language = args.language.trim();
     if (!/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(language)) throw new Error("Invalid language");
     if (args.replacesTranslationId) {
@@ -138,7 +168,7 @@ export const createEvidenceDraft = mutation({
       submissionId = submission._id;
       await ctx.db.patch(submissionId, { proposedContent: content, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS });
     } else {
-      submissionId = await ctx.db.insert("communitySubmissions", { hadithId, language, submittedBy: user._id, proposedContent: content, replacesTranslationId: args.replacesTranslationId, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS, createdAt: now });
+      submissionId = await ctx.db.insert("communitySubmissions", { hadithId, v2Target, language, submittedBy: user._id, proposedContent: content, replacesTranslationId: args.replacesTranslationId, status: "draft", draftKey: args.draftKey, expiresAt: now + DRAFT_EXPIRY_MS, createdAt: now });
     }
     const items = [];
     for (const item of normalized) {
@@ -171,9 +201,20 @@ export const getOwnEvidenceDraft = query({
 });
 
 export const getOwnEvidenceForTarget = query({
-  args: { hadithInternalId: v.string(), language: v.string() },
+  args: { hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2CorrectionTarget), language: v.string() },
   handler: async (ctx, args) => {
-    const user = await currentUser(ctx), hadith = await resolveHadith(ctx, args.hadithInternalId);
+    const user = await currentUser(ctx);
+    const target = args.v2Target;
+    if (target) {
+      if (args.hadithInternalId !== undefined || args.language !== target.locale) return null;
+      const rows = await ctx.db.query("communitySubmissions").withIndex("by_owner_v2_revision", q =>
+        q.eq("submittedBy", user._id).eq("v2Target.revisionId", target.revisionId),
+      ).order("desc").take(10);
+      const submission = rows.find(row => row.v2Target && sameV2Target(row.v2Target, target) &&
+        row.status !== "draft" && row.status !== "expired" && (row.expiresAt ?? Number.MAX_SAFE_INTEGER) > Date.now());
+      return submission ? projectOwnDraft(ctx, submission) : null;
+    }
+    const hadith = args.hadithInternalId === undefined ? null : await resolveHadith(ctx, args.hadithInternalId);
     if (!hadith) return null;
     const rows = await ctx.db.query("communitySubmissions").withIndex("by_owner_target", q => q.eq("submittedBy", user._id).eq("hadithId", hadith._id).eq("language", args.language)).order("desc").take(10);
     const submission = rows.find(row => !["expired", "draft", "legacy_evidence_missing"].includes(row.status));
@@ -220,6 +261,10 @@ export const finalizeEvidenceDraft = mutation({
     const { submission } = await ownDraft(ctx, args.submissionId);
     if (submission.status === "awaiting_processing") return { status: "awaiting_processing" as const };
     if (submission.status !== "draft" || (submission.expiresAt ?? 0) <= Date.now()) throw new Error("Evidence draft is closed");
+    if (submission.v2Target) {
+      if (!args.contributionConsentVersion) throw new Error("Contribution consent is required");
+      await requireCurrentV2Target(ctx, submission.v2Target);
+    }
     const items = await ctx.db.query("evidenceItems").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect();
     if (items.length < 1 || items.length > 3 || items.some(item => item.state !== "quarantined_unscanned" && item.state !== "pending_safe_fetch")) throw new Error("All evidence must finish uploading");
     const identities = items.map(item => item.source.kind === "url" ? `url:${item.source.url}` : `file:${item.source.sha256 ?? ""}`);
@@ -283,7 +328,7 @@ export const deleteEvidenceDraft = mutation({
     const user = await currentUser(ctx), submission = await ctx.db.get(args.submissionId);
     if (!submission) return true;
     if (submission.submittedBy !== user._id) throw new Error("Evidence draft not found");
-    if (!["draft", "awaiting_processing", "evidence_ready", "processing_failed", "infected", "expired", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"].includes(submission.status)) throw new Error("Evidence submission cannot be deleted here");
+    if (!["draft", "awaiting_processing", "evidence_ready", "v2_evidence_ready", "processing_failed", "infected", "expired", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"].includes(submission.status)) throw new Error("Evidence submission cannot be deleted here");
     await deleteEvidenceForSubmission(ctx, submission._id);
     await ctx.db.delete(submission._id);
     return true;
@@ -300,6 +345,7 @@ export const authorizeUpload = internalQuery({
     const submission = await ctx.db.get(submissionId);
     const item = await ctx.db.get(itemId);
     if (!submission || !item || submission.submittedBy !== user._id || item.submissionId !== submissionId || submission.status !== "draft" || (submission.expiresAt ?? 0) <= Date.now() || item.source.kind !== "file") throw new Error("Evidence upload not found");
+    if (submission.v2Target) await requireCurrentV2Target(ctx, submission.v2Target);
     if (item.state !== "quarantined_unscanned" && item.uploadAttempts >= 5) throw new Error("Evidence upload retry limit reached");
     return { declaredMime: item.source.declaredMime, declaredSize: item.source.declaredSize, declaredSha256: item.source.declaredSha256, state: item.state };
   },
@@ -315,6 +361,7 @@ export const bindUpload = internalMutation({
     const submission = await ctx.db.get(submissionId);
     const item = await ctx.db.get(itemId);
     if (!submission || !item || submission.submittedBy !== user._id || item.submissionId !== submissionId || submission.status !== "draft" || (submission.expiresAt ?? 0) <= Date.now() || item.state !== "reserved" || item.source.kind !== "file") throw new Error("Evidence upload is no longer available");
+    if (submission.v2Target) await requireCurrentV2Target(ctx, submission.v2Target);
     await ctx.db.patch(itemId, { state: "validating", source: { ...item.source, storageId: args.storageId }, uploadAttempts: item.uploadAttempts + 1, updatedAt: Date.now() });
   },
 });
@@ -349,7 +396,7 @@ export const expireEvidence = internalMutation({
   handler: async ctx => {
     let expired = 0;
     let remaining = false;
-    for (const status of ["draft", "awaiting_processing", "evidence_ready", "processing_failed", "infected", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"] as const) {
+    for (const status of ["draft", "awaiting_processing", "evidence_ready", "v2_evidence_ready", "processing_failed", "infected", "under_review", "review_unavailable", "held", "needs_admin", "rejected", "revoked"] as const) {
       const rows = await ctx.db.query("communitySubmissions").withIndex("by_status_expiry", q => q.eq("status", status).lte("expiresAt", Date.now())).take(25);
       remaining = remaining || rows.length === 25;
       for (const row of rows) {

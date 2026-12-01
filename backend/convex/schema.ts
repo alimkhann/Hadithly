@@ -10,7 +10,7 @@ import {
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
 import { v2GenerationJob } from "./lib/v2Generation";
-import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource } from "./lib/v2Translation";
+import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2CorrectionTarget } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -302,7 +302,8 @@ export default defineSchema({
 
   // Community publication belongs to the deterministic evidence gate.
   communitySubmissions: defineTable({
-    hadithId: v.id("hadiths"),
+    hadithId: v.optional(v.id("hadiths")),
+    v2Target: v.optional(v2CorrectionTarget),
     language: v.string(),
     submittedBy: v.id("users"),
     proposedContent: v.string(),
@@ -328,6 +329,7 @@ export default defineSchema({
       v.literal("draft"),
       v.literal("awaiting_processing"),
       v.literal("evidence_ready"),
+      v.literal("v2_evidence_ready"),
       v.literal("under_review"),
       v.literal("review_unavailable"),
       v.literal("held"),
@@ -352,6 +354,7 @@ export default defineSchema({
     .index("by_submitter_draft_key", ["submittedBy", "draftKey"])
     .index("by_submitter_created", ["submittedBy", "createdAt"])
     .index("by_owner_target", ["submittedBy", "hadithId", "language", "createdAt"])
+    .index("by_owner_v2_revision", ["submittedBy", "v2Target.revisionId", "createdAt"])
     .index("by_status_expiry", ["status", "expiresAt"]),
 
   evidenceItems: defineTable({

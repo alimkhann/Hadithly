@@ -58,8 +58,12 @@ async function updateSubmission(ctx: MutationCtx, submissionId: Id<"communitySub
     }
     await ctx.db.patch(submissionId, { status: "infected" });
   } else if (items.every(item => item.state === "ready")) {
-    await ctx.db.patch(submissionId, { status: "evidence_ready" });
-    await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewSubmission, { submissionId });
+    if (submission.v2Target) {
+      await ctx.db.patch(submissionId, { status: "v2_evidence_ready" });
+    } else {
+      await ctx.db.patch(submissionId, { status: "evidence_ready" });
+      await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewSubmission, { submissionId });
+    }
   } else if (items.every(item => item.state === "ready" || item.state === "failed") && items.some(item => item.state === "failed")) {
     await ctx.db.patch(submissionId, { status: "processing_failed" });
   }

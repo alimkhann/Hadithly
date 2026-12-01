@@ -317,14 +317,16 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         legacySubmissionId: String?,
         draftKey: String,
         items: List<Map<String, Any?>>,
+        correction: CuratedCorrectionTarget? = null,
+        expectedSubject: String? = null
     ): EvidenceDraftView {
-        val args = mutableMapOf<String, Any?>(
-            "hadithInternalId" to hadithInternalId,
-            "language" to language,
+        val args = evidenceTargetArguments(hadithInternalId, language, correction).toMutableMap()
+        args += mapOf(
             "proposedContent" to proposedContent,
             "draftKey" to draftKey,
-            "items" to items,
+            "items" to items
         )
+        if (expectedSubject != null && correction != null) args["expectedSubject"] = expectedSubject
         if (replacesTranslationId != null) args["replacesTranslationId"] = replacesTranslationId
         if (legacySubmissionId != null) args["legacySubmissionId"] = legacySubmissionId
         return withContext(Dispatchers.IO) {
@@ -336,8 +338,25 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         subscribe<EvidenceDraftView>("evidence:getOwnEvidenceDraft", mapOf("submissionId" to submissionId)).firstOrNull()
     }
 
-    suspend fun getOwnEvidenceForTarget(hadithInternalId: String, language: String): EvidenceDraftView? = withContext(Dispatchers.IO) {
-        subscribe<EvidenceDraftView?>("evidence:getOwnEvidenceForTarget", mapOf("hadithInternalId" to hadithInternalId, "language" to language)).firstOrNull()
+    private fun evidenceTargetArguments(
+        hadithInternalId: String,
+        language: String,
+        correction: CuratedCorrectionTarget?
+    ): Map<String, Any?> = if (correction != null) {
+        mapOf("language" to language, "v2Target" to correction.arguments())
+    } else {
+        mapOf("language" to language, "hadithInternalId" to hadithInternalId)
+    }
+
+    suspend fun getOwnEvidenceForTarget(
+        hadithInternalId: String,
+        language: String,
+        correction: CuratedCorrectionTarget? = null
+    ): EvidenceDraftView? = withContext(Dispatchers.IO) {
+        subscribe<EvidenceDraftView?>(
+            "evidence:getOwnEvidenceForTarget",
+            evidenceTargetArguments(hadithInternalId, language, correction)
+        ).firstOrNull()
     }
 
     fun observeEvidenceDraft(submissionId: String): Flow<EvidenceDraftView> =
@@ -413,16 +432,13 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         }
 
     suspend fun reportSharedTranslation(
-        target: CuratedGenerationTarget,
-        translation: CuratedTranslationState.Shared,
+        target: CuratedCorrectionTarget,
         expectedSubject: String,
         reason: String
     ): TranslationReportResult = withContext(Dispatchers.IO) {
         convex.mutation<TranslationReportResult>(
             "v2Translations:reportShared",
             target.arguments() + mapOf(
-                "revisionId" to translation.revisionId,
-                "originalRevision" to translation.originalRevision,
                 "expectedSubject" to expectedSubject,
                 "reason" to reason
             )

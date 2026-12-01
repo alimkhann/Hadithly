@@ -12,6 +12,18 @@ export const translationSource = v.object({
   publishedLocales: v.array(v.string()),
 });
 
+export const v2CorrectionTarget = v.object({
+  collectionSlug: v.string(),
+  contentVersion: v.string(),
+  canonicalId: v.string(),
+  locale: v.string(),
+  originalRevision: v.string(),
+  revisionId: v.id("v2TranslationRevisions"),
+});
+export type V2CorrectionTarget = Infer<typeof v2CorrectionTarget>;
+
+export const MAX_SHARED_TRANSLATION_BYTES = 24_000;
+
 export const derivedTranslationKind = v.union(v.literal("community"), v.literal("gemini_ai"));
 
 export const approvedTranslationScope = v.object({

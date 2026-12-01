@@ -277,6 +277,19 @@ struct CuratedGenerationTarget: Decodable, Equatable {
     }
 }
 
+struct CuratedCorrectionTarget {
+    let passage: CuratedGenerationTarget
+    let originalRevision: String
+    let revisionId: String
+
+    var arguments: [String: ConvexEncodable?] {
+        var arguments = passage.arguments
+        arguments["originalRevision"] = originalRevision
+        arguments["revisionId"] = revisionId
+        return arguments
+    }
+}
+
 struct CuratedGenerationAdmission: Decodable {
     let kind: String
     let jobId: String?

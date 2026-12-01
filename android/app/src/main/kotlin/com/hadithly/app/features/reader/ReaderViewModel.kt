@@ -7,6 +7,7 @@ import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
 import com.hadithly.app.core.data.CuratedGenerationStatus
 import com.hadithly.app.core.data.CuratedGenerationTarget
+import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
@@ -1827,24 +1828,35 @@ class ReaderViewModel(
         app.repository.reportTranslation(translation.translationId, reason)
     }
 
+    fun correctionTarget(
+        hadith: ReaderHadith,
+        translation: CuratedTranslationState.Shared
+    ): CuratedCorrectionTarget? {
+        val manifest = developmentManifest ?: return null
+        if (manifest.collectionSlug != hadith.collectionSlug) return null
+        return CuratedCorrectionTarget(
+            CuratedGenerationTarget(
+                manifest.collectionSlug,
+                manifest.contentVersion,
+                hadith.canonicalId,
+                translation.locale
+            ),
+            translation.originalRevision,
+            translation.revisionId
+        )
+    }
+
     fun sharedTranslationReport(
         hadith: ReaderHadith,
         translation: CuratedTranslationState.Shared
     ): (suspend (String) -> Unit)? {
-        val manifest = developmentManifest ?: return null
-        if (manifest.collectionSlug != hadith.collectionSlug) return null
+        val target = correctionTarget(hadith, translation) ?: return null
         val account = Clerk.user?.id
-        val target = CuratedGenerationTarget(
-            manifest.collectionSlug,
-            manifest.contentVersion,
-            hadith.canonicalId,
-            translation.locale
-        )
         return { reason ->
             check(account != null && app.isSignedIn() && Clerk.user?.id == account) {
                 "V2_TRANSLATION_REPORT_SIGN_IN"
             }
-            app.repository.reportSharedTranslation(target, translation, account, reason)
+            app.repository.reportSharedTranslation(target, account, reason)
         }
     }
 

@@ -69,6 +69,7 @@ async function evidenceLanguage(ctx: Ctx, input: { sha256: string; text: string;
 }
 
 async function snapshotFor(ctx: Ctx, submission: Doc<"communitySubmissions">) {
+  if (!submission.hadithId || submission.v2Target) return null;
   const hadith = await ctx.db.get(submission.hadithId);
   if (!hadith || !await ctx.db.get(submission.submittedBy)) return null;
   const canonicalId = hadith.canonicalId ?? `${hadith.provider}:${hadith.collectionSlug}:${hadith.providerHadithId}`;
@@ -269,7 +270,7 @@ export const claim = internalMutation({
   args: { submissionId: v.id("communitySubmissions"), reviewEnabled: v.boolean() },
   handler: async (ctx, args) => {
     const submission = await ctx.db.get(args.submissionId);
-    if (!submission || submission.status !== "evidence_ready" || (submission.expiresAt ?? 0) <= Date.now()) return null;
+    if (!submission?.hadithId || submission.v2Target || submission.status !== "evidence_ready" || (submission.expiresAt ?? 0) <= Date.now()) return null;
     if (await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first()) return null;
     const worker = await ctx.db.query("evidenceWorkerLease").withIndex("by_name", q => q.eq("name", "reviewer")).unique();
     if (worker && worker.deadline > Date.now()) return null;
@@ -336,7 +337,7 @@ export const finish = internalMutation({
   handler: async (ctx, args) => {
     await releaseWorker(ctx, args.token);
     const job = await ctx.db.query("evidenceReviewJobs").withIndex("by_submission", q => q.eq("submissionId", args.submissionId)).unique(), submission = await ctx.db.get(args.submissionId);
-    if (!job || !submission || job.token !== args.token) return false;
+    if (!job || !submission?.hadithId || submission.v2Target || job.token !== args.token) return false;
     if (job.status === "complete") return submission.status === "approved";
     if (job.status !== "running" || job.deadline <= Date.now() || submission.status !== "under_review" || (submission.expiresAt ?? 0) <= Date.now()) return false;
     if (job.caseId) { const active = await ctx.db.get(job.caseId); if (!active || active.state.kind !== "running" || active.state.token !== args.token || active.expiresAt <= Date.now()) return false; }
@@ -369,12 +370,17 @@ export const finish = internalMutation({
     // Replace the old publication only after the new snapshot passed. A report
     // alone is not authority to remove licensed content while review is pending.
     await revokeEvidencePublication(ctx, submission._id, "review", automatedActor, models, true);
-    const defaults = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", submission.hadithId).eq("language", submission.language).eq("isDefault", true)).collect();
-    for (const row of defaults) await ctx.db.patch(row._id, { isDefault: false, updatedAt: Date.now() });
+    const hadithId = submission.hadithId;
+    const defaults = ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
+      q.eq("hadithId", hadithId).eq("language", submission.language).eq("isDefault", true),
+    );
+    const previousDefaultIds: Id<"translations">[] = [];
+    for await (const row of defaults) previousDefaultIds.push(row._id);
+    for (const id of previousDefaultIds) await ctx.db.patch(id, { isDefault: false, updatedAt: Date.now() });
     const citations = snapshot.assessments.flatMap(item => item.grant ? [item.grant.citation] : []);
-    const revisionId = await ctx.db.insert("evidencePublicationRevisions", { submissionId: submission._id, status: "published", snapshotSha256: snapshot.binding, policyVersion: POLICY_VERSION, citations, outputSha256: await textDigest(submission.proposedContent), permissionDependencies: snapshot.permissionDependencies, comparisonPublicationIds: snapshot.comparisonPublicationIds, scanBindings: snapshot.scanBindings, accessDependencies: snapshot.accessDependencies, previousDefaultIds: defaults.map(row => row._id),
+    const revisionId = await ctx.db.insert("evidencePublicationRevisions", { submissionId: submission._id, status: "published", snapshotSha256: snapshot.binding, policyVersion: POLICY_VERSION, citations, outputSha256: await textDigest(submission.proposedContent), permissionDependencies: snapshot.permissionDependencies, comparisonPublicationIds: snapshot.comparisonPublicationIds, scanBindings: snapshot.scanBindings, accessDependencies: snapshot.accessDependencies, previousDefaultIds,
       permissions: snapshot.permissions.map(grant => ({ licenseName: grant.licenseName, permissionUrl: grant.permissionUrl, attribution: grant.attribution, offline: grant.offline })), createdAt: Date.now() });
-    const translationId = await ctx.db.insert("translations", { hadithId: submission.hadithId, language: submission.language, content: submission.proposedContent, source: "community", sourceLabel: "Community",
+    const translationId = await ctx.db.insert("translations", { hadithId, language: submission.language, content: submission.proposedContent, source: "community", sourceLabel: "Community",
       contributorUserId: submission.submittedBy, status: "live", isDefault: true, groundingUsed: false,
       citations: snapshot.permissions.flatMap(grant => [{ url: grant.citation.url, title: `${grant.citation.title} · ${grant.citation.location}` }, { url: grant.permissionUrl, title: `${grant.licenseName} · ${grant.attribution}` }]),
       sourceReferenceUrl: citations[0]?.url, evidencePublicationId: revisionId, approvedAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now() });
