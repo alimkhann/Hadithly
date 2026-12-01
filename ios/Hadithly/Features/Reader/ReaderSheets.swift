@@ -1,3 +1,4 @@
+import ClerkKit
 import SwiftUI
 
 private struct ReaderJumpPosition: Hashable {
@@ -725,13 +726,13 @@ struct TranslationSourceDetails: View {
 
 /// Private report path for the currently displayed stored translation.
 struct TranslationReportSheet: View {
+    @Environment(Clerk.self) private var clerk
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
     @Environment(\.readerLocalAppearance) private var readerLocalAppearance
     @Environment(\.readerSystemDark) private var readerSystemDark
-    let model: ReaderModel
-    let translation: ReaderTranslation
     let referenceDisplay: String
+    let sendReport: (String) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var reason = ""
@@ -776,9 +777,15 @@ struct TranslationReportSheet: View {
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .accessibilityIdentifier("report.editor")
                         if let errorMessage {
-                            RuntimeStatusNotice(source: errorMessage)
-                                .font(.caption)
-                                .foregroundStyle(palette.textSecondary)
+                            Group {
+                                if errorMessage.contains("V2_TRANSLATION_REPORT_SIGN_IN") {
+                                    Text("Sign in").accessibilityIdentifier("report.signIn")
+                                } else {
+                                    RuntimeStatusNotice(source: errorMessage)
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(palette.textSecondary)
                         }
                         Button {
                             Task { await submit() }
@@ -811,6 +818,7 @@ struct TranslationReportSheet: View {
         }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
         .onAppear { isFocused = true }
+        .onChange(of: clerk.user?.id) { _, _ in dismiss() }
     }
 
     private var canSubmit: Bool {
@@ -824,7 +832,7 @@ struct TranslationReportSheet: View {
         errorMessage = nil
         defer { isSubmitting = false }
         do {
-            try await model.reportTranslation(translation, reason: trimmed)
+            try await sendReport(trimmed)
             isFocused = false
             wasSubmitted = true
         } catch {

@@ -2616,7 +2616,7 @@ struct HadithBlock: View {
     @State private var isEditingNote = false
     @State private var isSharing = false
     @State private var isSubmittingTranslation = false
-    @State private var reportedTranslation: ReaderTranslation?
+    @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.locale) private var locale
@@ -2751,11 +2751,10 @@ struct HadithBlock: View {
             )
             .presentationDetents([.large])
         }
-        .sheet(item: $reportedTranslation) { translation in
+        .sheet(item: $reportedTranslation) { report in
             TranslationReportSheet(
-                model: model,
-                translation: translation,
-                referenceDisplay: hadith.referenceDisplay
+                referenceDisplay: hadith.referenceDisplay,
+                sendReport: report.submit
             )
             .presentationDetents([.medium])
         }
@@ -2820,10 +2819,12 @@ struct HadithBlock: View {
             .accessibilityAction(named: "Suggest a translation") {
                 isSubmittingTranslation = true
             }
-            .modifier(HadithReportAction(
-                translation: activeTranslation,
-                reportedTranslation: $reportedTranslation
-            ))
+            .modifier(
+                HadithReportAction(
+                    translation: reportableTranslation,
+                    reportedTranslation: $reportedTranslation
+                )
+            )
             ForEach(ReaderSavedMarkers.visible(bookmarked: bookmarked, favorited: favorited, hasNote: hasNote), id: \.self) { marker in
                 switch marker {
                 case .bookmark:
@@ -2930,7 +2931,7 @@ struct HadithBlock: View {
 
         Divider()
 
-        if let translation = activeTranslation {
+        if let translation = reportableTranslation {
             Button {
                 reportedTranslation = translation
             } label: {
@@ -3298,6 +3299,20 @@ struct HadithBlock: View {
         return translation
     }
 
+    private var reportableTranslation: TranslationReportSelection? {
+        if let editions = hadith.sourceEditions {
+            guard preferences.translationVisible, language != "ar", editions[language]?.first?.text == nil,
+                let shared = model.curatedTranslations[hadith.internalId]?.translation, shared.locale == language,
+                let submit = model.sharedTranslationReport(for: hadith, translation: shared)
+            else { return nil }
+            return TranslationReportSelection(id: shared.revisionId, submit: submit)
+        }
+        guard let activeTranslation else { return nil }
+        return TranslationReportSelection(id: activeTranslation.translationId) { reason in
+            try await model.reportTranslation(activeTranslation, reason: reason)
+        }
+    }
+
     private var displayedTranslation: String? {
         if language == "en" {
             return activeTranslation?.translation ?? hadith.englishText
@@ -3336,12 +3351,15 @@ private struct TranslationShimmerText: View {
     }
 }
 
-/// Conditionally exposes the Report custom action on the source label:
-/// VoiceOver must not advertise Report when no loaded non-English
-/// translation exists to report.
+private struct TranslationReportSelection: Identifiable {
+    let id: String
+    let submit: (String) async throws -> Void
+}
+
+/// Exposes the same report action to VoiceOver as the hadith menu.
 private struct HadithReportAction: ViewModifier {
-    let translation: ReaderTranslation?
-    @Binding var reportedTranslation: ReaderTranslation?
+    let translation: TranslationReportSelection?
+    @Binding var reportedTranslation: TranslationReportSelection?
 
     func body(content: Content) -> some View {
         if let translation {

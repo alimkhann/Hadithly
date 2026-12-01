@@ -58,6 +58,19 @@ final class DevelopmentContentUITests: XCTestCase {
         screenshot.name = "v2-approved-shared-translation"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+
+        reveal(text, in: app)
+        text.press(forDuration: 1)
+        let report = app.buttons["reader.reportTranslation"].firstMatch
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.tap()
+        let editor = app.textViews["report.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap()
+        editor.typeText("Check the final clause of the source.")
+        app.buttons["report.submit"].tap()
+        XCTAssertTrue(app.staticTexts["report.signIn"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.otherElements["report.confirmation"].exists)
         app.terminate()
     }
 

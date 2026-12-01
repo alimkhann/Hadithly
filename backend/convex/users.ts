@@ -214,6 +214,7 @@ export const exportCurrentUserData = query({
         legacy: { bookmarks: [], favorites: [], notes: [] },
         submissions: [],
         evidenceItems: [],
+        sharedTranslationReports: [],
         sync: { streams: [], retirements: [] },
       };
     }
@@ -229,6 +230,13 @@ export const exportCurrentUserData = query({
         ctx.db.query("communitySubmissions").withIndex("by_submitted_by", (q) => q.eq("submittedBy", user._id)).collect(),
         ctx.db.query("evidenceItems").withIndex("by_owner", (q) => q.eq("ownerUserId", user._id)).collect(),
       ]);
+
+    const sharedTranslationReports = [];
+    for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
+      if (report.expiresAt <= generatedAt) continue;
+      const { collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt } = report;
+      sharedTranslationReports.push({ collectionSlug, contentVersion, canonicalId, locale, originalRevision, revisionId, reason, createdAt });
+    }
 
     const syncStreams = await ctx.db.query("librarySyncStreams").withIndex("by_user", q => q.eq("userId", user._id)).collect();
     const syncRetirements = await ctx.db.query("librarySyncRetirements").withIndex("by_user", q => q.eq("userId", user._id)).collect();
@@ -327,6 +335,7 @@ export const exportCurrentUserData = query({
         status: row.status,
         createdAt: row.createdAt,
       })),
+      sharedTranslationReports,
       evidenceItems: evidenceItems.map((item) => ({
         submissionId: item.submissionId,
         kind: item.source.kind,
@@ -409,6 +418,10 @@ export const deleteCurrentUser = mutation({
       ...reports,
     ]) {
       await ctx.db.delete(row._id);
+    }
+
+    for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
+      await ctx.db.delete("v2TranslationReports", report._id);
     }
 
     const contributedIds = new Set(contributedTranslations.map((row) => row._id.toString()));

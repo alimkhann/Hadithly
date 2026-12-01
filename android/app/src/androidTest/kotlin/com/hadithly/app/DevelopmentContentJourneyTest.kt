@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -25,7 +26,6 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
-import com.hadithly.app.core.offline.DevelopmentContent
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -104,6 +104,16 @@ class DevelopmentContentJourneyTest {
             0,
             compose.onAllNodesWithTag("reader.generateTranslation").fetchSemanticsNodes().size
         )
+        compose.onNodeWithTag("reader.sharedTranslationSource", useUnmergedTree = true)
+            .performTouchInput { longClick() }
+        waitFor("reader.reportTranslation")
+        compose.onNodeWithTag("reader.reportTranslation").performClick()
+        waitFor("report.editor")
+        compose.onNodeWithTag("report.editor")
+            .performTextReplacement("Check the final clause of the source.")
+        compose.onNodeWithTag("report.submit").performClick()
+        waitFor("report.signIn")
+        assertEquals(0, compose.onAllNodesWithTag("report.confirmation").fetchSemanticsNodes().size)
     }
 
     @Test fun downloadedSharedTranslationResolvesFromTheInstalledBase() {
