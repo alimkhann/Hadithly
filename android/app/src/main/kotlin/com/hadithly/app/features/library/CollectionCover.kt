@@ -20,7 +20,11 @@ import com.hadithly.app.R
 
 /** Wordless, code-native collection cover shared by Home and Library. */
 @androidx.compose.runtime.Composable
-fun CollectionCover(position: Int, modifier: Modifier = Modifier) {
+fun CollectionCover(
+    position: Int,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
     val shape = RoundedCornerShape(5.dp)
     Box(
         modifier = modifier
@@ -31,7 +35,7 @@ fun CollectionCover(position: Int, modifier: Modifier = Modifier) {
         Image(
             painter = painterResource(collectionCoverResource(position)),
             contentDescription = null,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
