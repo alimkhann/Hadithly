@@ -79,6 +79,7 @@ import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.features.reader.ReaderOpenTarget
+import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.features.reader.ReaderShare
@@ -174,9 +175,16 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
 
     Column(
         verticalArrangement = Arrangement.spacedBy(28.dp),
-        modifier = Modifier.fillMaxSize().background(homeColors.background).verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(homeColors.background)
+            .verticalScroll(rememberScrollState())
+            .padding(mainTabContentPadding())
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
+        ) {
             Text(stringResource(R.string.app_today), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = homeColors.textPrimary)
             Text(
                 todayGreeting(Clerk.user?.username?.takeIf { it.isNotBlank() } ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }),

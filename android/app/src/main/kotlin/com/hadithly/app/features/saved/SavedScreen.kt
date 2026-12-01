@@ -72,6 +72,7 @@ import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
@@ -314,7 +315,7 @@ internal fun SavedScrollableContent(
         modifier = Modifier.fillMaxSize().background(
             LocalHadithlyColors.current.background
         ).testTag("saved.list"),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "saved-toolbar", contentType = "heading") {
