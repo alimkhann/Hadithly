@@ -9,10 +9,12 @@ import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
   approvedTranslationScope,
+  comparisonAuthorization,
   derivedTranslationKind,
   exactTranslationLocale,
   isTranslationCanonicalId,
   readTranslationSource,
+  translationComparison,
   translationSource,
   translationTextDigest,
 } from "./lib/v2Translation";
@@ -88,9 +90,12 @@ export const recordVerifiedSource = internalMutation({
 
 /** Processing permission is independent of release display and translation sharing. */
 export const recordProcessingGrant = internalMutation({
-  args: { ...processingArgs, termsReceipt: v.string(), permitsPrivateDisplay: v.literal(true), expiresAt: v.number() },
+  args: {
+    ...processingArgs, termsReceipt: v.string(), permitsPrivateDisplay: v.literal(true),
+    comparison: v.optional(comparisonAuthorization), expiresAt: v.number(),
+  },
   returns: v.id("v2TranslationProcessingGrants"),
-  handler: async (ctx, { collectionSlug, contentVersion, canonicalId, locale, termsReceipt, permitsPrivateDisplay, expiresAt }) => {
+  handler: async (ctx, { collectionSlug, contentVersion, canonicalId, locale, termsReceipt, permitsPrivateDisplay, comparison, expiresAt }) => {
     const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
     const source = release && await sourceFor(ctx, release._id, canonicalId);
     if (!release || !source || !supportsV2GenerationLocale(locale) || source.publishedLocales.includes(locale) ||
@@ -98,8 +103,15 @@ export const recordProcessingGrant = internalMutation({
       expiresAt <= Date.now() || expiresAt > release.offlineAccessUntil) {
       throw new Error("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
     }
+    if (comparison && (comparison.locale === "ar" || comparison.locale === locale ||
+      !source.publishedLocales.includes(comparison.locale) ||
+      ![comparison.termsReceipt, comparison.textSHA256].every(value => /^[0-9a-f]{64}$/.test(value)) ||
+      !release.editions.some(edition => edition.locale === comparison.locale && edition.edition === comparison.edition &&
+        edition.version === comparison.version && edition.snapshotSHA256 === comparison.snapshotSHA256))) {
+      throw new Error("INVALID_V2_TRANSLATION_COMPARISON_GRANT");
+    }
     return ctx.db.insert("v2TranslationProcessingGrants", {
-      sourceId: source._id, locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay, expiresAt,
+      sourceId: source._id, locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay, comparison, expiresAt,
     });
   },
 });
@@ -117,6 +129,7 @@ export const revokeProcessingGrant = internalMutation({
 });
 
 const processingContext = v.object({
+  comparison: v.optional(comparisonAuthorization),
   expiresAt: v.number(),
   grantId: v.id("v2TranslationProcessingGrants"),
   originalKey: v.string(),
@@ -139,7 +152,10 @@ async function processingGrantForSource(ctx: QueryCtx, source: Doc<"v2Translatio
       q.eq("sourceId", source._id).eq("locale", locale).eq("processorModel", GENERATION_MODEL))
     .order("desc").take(1);
   if (!grant || grant.permitsPrivateDisplay !== true || grant.revokedAt !== undefined || grant.expiresAt <= Date.now()) return null;
-  return { grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: grant.expiresAt };
+  return {
+    grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: grant.expiresAt,
+    ...(grant.comparison ? { comparison: grant.comparison } : {}),
+  };
 }
 
 export const getProcessingContext = internalQuery({
@@ -148,23 +164,25 @@ export const getProcessingContext = internalQuery({
   handler: processingContextFor,
 });
 
+const processingInputs = v.object({ arabicText: v.string(), comparison: v.optional(translationComparison) });
+
 export const readSourceForProcessing = internalAction({
   args: { ...processingArgs, grantId: v.id("v2TranslationProcessingGrants") },
-  returns: v.string(),
-  handler: async (ctx, { grantId, ...target }): Promise<string> => {
+  returns: processingInputs,
+  handler: async (ctx, { grantId, ...target }): Promise<Infer<typeof processingInputs>> => {
     const binding = await ctx.runQuery(internal.v2Translations.getProcessingContext, target);
     if (binding?.grantId !== grantId) throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
     const manifest = await ctx.runQuery(internal.contentReleases.getManifest, { collectionSlug: target.collectionSlug });
     if (!manifest || manifest.contentVersion !== target.contentVersion) {
       throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
     }
-    const { source, arabicText } = await readTranslationSource(manifest, target.canonicalId);
+    const { source, arabicText, comparison } = await readTranslationSource(manifest, target.canonicalId, binding.comparison);
     const current = await ctx.runQuery(internal.v2Translations.getProcessingContext, target);
     if (current?.grantId !== grantId || current.originalKey !== source.originalKey ||
       current.originalRevision !== source.originalRevision) {
       throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
     }
-    return arabicText;
+    return comparison ? { arabicText, comparison } : { arabicText };
   },
 });
 

@@ -97,11 +97,22 @@ class TranslationQ1Test {
                 target,
                 "fixture-digest",
                 "complete",
-                CuratedGenerationStatus.Result("Private draft", expiry)
+                CuratedGenerationStatus.Result(
+                    "Private draft",
+                    expiry,
+                    comparison = CuratedGenerationStatus.Comparison(
+                        "ru",
+                        "fixture-edition",
+                        "v1",
+                        "https://publisher.example.test/edition/1",
+                        "fixture-digest"
+                    )
+                )
             )
         }
         compose.onNodeWithText("Private draft").assertIsDisplayed()
         compose.onNodeWithTag("reader.privateTranslationSource").assertIsDisplayed()
+        compose.onNodeWithTag("reader.privateTranslationCitation").assertIsDisplayed()
         compose.runOnIdle {
             val expiry = (System.currentTimeMillis() + 3_600_000).toDouble()
             lookup.value = CuratedTranslationState(
@@ -117,6 +128,7 @@ class TranslationQ1Test {
             )
         }
         compose.onNodeWithText("Private draft").assertDoesNotExist()
+        compose.onNodeWithTag("reader.privateTranslationCitation").assertDoesNotExist()
         compose.onNodeWithText("Approved translation").assertIsDisplayed()
         compose.onNodeWithTag("reader.generateTranslation").assertDoesNotExist()
     }

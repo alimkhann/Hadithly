@@ -10,6 +10,21 @@ final class TranslationQ1Tests: XCTestCase {
             collectionSlug: "bukhari", collectionName: "Bukhari", language: "ru", isSignedIn: { false })
     }
 
+    func testPrivateDraftDecodesItsVerifiedComparisonCitation() throws {
+        let result: [String: Any] = [
+            "content": "Synthetic draft", "expiresAt": 42.0, "model": "fixture-model",
+            "comparison": [
+                "locale": "ru", "edition": "fixture", "version": "v1",
+                "sourceUrl": "https://publisher.example.test/edition/1", "textSHA256": "fixture-digest",
+            ],
+        ]
+        let data = try JSONSerialization.data(withJSONObject: result)
+        let draft = try JSONDecoder().decode(CuratedGenerationUpdate.Result.self, from: data)
+        XCTAssertEqual(draft.comparison?.sourceUrl.absoluteString, "https://publisher.example.test/edition/1")
+        let direct = try JSONSerialization.data(withJSONObject: ["content": "Synthetic draft", "expiresAt": 42])
+        XCTAssertNil(try JSONDecoder().decode(CuratedGenerationUpdate.Result.self, from: direct).comparison)
+    }
+
     func testWarmedVolumeIsReusedForFirstEdge() async throws {
         let reader = model()
         defer { reader.stop() }

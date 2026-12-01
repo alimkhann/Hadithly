@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import { isContentReleaseVersion, contentReleaseManifest } from "./contentRelease";
+import { firstReadingPublicUrl } from "./firstReadingPolicy";
 import { canonicalizeLocaleTag } from "./preferences";
 
 export const translationSource = v.object({
@@ -18,6 +19,26 @@ export const approvedTranslationScope = v.object({
   kind: derivedTranslationKind,
   contentSHA256: v.string(),
 });
+
+export const comparisonAuthorization = v.object({
+  locale: v.string(),
+  edition: v.string(),
+  version: v.string(),
+  snapshotSHA256: v.string(),
+  textSHA256: v.string(),
+  termsReceipt: v.string(),
+});
+export type ComparisonAuthorization = Infer<typeof comparisonAuthorization>;
+
+export const comparisonProvenance = v.object({
+  locale: v.string(),
+  edition: v.string(),
+  version: v.string(),
+  sourceUrl: v.string(),
+  textSHA256: v.string(),
+});
+
+export const translationComparison = v.object({ ...comparisonProvenance.fields, content: v.string() });
 
 export const exactTranslationLocale = (value: string) =>
   value.length <= 35 && canonicalizeLocaleTag(value) === value;
@@ -82,10 +103,35 @@ function editionMatches(
     rights.id === licenseKey && rights.display === true && rights.offline === true && rights.freeAccess === true;
 }
 
+async function verifiedComparison(
+  manifest: Manifest, editions: Record<string, unknown>, number: string, permission: ComparisonAuthorization,
+): Promise<Infer<typeof translationComparison>> {
+  const edition = manifest.editions.find(candidate =>
+    candidate.locale === permission.locale && candidate.edition === permission.edition &&
+    candidate.version === permission.version && candidate.snapshotSHA256 === permission.snapshotSHA256);
+  const variants: unknown = editions[permission.locale];
+  const matches = edition && Array.isArray(variants)
+    ? variants.filter((row: unknown) => editionMatches(row, edition, number, manifest.license.sourceKey)) : [];
+  const selected: unknown = matches[0];
+  if (matches.length !== 1 || !isRecord(selected) || !isRecord(selected.source) ||
+    typeof selected.source.url !== "string" || selected.source.url.length > 2_048 ||
+    typeof selected.text !== "string" || !selected.text.trim() ||
+    new TextEncoder().encode(selected.text).byteLength > 8_000 ||
+    await translationTextDigest(selected.text) !== permission.textSHA256) {
+    throw new Error("V2_TRANSLATION_COMPARISON_MISMATCH");
+  }
+  const sourceUrl = firstReadingPublicUrl(selected.source.url);
+  if (!sourceUrl || new URL(sourceUrl).search) throw new Error("V2_TRANSLATION_COMPARISON_MISMATCH");
+  return {
+    locale: permission.locale, edition: permission.edition, version: permission.version,
+    sourceUrl, textSHA256: permission.textSHA256, content: selected.text,
+  };
+}
+
 /** The index binds each per-passage chunk to the active delivery grant. */
 export async function readTranslationSource(
-  manifest: Manifest, canonicalId: string,
-): Promise<{ source: Source; arabicText: string }> {
+  manifest: Manifest, canonicalId: string, comparisonPermission?: ComparisonAuthorization,
+): Promise<{ source: Source; arabicText: string; comparison?: Infer<typeof translationComparison> }> {
   const signal = AbortSignal.timeout(8_000);
   const index = await readVerifiedJson(manifest.index.downloadUrl, manifest.index.byteSize, manifest.index.sha256, signal);
   if (!Array.isArray(index) || index.length !== manifest.index.count) throw new Error("V2_TRANSLATION_INDEX_MISMATCH");
@@ -142,5 +188,6 @@ export async function readTranslationSource(
   return {
     source: { canonicalId, passageNumber: item.number, originalKey, originalRevision, publishedLocales },
     arabicText: passage.arabicText,
+    ...(comparisonPermission ? { comparison: await verifiedComparison(manifest, editions, number, comparisonPermission) } : {}),
   };
 }
