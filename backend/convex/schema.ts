@@ -10,7 +10,7 @@ import {
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
 import { v2GenerationJob } from "./lib/v2Generation";
-import { approvedTranslationScope, comparisonAuthorization, derivedTranslationKind, translationSource } from "./lib/v2Translation";
+import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -729,6 +729,15 @@ export default defineSchema({
     releaseId: v.id("contentReleases"),
     ...translationSource.fields,
   }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
+  v2TranslationComparisonReviews: defineTable({
+    sourceId: v.id("v2TranslationSources"),
+    originalRevision: v.string(),
+    ...comparisonEdition.fields,
+    verdict: comparisonReviewVerdict,
+    decisionReceipt: v.string(),
+    expiresAt: v.number(),
+  }).index("by_exact_pair", ["sourceId", "locale", "snapshotSHA256", "textSHA256"])
+    .index("by_decision_receipt", ["decisionReceipt"]),
   v2TranslationProcessingGrants: defineTable({
     sourceId: v.id("v2TranslationSources"),
     locale: v.string(),

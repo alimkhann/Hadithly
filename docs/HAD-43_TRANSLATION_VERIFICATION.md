@@ -59,6 +59,14 @@ A processing grant may include one comparison from the same published passage. T
 
 The draft contains a source link only when the provider reports using the verified reference ID. The link comes from the verified publisher artifact. The Reader shows it within the requester's private draft. The mocked tests cover an eligible comparison, a digest mismatch that avoids any provider call, and a fabricated reference ID that produces no draft or allowance charge. The benchmark bundle records the separate local synthetic quality comparison.
 
+## Independent meaning review for comparisons
+
+The comparison gate requires two distinct records. The processing grant attests to permission. The meaning decision attests that the exact registered Arabic digest and exact comparison edition and text digest preserve the same claims. Only the current equivalent decision can support a grant, and the grant cannot outlive it. A new conflicting or inconclusive decision invalidates older grants and private results. The operator API records the decision receipt without storing reviewer text or calling a model. An approved review workflow can submit its result through the same internal contract.
+
+The worker still rechecks the signed artifact and exact bytes. The existing untrusted-evidence instruction detector can hold an instruction-bearing comparison before provider dispatch. Legacy comparison grants require a current decision before reissuance. Direct Arabic uses its separate processing grant. A comparison link records the model's reported use of the permitted reference. The generated draft still requires its own semantic review for publication.
+
+The local disagreement replay found a Spanish output that preserved Arabic meaning and cited a conflicting reference. The regression now rejects an explicitly conflicting meaning decision before admission. A separate stale-result fixture keeps the incurred provider cost when a new adverse decision arrives during a mocked generation.
+
 ## Downloaded shared translations
 
 A separate offline approval names one exact Arabic release, target locale, current approved revision per passage, and offline deadline. Approval and replacement use an indexed pointer with compare-and-swap. Download rechecks every bound publisher and shared decision. Correction, revocation, or release replacement invalidates the previous download on the next sync. Offline devices enforce the shorter of the overlay and base deadlines. The initial Convex payload holds up to 48 approved passages and 512 KiB. R2 delivery and broader publication remain separate.
