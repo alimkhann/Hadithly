@@ -93,7 +93,6 @@ internal fun RootTabScaffold(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    contentUnderDock: Boolean = true,
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
@@ -117,9 +116,7 @@ internal fun RootTabScaffold(
             }
         }
     ) { measuredDock ->
-        val viewportPadding = remember(measuredDock, contentUnderDock) {
-            if (contentUnderDock) TabViewportPadding(measuredDock) else measuredDock
-        }
+        val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -128,9 +125,7 @@ internal fun RootTabScaffold(
                 .imePadding()
                 .testTag("tabs.viewport")
         ) {
-            CompositionLocalProvider(
-                LocalTabDock provides if (contentUnderDock) measuredDock else NoTabDock
-            ) {
+            CompositionLocalProvider(LocalTabDock provides measuredDock) {
                 content()
             }
         }

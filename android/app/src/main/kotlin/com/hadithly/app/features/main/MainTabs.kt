@@ -137,9 +137,6 @@ fun MainTabs(
         selected = tab,
         onSelect = { tab = it },
         modifier = Modifier.readerEntryBackdrop(readerTarget != null),
-        // The legacy Saved-only dock sits above the root dock until its
-        // controls move into the same scrolling content as the Saved rows.
-        contentUnderDock = tab != 2,
         aboveDock = { SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
     ) {
         when (tab) {
