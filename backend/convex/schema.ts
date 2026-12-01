@@ -725,6 +725,14 @@ export default defineSchema({
     releaseId: v.id("contentReleases"),
     ...translationSource.fields,
   }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
+  v2TranslationProcessingGrants: defineTable({
+    sourceId: v.id("v2TranslationSources"),
+    locale: v.string(),
+    processorModel: v.string(),
+    termsReceipt: v.string(),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
     approvalReceipt: v.string(),

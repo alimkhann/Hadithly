@@ -201,3 +201,48 @@ test("an approved correction wins by compare-and-swap and expiry cannot restore 
   vi.setSystemTime(Date.now() + 45_000);
   expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
 });
+
+test("requires a separate processing grant and rejects an original fetched after revocation", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const arabic = "نص أصلي للتجربة";
+  const first = await releaseFixture(db, "v1", arabic);
+  const source = await first.register();
+  const target = { ...first.target, locale: "ru" };
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toBeNull();
+
+  await expect(db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, locale: "ar", termsReceipt: receipt, expiresAt: Date.now() + 60_000,
+  })).rejects.toThrow("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
+  const grantId = await db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, termsReceipt: receipt, expiresAt: Date.now() + 60_000,
+  });
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toEqual({
+    grantId, originalKey: source.originalKey, originalRevision: source.originalRevision,
+  });
+  await expect(db.action(internal.v2Translations.readSourceForProcessing, {
+    ...target, locale: "ru-RU", grantId,
+  })).rejects.toThrow("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+  expect(first.fetchAsset).toHaveBeenCalledTimes(2);
+  expect(await db.action(internal.v2Translations.readSourceForProcessing, { ...target, grantId })).toBe(arabic);
+  expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+
+  const fetchAsset = first.fetchAsset.getMockImplementation();
+  if (!fetchAsset) throw new Error("Missing asset fixture");
+  first.fetchAsset.mockImplementation(async input => {
+    if (String(input).includes("/chunk-")) {
+      await db.mutation(internal.v2Translations.revokeProcessingGrant, { grantId });
+    }
+    return fetchAsset(input);
+  });
+  await expect(db.action(internal.v2Translations.readSourceForProcessing, {
+    ...target, grantId,
+  })).rejects.toThrow("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toBeNull();
+  expect(first.fetchAsset).toHaveBeenCalledTimes(6);
+
+  const next = await releaseFixture(db, "v2", arabic, false, first.contentVersion);
+  expect((await next.register()).originalKey).toBe(source.originalKey);
+  expect(await db.query(internal.v2Translations.getProcessingContext, { ...next.target, locale: "ru" })).toBeNull();
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+});
