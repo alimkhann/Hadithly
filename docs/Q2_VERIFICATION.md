@@ -213,3 +213,13 @@ retry. Google additionally needs its developer account, actual products/base
 plans, SDK key, testers and complete regional export/approval. Apple legal and
 compliance handoffs remain D3A release work. Local lifecycle fixtures and signed
 development HTTP tests do not close those external gates. Stop before L1.
+
+## Isolated v2 entitlement rehearsal
+
+From a verified checkout with the locked backend dependencies installed, run `node backend/scripts/verify-v2-entitlements.mjs`. It uses ports 3270 and 3271 by default. Pass the first port as an argument to use another unused pair.
+
+The runner archives the committed backend into a temporary directory and starts a fresh anonymous Convex instance. Only the copy receives an ephemeral RSA issuer, a checksummed synthetic source fixture, and an inert model transport. It verifies that the deployment uses isolated local state and is empty before seeding two disposable identities. The ordinary HTTP clients authenticate with signed tokens. A trusted operator fixture substitutes for platform attestation when admitting new jobs. The real subscription projection, allowance, job, ownership and cost-accounting functions handle the exercise. [Convex custom JWT configuration](https://docs.convex.dev/auth/advanced/custom-jwt) · [Local deployments](https://docs.convex.dev/cli/local-deployments)
+
+The rehearsal checks five Free completions and the sixth-request denial, the last allowed Pro completion and the next denial, owner isolation, public shared reuse at both limits, and preservation of rolling usage after a downgrade. It uses 98 synthetic historical Pro charges to reach the boundary with seven model fixtures. The receipt marks simulated token cost separately from hosted charges. The runner stops the backend and removes the fixture directory, key and application state.
+
+Actual Clerk login, hardware attestation, store purchase and restoration remain separate release checks.
