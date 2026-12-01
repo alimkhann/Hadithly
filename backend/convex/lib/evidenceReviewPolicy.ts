@@ -114,6 +114,13 @@ export function parseReviewVerdict(raw: unknown): ReviewVerdict | null {
   return { confidence: raw.confidence, consistent: raw.consistent, contradiction: raw.contradiction, unsupportedClaims: raw.unsupportedClaims, injection: raw.injection,
     abuseFlags: raw.abuseFlags, supports, comparisons };
 }
+export function independentReviewPair(passes: ReviewPass[]): boolean {
+  const [first, second] = passes;
+  return passes.length === 2 && !!first && !!second && first.pass === "meaning" && second.pass === "challenge" &&
+    first.model === REVIEW_MODELS[0] && second.model === REVIEW_MODELS[1] && !!first.modelVersion && !!second.modelVersion &&
+    first.modelVersion !== second.modelVersion && !!first.requestId && !!second.requestId && first.requestId !== second.requestId;
+}
+
 export function decidePublication(input: {
   packet: ReviewPacket; passes: ReviewPass[]; clean: boolean; licensed: boolean; provenance: boolean; abuse: boolean;
 }): { kind: "publish" | "exception" | "reject"; reasons: string[] } {
@@ -123,10 +130,7 @@ export function decidePublication(input: {
   if (!input.provenance) reasons.push("provenance");
   if (input.abuse) reasons.push("abuse");
   if (injectionSuspected(JSON.stringify(input.packet.untrustedData))) reasons.push("injection");
-  const [first, second] = input.passes;
-  if (input.passes.length !== 2 || !first || !second || first.pass !== "meaning" || second.pass !== "challenge" ||
-      first.model !== REVIEW_MODELS[0] || second.model !== REVIEW_MODELS[1] || !first.modelVersion || !second.modelVersion ||
-      first.modelVersion === second.modelVersion || !first.requestId || !second.requestId || first.requestId === second.requestId) reasons.push("independence");
+  if (!independentReviewPair(input.passes)) reasons.push("independence");
   const evidence = input.packet.untrustedData.sources.filter(source => source.kind === "evidence" || source.kind === "sunnah_com");
   const comparisons = input.packet.untrustedData.sources.filter(source => source.kind !== "evidence" && source.kind !== "sunnah_com");
   if (!evidence.length || !comparisons.some(source => source.kind === "arabic")) reasons.push("support");
