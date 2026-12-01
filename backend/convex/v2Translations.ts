@@ -9,7 +9,10 @@ import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
   approvedTranslationScope,
-  comparisonAuthorization,
+  comparisonEdition,
+  comparisonProcessingAuthorization,
+  comparisonReviewVerdict,
+  type ComparisonEdition,
   derivedTranslationKind,
   exactTranslationLocale,
   isTranslationCanonicalId,
@@ -88,11 +91,69 @@ export const recordVerifiedSource = internalMutation({
   },
 });
 
+const sha256 = /^[0-9a-f]{64}$/;
+
+function releaseHasComparison(release: Doc<"contentReleases">, source: Doc<"v2TranslationSources">, comparison: ComparisonEdition) {
+  return comparison.locale !== "ar" && source.publishedLocales.includes(comparison.locale) &&
+    sha256.test(comparison.textSHA256) && release.editions.some(edition =>
+      edition.locale === comparison.locale && edition.edition === comparison.edition &&
+      edition.version === comparison.version && edition.snapshotSHA256 === comparison.snapshotSHA256);
+}
+
+async function latestComparisonReview(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, comparison: ComparisonEdition) {
+  return ctx.db.query("v2TranslationComparisonReviews").withIndex("by_exact_pair", q =>
+    q.eq("sourceId", sourceId).eq("locale", comparison.locale)
+      .eq("snapshotSHA256", comparison.snapshotSHA256).eq("textSHA256", comparison.textSHA256),
+  ).order("desc").first();
+}
+
+/** An independent review attests to meaning for an exact pair. Processing terms are recorded separately. */
+export const recordComparisonReview = internalMutation({
+  args: {
+    ...passageArgs, originalRevision: v.string(), comparison: comparisonEdition,
+    verdict: comparisonReviewVerdict, decisionReceipt: v.string(), expiresAt: v.number(),
+    expectedReviewId: v.union(v.id("v2TranslationComparisonReviews"), v.null()),
+  },
+  returns: v.id("v2TranslationComparisonReviews"),
+  handler: async (ctx, { collectionSlug, contentVersion, canonicalId, originalRevision, comparison, verdict, decisionReceipt, expiresAt, expectedReviewId }) => {
+    const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
+    const source = release && await sourceFor(ctx, release._id, canonicalId);
+    if (!release || !source || originalRevision !== source.originalRevision ||
+      !releaseHasComparison(release, source, comparison) || !sha256.test(decisionReceipt) ||
+      !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > release.offlineAccessUntil) {
+      throw new Error("INVALID_V2_TRANSLATION_COMPARISON_REVIEW");
+    }
+    const current = await latestComparisonReview(ctx, source._id, comparison);
+    if (current?.decisionReceipt === decisionReceipt && current.verdict === verdict &&
+      current.originalRevision === originalRevision && current.edition === comparison.edition &&
+      current.version === comparison.version && current.expiresAt === expiresAt) return current._id;
+    if ((current?._id ?? null) !== expectedReviewId) throw new Error("V2_TRANSLATION_COMPARISON_REVIEW_CHANGED");
+    const previous = await ctx.db.query("v2TranslationComparisonReviews").withIndex("by_decision_receipt", q =>
+      q.eq("decisionReceipt", decisionReceipt),
+    ).first();
+    if (previous) throw new Error("V2_TRANSLATION_COMPARISON_REVIEW_REPLAY");
+    return ctx.db.insert("v2TranslationComparisonReviews", {
+      sourceId: source._id, originalRevision, ...comparison, verdict, decisionReceipt, expiresAt,
+    });
+  },
+});
+
+async function approvedComparisonReview(
+  ctx: QueryCtx, source: Doc<"v2TranslationSources">,
+  comparison: Infer<typeof comparisonProcessingAuthorization>, expiresAt: number,
+) {
+  const review = await latestComparisonReview(ctx, source._id, comparison);
+  return review?._id === comparison.reviewId && review.verdict === "equivalent" &&
+    review.originalRevision === source.originalRevision && review.edition === comparison.edition &&
+    review.version === comparison.version && review.expiresAt >= expiresAt && review.decisionReceipt !== comparison.termsReceipt
+    ? review : null;
+}
+
 /** Processing permission is independent of release display and translation sharing. */
 export const recordProcessingGrant = internalMutation({
   args: {
     ...processingArgs, termsReceipt: v.string(), permitsPrivateDisplay: v.literal(true),
-    comparison: v.optional(comparisonAuthorization), expiresAt: v.number(),
+    comparison: v.optional(comparisonProcessingAuthorization), expiresAt: v.number(),
   },
   returns: v.id("v2TranslationProcessingGrants"),
   handler: async (ctx, { collectionSlug, contentVersion, canonicalId, locale, termsReceipt, permitsPrivateDisplay, comparison, expiresAt }) => {
@@ -103,12 +164,12 @@ export const recordProcessingGrant = internalMutation({
       expiresAt <= Date.now() || expiresAt > release.offlineAccessUntil) {
       throw new Error("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
     }
-    if (comparison && (comparison.locale === "ar" || comparison.locale === locale ||
-      !source.publishedLocales.includes(comparison.locale) ||
-      ![comparison.termsReceipt, comparison.textSHA256].every(value => /^[0-9a-f]{64}$/.test(value)) ||
-      !release.editions.some(edition => edition.locale === comparison.locale && edition.edition === comparison.edition &&
-        edition.version === comparison.version && edition.snapshotSHA256 === comparison.snapshotSHA256))) {
-      throw new Error("INVALID_V2_TRANSLATION_COMPARISON_GRANT");
+    if (comparison) {
+      const review = await approvedComparisonReview(ctx, source, comparison, expiresAt);
+      if (comparison.locale === locale || !releaseHasComparison(release, source, comparison) ||
+        !sha256.test(comparison.termsReceipt) || !review || review.decisionReceipt === termsReceipt) {
+        throw new Error("INVALID_V2_TRANSLATION_COMPARISON_GRANT");
+      }
     }
     return ctx.db.insert("v2TranslationProcessingGrants", {
       sourceId: source._id, locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay, comparison, expiresAt,
@@ -129,7 +190,7 @@ export const revokeProcessingGrant = internalMutation({
 });
 
 const processingContext = v.object({
-  comparison: v.optional(comparisonAuthorization),
+  comparison: v.optional(comparisonProcessingAuthorization),
   expiresAt: v.number(),
   grantId: v.id("v2TranslationProcessingGrants"),
   originalKey: v.string(),
@@ -152,9 +213,12 @@ async function processingGrantForSource(ctx: QueryCtx, source: Doc<"v2Translatio
       q.eq("sourceId", source._id).eq("locale", locale).eq("processorModel", GENERATION_MODEL))
     .order("desc").take(1);
   if (!grant || grant.permitsPrivateDisplay !== true || grant.revokedAt !== undefined || grant.expiresAt <= Date.now()) return null;
+  const stored = grant.comparison;
+  const comparison = stored?.reviewId && { ...stored, reviewId: stored.reviewId };
+  if (stored && (!comparison || !await approvedComparisonReview(ctx, source, comparison, grant.expiresAt))) return null;
   return {
     grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: grant.expiresAt,
-    ...(grant.comparison ? { comparison: grant.comparison } : {}),
+    ...(comparison ? { comparison } : {}),
   };
 }
 

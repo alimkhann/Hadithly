@@ -1,5 +1,6 @@
 import { v, type Infer } from "convex/values";
 import { isContentReleaseVersion, contentReleaseManifest } from "./contentRelease";
+import { injectionSuspected } from "./evidenceReviewPolicy";
 import { firstReadingPublicUrl } from "./firstReadingPolicy";
 import { canonicalizeLocaleTag } from "./preferences";
 
@@ -20,15 +21,28 @@ export const approvedTranslationScope = v.object({
   contentSHA256: v.string(),
 });
 
-export const comparisonAuthorization = v.object({
+export const comparisonEdition = v.object({
   locale: v.string(),
   edition: v.string(),
   version: v.string(),
   snapshotSHA256: v.string(),
   textSHA256: v.string(),
-  termsReceipt: v.string(),
 });
-export type ComparisonAuthorization = Infer<typeof comparisonAuthorization>;
+export type ComparisonEdition = Infer<typeof comparisonEdition>;
+
+const comparisonProcessingFields = { ...comparisonEdition.fields, termsReceipt: v.string() };
+export const comparisonProcessingAuthorization = v.object({
+  ...comparisonProcessingFields,
+  reviewId: v.id("v2TranslationComparisonReviews"),
+});
+// Older grants can still be decoded. An unreviewed comparison cannot be dispatched.
+export const comparisonAuthorization = v.object({
+  ...comparisonProcessingFields,
+  reviewId: v.optional(v.id("v2TranslationComparisonReviews")),
+});
+export const comparisonReviewVerdict = v.union(
+  v.literal("equivalent"), v.literal("conflicting"), v.literal("inconclusive"),
+);
 
 export const comparisonProvenance = v.object({
   locale: v.string(),
@@ -104,7 +118,7 @@ function editionMatches(
 }
 
 async function verifiedComparison(
-  manifest: Manifest, editions: Record<string, unknown>, number: string, permission: ComparisonAuthorization,
+  manifest: Manifest, editions: Record<string, unknown>, number: string, permission: ComparisonEdition,
 ): Promise<Infer<typeof translationComparison>> {
   const edition = manifest.editions.find(candidate =>
     candidate.locale === permission.locale && candidate.edition === permission.edition &&
@@ -120,6 +134,7 @@ async function verifiedComparison(
     await translationTextDigest(selected.text) !== permission.textSHA256) {
     throw new Error("V2_TRANSLATION_COMPARISON_MISMATCH");
   }
+  if (injectionSuspected(selected.text)) throw new Error("V2_TRANSLATION_COMPARISON_UNSAFE");
   const sourceUrl = firstReadingPublicUrl(selected.source.url);
   if (!sourceUrl || new URL(sourceUrl).search) throw new Error("V2_TRANSLATION_COMPARISON_MISMATCH");
   return {
@@ -130,7 +145,7 @@ async function verifiedComparison(
 
 /** The index binds each per-passage chunk to the active delivery grant. */
 export async function readTranslationSource(
-  manifest: Manifest, canonicalId: string, comparisonPermission?: ComparisonAuthorization,
+  manifest: Manifest, canonicalId: string, comparisonPermission?: ComparisonEdition,
 ): Promise<{ source: Source; arabicText: string; comparison?: Infer<typeof translationComparison> }> {
   const signal = AbortSignal.timeout(8_000);
   const index = await readVerifiedJson(manifest.index.downloadUrl, manifest.index.byteSize, manifest.index.sha256, signal);
