@@ -1,19 +1,23 @@
 package com.hadithly.app.features.main
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -82,13 +86,23 @@ internal fun RootTabScaffold(
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
+    val background = LocalHadithlyColors.current.background
     Scaffold(
         modifier = modifier,
-        containerColor = LocalHadithlyColors.current.background,
+        containerColor = background,
         bottomBar = {
-            Column {
-                aboveDock()
-                HadithlyBottomNavigation(selected, onSelect)
+            Box {
+                // The shelf can show content through it; Android's gesture handle still needs
+                // the stable screen background, independently of any scrolling book cover.
+                Spacer(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                        .background(background)
+                )
+                Column {
+                    aboveDock()
+                    HadithlyBottomNavigation(selected, onSelect)
+                }
             }
         }
     ) { measuredDock ->
