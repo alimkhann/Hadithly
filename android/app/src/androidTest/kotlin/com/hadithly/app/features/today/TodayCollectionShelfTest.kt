@@ -1,15 +1,22 @@
 package com.hadithly.app.features.today
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -23,6 +30,7 @@ import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.HadithlyTheme
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +39,41 @@ import org.junit.Test
 
 class TodayCollectionShelfTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun shelfShowsTheReportedProgressState() {
+        val states = mapOf(
+            "completed" to "Complete",
+            "stale" to "Position unavailable",
+            "unavailable" to "Progress unavailable",
+            "unopened" to "Not started"
+        )
+        val summaries = Collections.all.zip(states.keys).associate { (collection, state) ->
+            val slug = collection.first
+            val total = if (state == "unavailable") null else 100.0
+            val ordinal = if (state == "completed") total else null
+            slug to CollectionProgressSummary(slug, state, total, ordinal)
+        }
+        compose.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                setLocale(Locale.ENGLISH)
+            }
+            val resources = LocalContext.current.createConfigurationContext(configuration).resources
+            CompositionLocalProvider(LocalResources provides resources) {
+                HadithlyTheme(ReaderTheme.LIGHT) {
+                    TodayCollectionShelf(emptyList(), summaries, false) {}
+                }
+            }
+        }
+
+        for ((index, entry) in states.entries.withIndex()) {
+            val slug = Collections.all[index].first
+            compose.onNodeWithTag("today.library.shelf").performScrollToIndex(index)
+            compose.onNode(
+                hasText(entry.value) and hasAnyAncestor(hasTestTag("today.library.progress.$slug")),
+                useUnmergedTree = true
+            ).assertIsDisplayed()
+        }
+    }
 
     @Test fun naturalCoverFramesShareTheTitleAndProgressEdgesAndTheLastTileOpens() {
         val opens = mutableListOf<String>()
