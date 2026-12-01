@@ -67,6 +67,12 @@ The worker still rechecks the signed artifact and exact bytes. The existing untr
 
 The local disagreement replay found a Spanish output that preserved Arabic meaning and cited a conflicting reference. The regression now rejects an explicitly conflicting meaning decision before admission. A separate stale-result fixture keeps the incurred provider cost when a new adverse decision arrives during a mocked generation.
 
+## Applying review results to the exact comparison
+
+The internal [v2 comparison review API](../backend/convex/v2ComparisonReview.ts) connects a separately authorized review workflow to the generation gate. Register the passage first. Call `v2ComparisonReview:prepare` with the collection, content version, canonical ID, exact comparison edition and digest, review permission receipt, and expiry. It verifies the current artifact and returns a private review packet plus its digest. The permission receipt must cover both exact texts and the reviewers used. Keep prepared packets and raw responses within the approved workflow.
+
+Use the existing [meaning and challenge review contract](../backend/convex/actions/evidenceReview.ts). The trusted workflow attaches the original `packetSHA256` to each supplied `ReviewPass` and calls `v2ComparisonReview:apply` with the same scope and expected current review ID. The action re-fetches the exact release artifact and matches both packet digests. Both distinct passes must cover the Arabic source and agree on meaning for an equivalent decision. A contradiction or uncertainty holds the comparison. Copied packets, repeated reviewers, missing source verdicts and stale release versions fail validation. The stored decision retains a digest of the receipts. Preparation and application issue no model calls. Only an approved runner with a separate review allowance can execute the provider requests.
+
 ## Downloaded shared translations
 
 A separate offline approval names one exact Arabic release, target locale, current approved revision per passage, and offline deadline. Approval and replacement use an indexed pointer with compare-and-swap. Download rechecks every bound publisher and shared decision. Correction, revocation, or release replacement invalidates the previous download on the next sync. Offline devices enforce the shorter of the overlay and base deadlines. The initial Convex payload holds up to 48 approved passages and 512 KiB. R2 delivery and broader publication remain separate.

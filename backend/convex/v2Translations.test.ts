@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { REVIEW_MODELS, type ReviewVerdict } from "./lib/evidenceReviewPolicy";
 import { requestGeminiTranslation } from "./actions/translationProvider";
 
 vi.mock("./actions/translationProvider", () => ({ requestGeminiTranslation: vi.fn() }));
@@ -547,6 +548,99 @@ test("instruction-bearing comparison is held before provider dispatch even if th
   expect(provider).not.toHaveBeenCalled();
   expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({ phase: "failed", result: null });
   expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 0 });
+});
+
+async function comparisonReviewFixture() {
+  vi.useFakeTimers();
+  const db = deployment();
+  const arabic = "لم يفتح الحارس الباب قبل وصول الطبيب.";
+  const russian = "Сторож не открыл дверь до прихода врача.";
+  const release = await releaseFixture(db, "v1", arabic, true, null, russian);
+  await release.register();
+  const comparison = {
+    locale: "ru", edition: "example-ru", version: "v1",
+    snapshotSHA256: hash("v1ru"), textSHA256: hash(russian),
+  };
+  const args = { ...release.target, comparison, reviewTermsReceipt: hash("Synthetic review permission"), expiresAt: Date.now() + 750_000 };
+  const packet = await db.action(internal.v2ComparisonReview.prepare, args);
+  const verdict: ReviewVerdict = {
+    confidence: 0.99, consistent: true, contradiction: false, unsupportedClaims: false,
+    injection: false, abuseFlags: [], supports: [],
+    comparisons: [{ sourceId: "arabic:0", consistent: true, contradiction: false, unsupportedClaims: false }],
+  };
+  const passes = REVIEW_MODELS.map((model, index) => ({
+    pass: index === 0 ? "meaning" as const : "challenge" as const,
+    model, modelVersion: model + "-fixture", requestId: "review-fixture-" + index,
+    verdict, packetSHA256: packet.packetSHA256,
+  }));
+  return { db, release, arabic, russian, args, packet, passes };
+}
+
+test("imports an exact independent review and withdraws comparison eligibility after reviewer dissent", async () => {
+  const { db, release, arabic, russian, args, packet, passes } = await comparisonReviewFixture();
+  expect(packet.originalRevision).toBe(hash(arabic));
+  expect(JSON.parse(packet.packet)).toMatchObject({
+    policyVersion: "v2-comparison-review-v1",
+    untrustedData: { canonicalId, language: "ru", proposedTranslation: russian,
+      sources: [{ id: "arabic:0", kind: "arabic", text: arabic }] },
+  });
+  const imported = await db.action(internal.v2ComparisonReview.apply, { ...args, passes, expectedReviewId: null });
+  expect(imported).toMatchObject({ verdict: "equivalent", packetSHA256: packet.packetSHA256 });
+  expect(await db.action(internal.v2ComparisonReview.apply, { ...args, passes, expectedReviewId: null })).toEqual(imported);
+  const target = { ...release.target, locale: "es-419" };
+  const grantId = await db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, comparison: { ...args.comparison, reviewId: imported.reviewId, termsReceipt: hash("Comparison processing terms") },
+    termsReceipt: receipt, permitsPrivateDisplay: true, expiresAt: Date.now() + 500_000,
+  });
+  expect(await db.action(internal.v2Translations.readSourceForProcessing, { ...target, grantId })).toMatchObject({
+    arabicText: arabic, comparison: { content: russian },
+  });
+
+  const changed = passes.map((pass, index) => ({
+    ...pass, requestId: pass.requestId + "-later",
+    verdict: index === 0 ? pass.verdict : { ...pass.verdict, consistent: false, contradiction: true },
+  }));
+  expect(await db.action(internal.v2ComparisonReview.apply, {
+    ...args, passes: changed, expectedReviewId: imported.reviewId,
+  })).toMatchObject({ verdict: "inconclusive" });
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toBeNull();
+  await expect(db.action(internal.v2ComparisonReview.apply, {
+    ...args, passes, expectedReviewId: imported.reviewId,
+  })).rejects.toThrow("V2_TRANSLATION_COMPARISON_REVIEW_CHANGED");
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+});
+
+test("rejects copied packets, repeated reviewers, and missing Arabic verdicts without saving a decision", async () => {
+  const { db, args, passes } = await comparisonReviewFixture();
+  const base = { ...args, expectedReviewId: null };
+  await expect(db.action(internal.v2ComparisonReview.apply, { ...base, passes: [passes[0], passes[0]] }))
+    .rejects.toThrow("INVALID_V2_COMPARISON_REVIEW_PASSES");
+  await expect(db.action(internal.v2ComparisonReview.apply, {
+    ...base, passes: [passes[0], { ...passes[1], verdict: { ...passes[1].verdict, comparisons: [] } }],
+  })).rejects.toThrow("INVALID_V2_COMPARISON_REVIEW_VERDICT");
+  await expect(db.action(internal.v2ComparisonReview.apply, {
+    ...base, reviewTermsReceipt: hash("Different permission"), passes,
+  })).rejects.toThrow("V2_COMPARISON_REVIEW_PACKET_CHANGED");
+  await expect(db.action(internal.v2ComparisonReview.apply, { ...base, expiresAt: args.expiresAt + 1000, passes }))
+    .rejects.toThrow("V2_COMPARISON_REVIEW_PACKET_CHANGED");
+  expect(await db.run(ctx => ctx.db.query("v2TranslationComparisonReviews").take(1))).toEqual([]);
+});
+
+test("a withdrawn release cannot export its review packet or apply a previously prepared one", async () => {
+  const { db, release, args, passes } = await comparisonReviewFixture();
+  const asset = release.fetchAsset.getMockImplementation();
+  if (!asset) throw new Error("Missing artifact fixture");
+  release.fetchAsset.mockImplementation(async input => {
+    if (String(input).includes("/chunk-")) {
+      await db.mutation(internal.contentReleases.withdraw, { releaseId: release.releaseId });
+    }
+    return asset(input);
+  });
+  await expect(db.action(internal.v2ComparisonReview.prepare, args))
+    .rejects.toThrow("V2_COMPARISON_REVIEW_RELEASE_UNAVAILABLE");
+  await expect(db.action(internal.v2ComparisonReview.apply, { ...args, passes, expectedReviewId: null }))
+    .rejects.toThrow("V2_COMPARISON_REVIEW_RELEASE_UNAVAILABLE");
+  expect(await db.run(ctx => ctx.db.query("v2TranslationComparisonReviews").take(1))).toEqual([]);
 });
 
 test("downloads only the separately approved exact offline snapshot and conditional requests still check revocation", async () => {
