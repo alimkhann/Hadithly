@@ -1,10 +1,14 @@
+import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { internalAction, internalMutation, internalQuery, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { activeAuthorizedRelease } from "./contentReleases";
+import { evidenceUser, privateExplanation } from "./evidenceCases";
 import { contentDeliveryOrigin } from "./lib/contentRelease";
+import { admitEvidenceRequest } from "./lib/evidenceAdmission";
+import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
 import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
 import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
@@ -366,6 +370,60 @@ export async function generationLookup(ctx: QueryCtx, target: Infer<typeof proce
   const source = release && await sourceFor(ctx, release._id, target.canonicalId);
   return outcomeFor(ctx, release, source, target.locale, Date.now());
 }
+
+export const reportShared = mutation({
+  args: {
+    ...processingArgs,
+    originalRevision: v.string(),
+    revisionId: v.id("v2TranslationRevisions"),
+    expectedSubject: v.string(),
+    reason: v.string(),
+  },
+  returns: v.object({ ok: v.boolean() }),
+  handler: async (ctx, { originalRevision, revisionId, expectedSubject, reason, ...target }) => {
+    const user = await evidenceUser(ctx);
+    // A request prepared under a previous native session can be replayed after reconnect.
+    if (user.clerkId !== expectedSubject) throw new Error("V2_TRANSLATION_REPORT_SIGN_IN");
+    const now = Date.now();
+    const existing = await ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q =>
+      q.eq("reporterUserId", user._id).eq("revisionId", revisionId),
+    ).first();
+    if (existing && existing.expiresAt > now && existing.collectionSlug === target.collectionSlug &&
+      existing.contentVersion === target.contentVersion && existing.canonicalId === target.canonicalId &&
+      existing.locale === target.locale && existing.originalRevision === originalRevision) return { ok: true };
+
+    const current = await generationLookup(ctx, target);
+    if (current.state !== "shared" || current.translation.revisionId !== revisionId ||
+      current.translation.originalRevision !== originalRevision) {
+      throw new Error("V2_TRANSLATION_REVISION_CHANGED");
+    }
+    if (existing && existing.expiresAt > now) return { ok: true };
+    const explanation = privateExplanation(reason);
+    await admitEvidenceRequest(ctx, user._id, "report");
+    if (existing) await ctx.db.delete("v2TranslationReports", existing._id);
+    await ctx.db.insert("v2TranslationReports", {
+      ...target, originalRevision, revisionId, reporterUserId: user._id, reason: explanation,
+      createdAt: now, expiresAt: now + APPEAL_WINDOW_MS,
+    });
+    return { ok: true };
+  },
+});
+
+/** Trusted review intake. Reader reports are allegations and do not grant publication authority. */
+export const reviewReports = internalQuery({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const result = await ctx.db.query("v2TranslationReports").withIndex("by_expiry", q =>
+      q.gt("expiresAt", Date.now()),
+    ).paginate({ ...paginationOpts, numItems: Math.min(25, paginationOpts.numItems) });
+    return {
+      ...result,
+      page: result.page.map(({ collectionSlug, contentVersion, canonicalId, originalRevision, locale, revisionId, reason, createdAt }) => ({
+        collectionSlug, contentVersion, canonicalId, originalRevision, locale, revisionId, reason, createdAt,
+      })),
+    };
+  },
+});
 
 /** Cache-only. A registered original is required before this query can confirm absence. */
 export const resolve = query({

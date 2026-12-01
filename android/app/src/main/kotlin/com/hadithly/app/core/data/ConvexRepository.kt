@@ -412,6 +412,23 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
             )
         }
 
+    suspend fun reportSharedTranslation(
+        target: CuratedGenerationTarget,
+        translation: CuratedTranslationState.Shared,
+        expectedSubject: String,
+        reason: String
+    ): TranslationReportResult = withContext(Dispatchers.IO) {
+        convex.mutation<TranslationReportResult>(
+            "v2Translations:reportShared",
+            target.arguments() + mapOf(
+                "revisionId" to translation.revisionId,
+                "originalRevision" to translation.originalRevision,
+                "expectedSubject" to expectedSubject,
+                "reason" to reason
+            )
+        )
+    }
+
     // Account + guest merge
 
     suspend fun ensureCurrentUser(preferredLanguage: String? = null, readerPreferences: Map<String, Any?>? = null, capability: String? = null) {

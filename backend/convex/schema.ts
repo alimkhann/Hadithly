@@ -769,6 +769,19 @@ export default defineSchema({
     revisionId: v.id("v2TranslationRevisions"),
   }).index("by_original_and_locale", ["originalKey", "locale"]),
 
+  v2TranslationReports: defineTable({
+    reporterUserId: v.id("users"),
+    collectionSlug: v.string(),
+    contentVersion: v.string(),
+    canonicalId: v.string(),
+    locale: v.string(),
+    originalRevision: v.string(),
+    revisionId: v.id("v2TranslationRevisions"),
+    reason: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  }).index("by_reporter_revision", ["reporterUserId", "revisionId"]).index("by_expiry", ["expiresAt"]),
+
   v2TranslationOfflineOverlays: defineTable({
     releaseId: v.id("contentReleases"),
     locale: v.string(),

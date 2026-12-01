@@ -1827,6 +1827,27 @@ class ReaderViewModel(
         app.repository.reportTranslation(translation.translationId, reason)
     }
 
+    fun sharedTranslationReport(
+        hadith: ReaderHadith,
+        translation: CuratedTranslationState.Shared
+    ): (suspend (String) -> Unit)? {
+        val manifest = developmentManifest ?: return null
+        if (manifest.collectionSlug != hadith.collectionSlug) return null
+        val account = Clerk.user?.id
+        val target = CuratedGenerationTarget(
+            manifest.collectionSlug,
+            manifest.contentVersion,
+            hadith.canonicalId,
+            translation.locale
+        )
+        return { reason ->
+            check(account != null && app.isSignedIn() && Clerk.user?.id == account) {
+                "V2_TRANSLATION_REPORT_SIGN_IN"
+            }
+            app.repository.reportSharedTranslation(target, translation, account, reason)
+        }
+    }
+
     // Saved data
 
     private fun refFor(hadith: ReaderHadith) = com.hadithly.app.core.data.HadithRef(

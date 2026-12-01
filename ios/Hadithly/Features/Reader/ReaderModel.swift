@@ -1972,6 +1972,32 @@ final class ReaderModel {
         )
     }
 
+    func sharedTranslationReport(
+        for hadith: ReaderHadith, translation: CuratedTranslationState.Shared
+    ) -> ((String) async throws -> Void)? {
+        guard let manifest = developmentManifest, manifest.collectionSlug == hadith.collectionSlug else {
+            return nil
+        }
+        let account = Clerk.shared.user?.id
+        let target = CuratedGenerationTarget(
+            collectionSlug: manifest.collectionSlug, contentVersion: manifest.contentVersion,
+            canonicalId: hadith.canonicalId, locale: translation.locale
+        )
+        return { reason in
+            guard let account, self.isSignedIn(), Clerk.shared.user?.id == account else {
+                throw ClientError.ServerError(msg: "V2_TRANSLATION_REPORT_SIGN_IN")
+            }
+            var arguments = target.arguments
+            arguments["revisionId"] = translation.revisionId
+            arguments["originalRevision"] = translation.originalRevision
+            arguments["expectedSubject"] = account
+            arguments["reason"] = reason
+            let _: TranslationReportResult = try await self.convex.mutation(
+                "v2Translations:reportShared", with: arguments
+            )
+        }
+    }
+
     // MARK: - Saved data (bookmarks / favorites / notes / progress)
 
     func ref(for hadith: ReaderHadith) -> HadithRef {

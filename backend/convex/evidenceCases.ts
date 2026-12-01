@@ -236,11 +236,13 @@ export const retain = internalMutation({ args: {}, handler: async ctx => {
   }
   const reports = await ctx.db.query("translationReports").withIndex("by_expiry", q => q.lte("expiresAt", Date.now())).take(25);
   for (const report of reports) await ctx.db.delete(report._id);
+  const v2Reports = await ctx.db.query("v2TranslationReports").withIndex("by_expiry", q => q.lte("expiresAt", Date.now())).take(25);
+  for (const report of v2Reports) await ctx.db.delete("v2TranslationReports", report._id);
   const requests = await ctx.db.query("evidenceRequestEvents").withIndex("by_time", q => q.lt("createdAt", Date.now() - DAY_MS)).take(100);
   for (const request of requests) await ctx.db.delete(request._id);
   const spend = await ctx.db.query("evidenceReviewSpendEvents").withIndex("by_time", q => q.lt("createdAt", Date.now() - APPEAL_WINDOW_MS)).take(100);
   for (const event of spend) await ctx.db.delete(event._id);
   const globalSpend = await ctx.db.query("evidenceReviewGlobalSpendEvents").withIndex("by_time", q => q.lt("createdAt", Date.now() - DAY_MS)).take(100);
   for (const event of globalSpend) await ctx.db.delete(event._id);
-  if (cases.length === 25 || reports.length === 25 || requests.length === 100 || spend.length === 100 || globalSpend.length === 100) await ctx.scheduler.runAfter(0, internal.evidenceCases.retain, {});
+  if (cases.length === 25 || reports.length === 25 || v2Reports.length === 25 || requests.length === 100 || spend.length === 100 || globalSpend.length === 100) await ctx.scheduler.runAfter(0, internal.evidenceCases.retain, {});
 } });

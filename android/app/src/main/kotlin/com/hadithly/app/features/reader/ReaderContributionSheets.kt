@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.clerk.api.Clerk
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.SupportedLanguages
@@ -51,13 +54,15 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun TranslationReportSheet(
-    viewModel: ReaderViewModel,
-    translation: ReaderTranslation,
     referenceDisplay: String,
+    sendReport: suspend (String) -> Unit,
     onDone: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     val scope = rememberCoroutineScope()
+    val account = Clerk.userFlow.collectAsStateWithLifecycle().value?.id
+    val initialAccount = remember { account }
+    LaunchedEffect(account) { if (account != initialAccount) onDone() }
     var reason by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
@@ -88,7 +93,18 @@ fun TranslationReportSheet(
                 colors = editorColors(),
                 modifier = Modifier.fillMaxWidth().height(130.dp).testTag("report.editor"),
             )
-            error?.let { Text(runtimeNoticeText(it), fontSize = 12.sp, color = colors.textSecondary) }
+            error?.let {
+                if (it.contains("V2_TRANSLATION_REPORT_SIGN_IN")) {
+                    Text(
+                        nativeText("Sign in"),
+                        fontSize = 12.sp,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("report.signIn")
+                    )
+                } else {
+                    Text(runtimeNoticeText(it), fontSize = 12.sp, color = colors.textSecondary)
+                }
+            }
             Button(
                 enabled = !submitting && reason.isNotBlank(),
                 onClick = {
@@ -97,7 +113,7 @@ fun TranslationReportSheet(
                     submitting = true
                     error = null
                     scope.launch {
-                        runCatching { viewModel.reportTranslation(translation, trimmed) }
+                        runCatching { sendReport(trimmed) }
                             .onSuccess { submitted = true }
                             .onFailure { error = it.message ?: it.toString() }
                         submitting = false

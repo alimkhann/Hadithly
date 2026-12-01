@@ -1777,7 +1777,7 @@ private fun ReaderPage(
     var sourceHadith by remember { mutableStateOf<ReaderHadith?>(null) }
     var noteTarget by remember { mutableStateOf<ReaderHadith?>(null) }
     var submissionTarget by remember { mutableStateOf<Pair<ReaderHadith, ReaderTranslation?>?>(null) }
-    var reportTarget by remember { mutableStateOf<Pair<ReaderHadith, ReaderTranslation>?>(null) }
+    var reportTarget by remember { mutableStateOf<Pair<String, suspend (String) -> Unit>?>(null) }
     var initialLanding by remember { mutableStateOf(
         if (isActivePage && verticalLanding == null) viewModel.recentLandingForPage(pageIndex) else null
     ) }
@@ -2113,7 +2113,20 @@ private fun ReaderPage(
                             onShowSource = { sourceHadith = hadith },
                             onEditNote = { noteTarget = hadith },
                             onSuggest = { translation -> submissionTarget = hadith to translation },
-                            onReport = { translation -> reportTarget = hadith to translation },
+                            onReport = { translation ->
+                                val submit: suspend (String) -> Unit = { reason ->
+                                    viewModel.reportTranslation(translation, reason)
+                                }
+                                reportTarget = hadith.referenceDisplay to submit
+                            },
+                            onReportShared = { translation ->
+                                viewModel.sharedTranslationReport(
+                                    hadith,
+                                    translation
+                                )?.let { submit ->
+                                    reportTarget = hadith.referenceDisplay to submit
+                                }
+                            },
                             onShowPaywall = onShowPaywall,
                             library = viewModel.library,
                             // R6A fix: whitespace separates hadiths — no dividers.
@@ -2180,15 +2193,14 @@ private fun ReaderPage(
             }
         }
 
-        reportTarget?.let { (hadith, translation) ->
+        reportTarget?.let { (referenceDisplay, submit) ->
             ModalBottomSheet(
                 onDismissRequest = { reportTarget = null },
                 containerColor = colors.background,
             ) {
                 TranslationReportSheet(
-                    viewModel = viewModel,
-                    translation = translation,
-                    referenceDisplay = hadith.referenceDisplay,
+                    referenceDisplay = referenceDisplay,
+                    sendReport = submit,
                     onDone = { reportTarget = null },
                 )
             }
@@ -2873,7 +2885,8 @@ internal fun HadithBlock(
     curatedTranslation: CuratedTranslationState? = null,
     curatedGeneration: CuratedGenerationStatus? = null,
     startingCuratedGeneration: Boolean = false,
-    onCancelCuratedGeneration: () -> Unit = {}
+    onCancelCuratedGeneration: () -> Unit = {},
+    onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -2958,6 +2971,12 @@ internal fun HadithBlock(
     // One code path: the long-press menu opens the shared DropdownMenu
     // content. The R5 overflow button is deleted with no visual replacement;
     // TalkBack custom actions below are the screen-reader equivalent.
+    val editions = hadith.sourceEditions
+    val shared = curatedTranslation?.translation?.takeIf {
+        preferences.translationVisible && editions != null &&
+            editions[language]?.firstOrNull()?.text == null && language != "ar" &&
+            it.locale == language
+    }
     val menuActions = localizedHadithMenuActions(
         hadithMenuActions(
             isBookmarked = deps.isBookmarked,
@@ -3000,7 +3019,12 @@ internal fun HadithBlock(
             onCopy = { doCopy() },
             onShare = { doShare() },
             onReport = onReport,
-            onSuggest = onSuggest
+            onSuggest = onSuggest,
+            onReportShared = if (shared != null && onReportShared != null) {
+                { onReportShared(shared) }
+            } else {
+                null
+            }
         )
     )
 
@@ -3300,8 +3324,7 @@ internal data class HadithMenuAction(
 /**
  * Builds the seven per-hadith actions (R5 set, kept in R6A) from saved state
  * and callbacks. One code path feeds both the long-press DropdownMenu and
- * the TalkBack custom actions. Report appears only when a loaded
- * non-English translation exists.
+ * the TalkBack custom actions. Report targets the translation shown in the reader.
  */
 internal fun hadithMenuActions(
     isBookmarked: Boolean,
@@ -3315,6 +3338,7 @@ internal fun hadithMenuActions(
     onShare: () -> Unit,
     onReport: (ReaderTranslation) -> Unit,
     onSuggest: (ReaderTranslation?) -> Unit,
+    onReportShared: (() -> Unit)? = null
 ): List<HadithMenuAction> = buildList {
     add(
         HadithMenuAction(
@@ -3336,13 +3360,15 @@ internal fun hadithMenuActions(
     )
     add(HadithMenuAction(testTag = "reader.copy", label = "Copy") { onCopy() })
     add(HadithMenuAction(testTag = "reader.share", label = "Share") { onShare() })
-    loadedTranslation?.let { translation ->
+    val report = onReportShared ?: loadedTranslation?.let { { onReport(it) } }
+    if (report != null) {
         add(
             HadithMenuAction(
                 testTag = "reader.reportTranslation",
                 label = "Report translation",
                 secondary = true,
-            ) { onReport(translation) },
+                onInvoke = report
+            )
         )
     }
     add(

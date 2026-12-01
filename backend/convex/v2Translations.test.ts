@@ -210,6 +210,66 @@ test("an approved correction wins by compare-and-swap and expiry cannot restore 
   expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
 });
 
+test("shared reports are private, idempotent and bound to the displayed revision and reporting account", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const release = await releaseFixture(db, "reports", "نص أصلي للتجربة");
+  const source = await release.register();
+  const publish = async (content: string, expectedRevision: Id<"v2TranslationRevisions"> | null) => {
+    const grantId = await db.mutation(internal.v2Translations.recordSharingGrant, {
+      ...release.target, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+      scope: { originalKey: source.originalKey, locale: "ru", kind: "community", contentSHA256: hash(content) },
+    });
+    return db.mutation(internal.v2Translations.publishApproved, { ...release.target, grantId, expectedRevision, content });
+  };
+  const revisionId = await publish("First synthetic translation.", null);
+  const review = () => db.query(internal.v2Translations.reviewReports, { paginationOpts: { cursor: null, numItems: 10 } });
+  const account = (subject: string) => db.withIdentity({ subject, tokenIdentifier: "fixture:" + subject });
+  const reader = account("reporter"), other = account("other");
+  await reader.mutation(api.users.ensureCurrentUser, {});
+  await other.mutation(api.users.ensureCurrentUser, {});
+  const target = { ...release.target, locale: "ru", revisionId, originalRevision: source.originalRevision };
+  const report = { ...target, reason: "The final clause seems to omit an exception.", expectedSubject: "reporter" };
+  await expect(db.mutation(api.v2Translations.reportShared, report)).rejects.toThrow("Unauthenticated");
+  await expect(other.mutation(api.v2Translations.reportShared, report)).rejects.toThrow("V2_TRANSLATION_REPORT_SIGN_IN");
+  for (const changes of [{ locale: "es" }, { canonicalId: otherCanonicalId }, { originalRevision: hash("different") }]) {
+    await expect(reader.mutation(api.v2Translations.reportShared, { ...report, ...changes }))
+      .rejects.toThrow("V2_TRANSLATION_REVISION_CHANGED");
+  }
+  await expect(reader.mutation(api.v2Translations.reportShared, { ...report, reason: "bad" }))
+    .rejects.toThrow("Explain the issue");
+  expect(await Promise.all([
+    reader.mutation(api.v2Translations.reportShared, report),
+    reader.mutation(api.v2Translations.reportShared, report),
+  ])).toEqual([{ ok: true }, { ok: true }]);
+  const item = { ...target, reason: report.reason, createdAt: Date.now() };
+  expect((await review()).page).toEqual([item]);
+  expect(await db.run(ctx => ctx.db.query("evidenceRequestEvents").collect())).toHaveLength(1);
+  expect((await reader.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([item]);
+  expect((await other.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([]);
+  expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "shared", translation: { revisionId } } }]);
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+
+  const replacement = await publish("Independently approved correction.", revisionId);
+  expect(await reader.mutation(api.v2Translations.reportShared, report)).toEqual({ ok: true });
+  await expect(other.mutation(api.v2Translations.reportShared, { ...report, expectedSubject: "other" }))
+    .rejects.toThrow("V2_TRANSLATION_REVISION_CHANGED");
+  expect((await review()).page).toEqual([item]);
+  const deletion = await reader.mutation(api.users.prepareAccountDeletion, {});
+  await reader.mutation(api.users.deleteCurrentUser, { authorization: deletion.authorization });
+  expect((await review()).page).toEqual([]);
+  expect(await resolve(db, release.contentVersion)).toMatchObject([{ outcome: { state: "shared", translation: { revisionId: replacement } } }]);
+
+  await other.mutation(api.v2Translations.reportShared, { ...report, revisionId: replacement, expectedSubject: "other" });
+  const stored = await db.run(ctx => ctx.db.query("v2TranslationReports").unique());
+  if (!stored) throw new Error("Missing report");
+  vi.setSystemTime(stored.expiresAt);
+  expect((await review()).page).toEqual([]);
+  expect((await other.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([]);
+  await db.mutation(internal.evidenceCases.retain, {});
+  expect(await db.run(ctx => ctx.db.query("v2TranslationReports").take(1))).toEqual([]);
+});
+
 test("requires a separate processing grant and rejects an original fetched after revocation", async () => {
   vi.useFakeTimers();
   const db = deployment();
