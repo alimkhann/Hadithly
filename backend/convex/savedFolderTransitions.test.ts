@@ -7,7 +7,7 @@ import type { Id } from "./_generated/dataModel";
 import { SYNC_OUTCOME_BYTES, SYNC_OUTCOME_PAGE, type SyncBinding, type SyncCommand, type SyncFrame, type SyncOutcomePageRequest } from "./lib/librarySyncPolicy";
 import { prepareFolderManifest, advanceFolderManifest } from "./lib/savedFolderManifests";
 import { holdFolderFrame } from "./lib/librarySyncFrames";
-import { beginFolderRestoration, commitPreparedFolderDeletion } from "./lib/savedFolderTransitions";
+import { beginFolderRestoration } from "./lib/savedFolderTransitions";
 import { FOLDER_HANDLE_RETENTION_MS, FOLDER_WORK_LEASE_MS } from "./lib/savedFolderPolicy";
 const modules = import.meta.glob("./**/*.ts");
 afterEach(() => vi.useRealTimers());
@@ -44,7 +44,9 @@ async function fixture(count = 9) {
     const result = await t.run(ctx => advanceFolderManifest(ctx, { id: work.id, generation: work.generation, step }));
     if (result.kind === "prepared") break;
   }
-  async function commit() { return t.run(ctx => commitPreparedFolderDeletion(ctx, userId, work)); }
+  async function commit() {
+    return t.mutation(internal.librarySync.commitFolderDeletion, { id: work.id, generation: work.generation });
+  }
   async function begin(id = "logical-restore", at = 200_000) {
     const result = await t.run(ctx => beginFolderRestoration(ctx, userId, { id, at, deletionId: "logical-delete" }));
     if (result.kind !== "restoring") throw new Error("Restore refused");
@@ -227,6 +229,8 @@ test("a newer folder mark rejects deletion before its tombstone could lose the c
   expect(await f.commit()).toEqual({ kind: "superseded", reason: "changed_since_delete" });
   expect((await f.a.query(api.library.listSavedSnapshot, {})).items[0].folderId).toBe(f.folderId);
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await f.t.run(ctx => ctx.db.query("savedFolderManifestMembers")
+    .withIndex("by_manifest", q => q.eq("manifestId", f.work.id)).first())).toBeNull();
 });
 
 test("stalled restoration resumes automatically without a second reservation or partial visibility", async () => {
