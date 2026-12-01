@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -127,8 +128,9 @@ class SavedFilterBarTest {
             var selected by remember { mutableIntStateOf(0) }
             LocalizedPreview(ReaderTheme.DARK, locale = "ar") {
                 val context = LocalContext.current
-                val scaleTwo = remember(context) {
-                    val config = Configuration(context.resources.configuration).apply {
+                val configuration = LocalConfiguration.current
+                val scaleTwo = remember(context, configuration) {
+                    val config = Configuration(configuration).apply {
                         fontScale = 2f
                     }
                     Density(context.createConfigurationContext(config))
