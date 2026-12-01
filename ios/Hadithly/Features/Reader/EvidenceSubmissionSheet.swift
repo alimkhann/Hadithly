@@ -381,6 +381,7 @@ enum EvidenceUpload {
         file: URL, to endpoint: URL, token: String, mime: String?,
         submissionId: String, itemId: String, progress: @escaping @Sendable (Double) -> Void
     ) async throws {
+        try Task.checkCancellation()
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -388,10 +389,16 @@ enum EvidenceUpload {
         request.setValue(submissionId, forHTTPHeaderField: "X-Evidence-Submission-Id")
         request.setValue(itemId, forHTTPHeaderField: "X-Evidence-Item-Id")
         let delegate = EvidenceUploadProgress(report: progress)
-        let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file, delegate: delegate)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            let body = String(data: data, encoding: .utf8) ?? "Upload failed"
-            throw NSError(domain: "Evidence", code: 7, userInfo: [NSLocalizedDescriptionKey: body])
+        do {
+            let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file, delegate: delegate)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                let body = String(data: data, encoding: .utf8) ?? "Upload failed"
+                throw NSError(domain: "Evidence", code: 7, userInfo: [NSLocalizedDescriptionKey: body])
+            }
+        } catch {
+            try Task.checkCancellation()
+            throw error
         }
     }
 }

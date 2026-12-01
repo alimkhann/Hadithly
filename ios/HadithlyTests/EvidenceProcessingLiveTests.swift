@@ -123,6 +123,7 @@ final class EvidenceProcessingLiveTests: XCTestCase {
         let target = fixture.target
         let scope = EvidenceDraftRequest.target(hadithID: "unused", language: target.passage.locale, correction: target)
         let endpoint = URL(string: "http://127.0.0.1:3291/evidence/upload")!
+        let heldEndpoint = URL(string: "http://127.0.0.1:3292/native-correction/ios/hold-upload")!
         let descriptor: [String: ConvexEncodable?] = [
             "kind": "file", "clientItemKey": "swift-fixture-png", "declaredMime": "image/png",
             "declaredSize": Double(png.count),
@@ -157,12 +158,13 @@ final class EvidenceProcessingLiveTests: XCTestCase {
             throw CancellationError()
         }
         func upload(
-            _ draft: EvidenceDraftView, token: String, progress: @escaping @Sendable (Double) -> Void = { _ in }
+            _ draft: EvidenceDraftView, token: String, destination: URL? = nil,
+            progress: @escaping @Sendable (Double) -> Void = { _ in }
         ) async throws {
             let item = try XCTUnwrap(draft.items.first)
             try await EvidenceUpload.send(
-                file: file, to: endpoint, token: token, mime: "image/png", submissionId: draft.submissionId,
-                itemId: item.itemId, progress: progress)
+                file: file, to: destination ?? endpoint, token: token, mime: "image/png",
+                submissionId: draft.submissionId, itemId: item.itemId, progress: progress)
         }
         func delete(_ draft: EvidenceDraftView) async throws {
             let deleted: Bool = try await client.mutation(
@@ -209,8 +211,23 @@ final class EvidenceProcessingLiveTests: XCTestCase {
         XCTAssertEqual(resumed.submissionId, draft.submissionId)
         let progress = expectation(description: "Native upload reported all bytes sent")
         progress.assertForOverFulfill = false
-        try await upload(draft, token: fixture.token) { if $0 == 1 { progress.fulfill() } }
-        await fulfillment(of: [progress], timeout: 5)
+        let transfer = Task {
+            try await upload(draft, token: fixture.token, destination: heldEndpoint) {
+                if $0 == 1 { progress.fulfill() }
+            }
+        }
+        defer { transfer.cancel() }
+        try await waitForHeldUpload("stored", at: heldEndpoint, timeout: .seconds(5))
+        await fulfillment(of: [progress], timeout: 1)
+        transfer.cancel()
+        try await waitForHeldUpload("client_closed", at: heldEndpoint)
+        do {
+            try await transfer.value
+            XCTFail("Cancelled upload returned success")
+        } catch is CancellationError {
+            // The submission sheet uses this error to keep the draft paused.
+        }
+        try await upload(draft, token: fixture.token)
         let quarantined = try await fetch(draft)
         XCTAssertEqual(quarantined.items.map(\.state), ["quarantined_unscanned"])
 
@@ -237,6 +254,21 @@ final class EvidenceProcessingLiveTests: XCTestCase {
         let removed = try await latest()
         XCTAssertNil(removed)
         await client.logout()
+    }
+
+    private func waitForHeldUpload(
+        _ expected: String, at endpoint: URL, timeout: Duration = .seconds(2)
+    ) async throws {
+        let deadline = ContinuousClock.now + timeout
+        repeat {
+            var request = URLRequest(url: endpoint)
+            request.timeoutInterval = 1
+            let (data, _) = try await URLSession.shared.data(for: request)
+            if String(decoding: data, as: UTF8.self) == expected { return }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < deadline
+        XCTFail("Upload fixture did not reach \(expected)")
+        throw URLError(.timedOut)
     }
 
     @MainActor
