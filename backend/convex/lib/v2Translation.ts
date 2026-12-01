@@ -158,7 +158,7 @@ async function verifiedComparison(
 /** The index binds each per-passage chunk to the active delivery grant. */
 export async function readTranslationSource(
   manifest: Manifest, canonicalId: string, comparisonPermission?: ComparisonEdition,
-): Promise<{ source: Source; arabicText: string; comparison?: Infer<typeof translationComparison> }> {
+): Promise<{ source: Source; arabicText: string; originalUrl?: string; comparison?: Infer<typeof translationComparison> }> {
   const signal = AbortSignal.timeout(8_000);
   const index = await readVerifiedJson(manifest.index.downloadUrl, manifest.index.byteSize, manifest.index.sha256, signal);
   if (!Array.isArray(index) || index.length !== manifest.index.count) throw new Error("V2_TRANSLATION_INDEX_MISMATCH");
@@ -215,6 +215,7 @@ export async function readTranslationSource(
   return {
     source: { canonicalId, passageNumber: item.number, originalKey, originalRevision, publishedLocales },
     arabicText: passage.arabicText,
+    originalUrl: typeof original.source.url === "string" ? firstReadingPublicUrl(original.source.url) ?? undefined : undefined,
     ...(comparisonPermission ? { comparison: await verifiedComparison(manifest, editions, number, comparisonPermission) } : {}),
   };
 }

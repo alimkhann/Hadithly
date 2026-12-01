@@ -7,7 +7,7 @@ export const AUTO_PUBLICATION_THRESHOLD = 0.95;
 
 export const publicCitation = v.object({ url: v.string(), title: v.string(), location: v.string() });
 export const permissionGrant = v.object({
-  sourceKind: v.union(v.literal("evidence"), v.literal("sunnah_now"), v.literal("sunnah_com"), v.literal("approved_translation"), v.literal("ai_translation")),
+  sourceKind: v.union(v.literal("evidence"), v.literal("sunnah_now"), v.literal("sunnah_com"), v.literal("approved_translation"), v.literal("ai_translation"), v.literal("v2_original")),
   sourceUrl: v.string(), artifactSha256: v.string(), textSha256: v.string(), canonicalId: v.string(), language: v.string(),
   citation: publicCitation,
   rightsHolder: v.string(), permissionUrl: v.string(), permissionSha256: v.string(), licenseName: v.string(), attribution: v.string(),
@@ -56,7 +56,7 @@ export const reviewPass = v.object({
 export type ReviewPass = Infer<typeof reviewPass>;
 
 export type ReviewSource = {
-  id: string; kind: "evidence" | "sunnah_now" | "sunnah_com" | "approved_translation" | "related_language" | "ai_translation" | "arabic";
+  id: string; kind: "evidence" | "sunnah_now" | "sunnah_com" | "approved_translation" | "related_language" | "ai_translation" | "arabic" | "prior_translation";
   language: string; text: string; citation: Infer<typeof publicCitation>;
   spans: Array<{ id: string; start: number; end: number; text: string }>;
 };
@@ -134,12 +134,20 @@ export function decidePublication(input: {
   const evidence = input.packet.untrustedData.sources.filter(source => source.kind === "evidence" || source.kind === "sunnah_com");
   const comparisons = input.packet.untrustedData.sources.filter(source => source.kind !== "evidence" && source.kind !== "sunnah_com");
   if (!evidence.length || !comparisons.some(source => source.kind === "arabic")) reasons.push("support");
+  const prior = comparisons.find(source => source.kind === "prior_translation");
+  const priorDisagreements: boolean[] = [];
   for (const pass of input.passes) {
     const verdict = parseReviewVerdict(pass.verdict);
     if (!verdict) { reasons.push("invalid_review"); continue; }
     if (verdict.confidence <= AUTO_PUBLICATION_THRESHOLD) reasons.push("confidence");
     if (!verdict.consistent) reasons.push("consistency");
-    if (verdict.contradiction || verdict.comparisons.some(comparison => comparison.contradiction)) reasons.push("contradiction");
+    if (verdict.contradiction || verdict.comparisons.some(comparison =>
+      comparison.sourceId !== prior?.id && comparison.contradiction)) reasons.push("contradiction");
+    if (prior) {
+      const baseline = verdict.comparisons.find(comparison => comparison.sourceId === prior.id);
+      if (!baseline || baseline.consistent === baseline.contradiction) reasons.push("comparisons");
+      else priorDisagreements.push(baseline.contradiction);
+    }
     if (verdict.unsupportedClaims || verdict.comparisons.some(comparison => comparison.unsupportedClaims)) reasons.push("unsupported_claims");
     if (verdict.injection) reasons.push("injection");
     if (verdict.abuseFlags.length) reasons.push("abuse");
@@ -150,8 +158,9 @@ export function decidePublication(input: {
     }) || evidence.some(source => !verdict.supports.some(support => support.sourceId === source.id))) reasons.push("citations");
     const ids = verdict.comparisons.map(comparison => comparison.sourceId);
     if (ids.length !== comparisons.length || new Set(ids).size !== ids.length || comparisons.some(source => !ids.includes(source.id)) ||
-        verdict.comparisons.some(comparison => !comparison.consistent)) reasons.push("comparisons");
+        verdict.comparisons.some(comparison => comparison.sourceId !== prior?.id && !comparison.consistent)) reasons.push("comparisons");
   }
+  if (new Set(priorDisagreements).size > 1) reasons.push("comparisons");
   const unique = [...new Set(reasons)];
   return { kind: unique.length === 0 ? "publish" : unique.some(reason => ["injection", "abuse", "contradiction", "unsupported_claims"].includes(reason)) ? "reject" : "exception", reasons: unique };
 }

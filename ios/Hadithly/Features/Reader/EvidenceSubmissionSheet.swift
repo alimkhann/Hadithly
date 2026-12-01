@@ -103,6 +103,7 @@ struct EvidenceProcessingStatusView: View {
     var citations: [EvidenceCitation] = []
     var appeal: EvidenceAppealState? = nil
     var onAppeal: (String) -> Void = { _ in }
+    var canWithdrawApproved = false
 
     var body: some View {
         ScrollView {
@@ -150,11 +151,11 @@ struct EvidenceProcessingStatusView: View {
                     }
                 }
             }
-            if status != "approved" {
-            Button(role: .destructive, action: onWithdraw) {
-                Text("Withdraw suggestion").frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityIdentifier("submission.deleteDraft")
-            }
+                if status != "approved" || canWithdrawApproved {
+                    Button(role: .destructive, action: onWithdraw) {
+                        Text("Withdraw suggestion").frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("submission.deleteDraft")
+                }
         }
         .foregroundStyle(palette.textPrimary).frame(maxWidth: .infinity).padding(30)
         }
@@ -613,7 +614,10 @@ struct TranslationSubmissionSheet: View {
             errorMessage: errorMessage,
             onRetry: { itemId in Task { await retryProcessing(itemId, submissionId: draft.submissionId) } },
             onWithdraw: { Task { await deleteDraft() } }, citations: draft.citations ?? [],
-            appeal: draft.appeal, onAppeal: { reason in Task { await requestAppeal(reason, submissionId: draft.submissionId) } })
+            appeal: draft.appeal,
+            onAppeal: { reason in Task { await requestAppeal(reason, submissionId: draft.submissionId) } },
+            canWithdrawApproved: correction != nil
+        )
     }
 
     private func requestAppeal(_ reason: String, submissionId: String) async {

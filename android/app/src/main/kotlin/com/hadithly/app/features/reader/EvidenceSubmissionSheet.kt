@@ -497,18 +497,33 @@ fun TranslationSubmissionSheet(
                     },
                 )
                 error?.let { Text(runtimeNoticeText(it), color = colors.textSecondary, modifier = Modifier.testTag("submission.error")) }
-                if (draft?.status != "approved") TextButton(onClick = {
-                    draft?.submissionId?.let { id -> scope.launch {
-                        runCatching { repository.deleteEvidenceDraft(id) }
-                            .onSuccess {
-                                localPrefs.edit().remove(localKey).apply()
-                                choices.forEach { it.filePath?.let(::File)?.delete() }
-                                choices.clear(); draft = null; content = ""; urlInput = ""; legacySubmissionId = null
-                                draftKey = UUID.randomUUID().toString(); localCreatedAt = System.currentTimeMillis(); error = null
+                val activeDraft = draft
+                val canWithdraw = activeDraft?.status != "approved" || correction != null
+                if (activeDraft != null && canWithdraw) {
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    repository.deleteEvidenceDraft(activeDraft.submissionId)
+                                }.onSuccess {
+                                    localPrefs.edit().remove(localKey).apply()
+                                    choices.forEach { it.filePath?.let(::File)?.delete() }
+                                    choices.clear()
+                                    draft = null
+                                    content = ""
+                                    urlInput = ""
+                                    legacySubmissionId = null
+                                    draftKey = UUID.randomUUID().toString()
+                                    localCreatedAt = System.currentTimeMillis()
+                                    error = null
+                                }.onFailure {
+                                    error = it.message ?: "Could not withdraw this suggestion."
+                                }
                             }
-                            .onFailure { error = it.message ?: "Could not withdraw this suggestion." }
-                    } }
-                }, modifier = Modifier.testTag("submission.deleteDraft")) { Text(nativeText("Withdraw suggestion")) }
+                        },
+                        modifier = Modifier.testTag("submission.deleteDraft")
+                    ) { Text(nativeText("Withdraw suggestion")) }
+                }
             }
             else -> {
                 TranslationSubmissionFields(

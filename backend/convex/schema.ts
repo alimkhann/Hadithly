@@ -473,7 +473,7 @@ export default defineSchema({
     snapshotSha256: v.optional(v.string()), policyVersion: v.optional(v.string()), result: v.optional(reviewPass), createdAt: v.number(),
   }).index("by_submission", ["submissionId"]),
   evidencePublicationRevisions: defineTable({ submissionId: v.id("communitySubmissions"), status: v.union(v.literal("not_published"), v.literal("published"), v.literal("revoked")),
-    translationId: v.optional(v.id("translations")), snapshotSha256: v.optional(v.string()), policyVersion: v.optional(v.string()),
+    translationId: v.optional(v.id("translations")), sharingGrantId: v.optional(v.id("v2TranslationSharingGrants")), snapshotSha256: v.optional(v.string()), policyVersion: v.optional(v.string()),
     citations: v.optional(v.array(publicCitation)),
     permissions: v.optional(v.array(v.object({ licenseName: v.string(), permissionUrl: v.string(), attribution: v.string(), offline: v.boolean() }))),
     outputSha256: v.optional(v.string()),
@@ -753,11 +753,16 @@ export default defineSchema({
   }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
+    correction: v.optional(v.object({
+      submissionId: v.id("communitySubmissions"),
+      packetSHA256: v.string(),
+      publicationId: v.optional(v.id("evidencePublicationRevisions")),
+    })),
     approvalReceipt: v.string(),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
-  }),
+  }).index("by_correction_approval", ["correction.submissionId", "approvalReceipt"]),
   v2TranslationRevisions: defineTable({
     originalKey: v.string(),
     locale: v.string(),

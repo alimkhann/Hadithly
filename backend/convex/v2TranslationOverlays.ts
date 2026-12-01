@@ -27,7 +27,7 @@ async function payloadFor(
 ) {
   const translations = await Promise.all(members.map(async ({ canonicalId, revisionId }) => {
     const source = await sourceFor(ctx, release._id, canonicalId);
-    const resolved = await outcomeFor(ctx, release, source, locale, now);
+    const resolved = await outcomeFor(ctx, release, source, locale, now, "offline");
     if (resolved.state !== "shared" || resolved.translation.revisionId !== revisionId ||
       resolved.translation.validUntil < offlineAccessUntil) return null;
     const { originalRevision, kind, content } = resolved.translation;
