@@ -9,6 +9,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
+import { v2GenerationJob } from "./lib/v2Generation";
 import { approvedTranslationScope, derivedTranslationKind, translationSource } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
@@ -105,23 +106,26 @@ export default defineSchema({
 
   aiGenerationJobs: defineTable({
     referenceBindings: v.optional(v.array(generationReferenceBinding)),
-    generationKey: v.string(), sourceDigest: v.string(), hadithId: v.id("hadiths"), language: v.string(),
+    generationKey: v.string(), sourceDigest: v.string(), hadithId: v.optional(v.id("hadiths")), language: v.string(),
+    v2FlightKey: v.optional(v.string()), v2: v.optional(v2GenerationJob),
     userId: v.optional(v.id("users")), origin: v.union(v.literal("user"), v.literal("service")),
     status: v.union(v.literal("pending"), v.literal("completed"), v.literal("failed")),
     attempt: v.number(), expiresAt: v.number(), createdAt: v.number(),
     translationId: v.optional(v.id("translations")),
   }).index("by_key", ["generationKey"]).index("by_user_status", ["userId", "status"])
     .index("by_user_status_expiry", ["userId", "status", "expiresAt"])
-    .index("by_status_expiry", ["status", "expiresAt"]),
-  // Global immutable success fact. No account, device, prompt, or user text.
-  aiUsageEvents: defineTable({ generationKey: v.string(), translationId: v.id("translations"), createdAt: v.number() })
+    .index("by_status_expiry", ["status", "expiresAt"])
+    .index("by_v2_flight", ["v2FlightKey", "status", "expiresAt"]),
+  // Immutable success fact. Keep account identity and translation text in their own rows.
+  aiUsageEvents: defineTable({ generationKey: v.string(), translationId: v.optional(v.id("translations")),
+    v2JobId: v.optional(v.id("aiGenerationJobs")), createdAt: v.number() })
     .index("by_key", ["generationKey"]),
   aiUsageCharges: defineTable({ userId: v.id("users"), eventId: v.id("aiUsageEvents"), createdAt: v.number() })
     .index("by_user_time", ["userId", "createdAt"]),
   aiCostEvents: defineTable({ jobId: v.id("aiGenerationJobs"), attempt: v.number(), model: v.string(),
     pricingVersion: v.string(), inputTokens: v.number(), outputTokens: v.number(), thinkingTokens: v.number(),
     estimatedMicroUsd: v.number(), tokenUsageKnown: v.boolean(), durationMs: v.number(),
-    outcome: v.union(v.literal("published"), v.literal("cached"), v.literal("failed"), v.literal("stale")),
+    outcome: v.union(v.literal("published"), v.literal("private"), v.literal("cached"), v.literal("failed"), v.literal("stale")),
     groundingUsed: v.boolean(), failureReason: v.optional(generationFailureReason), createdAt: v.number(),
   }).index("by_job_attempt", ["jobId", "attempt"]).index("by_time", ["createdAt"]),
   aiTranslationProviderHealth: defineTable({
@@ -133,7 +137,7 @@ export default defineSchema({
   aiSpendBudgets: defineTable({ monthKey: v.string(), committedMicroUsd: v.number(), freeCommittedMicroUsd: v.optional(v.number()) }).index("by_month", ["monthKey"]),
   aiSpendReservations: defineTable({ jobId: v.id("aiGenerationJobs"), attempt: v.number(), monthKey: v.string(),
     reservedMicroUsd: v.number(), freePool: v.optional(v.boolean()), settled: v.boolean() }).index("by_job_attempt", ["jobId", "attempt"]),
-  generationChallenges: defineTable({ userId: v.id("users"), hadithId: v.id("hadiths"), language: v.string(),
+  generationChallenges: defineTable({ userId: v.id("users"), hadithId: v.optional(v.id("hadiths")), language: v.string(),
     generationKey: v.string(), nonce: v.string(), createdAt: v.number(), expiresAt: v.number(),
   }).index("by_user_time", ["userId", "createdAt"]),
   generationCredentials: defineTable({ userId: v.id("users"), keyId: v.string(), publicKey: v.string(), signCount: v.number() })
@@ -725,6 +729,15 @@ export default defineSchema({
     releaseId: v.id("contentReleases"),
     ...translationSource.fields,
   }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
+  v2TranslationProcessingGrants: defineTable({
+    sourceId: v.id("v2TranslationSources"),
+    locale: v.string(),
+    processorModel: v.string(),
+    termsReceipt: v.string(),
+    permitsPrivateDisplay: v.literal(true),
+    expiresAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
     approvalReceipt: v.string(),

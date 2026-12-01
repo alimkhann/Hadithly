@@ -21,7 +21,11 @@ data class TranslationAllowance(val limit: Double, val remaining: Double, val re
 data class CuratedTranslationLookup(val canonicalId: String, val outcome: CuratedTranslationState)
 
 @Serializable
-data class CuratedTranslationState(val state: String, val translation: Shared? = null) {
+data class CuratedTranslationState(
+    val state: String,
+    val translation: Shared? = null,
+    val generationAvailable: Boolean = false
+) {
     @Serializable
     data class Shared(
         val revisionId: String,
@@ -31,6 +35,41 @@ data class CuratedTranslationState(val state: String, val translation: Shared? =
         val content: String,
         val validUntil: Double
     )
+}
+
+@Serializable
+data class CuratedGenerationTarget(
+    val collectionSlug: String,
+    val contentVersion: String,
+    val canonicalId: String,
+    val locale: String
+) {
+    fun arguments() = mapOf(
+        "collectionSlug" to collectionSlug,
+        "contentVersion" to contentVersion,
+        "canonicalId" to canonicalId,
+        "locale" to locale
+    )
+}
+
+@Serializable
+data class CuratedGenerationChallenge(val kind: String, val challenge: GenerationChallenge? = null)
+
+@Serializable
+data class CuratedGenerationAdmission(val kind: String, val jobId: String? = null)
+
+@Serializable
+data class CuratedGenerationStatus(
+    val target: CuratedGenerationTarget,
+    val originalRevision: String,
+    val phase: String,
+    val result: Result? = null,
+    val retryAt: Double? = null,
+    val sourceVerifiedAt: Double? = null,
+    val providerStartedAt: Double? = null
+) {
+    @Serializable
+    data class Result(val content: String, val expiresAt: Double, val model: String? = null)
 }
 
 @Serializable

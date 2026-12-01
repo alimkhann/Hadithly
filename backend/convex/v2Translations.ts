@@ -1,10 +1,12 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { internalAction, internalMutation, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { activeAuthorizedRelease } from "./contentReleases";
 import { contentDeliveryOrigin } from "./lib/contentRelease";
+import { GENERATION_MODEL, LEASE_MS } from "./lib/generationPolicy";
+import { V2_GENERATION_ENABLED, supportsV2GenerationLocale } from "./lib/v2Generation";
 import {
   approvedTranslationScope,
   derivedTranslationKind,
@@ -17,6 +19,8 @@ import {
 
 const releaseArgs = { collectionSlug: v.string(), contentVersion: v.string() };
 const passageArgs = { ...releaseArgs, canonicalId: v.string() };
+const processingArgs = { ...passageArgs, locale: v.string() };
+const processingTarget = v.object(processingArgs);
 const sharedTranslation = v.object({
   revisionId: v.id("v2TranslationRevisions"),
   originalRevision: v.string(),
@@ -28,7 +32,7 @@ const sharedTranslation = v.object({
 const outcome = v.union(
   v.object({ state: v.literal("publisher") }),
   v.object({ state: v.literal("shared"), translation: sharedTranslation }),
-  v.object({ state: v.literal("missing") }),
+  v.object({ state: v.literal("missing"), generationAvailable: v.optional(v.literal(true)) }),
   v.object({ state: v.literal("unavailable") }),
 );
 
@@ -58,7 +62,7 @@ export const registerPassage = internalAction({
     if (!manifest || manifest.contentVersion !== contentVersion || manifest.offlineAccessUntil <= Date.now()) {
       throw new Error("V2_TRANSLATION_RELEASE_UNAVAILABLE");
     }
-    const source = await readTranslationSource(manifest, canonicalId);
+    const { source } = await readTranslationSource(manifest, canonicalId);
     return ctx.runMutation(internal.v2Translations.recordVerifiedSource, { collectionSlug, contentVersion, source });
   },
 });
@@ -79,6 +83,88 @@ export const recordVerifiedSource = internalMutation({
       return existing._id;
     }
     return ctx.db.insert("v2TranslationSources", { releaseId: release._id, ...source });
+  },
+});
+
+/** Processing permission is independent of release display and translation sharing. */
+export const recordProcessingGrant = internalMutation({
+  args: { ...processingArgs, termsReceipt: v.string(), permitsPrivateDisplay: v.literal(true), expiresAt: v.number() },
+  returns: v.id("v2TranslationProcessingGrants"),
+  handler: async (ctx, { collectionSlug, contentVersion, canonicalId, locale, termsReceipt, permitsPrivateDisplay, expiresAt }) => {
+    const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
+    const source = release && await sourceFor(ctx, release._id, canonicalId);
+    if (!release || !source || !supportsV2GenerationLocale(locale) || source.publishedLocales.includes(locale) ||
+      !/^[0-9a-f]{64}$/.test(termsReceipt) || !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= Date.now() || expiresAt > release.offlineAccessUntil) {
+      throw new Error("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
+    }
+    return ctx.db.insert("v2TranslationProcessingGrants", {
+      sourceId: source._id, locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay, expiresAt,
+    });
+  },
+});
+
+export const revokeProcessingGrant = internalMutation({
+  args: { grantId: v.id("v2TranslationProcessingGrants") },
+  returns: v.null(),
+  handler: async (ctx, { grantId }) => {
+    const grant = await ctx.db.get("v2TranslationProcessingGrants", grantId);
+    if (grant && grant.revokedAt === undefined) {
+      await ctx.db.patch("v2TranslationProcessingGrants", grantId, { revokedAt: Date.now() });
+    }
+    return null;
+  },
+});
+
+const processingContext = v.object({
+  expiresAt: v.number(),
+  grantId: v.id("v2TranslationProcessingGrants"),
+  originalKey: v.string(),
+  originalRevision: v.string(),
+});
+
+export async function processingContextFor(
+  ctx: QueryCtx, { collectionSlug, contentVersion, canonicalId, locale }: Infer<typeof processingTarget>,
+) {
+  if (!contentDeliveryOrigin() || !isTranslationCanonicalId(canonicalId) || !exactTranslationLocale(locale)) return null;
+  const release = await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
+  const source = release && await sourceFor(ctx, release._id, canonicalId);
+  if (!source || source.publishedLocales.includes(locale)) return null;
+  return processingGrantForSource(ctx, source, locale);
+}
+
+async function processingGrantForSource(ctx: QueryCtx, source: Doc<"v2TranslationSources">, locale: string) {
+  const [grant] = await ctx.db.query("v2TranslationProcessingGrants")
+    .withIndex("by_source_locale_model", q =>
+      q.eq("sourceId", source._id).eq("locale", locale).eq("processorModel", GENERATION_MODEL))
+    .order("desc").take(1);
+  if (!grant || grant.permitsPrivateDisplay !== true || grant.revokedAt !== undefined || grant.expiresAt <= Date.now()) return null;
+  return { grantId: grant._id, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: grant.expiresAt };
+}
+
+export const getProcessingContext = internalQuery({
+  args: processingArgs,
+  returns: v.union(processingContext, v.null()),
+  handler: processingContextFor,
+});
+
+export const readSourceForProcessing = internalAction({
+  args: { ...processingArgs, grantId: v.id("v2TranslationProcessingGrants") },
+  returns: v.string(),
+  handler: async (ctx, { grantId, ...target }): Promise<string> => {
+    const binding = await ctx.runQuery(internal.v2Translations.getProcessingContext, target);
+    if (binding?.grantId !== grantId) throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+    const manifest = await ctx.runQuery(internal.contentReleases.getManifest, { collectionSlug: target.collectionSlug });
+    if (!manifest || manifest.contentVersion !== target.contentVersion) {
+      throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+    }
+    const { source, arabicText } = await readTranslationSource(manifest, target.canonicalId);
+    const current = await ctx.runQuery(internal.v2Translations.getProcessingContext, target);
+    if (current?.grantId !== grantId || current.originalKey !== source.originalKey ||
+      current.originalRevision !== source.originalRevision) {
+      throw new Error("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+    }
+    return arabicText;
   },
 });
 
@@ -167,6 +253,38 @@ export const revokeSharing = internalMutation({
   },
 });
 
+async function outcomeFor(
+  ctx: QueryCtx, release: Doc<"contentReleases"> | null, source: Doc<"v2TranslationSources"> | null,
+  locale: string, now: number,
+): Promise<Infer<typeof outcome>> {
+  if (!source || !release) return { state: "unavailable" };
+  if (source.publishedLocales.includes(locale)) return { state: "publisher" };
+  const head = await headFor(ctx, source.originalKey, locale);
+  const revision = head && await ctx.db.get("v2TranslationRevisions", head.revisionId);
+  const grant = revision && await ctx.db.get("v2TranslationSharingGrants", revision.grantId);
+  if (!revision || !grantIsCurrent(grant, now)) return { state: "missing" };
+  if (revision.originalKey !== source.originalKey || revision.locale !== locale ||
+    grant.originalKey !== revision.originalKey || grant.locale !== revision.locale || grant.kind !== revision.kind) {
+    return { state: "unavailable" };
+  }
+  return {
+    state: "shared",
+    translation: {
+      revisionId: revision._id, originalRevision: source.originalRevision, locale, kind: revision.kind,
+      content: revision.content, validUntil: Math.min(grant.expiresAt, release.offlineAccessUntil),
+    },
+  };
+}
+
+export async function generationLookup(ctx: QueryCtx, target: Infer<typeof processingTarget>) {
+  if (!contentDeliveryOrigin() || !isTranslationCanonicalId(target.canonicalId) || !exactTranslationLocale(target.locale)) {
+    return { state: "unavailable" as const };
+  }
+  const release = await activeAuthorizedRelease(ctx, target.collectionSlug, target.contentVersion);
+  const source = release && await sourceFor(ctx, release._id, target.canonicalId);
+  return outcomeFor(ctx, release, source, target.locale, Date.now());
+}
+
 /** Cache-only. A registered original is required before this query can confirm absence. */
 export const resolve = query({
   args: { ...releaseArgs, canonicalIds: v.array(v.string()), locale: v.string() },
@@ -175,30 +293,17 @@ export const resolve = query({
     if (canonicalIds.length > 10 || !canonicalIds.every(isTranslationCanonicalId) || !exactTranslationLocale(locale)) {
       throw new Error("INVALID_V2_TRANSLATION_LOOKUP");
     }
-    const release = contentDeliveryOrigin() && await activeAuthorizedRelease(ctx, collectionSlug, contentVersion);
+    const release = contentDeliveryOrigin() ? await activeAuthorizedRelease(ctx, collectionSlug, contentVersion) : null;
     const now = Date.now();
+    const canOfferGeneration = V2_GENERATION_ENABLED() && supportsV2GenerationLocale(locale);
     return Promise.all([...new Set(canonicalIds)].map(async canonicalId => {
       const source = release && await sourceFor(ctx, release._id, canonicalId);
-      if (!source || !release) return { canonicalId, outcome: { state: "unavailable" as const } };
-      if (source.publishedLocales.includes(locale)) return { canonicalId, outcome: { state: "publisher" as const } };
-      const head = await headFor(ctx, source.originalKey, locale);
-      const revision = head && await ctx.db.get("v2TranslationRevisions", head.revisionId);
-      const grant = revision && await ctx.db.get("v2TranslationSharingGrants", revision.grantId);
-      if (!revision || !grantIsCurrent(grant, now)) return { canonicalId, outcome: { state: "missing" as const } };
-      if (revision.originalKey !== source.originalKey || revision.locale !== locale ||
-        grant.originalKey !== revision.originalKey || grant.locale !== revision.locale || grant.kind !== revision.kind) {
-        return { canonicalId, outcome: { state: "unavailable" as const } };
+      const resolved = await outcomeFor(ctx, release, source, locale, now);
+      if (resolved.state === "missing" && canOfferGeneration && source) {
+        const grant = await processingGrantForSource(ctx, source, locale);
+        if (grant && grant.expiresAt > now + LEASE_MS) resolved.generationAvailable = true;
       }
-      return {
-        canonicalId,
-        outcome: {
-          state: "shared" as const,
-          translation: {
-            revisionId: revision._id, originalRevision: source.originalRevision, locale, kind: revision.kind,
-            content: revision.content, validUntil: Math.min(grant.expiresAt, release.offlineAccessUntil),
-          },
-        },
-      };
+      return { canonicalId, outcome: resolved };
     }));
   },
 });

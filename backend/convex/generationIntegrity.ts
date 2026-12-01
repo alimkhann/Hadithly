@@ -1,9 +1,12 @@
-import { internalMutation, internalQuery, mutation } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { ConvexError, v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 import { generationIdentity, generationLanguage } from "./lib/generationPolicy";
 import { parseInternalHadithId } from "./lib/sunnahNow";
 import { admitRate } from "./quotas";
+import type { Id } from "./_generated/dataModel";
+import { v2GenerationTarget } from "./lib/v2Generation";
+import { generationRequestContext } from "./v2TranslationJobs";
 
 export const integrityProof = v.union(
   v.object({ kind: v.literal("app_attest"), keyId: v.string(), attestation: v.optional(v.string()), assertion: v.optional(v.string()) }),
@@ -25,28 +28,66 @@ export const beginChallenge = mutation({
   handler: async (ctx, args) => {
     if (args.hadithInternalId.length > 100 || (args.keyId?.length ?? 0) > 200) throw new Error("AI_INTEGRITY_REJECTED");
     const identity = await requireIdentity(ctx), ref = parseInternalHadithId(args.hadithInternalId);
-    const language = generationLanguage(args.targetLanguage), now = Date.now();
+    const language = generationLanguage(args.targetLanguage);
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user || !ref) throw new Error("Unauthenticated or invalid hadith");
-    const retryAt = await admitRate(ctx, `challenge:${user._id}`, 10, user._id);
-    if (retryAt) throw new ConvexError({ code: "AI_RATE_LIMITED", retryAt });
     const hadith = await ctx.db.query("hadiths").withIndex("by_provider_ref", q =>
       q.eq("provider", ref.provider).eq("collectionSlug", ref.collectionSlug).eq("providerHadithId", ref.providerHadithId)).unique();
     if (!hadith) throw new Error("Unknown hadith");
-    // Bound abandoned challenge storage without a new periodic scan.
-    for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).take(20))
-      if (row.expiresAt <= now) await ctx.db.delete(row._id);
-    const pending = await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).take(10);
-    if (pending.length >= 10) throw new ConvexError({ code: "AI_RATE_LIMITED", retryAt: now + 120_000 });
     const { generationKey } = await generationIdentity(hadith, language);
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const nonce = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
-    const challengeId = await ctx.db.insert("generationChallenges", { userId: user._id, hadithId: hadith._id,
-      language, generationKey, nonce, createdAt: now, expiresAt: now + 120_000 });
-    const keyId = args.keyId;
+    return writeChallenge(ctx, user._id, language, generationKey, args.keyId, hadith._id);
+  },
+});
+
+async function writeChallenge(
+  ctx: MutationCtx, userId: Id<"users">, language: string, generationKey: string,
+  keyId?: string, hadithId?: Id<"hadiths">,
+) {
+  const now = Date.now();
+  const retryAt = await admitRate(ctx, `challenge:${userId}`, 10, userId);
+  if (retryAt) throw new ConvexError({ code: "AI_RATE_LIMITED", retryAt });
+  // Bound abandoned challenge storage without a new periodic scan.
+  for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", userId)).take(20)) {
+    if (row.expiresAt <= now) await ctx.db.delete(row._id);
+  }
+  const pending = await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", userId)).take(10);
+  if (pending.length >= 10) throw new ConvexError({ code: "AI_RATE_LIMITED", retryAt: now + 120_000 });
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const nonce = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  const challengeId = await ctx.db.insert("generationChallenges", {
+    userId, hadithId, language, generationKey, nonce, createdAt: now, expiresAt: now + 120_000,
+  });
+  const credential = keyId ? await ctx.db.query("generationCredentials").withIndex("by_key", q => q.eq("keyId", keyId)).unique() : null;
+  return { challengeId, payload: `${nonce}:${generationKey}`, keyRegistered: credential?.userId === userId,
+    allowUnavailable: allowUnattestedDevelopment(), playProjectNumber: process.env.PLAY_INTEGRITY_PROJECT_NUMBER ?? null };
+}
+
+export const beginV2Challenge = mutation({
+  args: { target: v2GenerationTarget, keyId: v.optional(v.string()) },
+  handler: async (ctx, { target, keyId }) => {
+    if ((keyId?.length ?? 0) > 200) throw new Error("AI_INTEGRITY_REJECTED");
+    const identity = await requireIdentity(ctx);
+    const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
+    if (!user) throw new Error("Unauthenticated");
+    const context = await generationRequestContext(ctx, target);
+    if (context.state !== "ready") return { kind: context.state };
+    return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, context.generationKey, keyId) };
+  },
+});
+
+export const verificationV2Context = internalQuery({
+  args: { challengeId: v.id("generationChallenges"), clerkId: v.string(), language: v.string(),
+    generationKey: v.string(), keyId: v.optional(v.string()) },
+  handler: async (ctx, { challengeId, clerkId, language, generationKey, keyId }) => {
+    const challenge = await ctx.db.get("generationChallenges", challengeId);
+    const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique();
+    if (!challenge || !user || challenge.hadithId || challenge.userId !== user._id ||
+      challenge.language !== language || challenge.generationKey !== generationKey || challenge.expiresAt <= Date.now()) {
+      throw new Error("AI_INTEGRITY_REJECTED");
+    }
     const credential = keyId ? await ctx.db.query("generationCredentials").withIndex("by_key", q => q.eq("keyId", keyId)).unique() : null;
-    return { challengeId, payload: `${nonce}:${generationKey}`, keyRegistered: credential?.userId === user._id,
-      allowUnavailable: allowUnattestedDevelopment(), playProjectNumber: process.env.PLAY_INTEGRITY_PROJECT_NUMBER ?? null };
+    if (credential && credential.userId !== user._id) throw new Error("AI_INTEGRITY_REJECTED");
+    return { challenge, credential };
   },
 });
 

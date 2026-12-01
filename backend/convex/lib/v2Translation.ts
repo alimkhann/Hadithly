@@ -83,7 +83,9 @@ function editionMatches(
 }
 
 /** The index binds each per-passage chunk to the active delivery grant. */
-export async function readTranslationSource(manifest: Manifest, canonicalId: string): Promise<Source> {
+export async function readTranslationSource(
+  manifest: Manifest, canonicalId: string,
+): Promise<{ source: Source; arabicText: string }> {
   const signal = AbortSignal.timeout(8_000);
   const index = await readVerifiedJson(manifest.index.downloadUrl, manifest.index.byteSize, manifest.index.sha256, signal);
   if (!Array.isArray(index) || index.length !== manifest.index.count) throw new Error("V2_TRANSLATION_INDEX_MISMATCH");
@@ -137,5 +139,8 @@ export async function readTranslationSource(manifest: Manifest, canonicalId: str
     );
     return available ? [edition.locale] : [];
   }).sort();
-  return { canonicalId, passageNumber: item.number, originalKey, originalRevision, publishedLocales };
+  return {
+    source: { canonicalId, passageNumber: item.number, originalKey, originalRevision, publishedLocales },
+    arabicText: passage.arabicText,
+  };
 }

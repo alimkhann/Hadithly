@@ -1,7 +1,7 @@
 import { internalMutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 import { availableDefault } from "./translations";
 import { knownMeaningReversal, publicTranslationAvailable } from "./lib/evidencePublication";
@@ -46,6 +46,12 @@ function translationProviderHealth(ctx: MutationCtx) {
   return ctx.db.query("aiTranslationProviderHealth").withIndex("by_model", q => q.eq("model", GENERATION_MODEL)).unique();
 }
 
+export async function canStartGenerationProvider(ctx: MutationCtx, job: Doc<"aiGenerationJobs">, now: number) {
+  const health = await translationProviderHealth(ctx);
+  if (!health?.openUntil) return true;
+  return health.openUntil <= now && health.probe?.jobId === job._id && health.probe.attempt === job.attempt;
+}
+
 type Admission =
   | { kind: "cached"; translation: Doc<"translations"> }
   | { kind: "busy"; retryAt: number }
@@ -79,41 +85,64 @@ export const admit = internalMutation({
     const user = clerkId ? await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique() : null;
     if (args.signal !== "service" && !user) return { kind: "rejected", code: "Unauthenticated", retryAt: null };
     if (args.signal === "service" && args.clerkId) return { kind: "rejected", code: "INVALID_GENERATION_ORIGIN", retryAt: null };
-    const health = await translationProviderHealth(ctx);
-    const providerRetryAt = Math.max(health?.openUntil ?? 0, health?.probe?.expiresAt ?? 0);
-    if (providerRetryAt > now) return { kind: "rejected", code: "AI_PROVIDER_UNAVAILABLE", retryAt: providerRetryAt };
-    if (user) {
-      const allowance = await allowanceFor(ctx, user, now);
-      if (!allowance.remaining) return { kind: "rejected", code: "AI_GENERATION_QUOTA_EXCEEDED", retryAt: allowance.retryAt };
-      if (allowance.reserved >= 2) return { kind: "rejected", code: "AI_GENERATION_BUSY", retryAt: now + 5_000 };
-      const retryAt = await admitRate(ctx, `generation:${user._id}`, args.signal === "unavailable_dev" ? 5 : 10, user._id);
-      if (retryAt) return { kind: "rejected", code: "AI_RATE_LIMITED", retryAt };
-    }
-    const active = await ctx.db.query("aiGenerationJobs").withIndex("by_status_expiry", q => q.eq("status", "pending").gt("expiresAt", now)).take(10);
-    if (active.length >= 10) return { kind: "rejected", code: "AI_GENERATION_BUSY", retryAt: active[0].expiresAt };
-    const globalBucket = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", "generation:global")).unique();
-    if (globalBucket && now < globalBucket.startedAt + 60000 && globalBucket.count >= 60)
-      return { kind: "rejected", code: "AI_RATE_LIMITED", retryAt: globalBucket.startedAt + 60000 };
-    // The global daily bound includes failed provider attempts, unlike allowance.
-    const dailyRetry = await admitDailySpend(ctx, now, false);
-    if (dailyRetry) return { kind: "rejected", code: "AI_SERVICE_LIMIT", retryAt: dailyRetry };
-    const freePool = !user || generationLimit(user, now) === 5;
-    const spend = await reserveMonthlySpend(ctx, now, freePool);
-    if (spend.kind === "rejected") return { kind: "rejected", code: "AI_SERVICE_LIMIT", retryAt: spend.retryAt };
-    await admitDailySpend(ctx, now, true);
-    await admitRate(ctx, "generation:global", 60);
+    const reservation = await reserveGenerationAttempt(ctx, user, args.signal, now);
+    if (reservation.kind === "rejected") return reservation;
     const attempt = (job?.attempt ?? 0) + 1;
     const fields = { ...identity, referenceBindings: references.map(reference => reference.binding), hadithId: hadith._id, language, userId: user?._id,
       origin: user ? "user" : "service", status: "pending", attempt, expiresAt: now + LEASE_MS, createdAt: now, translationId: undefined } satisfies Omit<Doc<"aiGenerationJobs">, "_id" | "_creationTime">;
     const jobId = job ? job._id : await ctx.db.insert("aiGenerationJobs", fields);
     if (job) await ctx.db.patch(job._id, fields);
-    if (health && health.openUntil > 0) {
-      await ctx.db.patch(health._id, { probe: { jobId, attempt, expiresAt: fields.expiresAt } });
-    }
-    await ctx.db.insert("aiSpendReservations", { jobId, attempt, monthKey: spend.monthKey, reservedMicroUsd: spend.reservedMicroUsd, freePool, settled: false });
+    await recordGenerationReservation(ctx, jobId, attempt, fields.expiresAt, reservation);
     return { kind: "claimed", jobId, attempt, hadith, references };
   },
 });
+
+export async function reserveGenerationAttempt(
+  ctx: MutationCtx, user: Doc<"users"> | null, signal: "app_attest" | "play_integrity" | "unavailable_dev" | "service", now: number,
+) {
+  const health = await translationProviderHealth(ctx);
+  const providerRetryAt = Math.max(health?.openUntil ?? 0, health?.probe?.expiresAt ?? 0);
+  if (providerRetryAt > now) return { kind: "rejected" as const, code: "AI_PROVIDER_UNAVAILABLE", retryAt: providerRetryAt };
+  if (user) {
+    const allowance = await allowanceFor(ctx, user, now);
+    if (!allowance.remaining) return { kind: "rejected" as const, code: "AI_GENERATION_QUOTA_EXCEEDED", retryAt: allowance.retryAt };
+    if (allowance.reserved >= 2) return { kind: "rejected" as const, code: "AI_GENERATION_BUSY", retryAt: now + 5_000 };
+    const retryAt = await admitRate(ctx, `generation:${user._id}`, signal === "unavailable_dev" ? 5 : 10, user._id);
+    if (retryAt) return { kind: "rejected" as const, code: "AI_RATE_LIMITED", retryAt };
+  }
+  const active = await ctx.db.query("aiGenerationJobs").withIndex("by_status_expiry", q => q.eq("status", "pending").gt("expiresAt", now)).take(10);
+  if (active.length >= 10) return { kind: "rejected" as const, code: "AI_GENERATION_BUSY", retryAt: active[0].expiresAt };
+  const globalBucket = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", "generation:global")).unique();
+  if (globalBucket && now < globalBucket.startedAt + 60000 && globalBucket.count >= 60)
+    return { kind: "rejected" as const, code: "AI_RATE_LIMITED", retryAt: globalBucket.startedAt + 60000 };
+  // The global daily bound includes failed provider attempts, unlike allowance.
+  const dailyRetry = await admitDailySpend(ctx, now, false);
+  if (dailyRetry) return { kind: "rejected" as const, code: "AI_SERVICE_LIMIT", retryAt: dailyRetry };
+  const freePool = !user || generationLimit(user, now) === 5;
+  const spend = await reserveMonthlySpend(ctx, now, freePool);
+  if (spend.kind === "rejected") return { kind: "rejected" as const, code: "AI_SERVICE_LIMIT", retryAt: spend.retryAt };
+  await admitDailySpend(ctx, now, true);
+  await admitRate(ctx, "generation:global", 60);
+  return { ...spend, freePool, recoveryProbe: health?.openUntil ? health._id : undefined };
+}
+
+export async function recordGenerationReservation(
+  ctx: MutationCtx, jobId: Id<"aiGenerationJobs">, attempt: number, expiresAt: number,
+  reservation: Extract<Awaited<ReturnType<typeof reserveGenerationAttempt>>, { kind: "reserved" }>,
+) {
+  const { monthKey, reservedMicroUsd, freePool, recoveryProbe } = reservation;
+  if (recoveryProbe) {
+    await ctx.db.patch(recoveryProbe, { probe: { jobId, attempt, expiresAt } });
+  }
+  await ctx.db.insert("aiSpendReservations", { jobId, attempt, monthKey, reservedMicroUsd, freePool, settled: false });
+}
+
+export async function clearGenerationProbe(ctx: MutationCtx, jobId: Id<"aiGenerationJobs">, attempt: number) {
+  const health = await translationProviderHealth(ctx);
+  if (health?.probe?.jobId === jobId && health.probe.attempt === attempt) {
+    await ctx.db.patch(health._id, { probe: undefined });
+  }
+}
 
 async function admitDailySpend(ctx: MutationCtx, now: number, consume: boolean) {
   const key = "generation:daily", start = Math.floor(now / 86_400_000) * 86_400_000;
@@ -148,7 +177,7 @@ async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: bool
   return { kind: "reserved", monthKey, reservedMicroUsd };
 }
 
-async function recordProviderOutcome(ctx: MutationCtx, job: Doc<"aiGenerationJobs">, attempt: number,
+export async function recordProviderOutcome(ctx: MutationCtx, job: Doc<"aiGenerationJobs">, attempt: number,
   telemetry: { tokenUsageKnown: boolean; failureReason?: string }, hasOutput: boolean, now: number) {
   const failed = telemetry.failureReason === "provider_error" || telemetry.failureReason === "service_unavailable";
   if (!failed && !telemetry.tokenUsageKnown && !hasOutput) return;
@@ -165,29 +194,36 @@ async function recordProviderOutcome(ctx: MutationCtx, job: Doc<"aiGenerationJob
   else await ctx.db.insert("aiTranslationProviderHealth", { model: GENERATION_MODEL, consecutiveFailures, openUntil });
 }
 
+export async function settleGenerationAttempt(
+  ctx: MutationCtx, jobId: Id<"aiGenerationJobs">, attempt: number, telemetry: Infer<typeof telemetryValidator>,
+) {
+  if (!Number.isSafeInteger(telemetry.durationMs) || telemetry.durationMs < 0 || telemetry.durationMs > LEASE_MS) throw new Error("INVALID_COST_TELEMETRY");
+  const estimatedMicroUsd = tokenCostMicroUsd(telemetry);
+  const reservation = await ctx.db.query("aiSpendReservations").withIndex("by_job_attempt", q => q.eq("jobId", jobId).eq("attempt", attempt)).unique();
+  if (reservation && !reservation.settled) {
+    const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", reservation.monthKey)).unique();
+    if (!budget) throw new Error("MISSING_SPEND_RESERVATION");
+    const charged = telemetry.tokenUsageKnown ? estimatedMicroUsd : reservation.reservedMicroUsd;
+    await ctx.db.patch(budget._id, { committedMicroUsd: budget.committedMicroUsd - reservation.reservedMicroUsd + charged,
+      freeCommittedMicroUsd: (budget.freeCommittedMicroUsd ?? budget.committedMicroUsd) - (reservation.freePool !== false ? reservation.reservedMicroUsd - charged : 0) });
+    await ctx.db.patch(reservation._id, { settled: true });
+  }
+  return estimatedMicroUsd;
+}
+
 export const finish = internalMutation({
   args: { jobId: v.id("aiGenerationJobs"), attempt: v.number(), telemetry: telemetryValidator,
     output: v.optional(v.object({ translation: v.string(), confidence: v.number(), riskFlags: v.array(v.string()), sourceReferenceUrl: v.optional(v.string()), usedReferenceIds: v.optional(v.array(v.string())) })) },
   handler: async (ctx, args) => {
     const now = Date.now(), job = await ctx.db.get(args.jobId);
-    if (!job) throw new Error("UNKNOWN_GENERATION");
+    if (!job?.hadithId || job.v2) throw new Error("UNKNOWN_GENERATION");
     if (job.status === "completed" && job.attempt === args.attempt) {
       const row = job.translationId ? await ctx.db.get(job.translationId) : null;
       return row && await publicTranslationAvailable(ctx, row) ? { translation: row, cached: true } : null;
     }
     const priorCost = await ctx.db.query("aiCostEvents").withIndex("by_job_attempt", q => q.eq("jobId", job._id).eq("attempt", args.attempt)).unique();
     if (priorCost) return null;
-    if (!Number.isSafeInteger(args.telemetry.durationMs) || args.telemetry.durationMs < 0 || args.telemetry.durationMs > LEASE_MS) throw new Error("INVALID_COST_TELEMETRY");
-    const estimatedMicroUsd = tokenCostMicroUsd(args.telemetry);
-    const reservation = await ctx.db.query("aiSpendReservations").withIndex("by_job_attempt", q => q.eq("jobId", job._id).eq("attempt", args.attempt)).unique();
-    if (reservation && !reservation.settled) {
-      const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", reservation.monthKey)).unique();
-      if (!budget) throw new Error("MISSING_SPEND_RESERVATION");
-      const charged = args.telemetry.tokenUsageKnown ? estimatedMicroUsd : reservation.reservedMicroUsd;
-      await ctx.db.patch(budget._id, { committedMicroUsd: budget.committedMicroUsd - reservation.reservedMicroUsd + charged,
-        freeCommittedMicroUsd: (budget.freeCommittedMicroUsd ?? budget.committedMicroUsd) - (reservation.freePool !== false ? reservation.reservedMicroUsd - charged : 0) });
-      await ctx.db.patch(reservation._id, { settled: true });
-    }
+    const estimatedMicroUsd = await settleGenerationAttempt(ctx, job._id, args.attempt, args.telemetry);
     const stale = job.status !== "pending" || job.attempt !== args.attempt || job.expiresAt <= now;
     const hadith = await ctx.db.get(job.hadithId);
     const license = hadith?.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;

@@ -22,6 +22,9 @@ import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.data.TranslationAllowance
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.CuratedGenerationStatus
+import com.hadithly.app.core.data.CuratedGenerationTarget
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.TranslationFailure
@@ -48,6 +51,74 @@ class TranslationQ1Test {
         compose.onNodeWithTag("reader.generateTranslation").performClick()
         compose.onNodeWithText("Generated text").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, requests) }
+    }
+
+    @Test
+    fun hostedTranslationOnlyStartsOnTapAndShowsSourceProgress() {
+        val curated = hadith.copy(sourceEditions = emptyMap())
+        val target =
+            CuratedGenerationTarget("fixture", "fixture-version", curated.canonicalId, "ru")
+        val latest = mutableStateOf<CuratedGenerationStatus?>(null)
+        val lookup = mutableStateOf(CuratedTranslationState("missing", generationAvailable = true))
+        var starts = 0
+        var cancellations = 0
+        compose.setContent {
+            ReaderTestTheme {
+                TranslationSection(
+                    hadith = curated,
+                    translationState = null,
+                    language = "ru",
+                    onRetry = {
+                        starts++
+                        latest.value =
+                            CuratedGenerationStatus(target, "fixture-digest", "verifying_source")
+                    },
+                    onShowPaywall = {},
+                    curatedTranslation = lookup.value,
+                    curatedGeneration = latest.value,
+                    onCancelCuratedGeneration = {
+                        cancellations++
+                        latest.value =
+                            CuratedGenerationStatus(target, "fixture-digest", "cancelled")
+                    }
+                )
+            }
+        }
+        compose.runOnIdle { assertEquals(0, starts) }
+        compose.onNodeWithTag("reader.generateTranslation").performClick()
+        compose.onNodeWithText("Verifying source").assertIsDisplayed()
+        compose.onNodeWithTag("reader.generateTranslation").assertDoesNotExist()
+        compose.onNodeWithTag("reader.cancelPrivateTranslation").performClick()
+        compose.runOnIdle {
+            assertEquals(1, starts)
+            assertEquals(1, cancellations)
+            val expiry = (System.currentTimeMillis() + 3_600_000).toDouble()
+            latest.value = CuratedGenerationStatus(
+                target,
+                "fixture-digest",
+                "complete",
+                CuratedGenerationStatus.Result("Private draft", expiry)
+            )
+        }
+        compose.onNodeWithText("Private draft").assertIsDisplayed()
+        compose.onNodeWithTag("reader.privateTranslationSource").assertIsDisplayed()
+        compose.runOnIdle {
+            val expiry = (System.currentTimeMillis() + 3_600_000).toDouble()
+            lookup.value = CuratedTranslationState(
+                "shared",
+                CuratedTranslationState.Shared(
+                    "approved-fixture",
+                    "fixture-digest",
+                    "ru",
+                    "community",
+                    "Approved translation",
+                    expiry
+                )
+            )
+        }
+        compose.onNodeWithText("Private draft").assertDoesNotExist()
+        compose.onNodeWithText("Approved translation").assertIsDisplayed()
+        compose.onNodeWithTag("reader.generateTranslation").assertDoesNotExist()
     }
 
     @Test fun onlyActualQuotaRejectionOffersPlans() {

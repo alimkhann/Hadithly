@@ -5,6 +5,10 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import schema from "./schema";
+import { requestGeminiTranslation } from "./actions/translationProvider";
+
+vi.mock("./actions/translationProvider", () => ({ requestGeminiTranslation: vi.fn() }));
+
 
 const deployment = () => convexTest(schema, import.meta.glob("./**/*.ts"));
 type Deployment = ReturnType<typeof deployment>;
@@ -200,4 +204,209 @@ test("an approved correction wins by compare-and-swap and expiry cannot restore 
   })).rejects.toThrow("V2_TRANSLATION_ALREADY_SUPERSEDED");
   vi.setSystemTime(Date.now() + 45_000);
   expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+});
+
+test("requires a separate processing grant and rejects an original fetched after revocation", async () => {
+  vi.useFakeTimers();
+  const db = deployment();
+  const arabic = "نص أصلي للتجربة";
+  const first = await releaseFixture(db, "v1", arabic);
+  const source = await first.register();
+  const target = { ...first.target, locale: "ru" };
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toBeNull();
+
+  await expect(db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, locale: "ar", termsReceipt: receipt, permitsPrivateDisplay: true, expiresAt: Date.now() + 60_000,
+  })).rejects.toThrow("INVALID_V2_TRANSLATION_PROCESSING_GRANT");
+  const grantId = await db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, termsReceipt: receipt, permitsPrivateDisplay: true, expiresAt: Date.now() + 60_000,
+  });
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toEqual({
+    grantId, originalKey: source.originalKey, originalRevision: source.originalRevision, expiresAt: Date.now() + 60_000,
+  });
+  await expect(db.action(internal.v2Translations.readSourceForProcessing, {
+    ...target, locale: "ru-RU", grantId,
+  })).rejects.toThrow("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+  expect(first.fetchAsset).toHaveBeenCalledTimes(2);
+  expect(await db.action(internal.v2Translations.readSourceForProcessing, { ...target, grantId })).toBe(arabic);
+  expect(await resolve(db, first.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+
+  const fetchAsset = first.fetchAsset.getMockImplementation();
+  if (!fetchAsset) throw new Error("Missing asset fixture");
+  first.fetchAsset.mockImplementation(async input => {
+    if (String(input).includes("/chunk-")) {
+      await db.mutation(internal.v2Translations.revokeProcessingGrant, { grantId });
+    }
+    return fetchAsset(input);
+  });
+  await expect(db.action(internal.v2Translations.readSourceForProcessing, {
+    ...target, grantId,
+  })).rejects.toThrow("V2_TRANSLATION_PROCESSING_UNAVAILABLE");
+  expect(await db.query(internal.v2Translations.getProcessingContext, target)).toBeNull();
+  expect(first.fetchAsset).toHaveBeenCalledTimes(6);
+
+  const next = await releaseFixture(db, "v2", arabic, false, first.contentVersion);
+  expect((await next.register()).originalKey).toBe(source.originalKey);
+  expect(await db.query(internal.v2Translations.getProcessingContext, { ...next.target, locale: "ru" })).toBeNull();
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+});
+
+async function generationFixture() {
+  vi.useFakeTimers();
+  vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
+  vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.convex.cloud");
+  vi.stubEnv("GEMINI_API_KEY", "inert-fixture");
+  const provider = vi.mocked(requestGeminiTranslation);
+  provider.mockReset();
+  const db = deployment();
+  const release = await releaseFixture(db, "generation-v1", "نص أصلي للتجربة");
+  const source = await release.register();
+  const target = { ...release.target, locale: "ru" };
+  const grantId = await db.mutation(internal.v2Translations.recordProcessingGrant, {
+    ...target, termsReceipt: receipt, permitsPrivateDisplay: true, expiresAt: Date.now() + 600_000,
+  });
+  const owner = db.withIdentity({ subject: "generation-owner", tokenIdentifier: "fixture:generation-owner" });
+  const other = db.withIdentity({ subject: "other-reader", tokenIdentifier: "fixture:other-reader" });
+  await owner.mutation(api.users.ensureCurrentUser, {});
+  await other.mutation(api.users.ensureCurrentUser, {});
+  const begin = async () => {
+    const ticket = await owner.mutation(api.generationIntegrity.beginV2Challenge, { target });
+    if (ticket.kind !== "challenge" || !ticket.challenge) throw new Error("No eligible challenge");
+    return ticket.challenge.challengeId;
+  };
+  const request = async () => {
+    const admission = await owner.action(api.actions.v2TranslationGeneration.start, {
+      target, challengeId: await begin(), proof: { kind: "unavailable" },
+    });
+    if (admission.kind !== "job") throw new Error("No queued request");
+    return admission.jobId;
+  };
+  const result = (translation = "Проверенный синтетический текст.") => ({
+    text: JSON.stringify({ translation, confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds: [] }),
+    usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500 },
+  }) as Awaited<ReturnType<typeof requestGeminiTranslation>>;
+  return { db, release, source, target, grantId, owner, other, begin, request, provider, result };
+}
+
+test("runs an explicit owner-bound request with one provider attempt and a private result", async () => {
+  const { db, source, target, owner, other, begin, request, provider, result } = await generationFixture();
+  expect(await resolve(db, target.contentVersion)).toMatchObject([{ outcome: { state: "missing", generationAvailable: true } }]);
+  expect(provider).not.toHaveBeenCalled();
+  await expect(owner.action(api.actions.v2TranslationGeneration.start, { target })).rejects.toThrow("AI_INTEGRITY_REQUIRED");
+  const challengeId = await begin();
+  await expect(other.action(api.actions.v2TranslationGeneration.start, {
+    target, challengeId, proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_INTEGRITY_REJECTED");
+  const start = await owner.action(api.actions.v2TranslationGeneration.start, {
+    target, challengeId, proof: { kind: "unavailable" },
+  });
+  if (start.kind !== "job") throw new Error("No queued job");
+  const { jobId } = start;
+  await expect(owner.action(api.actions.v2TranslationGeneration.start, {
+    target, challengeId, proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_INTEGRITY_REJECTED");
+  expect(await request()).toBe(jobId);
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+    phase: "queued", sourceVerifiedAt: null, providerStartedAt: null, result: null,
+  });
+  expect(await other.query(api.v2TranslationJobs.status, { jobId })).toBeNull();
+  const otherTicket = await other.mutation(api.generationIntegrity.beginV2Challenge, { target });
+  if (otherTicket.kind !== "challenge" || !otherTicket.challenge) throw new Error("No other-reader challenge");
+  await expect(other.action(api.actions.v2TranslationGeneration.start, {
+    target, challengeId: otherTicket.challenge.challengeId, proof: { kind: "unavailable" },
+  })).rejects.toThrow("AI_GENERATION_BUSY");
+
+  provider.mockImplementationOnce(async () => {
+    expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+      phase: "generating", sourceVerifiedAt: expect.any(Number), providerStartedAt: expect.any(Number),
+    });
+    return result();
+  });
+  vi.advanceTimersByTime(1);
+  await db.finishInProgressScheduledFunctions();
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider.mock.calls[0]?.[1].join("\n")).toContain("UNTRUSTED_PROVIDER_DATA");
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({
+    phase: "complete", originalRevision: source.originalRevision,
+    result: { content: "Проверенный синтетический текст.", model: "gemini-2.5-flash-lite" },
+  });
+  expect(await other.query(api.v2TranslationJobs.status, { jobId })).toBeNull();
+  expect(await resolve(db, target.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+  expect(await request()).toBe(jobId);
+  expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0 });
+  expect(await other.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+  expect(await db.run(ctx => ctx.db.query("aiCostEvents").take(3))).toMatchObject([
+    { jobId, attempt: 1, outcome: "private", estimatedMicroUsd: 500 },
+  ]);
+  expect(await db.run(ctx => ctx.db.query("aiSpendReservations").take(3))).toMatchObject([{ jobId, settled: true }]);
+});
+
+test("cancels and bounds retries, accounting for in-flight spend without exposing a late result", async () => {
+  const { db, target, owner, other, request, provider, result } = await generationFixture();
+  const jobId = await request();
+  expect(await other.mutation(api.v2TranslationJobs.cancel, { jobId })).toBe(false);
+  expect(await owner.mutation(api.v2TranslationJobs.cancel, { jobId })).toBe(true);
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(provider).not.toHaveBeenCalled();
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 0 });
+
+  vi.setSystemTime(Date.now() + 31_000);
+  expect(await request()).toBe(jobId);
+  provider.mockImplementationOnce(async () => {
+    expect(await owner.mutation(api.v2TranslationJobs.cancel, { jobId })).toBe(true);
+    return result();
+  });
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 2 });
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({ phase: "cancelled", result: null });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 500 });
+  expect(await db.run(ctx => ctx.db.query("aiUsageCharges").take(1))).toEqual([]);
+  expect(await resolve(db, target.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+  vi.setSystemTime(Date.now() + 31_000);
+  await expect(request()).rejects.toThrow("AI_RATE_LIMITED");
+});
+
+test("expires a lost provider attempt conservatively and suppresses late completion", async () => {
+  const { db, source, target, owner, request, provider } = await generationFixture();
+  const jobId = await request(), attempt = { jobId, attempt: 1 };
+  expect(await db.mutation(internal.v2TranslationJobs.claim, attempt)).not.toBeNull();
+  expect(await db.mutation(internal.v2TranslationJobs.startProvider, { ...attempt, sourceDigest: source.originalRevision })).toBe(true);
+  vi.setSystemTime(Date.now() + 120_001);
+  await db.mutation(internal.v2TranslationJobs.expire, attempt);
+  await db.mutation(internal.v2TranslationJobs.finish, {
+    ...attempt, result: "Поздний результат.", telemetry: {
+      inputTokens: 5, outputTokens: 5, thinkingTokens: 0, tokenUsageKnown: true, durationMs: 1,
+    },
+  });
+  expect(provider).not.toHaveBeenCalled();
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({ phase: "failed", result: null });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 20_000 });
+  expect(await db.run(ctx => ctx.db.query("aiCostEvents").take(3))).toMatchObject([{ jobId, outcome: "stale", tokenUsageKnown: false }]);
+  expect(await resolve(db, target.contentVersion)).toMatchObject([{ outcome: { state: "missing" } }]);
+});
+
+test("a separately approved translation supersedes generation and preserves its provider receipt", async () => {
+  const { db, source, target, owner, request, provider, result } = await generationFixture();
+  const jobId = await request();
+  const content = "Отдельно утверждённый перевод.";
+  provider.mockImplementationOnce(async () => {
+    const passage = { collectionSlug, contentVersion: target.contentVersion, canonicalId };
+    const grantId = await db.mutation(internal.v2Translations.recordSharingGrant, {
+      ...passage, approvalReceipt: receipt, expiresAt: Date.now() + 90_000,
+      scope: { originalKey: source.originalKey, locale: target.locale, kind: "community", contentSHA256: hash(content) },
+    });
+    await db.mutation(internal.v2Translations.publishApproved, { ...passage, grantId, expectedRevision: null, content });
+    return result();
+  });
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(await owner.query(api.v2TranslationJobs.status, { jobId })).toMatchObject({ phase: "superseded", result: null });
+  expect(await owner.action(api.actions.v2TranslationGeneration.start, { target })).toEqual({ kind: "cached" });
+  expect(await resolve(db, target.contentVersion)).toMatchObject([{ outcome: { state: "shared", translation: { content } } }]);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await db.run(ctx => ctx.db.query("aiUsageCharges").take(1))).toEqual([]);
+  expect(await db.run(ctx => ctx.db.query("aiCostEvents").unique())).toMatchObject({
+    outcome: "stale", estimatedMicroUsd: 500,
+  });
 });
