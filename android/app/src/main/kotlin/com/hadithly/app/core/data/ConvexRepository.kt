@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -39,14 +38,17 @@ data class InitialNotificationPreferences(val enabled: Boolean, val dailyTime: S
  * wrapper, which `v.number()` validators reject (same trap as on iOS).
  * Numeric arguments travel as Double.
  */
-class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTransport {
+class ConvexRepository internal constructor(
+    context: Context,
+    val convex: ConvexClientWithAuth<String>,
+) : LibraryReadTransport, LibrarySyncTransport {
+    constructor(context: Context) : this(
+        context,
+        createClerkConvexClient(deploymentUrl = BuildConfig.CONVEX_URL, context = context.applicationContext),
+    )
+
     private val appContext = context.applicationContext
     private val generationRequest = GenerationRequest(appContext)
-
-    val convex: ConvexClientWithAuth<String> = createClerkConvexClient(
-        deploymentUrl = BuildConfig.CONVEX_URL,
-        context = context.applicationContext,
-    )
 
     val authState: StateFlow<AuthState<String>> = convex.authState
 
@@ -390,13 +392,27 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         }
         val cloud = BuildConfig.CONVEX_URL
         require(cloud.endsWith(".convex.cloud")) { "Upload endpoint is unavailable." }
-        val endpoint = cloud.removeSuffix(".convex.cloud") + ".convex.site/evidence/upload"
-        val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+        val endpoint = URL(cloud.removeSuffix(".convex.cloud") + ".convex.site/evidence/upload")
+        sendEvidenceUpload(endpoint, token, submissionId, itemId, mime, file, onProgress)
+    }
+
+    internal suspend fun sendEvidenceUpload(
+        endpoint: URL,
+        token: String,
+        submissionId: String,
+        itemId: String,
+        mime: String,
+        file: File,
+        onProgress: (Double) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        val fileSize = file.length()
+        require(EvidenceClientPolicy.acceptsFileSize(fileSize)) { "Each evidence file must be 10 MB or smaller." }
+        val connection = (endpoint.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 15_000
             readTimeout = 60_000
-            setFixedLengthStreamingMode(file.length())
+            setFixedLengthStreamingMode(fileSize)
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", mime)
             setRequestProperty("X-Evidence-Submission-Id", submissionId)
@@ -413,7 +429,7 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
                         if (count < 0) break
                         output.write(buffer, 0, count)
                         sent += count
-                        withContext(Dispatchers.Main) { onProgress(sent.toDouble() / file.length().toDouble()) }
+                        withContext(Dispatchers.Main) { onProgress(sent.toDouble() / fileSize) }
                     }
                 }
             }
