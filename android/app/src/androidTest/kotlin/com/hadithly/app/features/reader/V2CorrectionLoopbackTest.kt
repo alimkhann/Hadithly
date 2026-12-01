@@ -16,9 +16,12 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -93,9 +96,10 @@ class V2CorrectionLoopbackTest {
                 suspend fun upload(
                     draft: EvidenceDraftView,
                     token: String,
+                    endpoint: URL = URL("http://127.0.0.1:3291/evidence/upload"),
                     progress: (Double) -> Unit = {}
                 ) = repository.sendEvidenceUpload(
-                    URL("http://127.0.0.1:3291/evidence/upload"),
+                    endpoint,
                     token,
                     draft.submissionId,
                     draft.items.single().itemId,
@@ -148,8 +152,24 @@ class V2CorrectionLoopbackTest {
                     repository.getOwnEvidenceDraft(draft.submissionId)?.submissionId
                 )
                 val progress = mutableListOf<Double>()
-                upload(draft, ownerToken) { progress.add(it) }
+                val held = URL("http://127.0.0.1:3292/native-correction/android/hold-upload")
+                val transfer = launch { upload(draft, ownerToken, held) { progress.add(it) } }
+                try {
+                    waitForHeldUpload(held, "stored", timeoutMillis = 5_000)
+                    transfer.cancel()
+                    assertTrue(
+                        "Cancelled upload did not release its network request within two seconds",
+                        withTimeoutOrNull(2_000) {
+                            transfer.join()
+                            true
+                        } == true
+                    )
+                    waitForHeldUpload(held, "client_closed")
+                } finally {
+                    transfer.cancel()
+                }
                 assertEquals(1.0, progress.last(), 0.0)
+                upload(draft, ownerToken)
                 assertEquals(
                     "quarantined_unscanned",
                     repository.getOwnEvidenceDraft(draft.submissionId)?.items?.single()?.state
@@ -180,6 +200,26 @@ class V2CorrectionLoopbackTest {
             }
         }
         Unit
+    }
+
+    private suspend fun waitForHeldUpload(
+        endpoint: URL,
+        expected: String,
+        timeoutMillis: Long = 2_000
+    ) {
+        withTimeout(timeoutMillis) {
+            while (true) {
+                val state = withContext(Dispatchers.IO) {
+                    val request = endpoint.openConnection().apply {
+                        connectTimeout = 1_000
+                        readTimeout = 1_000
+                    }
+                    request.getInputStream().bufferedReader().use { it.readText() }
+                }
+                if (state == expected) return@withTimeout
+                delay(50)
+            }
+        }
     }
 
     private suspend fun expectFailure(message: String, operation: suspend () -> Unit) {

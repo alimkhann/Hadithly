@@ -11,17 +11,32 @@ import com.clerk.api.network.serialization.ClerkResult
 import dev.convex.android.AuthState
 import dev.convex.android.ConvexClientWithAuth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.Response
+import okio.BufferedSink
 import java.io.File
-import java.net.HttpURLConnection
+import java.io.IOException
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.time.ZoneId
 
 @kotlinx.serialization.Serializable
@@ -53,6 +68,15 @@ class ConvexRepository internal constructor(
 
     private val appContext = context.applicationContext
     private val generationRequest = GenerationRequest(appContext)
+    private val evidenceUploadClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
 
     val authState: StateFlow<AuthState<String>> = convex.authState
 
@@ -408,43 +432,63 @@ class ConvexRepository internal constructor(
         mime: String,
         file: File,
         onProgress: (Double) -> Unit
-    ) = withContext(Dispatchers.IO) {
+    ) = coroutineScope {
         val fileSize = file.length()
         require(EvidenceClientPolicy.acceptsFileSize(fileSize)) {
             "Each evidence file must be 10 MB or smaller."
         }
-        val connection = (endpoint.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            setFixedLengthStreamingMode(fileSize)
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", mime)
-            setRequestProperty("X-Evidence-Submission-Id", submissionId)
-            setRequestProperty("X-Evidence-Item-Id", itemId)
+        val progress = Channel<Double>(Channel.CONFLATED)
+        launch(Dispatchers.Main) {
+            for (fraction in progress) onProgress(fraction)
         }
-        try {
-            file.inputStream().use { input ->
-                connection.outputStream.use { output ->
+        val content = object : RequestBody() {
+            override fun contentType() = mime.toMediaType()
+            override fun contentLength() = fileSize
+            override fun isOneShot() = true
+
+            override fun writeTo(sink: BufferedSink) {
+                file.inputStream().use { input ->
                     val buffer = ByteArray(64 * 1024)
                     var sent = 0L
                     while (true) {
-                        coroutineContext.ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
-                        output.write(buffer, 0, count)
+                        sink.write(buffer, 0, count)
                         sent += count
-                        withContext(Dispatchers.Main) { onProgress(sent.toDouble() / fileSize) }
+                        progress.trySend(sent.toDouble() / fileSize)
                     }
                 }
             }
-            val status = connection.responseCode
+        }
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $token")
+            .header("X-Evidence-Submission-Id", submissionId)
+            .header("X-Evidence-Item-Id", itemId)
+            .post(content)
+            .build()
+        try {
+            val status = awaitEvidenceUpload(request)
             if (status != 200) error("Evidence upload failed (HTTP $status).")
         } finally {
-            connection.disconnect()
+            progress.close()
         }
     }
+
+    private suspend fun awaitEvidenceUpload(request: Request): Int =
+        suspendCancellableCoroutine { continuation ->
+            val call = evidenceUploadClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resume(response.use { it.code })
+                }
+            })
+        }
 
     suspend fun reportTranslation(translationId: String, reason: String): TranslationReportResult =
         withContext(Dispatchers.IO) {

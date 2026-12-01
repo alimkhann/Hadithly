@@ -92,8 +92,56 @@ async function waitFor(look, message, seconds = 12) {
 const artifacts = new Map();
 const nativeFixtures = new Map();
 const accessed = new Set();
+const heldUploads = new Map();
 let ownedAssetReads = 0;
+async function holdUpload(req, res, receipt) {
+  if (req.method === "GET") return res.writeHead(200, { "Cache-Control": "no-store" }).end(receipt.state);
+  if (req.method !== "POST" || receipt.state !== "idle") return res.writeHead(405).end();
+  receipt.state = "receiving";
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      assert(size <= receipt.size);
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    assert.equal(digest(bytes), receipt.sha256);
+    const headers = Object.fromEntries(["authorization", "content-type", "x-evidence-submission-id", "x-evidence-item-id"]
+      .map(name => [name, req.headers[name]]));
+    const accepted = await fetch("http://127.0.0.1:" + (port + 1) + "/evidence/upload", {
+      method: "POST", headers, body: bytes, redirect: "error", signal: AbortSignal.timeout(5_000),
+    });
+    const result = await accepted.json();
+    assert.equal(accepted.status, 200);
+    assert.equal(result.state, "quarantined_unscanned");
+    assert.equal(result.size, receipt.size);
+    receipt.state = "stored";
+    const storedAt = performance.now();
+    const timeout = setTimeout(() => {
+      receipt.state = "timed_out";
+      res.writeHead(200, { "Content-Type": "application/json" }).end(encode(result));
+    }, 5_000);
+    res.once("close", () => {
+      clearTimeout(timeout);
+      if (receipt.state === "stored") {
+        receipt.state = "client_closed";
+        receipt.responseHeldMs = Math.round(performance.now() - storedAt);
+      }
+    });
+  } catch {
+    receipt.state = "error";
+    res.writeHead(500).end();
+  }
+}
+
 const originServer = createServer((req, res) => {
+  const held = heldUploads.get(req.url);
+  if (held) {
+    void holdUpload(req, res, held);
+    return;
+  }
   if (req.method !== "GET") return res.writeHead(405).end();
   const fixture = nativeFixtures.get(req.url);
   if (fixture) {
@@ -219,15 +267,27 @@ try {
     const subject = "user_had34_" + platform + "_" + randomUUID();
     const other = "user_had34_" + platform + "_" + randomUUID();
     for (const account of [subject, other]) await rpc("mutation", "users:ensureCurrentUser", {}, tokens.signFor(account));
-    nativeFixtures.set("/native-correction/" + platform, () => ({
+    const fixturePath = "/native-correction/" + platform;
+    const pngBytes = Buffer.from(png, "base64");
+    heldUploads.set(fixturePath + "/hold-upload", { state: "idle", size: pngBytes.length, sha256: digest(pngBytes) });
+    nativeFixtures.set(fixturePath, () => ({
       ...v2Target, subject, token: tokens.signFor(subject), otherToken: tokens.signFor(other), png,
     }));
   }
   stage = "native replay";
   const native = spawn(command, commandArgs, { cwd: repository, stdio: "inherit", signal: abort.signal });
   const [exitCode] = await once(native, "close");
+  if (exitCode !== 0) {
+    console.error("Held uploads: " + [...heldUploads].map(([path, receipt]) => path + "=" + receipt.state).join(", "));
+  }
   assert.equal(exitCode, 0, "Native replay command failed");
   assert.deepEqual([...accessed].sort(), [...nativeFixtures.keys()].sort(), "Both native suites must exercise the fixture");
+
+  const cancelledTransfers = Object.fromEntries(platforms.map(platform => {
+    const { state, responseHeldMs } = heldUploads.get("/native-correction/" + platform + "/hold-upload");
+    assert.equal(state, "client_closed");
+    return [platform, { state, responseHeldMs }];
+  }));
 
   stage = "disposable deployment readback";
   const confirmedEmptyTables = ["communitySubmissions", "evidenceItems", "evidenceExtractions",
@@ -238,7 +298,7 @@ try {
   assert.equal(published[0].outcome.translation.content, content);
   console.log(JSON.stringify({
     commit: head, deployment: "disposable loopback", platforms, signedFixtureIdentities: 4,
-    confirmedEmptyTables, originalSharedRevisionPreserved: true, ownedAssetReads, hostedProviderCalls: 0,
+    cancelledTransfers, confirmedEmptyTables, originalSharedRevisionPreserved: true, ownedAssetReads, hostedProviderCalls: 0,
   }, null, 2));
 } catch (error) {
   const info = String(error?.stderr ?? "") + "\n" + startupOutput;
