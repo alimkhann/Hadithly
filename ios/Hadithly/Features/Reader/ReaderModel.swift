@@ -1,6 +1,7 @@
 import ClerkKit
 import ConvexMobile
 import Foundation
+import Network
 import Observation
 import os
 
@@ -89,7 +90,8 @@ final class ReaderModel {
     }
     private var developmentManifest: OfflineManifest?
     var publishedTranslationLocales: [String]? {
-        developmentManifest?.locales?.map(\.locale)
+        guard developmentManifest?.offlineAccessUntil == nil else { return nil }
+        return developmentManifest?.locales?.map(\.locale)
     }
     var analytics: UsageStatistics?
     private var measurement = ReaderMeasurement()
@@ -103,6 +105,7 @@ final class ReaderModel {
         if preferences.arabicVisible, !hadith.arabicText.isEmpty { return true }
         guard preferences.translationVisible else { return false }
         if case .loaded(let translation) = translations[hadith.internalId], !translation.translation.isEmpty { return true }
+        if curatedTranslations[hadith.internalId]?.translation != nil { return true }
         return language == "en" && !(hadith.englishText ?? "").isEmpty
     }
     func observeVisibleContent(hadiths: [ReaderHadith], frames: [String: ReaderAnchorFrame], viewport: Double) {
@@ -173,6 +176,7 @@ final class ReaderModel {
 
     // Translation state, keyed by hadith internal id.
     private(set) var translations: [String: TranslationState] = [:]
+    private(set) var curatedTranslations: [String: CuratedTranslationState] = [:]
     private(set) var translationAllowances: [String: TranslationAllowance] = [:]
     private var generationTasks: [String: Task<Void, Never>] = [:]
     private var generationRequestEpoch = 0
@@ -1346,6 +1350,7 @@ final class ReaderModel {
         pages = []
         pageIndex = 0
         translations = [:]
+        curatedTranslations = [:]
         translationAllowances = [:]
         lastCapturedAnchor = nil
         lastCapturedNormalizedOffset = nil
@@ -1364,6 +1369,7 @@ final class ReaderModel {
         publicationDeadlineTask?.cancel()
         translationGeneration += 1
         translations = [:]
+        curatedTranslations = [:]
         translationAllowances = [:]
         scheduleTranslationsForCurrentPage()
     }
@@ -1434,6 +1440,7 @@ final class ReaderModel {
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
+                if isCuratedCollection { scheduleTranslationsForCurrentPage() }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {
@@ -1575,6 +1582,7 @@ final class ReaderModel {
                     translations[hadith.internalId] = .loaded(translation)
                 }
             }
+            scheduleCuratedTranslations(for: hadiths)
             return
         }
         translationGeneration += 1
@@ -1598,6 +1606,100 @@ final class ReaderModel {
                 }
             } catch { /* Cached/offline/provider reading stays available. */ }
         }
+    }
+
+    private func scheduleCuratedTranslations(for hadiths: [ReaderHadith]) {
+        translationTask?.cancel()
+        publicationDeadlineTask?.cancel()
+        translationGeneration += 1
+        let generation = translationGeneration
+        curatedTranslations = [:]
+        guard let manifest = developmentManifest, manifest.offlineAccessUntil != nil, language != "ar" else { return }
+        let requestedLanguage = language
+        let unresolved = Array(hadiths.filter { $0.sourceEditions?[requestedLanguage]?.first?.text == nil }.prefix(10))
+        guard !unresolved.isEmpty else { return }
+        let fallback = Dictionary(
+            uniqueKeysWithValues: unresolved.map {
+                ($0.internalId, CuratedTranslationState(state: .unavailable))
+            })
+        curatedTranslations = fallback.mapValues { _ in CuratedTranslationState(state: .checking) }
+        publicationDeadlineTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self, !Task.isCancelled, translationGeneration == generation else { return }
+            curatedTranslations = fallback
+        }
+        translationTask = Task { [weak self] in
+            let offline = await Self.networkIsOffline()
+            guard let self, !Task.isCancelled, translationGeneration == generation else { return }
+            if offline {
+                publicationDeadlineTask?.cancel()
+                curatedTranslations = fallback.mapValues { _ in CuratedTranslationState(state: .offline) }
+                return
+            }
+            let originals = Dictionary(
+                uniqueKeysWithValues: unresolved.map {
+                    ($0.canonicalId, OfflineDumpValidation.sha256Hex(Data($0.arabicText.utf8)))
+                })
+            do {
+                let rows = convex.subscribe(
+                    to: "v2Translations:resolve",
+                    with: [
+                        "collectionSlug": manifest.collectionSlug, "contentVersion": manifest.contentVersion,
+                        "canonicalIds": unresolved.map(\.canonicalId), "locale": requestedLanguage,
+                    ], yielding: [CuratedTranslationLookup].self)
+                for try await result in rows.values {
+                    guard !Task.isCancelled, translationGeneration == generation else { return }
+                    let byId = Dictionary(
+                        result.map { ($0.canonicalId, $0.outcome) }, uniquingKeysWith: { first, _ in first })
+                    let now = Date().timeIntervalSince1970 * 1000
+                    curatedTranslations = Dictionary(
+                        uniqueKeysWithValues: unresolved.map { hadith in
+                            let found = byId[hadith.canonicalId]
+                            if let found, found.state == .missing { return (hadith.internalId, found) }
+                            if let found, found.state == .shared, let shared = found.translation,
+                                shared.originalRevision == originals[hadith.canonicalId],
+                                shared.locale == requestedLanguage, shared.validUntil > now
+                            {
+                                return (hadith.internalId, found)
+                            }
+                            return (hadith.internalId, CuratedTranslationState(state: .unavailable))
+                        })
+                    scheduleCuratedTranslationExpiry(generation: generation)
+                }
+            } catch {}
+            let disconnected = await Self.networkIsOffline()
+            guard !Task.isCancelled, translationGeneration == generation else { return }
+            publicationDeadlineTask?.cancel()
+            curatedTranslations =
+                disconnected ? fallback.mapValues { _ in CuratedTranslationState(state: .offline) } : fallback
+        }
+    }
+
+    private func scheduleCuratedTranslationExpiry(generation: Int) {
+        publicationDeadlineTask?.cancel()
+        publicationDeadlineTask = Task { [weak self] in
+            while let deadline = self?.curatedTranslations.values.compactMap({ $0.translation?.validUntil }).min() {
+                try? await Task.sleep(for: .seconds(max(0, deadline / 1000 - Date().timeIntervalSince1970)))
+                guard let self, !Task.isCancelled, translationGeneration == generation else { return }
+                let now = Date().timeIntervalSince1970 * 1000
+                curatedTranslations = curatedTranslations.mapValues { value in
+                    guard let expiry = value.translation?.validUntil, expiry <= now else { return value }
+                    return CuratedTranslationState(state: .unavailable)
+                }
+            }
+        }
+    }
+
+    private static func networkIsOffline() async -> Bool {
+        let monitor = NWPathMonitor()
+        let (paths, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        monitor.pathUpdateHandler = { path in
+            continuation.yield(path.status == .unsatisfied)
+            continuation.finish()
+        }
+        monitor.start(queue: .global(qos: .utility))
+        defer { monitor.cancel() }
+        return await paths.first(where: { _ in true }) ?? false
     }
 
     private func generateTranslation(_ hadith: ReaderHadith, requestedLanguage: String) async {

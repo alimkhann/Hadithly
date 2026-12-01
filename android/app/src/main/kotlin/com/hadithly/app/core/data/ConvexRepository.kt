@@ -156,6 +156,21 @@ class ConvexRepository(context: Context) : LibraryReadTransport, LibrarySyncTran
         )).firstOrNull()?.readerTranslation()
     }
 
+    fun watchCuratedTranslations(
+        collectionSlug: String,
+        contentVersion: String,
+        canonicalIds: List<String>,
+        locale: String
+    ): Flow<List<CuratedTranslationLookup>> = subscribe<List<CuratedTranslationLookup>>(
+        "v2Translations:resolve",
+        mapOf(
+            "collectionSlug" to collectionSlug,
+            "contentVersion" to contentVersion,
+            "canonicalIds" to canonicalIds,
+            "locale" to locale
+        )
+    ).flowOn(Dispatchers.IO)
+
     fun watchPublications(ids: List<String>): Flow<List<PublicationAvailability>> =
         subscribe<List<PublicationAvailability>>("translations:watchPublications", mapOf("translationIds" to ids)).flowOn(Dispatchers.IO)
 

@@ -203,6 +203,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.ReaderPageResult
@@ -1901,7 +1902,16 @@ private fun ReaderPage(
     }
 
     // Clearing the command cancels its effect; observe the acknowledged frame separately.
-    LaunchedEffect(isActivePage, state.verticalLanding, state.pageIndex, hadiths, state.translations, preferences.arabicVisible, preferences.translationVisible) {
+    LaunchedEffect(
+        isActivePage,
+        state.verticalLanding,
+        state.pageIndex,
+        hadiths,
+        state.translations,
+        state.curatedTranslations,
+        preferences.arabicVisible,
+        preferences.translationVisible
+    ) {
         if (state.verticalLanding != null || !isActivePage || hadiths.isEmpty()) return@LaunchedEffect
         withFrameNanos { }
         val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
@@ -2073,6 +2083,7 @@ private fun ReaderPage(
                         HadithBlock(
                             hadith = hadith,
                             translationState = state.translations[hadith.internalId],
+                            curatedTranslation = state.curatedTranslations[hadith.internalId],
                             allowance = state.translationAllowances[hadith.internalId],
                             language = state.language,
                             arabicFontSize = arabicFontSize,
@@ -2851,6 +2862,7 @@ internal fun HadithBlock(
     onReport: (ReaderTranslation) -> Unit,
     onShowPaywall: () -> Unit,
     library: UserLibraryModel? = null,
+    curatedTranslation: CuratedTranslationState? = null
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -3048,6 +3060,7 @@ internal fun HadithBlock(
                 TranslationSection(
                     hadith = hadith,
                     translationState = translationState,
+                    curatedTranslation = curatedTranslation,
                     language = language,
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
@@ -3419,11 +3432,13 @@ internal fun TranslationSection(
     tracking: Int = 0,
     wordSpacing: Int = 0,
     justified: Boolean = false,
+    curatedTranslation: CuratedTranslationState? = null
 ) {
     val colors = LocalHadithlyColors.current
     hadith.sourceEditions?.let { editions ->
         val edition = editions[language]?.firstOrNull()
-        val text = edition?.text
+        val shared = curatedTranslation?.translation
+        val text = edition?.text ?: shared?.content
         if (text != null) {
             Column {
                 TranslationText(
@@ -3438,14 +3453,40 @@ internal fun TranslationSection(
                     justified = justified
                 )
                 Text(
-                    edition.source.label,
+                    if (edition?.text != null) {
+                        edition.source.label
+                    } else {
+                        nativeText(
+                            if (shared?.kind ==
+                                "gemini_ai"
+                            ) {
+                                "AI translation"
+                            } else {
+                                "Community"
+                            }
+                        )
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary,
-                    modifier = Modifier.testTag("reader.publisherEdition")
+                    modifier = Modifier.testTag(
+                        if (edition?.text !=
+                            null
+                        ) {
+                            "reader.publisherEdition"
+                        } else {
+                            "reader.sharedTranslationSource"
+                        }
+                    )
                 )
             }
         } else if (language != "ar") {
-            Text(nativeText("No translation yet"), color = colors.textSecondary)
+            val status = when (curatedTranslation?.state) {
+                "checking" -> "Loading…"
+                "offline" -> "Offline"
+                "unavailable", "publisher", "shared" -> "Translation temporarily unavailable"
+                else -> "No translation yet"
+            }
+            Text(nativeText(status), color = colors.textSecondary)
         }
         return
     }

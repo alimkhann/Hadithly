@@ -239,6 +239,29 @@ struct ReaderTranslation: Decodable {
     let cached: Bool
 }
 
+struct CuratedTranslationLookup: Decodable {
+    let canonicalId: String
+    let outcome: CuratedTranslationState
+}
+
+struct CuratedTranslationState: Decodable {
+    enum State: String, Decodable {
+        case publisher, shared, missing, unavailable, offline, checking
+    }
+
+    struct Shared: Decodable {
+        let revisionId: String
+        let originalRevision: String
+        let locale: String
+        let kind: String
+        let content: String
+        let validUntil: Double
+    }
+
+    let state: State
+    var translation: Shared?
+}
+
 struct PublicationAvailability: Decodable {
     let translationId: String
     let available: Bool

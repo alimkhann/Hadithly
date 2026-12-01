@@ -18,6 +18,22 @@ import kotlin.coroutines.resumeWithException
 data class TranslationAllowance(val limit: Double, val remaining: Double, val retryAt: Double? = null)
 
 @Serializable
+data class CuratedTranslationLookup(val canonicalId: String, val outcome: CuratedTranslationState)
+
+@Serializable
+data class CuratedTranslationState(val state: String, val translation: Shared? = null) {
+    @Serializable
+    data class Shared(
+        val revisionId: String,
+        val originalRevision: String,
+        val locale: String,
+        val kind: String,
+        val content: String,
+        val validUntil: Double
+    )
+}
+
+@Serializable
 data class ReaderDefaultTranslation(val hadithInternalId: String, val translation: StoredReaderTranslation? = null)
 
 @Serializable

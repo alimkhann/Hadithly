@@ -81,6 +81,26 @@ class DevelopmentContentJourneyTest {
         compose.waitUntil(15_000) { compose.onAllNodes(exact).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun hostedReaderDisplaysApprovedSharedTranslation() {
+        assumeTrue(
+            "Requires the isolated HAD-43 resolver fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:3210"
+        )
+        openReader(slug = "synthetic-catalog-fixture")
+        waitFor("reader.sharedTranslationSource")
+        assertEquals(
+            1,
+            compose.onAllNodesWithText(
+                "Synthetic shared translation for the v2 Reader."
+            ).fetchSemanticsNodes().size
+        )
+        assertEquals(1, compose.onAllNodesWithText("AI translation").fetchSemanticsNodes().size)
+        assertEquals(
+            0,
+            compose.onAllNodesWithTag("reader.generateTranslation").fetchSemanticsNodes().size
+        )
+    }
+
     @Test fun publishedCatalogOpensSyntheticCollection() {
         assumeTrue(
             "Requires the isolated two-collection fixture",

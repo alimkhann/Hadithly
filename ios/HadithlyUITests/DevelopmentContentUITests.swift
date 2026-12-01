@@ -43,6 +43,24 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testHostedReaderDisplaysApprovedSharedTranslation() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD43_V2_TRANSLATION"] == "1")
+        let app = openReader(collection: "synthetic-catalog-fixture", seedEnglish: true)
+        let original = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 20))
+        let text = app.staticTexts["Synthetic shared translation for the v2 Reader."]
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        let source = app.staticTexts["reader.sharedTranslationSource"].firstMatch
+        XCTAssertTrue(source.exists)
+        XCTAssertEqual(source.label, "AI translation")
+        XCTAssertFalse(app.buttons["reader.generateTranslation"].exists)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "v2-approved-shared-translation"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.terminate()
+    }
+
     func testPublishedCatalogOpensBothCollections() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD58_PUBLISHED_CONTENT"] == "1")
         for collection in [slug, "synthetic-catalog-fixture"] {
@@ -195,8 +213,8 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
-    private func openReader(collection: String? = nil) -> XCUIApplication {
-        let app = launch()
+    private func openReader(collection: String? = nil, seedEnglish: Bool = false) -> XCUIApplication {
+        let app = launch(seedEnglish: seedEnglish)
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.\(collection ?? slug)"]
         XCTAssertTrue(row.waitForExistence(timeout: 12))
@@ -214,9 +232,12 @@ final class DevelopmentContentUITests: XCTestCase {
         menu.tap()
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(seedEnglish: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        if seedEnglish {
+            app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
+        }
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 15))
         return app

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineChapter
@@ -28,6 +29,7 @@ import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.volumeIdForProviderReference
 import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import kotlinx.coroutines.CancellationException
@@ -109,7 +111,9 @@ class ReaderViewModel(
         offlineStore.isPublishedCollection(collectionSlug)
     private var developmentManifest: OfflineManifest? = null
     val publishedTranslationLocales: List<String>?
-        get() = developmentManifest?.locales?.map { it.locale }
+        get() = developmentManifest?.takeIf {
+            it.offlineAccessUntil == null
+        }?.locales?.map { it.locale }
     private val pageStore =
         pageStore?.takeUnless { isDevelopmentContent } ?: ReaderPageContentStore { request ->
             if (isDevelopmentContent) {
@@ -140,6 +144,7 @@ class ReaderViewModel(
         if (preferences.arabicVisible && hadith.arabicText.isNotEmpty()) return true
         if (!preferences.translationVisible) return false
         val translation = (_state.value.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
+        if (_state.value.curatedTranslations[hadith.internalId]?.translation != null) return true
         return translation?.translation?.isNotEmpty() == true || _state.value.language == "en" && !hadith.englishText.isNullOrEmpty()
     }
     fun observeVisibleEntry(providerHadithId: String, minY: Double, height: Double, viewport: Double) {
@@ -185,6 +190,7 @@ class ReaderViewModel(
         val chromeVisible: Boolean = true,
         val language: String = "en",
         val translations: Map<String, TranslationUiState> = emptyMap(),
+        val curatedTranslations: Map<String, CuratedTranslationState> = emptyMap(),
         val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> = emptyMap(),
         val verticalLanding: ReaderVerticalLandingRequest? = null,
         val pendingTurn: PendingTurn? = null,
@@ -830,7 +836,7 @@ class ReaderViewModel(
         outlineJob?.cancel()
         pageJob?.cancel()
         turnJob?.cancel()
-        translationJob?.cancel()
+        cancelTranslationRun()
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
         _state.update { state ->
@@ -1395,6 +1401,10 @@ class ReaderViewModel(
         translationJob?.cancel()
         translationJob = null
         translationGeneration += 1
+        if (isDevelopmentContent) {
+            publicationDeadlineJob?.cancel()
+            _state.update { it.copy(curatedTranslations = emptyMap()) }
+        }
     }
 
     /** Page opening/paging reads one batch of existing exact-locale defaults. */
@@ -1411,6 +1421,7 @@ class ReaderViewModel(
                 }
             }.toMap()
             _state.update { it.copy(translations = it.translations + loaded) }
+            scheduleCuratedTranslations(hadiths, language)
             return
         }
         translationGeneration += 1
@@ -1426,6 +1437,120 @@ class ReaderViewModel(
                 watchLoadedPublications()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Existing provider/offline content remains readable. */ }
+        }
+    }
+
+    private fun scheduleCuratedTranslations(hadiths: List<ReaderHadith>, language: String) {
+        cancelTranslationRun()
+        val generation = translationGeneration
+        val manifest = developmentManifest ?: return
+        if (manifest.offlineAccessUntil == null || language == "ar") return
+        val unresolved = hadiths.filter {
+            it.sourceEditions?.get(language)?.firstOrNull()?.text ==
+                null
+        }.take(10)
+        if (unresolved.isEmpty()) return
+        val fallback = unresolved.associate {
+            it.internalId to
+                CuratedTranslationState("unavailable")
+        }
+        if (!hasDefaultNetwork()) {
+            _state.update {
+                it.copy(
+                    curatedTranslations = fallback.mapValues {
+                        CuratedTranslationState("offline")
+                    }
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                curatedTranslations = fallback.mapValues {
+                    CuratedTranslationState("checking")
+                }
+            )
+        }
+        publicationDeadlineJob = viewModelScope.launch {
+            delay(6_000)
+            if (generation ==
+                translationGeneration
+            ) {
+                _state.update { it.copy(curatedTranslations = fallback) }
+            }
+        }
+        translationJob = viewModelScope.launch {
+            val originals = unresolved.associate {
+                it.canonicalId to OfflineDumps.sha256Hex(it.arabicText.encodeToByteArray())
+            }
+            try {
+                app.repository.watchCuratedTranslations(
+                    manifest.collectionSlug,
+                    manifest.contentVersion,
+                    unresolved.map {
+                        it.canonicalId
+                    },
+                    language
+                ).collect { result ->
+                    if (generation != translationGeneration) return@collect
+                    val byId = result.associate { it.canonicalId to it.outcome }
+                    val now = System.currentTimeMillis()
+                    val resolved = unresolved.associate { hadith ->
+                        val found = byId[hadith.canonicalId]
+                        val shared = found?.translation
+                        val state = when {
+                            found?.state == "missing" -> found
+                            found?.state == "shared" && shared != null &&
+                                shared.originalRevision == originals[hadith.canonicalId] &&
+                                shared.locale == language && shared.validUntil > now -> found
+                            else -> CuratedTranslationState("unavailable")
+                        }
+                        hadith.internalId to state
+                    }
+                    _state.update { it.copy(curatedTranslations = resolved) }
+                    scheduleCuratedTranslationExpiry(generation)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the installed publisher reading usable.
+            }
+            if (generation == translationGeneration) {
+                publicationDeadlineJob?.cancel()
+                val failed = if (hasDefaultNetwork()) {
+                    fallback
+                } else {
+                    fallback.mapValues {
+                        CuratedTranslationState("offline")
+                    }
+                }
+                _state.update { it.copy(curatedTranslations = failed) }
+            }
+        }
+    }
+
+    private fun scheduleCuratedTranslationExpiry(generation: Int) {
+        publicationDeadlineJob?.cancel()
+        publicationDeadlineJob = viewModelScope.launch {
+            while (generation == translationGeneration) {
+                val translations = _state.value.curatedTranslations
+                val deadline =
+                    translations.values.mapNotNull { it.translation?.validUntil }.minOrNull()
+                        ?: break
+                delay((deadline - System.currentTimeMillis()).toLong().coerceAtLeast(1))
+                val now = System.currentTimeMillis()
+                _state.update { current ->
+                    current.copy(
+                        curatedTranslations = current.curatedTranslations.mapValues { (_, value) ->
+                            if (value.translation?.validUntil?.let { it <= now } == true) {
+                                CuratedTranslationState("unavailable")
+                            } else {
+                                value
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 
