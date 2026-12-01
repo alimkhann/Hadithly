@@ -203,6 +203,8 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.CuratedGenerationStatus
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.ReaderPageResult
