@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -47,7 +48,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +61,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.theme.LocalHadithlyColors
 
 private val DockCornerRadius = 28.dp
+private val DockSelectionInset = 3.dp
 private val NoTabDock = PaddingValues(0.dp)
 private val LocalTabDock = staticCompositionLocalOf { NoTabDock }
 
@@ -223,7 +224,7 @@ private fun RootTabCell(
     modifier: Modifier
 ) {
     val colors = LocalHadithlyColors.current
-    val pillShape = RoundedCornerShape(24.dp)
+    val cellClip = RoundedCornerShape(24.dp)
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
     )
@@ -232,7 +233,7 @@ private fun RootTabCell(
         modifier
             .sizeIn(minWidth = 48.dp)
             .heightIn(min = 64.dp)
-            .clip(pillShape)
+            .clip(cellClip)
             .selectable(
                 selected = selected,
                 interactionSource = null,
@@ -243,10 +244,17 @@ private fun RootTabCell(
             .testTag(destination.tag),
         contentAlignment = Alignment.Center
     ) {
+        // Paint the measured cell, without letting the highlight change layout or touch bounds.
         // Color follows the finger without a travelling animation, including Reduce Motion.
-        val capsule = Modifier
-            .background(if (highlighted) colors.interactiveSoft else Color.Transparent, pillShape)
-            .then(if (highlighted) Modifier.testTag("${destination.tag}.pill") else Modifier)
+        if (highlighted) {
+            Box(Modifier.matchParentSize().padding(DockSelectionInset)) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(colors.interactiveSoft, CircleShape)
+                        .testTag("${destination.tag}.pill")
+                )
+            }
+        }
         val icon: @Composable () -> Unit = {
             Icon(
                 destination.icon,
@@ -267,7 +275,7 @@ private fun RootTabCell(
         }
         if (leadingIcon) {
             Row(
-                modifier = capsule.padding(horizontal = 12.dp, vertical = 5.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -276,7 +284,7 @@ private fun RootTabCell(
             }
         } else {
             Column(
-                modifier = capsule.padding(horizontal = 10.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
