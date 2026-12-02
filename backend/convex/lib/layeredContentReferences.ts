@@ -18,17 +18,17 @@ const editionAddress = v.object({
   sourceRecordId: v.string(),
   snapshotSHA256: v.string(),
 });
-const addressValidator = v.union(legacyAddress, editionAddress);
+export const corpusAddress = v.union(legacyAddress, editionAddress);
 const reviewedAlias = v.object({
-  address: addressValidator,
+  address: corpusAddress,
   collectionId: v.string(),
   canonicalId: v.string(),
   arabicContentSHA256: v.optional(v.string()),
   reviewRef: v.string(),
 });
-const crosswalk = v.object({
-  from: v.array(addressValidator),
-  to: v.array(addressValidator),
+export const reviewedCrosswalk = v.object({
+  from: v.array(corpusAddress),
+  to: v.array(corpusAddress),
   relation: v.union(
     v.literal("exact"),
     v.literal("split"),
@@ -38,9 +38,9 @@ const crosswalk = v.object({
   ),
   reviewRef: v.string(),
 });
-const aliases = v.array(reviewedAlias);
+export const reviewedAliases = v.array(reviewedAlias);
 
-export type CorpusAddress = Infer<typeof addressValidator>;
+export type CorpusAddress = Infer<typeof corpusAddress>;
 export type ReviewedAliasResolver = (address: CorpusAddress) => {
   readonly collectionId: string;
   readonly canonicalId: string;
@@ -52,7 +52,7 @@ const stableId = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const boundedLabel = (value: string, max: number) =>
   value.trim().length > 0 && value.length <= max && !value.includes("\0");
 
-function addressKey(address: CorpusAddress) {
+export function addressKey(address: CorpusAddress) {
   if (address.kind === "legacy") {
     const { collectionSlug, providerHadithId } = address;
     const parsed = parseCanonicalHadithPath(`/hadith/${collectionSlug}/${providerHadithId}`);
@@ -80,7 +80,7 @@ export function reviewedAliasLookup(
   value: unknown,
   hasPassage: (collectionId: string, canonicalId: string) => boolean,
 ): ReviewedAliasResolver {
-  assertWireShape(value, aliases, "reviewed aliases");
+  assertWireShape(value, reviewedAliases, "reviewed aliases");
   const lookup = new Map<string, NonNullable<ReturnType<ReviewedAliasResolver>>>();
   for (const alias of value) {
     const { address, collectionId, canonicalId, arabicContentSHA256, reviewRef } = alias;
@@ -108,8 +108,8 @@ export function reviewedAliasLookup(
   return (address: CorpusAddress) => lookup.get(addressKey(address)) ?? null;
 }
 
-export function validateReviewedCrosswalk(value: unknown): Infer<typeof crosswalk> {
-  assertWireShape(value, crosswalk, "crosswalk");
+export function validateReviewedCrosswalk(value: unknown): Infer<typeof reviewedCrosswalk> {
+  assertWireShape(value, reviewedCrosswalk, "crosswalk");
   const { from, to, relation, reviewRef } = value;
   const counts = {
     exact: [1, 1],

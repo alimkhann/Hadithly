@@ -22,7 +22,7 @@ function findRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: stri
   ).unique();
 }
 
-function findPointer(ctx: QueryCtx, collectionSlug: string) {
+export function findPointer(ctx: QueryCtx, collectionSlug: string) {
   return ctx.db.query("contentReleasePointers").withIndex("by_collection", q =>
     q.eq("collectionSlug", collectionSlug),
   ).unique();

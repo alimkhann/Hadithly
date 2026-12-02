@@ -1,5 +1,7 @@
 import { httpAction } from "./_generated/server";
 import { httpRouter } from "convex/server";
+import { deliverLayeredArtifact } from "./lib/layeredContentHttp";
+import { LAYERED_ARTIFACT_PATH } from "./lib/layeredRelease";
 import { internal } from "./_generated/api";
 import {
   authorizeRevenueCatWebhook,
@@ -55,6 +57,7 @@ const revenueCatWebhook = httpAction(async (ctx, request) => {
 });
 
 export const http = httpRouter();
+http.route({ pathPrefix: LAYERED_ARTIFACT_PATH, method: "GET", handler: deliverLayeredArtifact });
 
 const supportCors = { "Access-Control-Allow-Origin": "https://hadithly.app", "Vary": "Origin", "Cache-Control": "no-store" };
 http.route({ path: "/support/request", method: "OPTIONS", handler: httpAction(async () => new Response(null,
