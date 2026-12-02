@@ -23,13 +23,17 @@ The Reader displays HadeethEnc.com and the selected edition's version. The
 collection keeps the three pilot positions and UUIDs and appends the other
 source IDs. It is the curated HadeethEnc encyclopedia.
 
-The scope is free attributed native display and offline redistribution of the
-exact pinned, unchanged editions. Cite the publisher and retain the edition
-version and source metadata. Preserve the full text of every displayed excerpt
-or passage and label a curated selection accurately. Send corrections upstream
-and ingest a verified new publisher edition. Review publisher updates and
-advertising conditions before releasing a catalog. Public web, paid digital
-access and broader reuse remain separate release decisions. [Publisher download terms](https://hadeethenc.com/en/home) · [Pinned developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md) · [Rights decision](https://linear.app/hadithly/issue/HAD-21)
+Use the pinned artifacts for permitted local integration. The publisher's
+developer terms allow attributed app use, offline storage, commercial
+projects, and format changes that preserve the original text and metadata.
+Use those terms directly where they cover the operation. Keep the full text
+of accepted passages, source metadata, and edition credits. Label selections
+accurately, send corrections upstream, and ingest verified publisher updates.
+The download terms also forbid deleting content. The exact question for the
+hosted bundle is whether that condition permits omitting whole entries that
+failed validation or alignment. Record it in the existing rights review and
+continue permitted local work. Core reading and downloading stay free.
+[Publisher download terms](https://hadeethenc.com/en) · [Pinned developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md) · [Pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
 
 ## Reproduce the local catalog
 
@@ -298,7 +302,7 @@ below the published Standard monthly allowances on their own. Account-wide
 allowance consumption, rounding and invoice totals govern actual cost.
 [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [R2 analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/)
 
-For the next hosted release, confirm the exact license, delivery surface,
+For the next hosted release, apply the recorded terms to the exact delivery surface,
 traffic budget and expiry. Stage only the approved immutable inventory in a
 private bucket using a scoped staging credential. Keep the publisher grant,
 activation pointer and separate Saved overlay in the target Convex deployment.
