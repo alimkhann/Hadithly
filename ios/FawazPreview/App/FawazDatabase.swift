@@ -95,6 +95,17 @@ struct FawazDatabase {
         else {
             throw FawazFileError.invalidFile
         }
+        guard
+            try value(
+                """
+                SELECT 1 FROM passage p
+                LEFT JOIN book b ON b.edition = p.edition AND b.number = p.book
+                LEFT JOIN edition e ON e.id = p.edition
+                WHERE b.edition IS NULL OR e.id IS NULL LIMIT 1
+                """, read: Self.integer) == nil
+        else {
+            throw FawazFileError.invalidFile
+        }
         try rows("PRAGMA foreign_key_check") { _ in throw FawazFileError.invalidFile }
     }
 

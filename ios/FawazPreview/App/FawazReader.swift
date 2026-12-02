@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct FawazReader: View {
     let collection: FawazCollection
@@ -44,6 +45,11 @@ struct FawazReader: View {
                 }
             }
         }
+        .onChange(of: selectedIndex) { _, index in
+            if UIAccessibility.isVoiceOverRunning, let outline, outline.passages.indices.contains(index) {
+                UIAccessibility.post(notification: .announcement, argument: "Fawaz #\(outline.passages[index].id)")
+            }
+        }
         .task {
             do {
                 outline = try await store.outline(arabic: arabic, translation: translation)
@@ -57,10 +63,12 @@ struct FawazReader: View {
         HStack {
             Button("Previous passage", systemImage: "chevron.backward") { selectedIndex -= 1 }
                 .accessibilityIdentifier("fawaz.previous")
+                .accessibilityValue("Fawaz #\(outline.passages[selectedIndex].id)")
                 .disabled(selectedIndex == 0)
             Spacer()
             Button("Next passage", systemImage: "chevron.forward") { selectedIndex += 1 }
                 .accessibilityIdentifier("fawaz.next")
+                .accessibilityValue("Fawaz #\(outline.passages[selectedIndex].id)")
                 .disabled(selectedIndex == outline.passages.count - 1)
         }
         .labelStyle(.iconOnly)
@@ -99,7 +107,9 @@ private struct FawazPassageView: View {
                     arabicLayer(reading.arabic)
                     if let translation {
                         Divider()
-                        translationLayer(reading.translation, edition: translation)
+                        translationLayer(
+                            reading.translation, edition: translation,
+                            matchingArabicNumber: reading.arabic?.arabicNumber)
                     }
                 } else if failed {
                     Text("This passage could not be read.").foregroundStyle(.secondary)
@@ -137,7 +147,9 @@ private struct FawazPassageView: View {
         }
     }
 
-    private func translationLayer(_ entry: FawazText?, edition: FawazEdition) -> some View {
+    private func translationLayer(
+        _ entry: FawazText?, edition: FawazEdition, matchingArabicNumber: String?
+    ) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(verbatim: edition.name).font(.headline)
             if let entry, !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -152,6 +164,12 @@ private struct FawazPassageView: View {
                 Text("No \(edition.language) translation at this Fawaz number.")
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("fawaz.translation.missing")
+            }
+            if let arabicNumber = entry?.arabicNumber, arabicNumber != reference.id,
+                arabicNumber != matchingArabicNumber
+            {
+                Text("Arabic source number in this edition: \(arabicNumber)").font(.footnote).foregroundStyle(
+                    .secondary)
             }
         }
     }

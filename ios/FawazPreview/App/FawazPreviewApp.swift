@@ -34,6 +34,8 @@ struct FawazLibrary: View {
     let store: FawazStore
     @State private var catalog: FawazCatalog?
     @State private var loading = true
+    @State private var folderReady = false
+    @State private var reopeningFailed = false
     @State private var showingImport = false
     @State private var confirmingRemoval = false
     @State private var errorMessage: String?
@@ -43,6 +45,14 @@ struct FawazLibrary: View {
             Group {
                 if loading {
                     ProgressView("Opening preview…")
+                } else if !folderReady {
+                    ContentUnavailableView {
+                        Label("Local folder unavailable", systemImage: "folder.badge.questionmark")
+                    } description: {
+                        Text("Retry to prepare the private Files folder.")
+                    } actions: {
+                        Button("Retry") { Task { await openCatalog() } }
+                    }
                 } else if let catalog {
                     library(catalog)
                 } else {
@@ -54,12 +64,18 @@ struct FawazLibrary: View {
                         Button("Import from Files") { showingImport = true }
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("fawaz.import")
+                        if reopeningFailed {
+                            Button("Remove imported copy", role: .destructive) { confirmingRemoval = true }
+                        }
                     }
                 }
             }
             .navigationTitle("Fawaz Preview")
             .sheet(isPresented: $showingImport) {
-                FawazImportView(store: store) { catalog = $0 }
+                FawazImportView(store: store) {
+                    catalog = $0
+                    reopeningFailed = false
+                }
             }
             .confirmationDialog(
                 "Remove the imported catalog?", isPresented: $confirmingRemoval, titleVisibility: .visible
@@ -69,6 +85,7 @@ struct FawazLibrary: View {
                         do {
                             try await store.remove()
                             catalog = nil
+                            reopeningFailed = false
                         } catch {
                             errorMessage = "The imported copy could not be removed."
                         }
@@ -87,14 +104,25 @@ struct FawazLibrary: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .task {
-                do {
-                    catalog = try await store.catalog()
-                } catch {
-                    errorMessage = "The imported catalog could not be opened. Import a fresh copy from Files."
-                }
-                loading = false
-            }
+            .task { await openCatalog() }
+        }
+    }
+
+    private func openCatalog() async {
+        loading = true
+        defer { loading = false }
+        do {
+            try await store.prepareIncomingFolder()
+            folderReady = true
+        } catch {
+            folderReady = false
+            return
+        }
+        do {
+            catalog = try await store.catalog()
+        } catch {
+            reopeningFailed = true
+            errorMessage = "The imported catalog could not be opened. Import a fresh copy from Files."
         }
     }
 
@@ -120,16 +148,9 @@ struct FawazLibrary: View {
                 )
                 .accessibilityIdentifier("fawaz.catalog.counts")
             }
-            Section {
-                Button("Import from Files") { showingImport = true }
-                    .accessibilityIdentifier("fawaz.import")
-                Button("Remove imported copy", role: .destructive) { confirmingRemoval = true }
-                    .accessibilityIdentifier("fawaz.remove")
-            } header: {
-                Text("Local catalog")
-            } footer: {
-                Text("Fawaz snapshot \(String(catalog.revision.prefix(8))). Private development preview.")
-            }
+            Text("Fawaz snapshot \(String(catalog.revision.prefix(8))). Private development preview.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -159,7 +180,7 @@ struct FawazImportView: View {
             List {
                 Section {
                     Text(
-                        "Copy the .fawazpreview file into On My iPhone → Fawaz Preview in Files, then select it below."
+                        "Copy the .fawazpreview file into Fawaz Preview under On My iPhone or On My iPad in Files, then select it below."
                     )
                     .foregroundStyle(.secondary)
                     if importing {

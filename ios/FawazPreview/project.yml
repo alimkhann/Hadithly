@@ -27,6 +27,16 @@ targets:
         buildPhase: resources
     dependencies:
       - sdk: libsqlite3.tbd
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Fawaz Preview
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
     preBuildScripts:
       - name: Require a development build
         basedOnDependencyAnalysis: false
@@ -38,12 +48,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hadithly.fawaz-preview
-        GENERATE_INFOPLIST_FILE: true
-        INFOPLIST_KEY_CFBundleDisplayName: Fawaz Preview
-        INFOPLIST_KEY_UIFileSharingEnabled: true
-        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: true
-        INFOPLIST_KEY_UILaunchScreen_Generation: true
-        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: false
         CURRENT_PROJECT_VERSION: 1
         MARKETING_VERSION: "0.1.0"
       configs:

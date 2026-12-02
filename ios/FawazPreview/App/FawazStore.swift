@@ -5,6 +5,10 @@ actor FawazStore {
     private static let extensionName = "fawazpreview"
     private static let sizeLimit = 512 * 1024 * 1024
 
+    func prepareIncomingFolder() throws {
+        _ = try directory(.documentDirectory)
+    }
+
     func catalog() throws -> FawazCatalog? {
         let destination = try databaseLocation()
         try discardInterruptedImport(in: destination.deletingLastPathComponent())
@@ -38,8 +42,7 @@ actor FawazStore {
         try discardInterruptedImport(in: folder)
         let candidate = folder.appending(path: "Importing.fawazpreview")
         defer { try? files.removeItem(at: candidate) }
-        try files.copyItem(at: incoming, to: candidate)
-        try files.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: candidate.path)
+        try copyProtectedFile(from: incoming, to: candidate, size: size)
         let catalog = try readDatabase(candidate) { try $0.catalog(checkIntegrity: true) }
         guard rename(candidate.path, destination.path) == 0 else { throw FawazFileError.readFailure }
         return catalog
@@ -59,6 +62,28 @@ actor FawazStore {
         try readDatabase(databaseLocation()) {
             try $0.reading(arabic: arabic.id, translation: translation?.id, reference: reference)
         }
+    }
+
+    private func copyProtectedFile(from source: URL, to destination: URL, size: Int) throws {
+        guard
+            files.createFile(
+                atPath: destination.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete]
+            )
+        else { throw FawazFileError.readFailure }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: destination)
+        defer { try? output.close() }
+        var remaining = size
+        while remaining > 0 {
+            guard let chunk = try input.read(upToCount: min(remaining, 1024 * 1024)), !chunk.isEmpty else {
+                throw FawazFileError.invalidFile
+            }
+            try output.write(contentsOf: chunk)
+            remaining -= chunk.count
+        }
+        guard try input.read(upToCount: 1)?.isEmpty != false else { throw FawazFileError.invalidFile }
+        try output.synchronize()
     }
 
     private func databaseLocation() throws -> URL {

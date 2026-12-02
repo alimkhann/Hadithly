@@ -12,6 +12,14 @@ final class FawazPreviewUITests: XCTestCase {
         importFixture(in: app)
         let collection = app.buttons["fawaz.collection.example"]
         waitFor(collection)
+        app.buttons["fawaz.manage"].tap()
+        app.buttons["Import from Files"].firstMatch.tap()
+        let brokenFile = app.buttons["fawaz.file.Broken.fawazpreview"]
+        waitFor(brokenFile)
+        brokenFile.tap()
+        waitFor(app.descendants(matching: .any)["fawaz.import.error"].firstMatch)
+        app.buttons["Cancel"].tap()
+        waitFor(collection)
         app.terminate()
         app.launch()
         waitFor(collection)
@@ -41,6 +49,7 @@ final class FawazPreviewUITests: XCTestCase {
         expectNumber("3", in: app)
         waitFor(app.staticTexts["fawaz.arabic.missing"])
         waitFor(app.staticTexts["fawaz.translation.text"])
+        waitFor(app.staticTexts["Arabic source number in this edition: 17"])
         XCTAssertFalse(app.buttons["fawaz.next"].isEnabled)
 
         goBack(in: app, from: "Example collection")

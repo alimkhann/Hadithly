@@ -38,12 +38,23 @@ def fixture_edition(code):
         record(Decimal("1.25"), 1, 1, "هذا نص تجريبي طويل لاختبار التفاف السطر على شاشة الهاتف" if arabic else "  "),
     ]
     if not arabic:
-        rows.append(record(3, 1, 2, "В этой записи есть только перевод."))
+        rows.append(record(3, 1, 2, "В этой записи есть только перевод.") | {"arabicnumber": 17})
     return {"metadata": {"sections": {"0": "", "1": "كتاب الاختبار" if arabic else "Пробный раздел"}}, "hadiths": rows}
 
 
 def make_fixture(destination):
     write_preview(destination, "synthetic", CATALOG, fixture_edition)
+
+
+def make_broken_fixture(destination):
+    make_fixture(destination)
+    with closing(sqlite3.connect(destination)) as database, database:
+        database.executescript("""
+            ALTER TABLE passage RENAME TO original_passage;
+            CREATE TABLE passage AS SELECT * FROM original_passage;
+            DROP TABLE original_passage;
+            UPDATE passage SET book = 99 WHERE number = '3';
+        """)
 
 
 class PreviewTests(unittest.TestCase):
@@ -80,5 +91,7 @@ class PreviewTests(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--make-fixture":
         make_fixture(Path(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "--make-broken-fixture":
+        make_broken_fixture(Path(sys.argv[2]))
     else:
         unittest.main()
