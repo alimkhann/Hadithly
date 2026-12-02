@@ -11,6 +11,8 @@ For corpus adapters and offline delivery, follow the
 [corpus development policy](../../../docs/evidence/HAD-57/README.md#development-and-release).
 Keep source snapshots and fields intact. Quarantine invalid rows or unmatched
 editions. Keep hosted license and grant checks in the delivery path.
+Verify the registry, origin, and recovery workflow on an approved hosted target.
+Use private source artifacts within the limits of their terms.
 
 Give Convex action handlers explicit return types to avoid circular API inference.
 

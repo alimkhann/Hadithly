@@ -40,6 +40,10 @@ the other audited sources. The measured priorities below are starting points.
    operation. Seek an individual grant only for scope that remains unclear
    and is needed for release. Keep the affected delivery disabled until
    resolved. Honor any explicit redistribution or commercial-use restriction.
+5. Complete ingestion, delivery, Library, Reader, Contents, search, offline
+   downloads, updates, and rollback before launch. Verify them locally and on
+   hosted pre-release targets within the existing budget. Use source artifacts
+   privately where permitted and keep the affected operation within its terms.
 
 ## What the coverage changes
 
