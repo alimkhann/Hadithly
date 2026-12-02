@@ -3047,7 +3047,8 @@ struct HadithBlock: View {
                     Button("Try again", action: model.retryLocalTranslations)
                 default:
                     let missingEdition = model.publishedTranslationLocales?.contains(language) == false
-                    let message = missingEdition
+                    let message =
+                        missingEdition
                         ? "This Fawaz collection has no edition in this language."
                         : "No translation in this Fawaz edition at this number."
                     Text(LocalizedStringKey(message))

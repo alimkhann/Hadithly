@@ -205,7 +205,7 @@ struct SettingsView: View {
 }
 
 /// One native row: monochrome symbol, title, live trailing value, chevron.
-private struct SettingsLinkRow: View {
+struct SettingsLinkRow: View {
     let destination: SettingsDestination
     var value: String? = nil
 

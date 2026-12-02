@@ -237,7 +237,8 @@ private struct ReaderJumpWheels: UIViewRepresentable {
                 label.text = number == "0" ? AppLocalization.string("Introduction", locale: parent.locale) : number
             } else {
                 let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
-                label.text = component == 1 && parent.pageCount == 0
+                label.text =
+                    component == 1 && parent.pageCount == 0
                     ? "–" : value.formatted(.number.locale(parent.locale))
             }
             return label
@@ -565,9 +566,11 @@ struct CollectionOutlineSheet: View {
             arabicVisible: arabicVisible, translationVisible: translationVisible)
         let name = localizedVolumeTitle(sourceName, preferences: prefs, locale: locale)
         let number = ReaderVolumeTitle.volumeNumber(in: volume.title) ?? Int(volume.volumeId)
-        let hasArabicTitle = model.isLocalPreview && name.unicodeScalars.contains {
-            (0x0600...0x06ff).contains($0.value)
-        }
+        let hasArabicTitle =
+            model.isLocalPreview
+            && name.unicodeScalars.contains {
+                (0x0600...0x06ff).contains($0.value)
+            }
         let title: String
         if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
