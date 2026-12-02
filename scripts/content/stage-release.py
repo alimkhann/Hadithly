@@ -118,6 +118,11 @@ def stage(source, manifest_path, output):
     if output.exists():
         raise ValueError("Choose a new staging directory")
     manifest = json.loads(manifest_path.read_bytes())
+    terms = manifest["license"]["terms"]
+    if terms["kind"] != "verified" or any(
+        terms.get(use) is not True for use in ("permitsDisplay", "permitsRedistribution", "permitsOfflineDistribution")
+    ):
+        raise ValueError("Staging requires verified display, redistribution and offline rights")
     objects, editions = inventory(source, manifest)
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         stage_root = Path(scratch) / "release"
