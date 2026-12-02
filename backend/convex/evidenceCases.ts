@@ -13,7 +13,7 @@ import { publicTranslationAvailable } from "./lib/evidencePublication";
 import { deleteEvidenceForSubmission } from "./evidence";
 import { deleteContribution } from "./translations";
 import { correctionGrantAvailable, currentSharedRevision } from "./v2Translations";
-import { dispatchV2ReportIntake } from "./v2ReportReviews";
+import { dispatchV2ReportIntake, refreshReportCaseRetention } from "./v2ReportReviews";
 
 type Case = Doc<"evidenceCases">;
 type Actor = Doc<"evidenceAuditFacts">["actor"];
@@ -256,6 +256,8 @@ export const retain = internalMutation({ args: {}, handler: async ctx => {
       const translation = await ctx.db.get(row.target.translationId);
       if (translation?.status !== "live") await takeDownEvidence(ctx, row, "expired", automatedActor);
       else await ctx.db.delete(row._id);
+    } else if (row.target.kind === "v2_report") {
+      await refreshReportCaseRetention(ctx, row, Date.now());
     } else await ctx.db.delete(row._id);
   }
   const reports = await ctx.db.query("translationReports").withIndex("by_expiry", q => q.lte("expiresAt", Date.now())).take(25);

@@ -411,10 +411,10 @@ test("account deletion preserves other reports and cancels the last live claim",
   const f = await reportReviewFixture();
   const other = await f.account("other");
   await f.reader.mutation(api.v2Translations.reportShared, f.report);
-  await other.mutation(api.v2Translations.reportShared, { ...f.report, expectedSubject: "other" });
   await f.dispatch();
   const job = await f.claim();
   if (!job) throw new Error("Missing review lease");
+  await other.mutation(api.v2Translations.reportShared, { ...f.report, expectedSubject: "other" });
   const remove = async (account: typeof f.reader) => {
     const deletion = await account.mutation(api.users.prepareAccountDeletion, {});
     await account.mutation(api.users.deleteCurrentUser, { authorization: deletion.authorization });
@@ -427,6 +427,60 @@ test("account deletion preserves other reports and cancels the last live claim",
   expect(await f.complete(job, "no_issue")).toBe(false);
   expect(await f.cases()).toEqual([]);
   expect(await f.claim()).toBeNull();
+});
+
+test("the evidence dispatcher settles live cases privately without a configured reviewer", async () => {
+  const f = await reportReviewFixture();
+  await f.reader.mutation(api.v2Translations.reportShared, f.report);
+  f.release.fetchAsset.mockClear();
+  await f.dispatch();
+  await vi.advanceTimersByTimeAsync(1);
+  await f.db.finishInProgressScheduledFunctions();
+  expect(await f.cases()).toMatchObject([{ attempts: 1, state: { kind: "report_resolved", outcome: "held" } }]);
+  expect(await f.claim()).toBeNull();
+  expect(await resolve(f.db, f.release.contentVersion)).toMatchObject([{ outcome: { state: "shared" } }]);
+  expect(f.release.fetchAsset).not.toHaveBeenCalled();
+});
+
+test("retention keeps the same case while a later exact report is still live", async () => {
+  const f = await reportReviewFixture();
+  const other = await f.account("later-report");
+  const firstReportAt = Date.now();
+  await f.reader.mutation(api.v2Translations.reportShared, f.report);
+  await f.dispatch();
+  const [first] = await f.cases();
+  vi.setSystemTime(firstReportAt + 10_000);
+  await other.mutation(api.v2Translations.reportShared, { ...f.report, expectedSubject: "later-report" });
+
+  vi.setSystemTime(firstReportAt + 30 * 86_400_000);
+  await f.db.mutation(internal.evidenceCases.retain, {});
+  await f.dispatch();
+  expect(await f.cases()).toMatchObject([{
+    _id: first?._id, expiresAt: Date.now() + 10_000,
+  }]);
+  expect((await f.reader.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toEqual([]);
+  expect((await other.query(api.users.exportCurrentUserData, {})).sharedTranslationReports).toHaveLength(1);
+  vi.setSystemTime(Date.now() + 10_000);
+  await f.db.mutation(internal.evidenceCases.retain, {});
+  expect(await f.cases()).toEqual([]);
+});
+
+test("a fresh report can reopen a stale case after an authorized release rollback", async () => {
+  const f = await reportReviewFixture();
+  const other = await f.account("rollback-report");
+  await f.reader.mutation(api.v2Translations.reportShared, f.report);
+  await f.dispatch();
+  const second = await releaseFixture(f.db, "report-rollback", f.arabic, false, f.release.contentVersion);
+  await second.register();
+  expect(await f.claim()).toBeNull();
+  expect(await f.cases()).toMatchObject([{ state: { kind: "report_resolved", outcome: "stale" } }]);
+  await f.db.mutation(internal.contentReleases.activate, {
+    releaseId: f.release.releaseId, expectedActiveVersion: second.contentVersion,
+  });
+  await other.mutation(api.v2Translations.reportShared, { ...f.report, expectedSubject: "rollback-report" });
+  await f.dispatch();
+  expect(await f.claim()).toMatchObject({ target: f.target });
+  expect(await f.cases()).toHaveLength(1);
 });
 
 test("report intake does bounded work and retention removes cases and allegations", async () => {

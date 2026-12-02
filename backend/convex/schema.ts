@@ -797,7 +797,8 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
   }).index("by_reporter_revision", ["reporterUserId", "revisionId", "contentVersion", "collectionSlug", "canonicalId", "locale", "originalRevision"])
-    .index("by_case_and_expiry", ["caseId", "expiresAt"]).index("by_expiry", ["expiresAt"]),
+    .index("by_case_and_expiry", ["caseId", "expiresAt"]).index("by_expiry", ["expiresAt"])
+    .index("by_binding_and_expiry", ["revisionId", "contentVersion", "collectionSlug", "canonicalId", "locale", "originalRevision", "expiresAt"]),
 
   v2TranslationOfflineOverlays: defineTable({
     releaseId: v.id("contentReleases"),
