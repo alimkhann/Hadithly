@@ -96,6 +96,20 @@ why other suites were skipped. It applies to the exact pushed head and current
 main. Repeat it after a head or base change. For behavior changes, run the
 focused regression at the affected entry point and record the result in Linear.
 
+## Review without PR comments
+
+The required local quality check is the default review signal. It rejects changed
+backend npm lockfiles that add non-registry sources or lack SHA-512 integrity
+before any dependency is installed. This is an offline provenance check, not
+an advisory database. For a separate advisory lookup, run
+`npm audit --prefix backend --omit=dev`; this queries the configured npm registry
+and publishes nothing to GitHub.
+
+CodeRabbit is manual-only. When a real review is worth an inline discussion
+and the existing free eligibility allows it, request `@coderabbitai full review`
+on that PR. Do not automate that command or turn on a paid plan. Keep routine
+findings in the local quality result rather than starting a second review bot.
+
 ## Integration pitfalls
 
 - Supply `Double` for Convex `v.number()` arguments in Swift and Kotlin.

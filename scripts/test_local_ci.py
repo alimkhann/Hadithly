@@ -3,6 +3,7 @@
 
 import argparse
 import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
@@ -33,6 +34,18 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(self.classify("scripts/local-ci.py", "scripts/test_local_ci.py", "AGENTS.md"), "workflow")
         self.assertEqual(self.classify("scripts/quality.py"), "all")
         self.assertEqual(self.classify(".github/workflows/ci.yml"), "all")
+
+    def test_coderabbit_config_is_only_targeted_when_regular(self):
+        path = ".coderabbit.yaml"
+        self.assertEqual(self.classify(path), "workflow")
+        for diff, scope in (
+            ("000000 100644 0000000 abcd123 A", "workflow"),
+            ("100644 000000 abcd123 0000000 D", "all"),
+            ("100644 100755 abcd123 abcd123 M", "all"),
+            ("000000 120000 0000000 abcd123 A", "all"),
+        ):
+            with self.subTest(diff=diff), patch.object(runner, "run", return_value=f":{diff}\0{path}\0"):
+                self.assertEqual(runner.check_scope("base", "head"), scope)
 
     def test_only_backend_tests_get_targeted_regressions(self):
         self.assertEqual(self.classify("backend/convex/readerVolumePage.test.ts"), "backend-tests")
@@ -115,6 +128,40 @@ class DocumentLinkTests(unittest.TestCase):
             runner.check_document_links(self.base, self.commit())
 
 
+class BackendLockTests(unittest.TestCase):
+    def check(self, package, *, version=3):
+        lock = {"lockfileVersion": version, "packages": {"": {}, "node_modules/example": package}}
+        with patch.object(runner, "run", side_effect=["backend/package-lock.json\0", json.dumps(lock)]) as git:
+            runner.check_backend_lock("base", "head")
+        git.assert_called_with("git", "show", "head:backend/package-lock.json", capture=True)
+
+    def test_unchanged_lock_needs_no_read(self):
+        with patch.object(runner, "run", return_value="") as git:
+            runner.check_backend_lock("base", "head")
+        git.assert_called_once_with(
+            "git", "diff", "--name-only", "-z", "base", "head", "--", "backend/package-lock.json", capture=True
+        )
+
+    def test_verified_registry_entry(self):
+        self.check({
+            "resolved": "https://registry.npmjs.org/@scope/example/-/example-1.0.0.tgz",
+            "integrity": f"sha512-{'A' * 86}==",
+        })
+
+    def test_foreign_or_unverified_dependencies_fail(self):
+        origin = "https://registry.npmjs.org/example/-/example-1.0.0.tgz"
+        integrity = f"sha512-{'A' * 86}=="
+        for url in ("http://registry.npmjs.org/example.tgz", "https://registry.npmjs.org.evil.test/example.tgz",
+                    "https://registry.npmjs.org@evil.test/example.tgz", "file:../example", "git+https://example.test/example"):
+            with self.subTest(url=url), self.assertRaisesRegex(ValueError, "must resolve"):
+                self.check({"resolved": url, "integrity": integrity})
+        for value in ("", "sha256-AAAA", f"sha512-{'A' * 85}B=="):
+            with self.subTest(integrity=value), self.assertRaisesRegex(ValueError, "must resolve"):
+                self.check({"resolved": origin, "integrity": value})
+        with self.assertRaisesRegex(ValueError, "npm v3 lockfile"):
+            self.check({"resolved": origin, "integrity": integrity}, version=2)
+
+
 class StatusTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
@@ -130,7 +177,8 @@ class StatusTests(unittest.TestCase):
         for name, mock in (
             ("read_candidate", self.read), ("run", self.commands), ("publish", self.status),
             ("run_quality", self.quality), ("check_scope", self.scope),
-            ("check_document_links", Mock()), ("run_workflow_checks", self.workflow),
+            ("check_document_links", Mock()), ("check_backend_lock", Mock()),
+            ("run_workflow_checks", self.workflow),
             ("run_corpus_audit_checks", self.corpus_audit),
         ):
             patcher = patch.object(runner, name, mock)
