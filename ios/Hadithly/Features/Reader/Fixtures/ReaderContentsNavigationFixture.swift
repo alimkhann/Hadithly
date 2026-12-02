@@ -5,11 +5,11 @@ import SwiftUI
 
 private struct ReaderOfflineFixtureTransport: OfflineDownloadTransport {
     let bytes: Data
-    func download(from url: URL, resumingFrom offset: Int64, progress: @Sendable @escaping (Double) -> Void)
-        async throws -> OfflineDownloadResponse
+    func download(from url: URL, to file: URL, byteSize: Int64, progress: @Sendable @escaping (Double) -> Void)
+        async throws
     {
+        try bytes.write(to: file, options: .atomic)
         progress(1)
-        return OfflineDownloadResponse(data: bytes, statusCode: 200)
     }
 }
 
