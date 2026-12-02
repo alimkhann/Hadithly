@@ -12,7 +12,7 @@ export const translationSource = v.object({
   publishedLocales: v.array(v.string()),
 });
 
-export const v2CorrectionTarget = v.object({
+export const v2SharedRevisionTarget = v.object({
   collectionSlug: v.string(),
   contentVersion: v.string(),
   canonicalId: v.string(),
@@ -20,7 +20,7 @@ export const v2CorrectionTarget = v.object({
   originalRevision: v.string(),
   revisionId: v.id("v2TranslationRevisions"),
 });
-export type V2CorrectionTarget = Infer<typeof v2CorrectionTarget>;
+export type V2SharedRevisionTarget = Infer<typeof v2SharedRevisionTarget>;
 
 export const MAX_SHARED_TRANSLATION_BYTES = 24_000;
 

@@ -40,14 +40,47 @@ convex/
 
 Set the secret ones with `npx convex env set KEY value`.
 
-## Commands
+## Local development
 
+Use local Convex for everyday changes, full-book and cold cross-volume Reader
+tests, global search, performance work, and routine native integration tests.
+Run these commands from the backend directory in a development worktree:
+
+```sh
+npm ci
+npx convex deployment select local
+npx convex dev
 ```
-npm install
-npx convex dev        # push to dev deployment + watch
-npx convex deploy     # push to production
-npm run typecheck     # tsc --noEmit
-```
+
+For initial setup, select the local deployment when Convex prompts. Use Node
+22. Run `npx convex function-spec` and check that it reports a loopback URL
+before running seeds, imports, or mutating test commands. Point the iOS
+simulator at the same URL. For Android, use the ignored debug configuration
+and `adb reverse` for both the Convex API and HTTP-action ports. Use the
+[local recovery drill](../scripts/drill-convex-recovery.mjs) or the existing
+[native loopback test harness](../scripts/verify-v2-native-correction.mjs)
+for isolated data or authenticated test runs.
+
+Use test-only issuer settings and provider fixtures. Keep hosted deploy keys,
+live webhook secrets, and provider credentials outside the local replay
+environment. The Convex CLI's local selection does not apply to
+`convex deploy`. Use the separate approved deployment process for that command.
+
+## Hosted integration checks
+
+Use Cloud Development (`festive-cobra-664`) for provider-originated HTTPS
+callbacks, hosted attestation and store acceptance, and deliberately scoped
+warm smoke tests. Run bulk seeds and uncached corpus journeys locally.
+Keep existing hosted test wrappers pointed at their explicit target when
+exercising real providers.
+
+Before retiring the cloud corpus, reconcile native fixture references against
+the proposed retained IDs, verify a complete backup with file storage, and
+check the announced maintenance window. Pause for the single-table import and
+verify its contents before resuming. Keep the upstream corpus refill blocked
+while testing hosted app reads. If recovery is needed after resuming, pause
+again and reconcile the exact current corpus before restoring only that table.
+See the current [HAD-63 migration record](https://linear.app/hadithly/issue/HAD-63).
 
 ## Auth model
 

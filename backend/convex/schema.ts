@@ -10,7 +10,7 @@ import {
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
 import { v2GenerationJob } from "./lib/v2Generation";
-import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2CorrectionTarget } from "./lib/v2Translation";
+import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2SharedRevisionTarget } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
 import { readingPositionValidator } from "./lib/readingPositions";
 import { permissionGrant, publicCitation, reviewPass, sourcePolicy } from "./lib/evidenceReviewPolicy";
@@ -305,7 +305,7 @@ export default defineSchema({
   // Community publication belongs to the deterministic evidence gate.
   communitySubmissions: defineTable({
     hadithId: v.optional(v.id("hadiths")),
-    v2Target: v.optional(v2CorrectionTarget),
+    v2Target: v.optional(v2SharedRevisionTarget),
     language: v.string(),
     submittedBy: v.id("users"),
     proposedContent: v.string(),
@@ -494,11 +494,16 @@ export default defineSchema({
   evidenceAppeals: defineTable({ submissionId: v.id("communitySubmissions"), ownerUserId: v.id("users"), status: v.union(v.literal("not_requested"), v.literal("processing"), v.literal("published"), v.literal("private")), reason: v.optional(v.string()), expiresAt: v.optional(v.number()), createdAt: v.number() }).index("by_owner", ["ownerUserId"]).index("by_submission", ["submissionId"]),
   evidenceCases: defineTable({
     kind: v.union(v.literal("exception"), v.literal("report"), v.literal("appeal"), v.literal("audit"), v.literal("recheck"), v.literal("incident")),
-    target: v.union(v.object({ kind: v.literal("submission"), submissionId: v.id("communitySubmissions") }), v.object({ kind: v.literal("translation"), translationId: v.id("translations") })),
+    target: v.union(
+      v.object({ kind: v.literal("submission"), submissionId: v.id("communitySubmissions") }),
+      v.object({ kind: v.literal("translation"), translationId: v.id("translations") }),
+      v.object({ kind: v.literal("v2_report"), ...v2SharedRevisionTarget.fields }),
+    ),
     state: caseState, attempts: v.number(), receipt: v.string(), reason: caseReason,
     context: v.optional(v.string()), expiresAt: v.number(), createdAt: v.number(),
   }).index("by_submission", ["target.submissionId"]).index("by_translation", ["target.translationId"])
-    .index("by_due", ["state.kind", "state.dueAt"]).index("by_kind", ["kind"]).index("by_expiry", ["expiresAt"]),
+    .index("by_due", ["state.kind", "state.dueAt"]).index("by_kind", ["kind"]).index("by_expiry", ["expiresAt"])
+    .index("by_report_binding", ["target.revisionId", "target.contentVersion", "target.collectionSlug", "target.canonicalId", "target.locale", "target.originalRevision"]),
   evidenceRequestEvents: defineTable({ userId: v.id("users"), kind: v.union(v.literal("submission"), v.literal("report"), v.literal("appeal")), createdAt: v.number() })
     .index("by_user_kind_time", ["userId", "kind", "createdAt"]).index("by_time", ["createdAt"]),
   evidenceAuditActors: defineTable({ userId: v.id("users"), key: v.string() }).index("by_user", ["userId"]),
@@ -786,16 +791,14 @@ export default defineSchema({
 
   v2TranslationReports: defineTable({
     reporterUserId: v.id("users"),
-    collectionSlug: v.string(),
-    contentVersion: v.string(),
-    canonicalId: v.string(),
-    locale: v.string(),
-    originalRevision: v.string(),
-    revisionId: v.id("v2TranslationRevisions"),
+    ...v2SharedRevisionTarget.fields,
+    caseId: v.optional(v.id("evidenceCases")),
     reason: v.string(),
     createdAt: v.number(),
     expiresAt: v.number(),
-  }).index("by_reporter_revision", ["reporterUserId", "revisionId"]).index("by_expiry", ["expiresAt"]),
+  }).index("by_reporter_revision", ["reporterUserId", "revisionId", "contentVersion", "collectionSlug", "canonicalId", "locale", "originalRevision"])
+    .index("by_case_and_expiry", ["caseId", "expiresAt"]).index("by_expiry", ["expiresAt"])
+    .index("by_binding_and_expiry", ["revisionId", "contentVersion", "collectionSlug", "canonicalId", "locale", "originalRevision", "expiresAt"]),
 
   v2TranslationOfflineOverlays: defineTable({
     releaseId: v.id("contentReleases"),
