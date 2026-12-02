@@ -40,7 +40,7 @@ struct FawazOutline: Sendable {
 struct FawazBook: Identifiable, Sendable {
     let id: Int
     let heading: String
-    let rightToLeft: Bool
+    let arabicHeading: String
     let passages: [FawazReference]
 }
 
@@ -53,9 +53,4 @@ struct FawazReference: Identifiable, Hashable, Sendable {
 struct FawazText: Sendable {
     let text: String
     let arabicNumber: String?
-}
-
-struct FawazReading: Sendable {
-    let arabic: FawazText?
-    let translation: FawazText?
 }

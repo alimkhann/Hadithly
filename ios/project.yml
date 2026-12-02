@@ -123,6 +123,83 @@ targets:
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig
+  HadithlyFawazPreview:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hadithly
+        excludes: [Info.plist, Hadithly.entitlements]
+      - path: FawazPreview/App
+        includes: ["*.swift"]
+    dependencies:
+      - sdk: AppIntents.framework
+      - sdk: libsqlite3.tbd
+      - package: sentry
+        product: Sentry
+      - package: clerk-ios
+        product: ClerkKit
+      - package: clerk-ios
+        product: ClerkKitUI
+      - package: clerk-convex
+        product: ClerkConvex
+      - package: convex-swift
+        product: ConvexMobile
+      - package: revenuecat
+        product: RevenueCat
+    info:
+      path: FawazPreview/App/Info.plist
+      properties:
+        CFBundleDisplayName: Hadithly Preview
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIAppFonts:
+          - Amiri-Regular.ttf
+          - ScheherazadeNew-Regular.ttf
+          - NotoNaskhArabic.ttf
+          - Literata.ttf
+          - NotoSans.ttf
+        ConvexURL: http://127.0.0.1:1
+        ClerkPublishableKey: unused
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Hadithly/Hadithly-Bridging-Header.h
+        PRODUCT_BUNDLE_IDENTIFIER: com.hadithly.fawaz-preview
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: false
+        DEVELOPMENT_TEAM: 6378AFQPXV
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: FAWAZ_PREVIEW
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG FAWAZ_PREVIEW
+    preBuildScripts:
+      - name: Require a development build
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" != Debug ] || [ "$ACTION" = install ]; then
+            echo 'error: The private Hadithly preview is Debug-only.'
+            exit 1
+          fi
+  HadithlyFawazPreviewUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - FawazPreview/Tests
+    dependencies:
+      - target: HadithlyFawazPreview
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hadithly.fawaz-preview.uitests
+        GENERATE_INFOPLIST_FILE: true
+        DEVELOPMENT_TEAM: 6378AFQPXV
   HadithlyWidgets:
     type: app-extension
     platform: iOS
@@ -204,3 +281,14 @@ schemes:
       config: Debug
       targets:
         - HadithlyUITests
+  HadithlyFawazPreview:
+    build:
+      targets:
+        HadithlyFawazPreview: [run, test, analyze]
+        HadithlyFawazPreviewUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - HadithlyFawazPreviewUITests

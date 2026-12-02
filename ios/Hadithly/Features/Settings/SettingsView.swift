@@ -12,7 +12,7 @@ struct SettingsView: View {
     @Binding var showSignIn: Bool
 
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+    @Environment(Clerk.self) private var clerk: Clerk?
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
 
@@ -29,34 +29,70 @@ struct SettingsView: View {
             }
             .listSectionSpacing(TabHeading.contentGap)
             Group {
-            if clerk.session != nil {
-                Section {
-                    NavigationLink(value: SettingsDestination.profile) {
-                        HStack(spacing: 12) {
-                            profileBadge
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(accountName)
-                                    .font(.headline)
-                                    .foregroundStyle(Theme.textPrimary)
-                                if let email = clerk.user?.primaryEmailAddress?.emailAddress {
-                                    Text(email)
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.textSecondary)
+                if !AppMode.isPrivatePreview, clerk?.session != nil {
+                    Section {
+                        NavigationLink(value: SettingsDestination.profile) {
+                            HStack(spacing: 12) {
+                                profileBadge
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(accountName)
+                                        .font(.headline)
+                                        .foregroundStyle(Theme.textPrimary)
+                                    if let email = clerk?.user?.primaryEmailAddress?.emailAddress {
+                                        Text(email)
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.textSecondary)
+                                    }
                                 }
                             }
                         }
                     }
                     .accessibilityIdentifier(SettingsDestination.profile.accessibilityID)
                 }
-            } else {
-                Section {
-                    Button { showSignIn = true } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "person.crop.circle").font(.system(size: 32, weight: .light))
-                                .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
-                                Text("Sync bookmarks and notes across devices.").font(.subheadline).foregroundStyle(palette.textSecondary)
+
+                Section("Reading") {
+                    SettingsLinkRow(destination: .appearance)
+                    SettingsLinkRow(
+                        destination: .appLanguage,
+                        value: languageName(for: environment.preferences.preferences.uiLocale)
+                    )
+                    SettingsLinkRow(
+                        destination: .hadithTranslation,
+                        value: languageName(for: environment.preferences.preferences.translationLocale)
+                    )
+                    SettingsLinkRow(destination: .readingAndType)
+                }
+
+                #if FAWAZ_PREVIEW
+                Section("Private Fawaz catalog") { FawazCatalogControls() }
+                #else
+                Section("Library") {
+                    SettingsLinkRow(destination: .offlineStorage)
+                    SettingsLinkRow(destination: .notifications)
+                    SettingsLinkRow(
+                        destination: .subscription,
+                        value: AppLocalization.string(
+                            SettingsSubscription.displayName(tier: subscriptionTier), locale: locale)
+                    )
+                }
+
+                Section("Support") {
+                    SettingsLinkRow(destination: .privacyAndData)
+                    SettingsLinkRow(destination: .helpAndSupport)
+                    SettingsLinkRow(destination: .aboutAndLegal)
+                }
+
+                if clerk?.session != nil {
+                    Section {
+                        Button {
+                            Task { await signOut() }
+                        } label: {
+                            if isSigningOut {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Text("Sign out")
+                                    .frame(maxWidth: .infinity)
                             }
                             Spacer(minLength: 4)
                             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.textSecondary).accessibilityHidden(true)
@@ -65,54 +101,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.signin")
                 }
-            }
-
-            Section("Reading") {
-                SettingsLinkRow(destination: .appearance)
-                SettingsLinkRow(
-                    destination: .appLanguage,
-                    value: languageName(for: environment.preferences.preferences.uiLocale)
-                )
-                SettingsLinkRow(
-                    destination: .hadithTranslation,
-                    value: languageName(for: environment.preferences.preferences.translationLocale)
-                )
-                SettingsLinkRow(destination: .readingAndType)
-            }
-
-            Section("Library") {
-                SettingsLinkRow(destination: .offlineStorage)
-                SettingsLinkRow(destination: .notifications)
-                SettingsLinkRow(
-                    destination: .subscription,
-                    value: AppLocalization.string(SettingsSubscription.displayName(tier: subscriptionTier), locale: locale)
-                )
-            }
-
-            Section("Support") {
-                SettingsLinkRow(destination: .privacyAndData)
-                SettingsLinkRow(destination: .helpAndSupport)
-                SettingsLinkRow(destination: .aboutAndLegal)
-            }
-
-            if clerk.session != nil {
-                Section {
-                    Button {
-                        Task { await signOut() }
-                    } label: {
-                        if isSigningOut {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Text("Sign out")
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .foregroundStyle(.red)
-                    .disabled(isSigningOut)
-                    .accessibilityIdentifier("settings.signout")
-                }
-            }
+                #endif
 
             }
             .listRowBackground(palette.surface)
@@ -144,22 +133,23 @@ struct SettingsView: View {
         }
         .appTabTitle("Settings")
         .task {
+            guard !AppMode.isPrivatePreview else { return }
             library.refresh()
             await loadSubscriptionTier()
         }
     }
 
     private var accountName: String {
-        let full = [clerk.user?.firstName, clerk.user?.lastName]
+        let full = [clerk?.user?.firstName, clerk?.user?.lastName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return full.isEmpty ? (clerk.user?.username ?? AppLocalization.string("Account", locale: locale)) : full
+        return full.isEmpty ? (clerk?.user?.username ?? AppLocalization.string("Account", locale: locale)) : full
     }
 
     @ViewBuilder
     private var profileBadge: some View {
-        if let urlString = clerk.user?.imageUrl, let url = URL(string: urlString) {
+        if let urlString = clerk?.user?.imageUrl, let url = URL(string: urlString) {
             AsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image):
@@ -192,7 +182,7 @@ struct SettingsView: View {
     }
 
     private func loadSubscriptionTier() async {
-        guard clerk.session != nil else {
+        guard clerk?.session != nil else {
             subscriptionTier = nil
             return
         }

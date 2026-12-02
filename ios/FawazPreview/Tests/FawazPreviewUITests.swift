@@ -5,55 +5,51 @@ final class FawazPreviewUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testImportBrowseReopenRemoveAndReimportSyntheticFile() {
+    func testPrivateCatalogInHadithlyLibraryAndReader() {
         let app = XCUIApplication()
         app.launch()
-        waitFor(app.buttons["fawaz.import"])
+        waitFor(app.tabBars.buttons["Library"])
+        waitFor(app.tabBars.buttons["Today"])
+        waitFor(app.tabBars.buttons["Saved"])
+        waitFor(app.tabBars.buttons["Settings"])
         importFixture(in: app)
-        let collection = app.buttons["fawaz.collection.example"]
+        let collection = app.buttons["library.collection.fawaz-example"]
         waitFor(collection)
-        app.buttons["fawaz.manage"].tap()
-        app.buttons["Import from Files"].firstMatch.tap()
+        capture("Hadithly Library with the synthetic Fawaz collection")
+
+        let settings = app.tabBars.buttons["Settings"]
+        settings.tap()
+        XCTAssertFalse(app.buttons["settings.signin"].exists)
+        let importButton = app.buttons["fawaz.import"]
+        reveal(importButton, in: app)
+        importButton.tap()
         let brokenFile = app.buttons["fawaz.file.Broken.fawazpreview"]
         waitFor(brokenFile)
         brokenFile.tap()
         waitFor(app.descendants(matching: .any)["fawaz.import.error"].firstMatch)
         app.buttons["Cancel"].tap()
-        waitFor(collection)
+
         app.terminate()
         app.launch()
         waitFor(collection)
         collection.tap()
+        waitFor(app.staticTexts["reader.arabic"].firstMatch)
+        setRussian(in: app)
+        waitFor(app.staticTexts["reader.translation"].firstMatch)
+        capture("Hadithly Reader with synthetic Arabic and Russian")
 
-        let translation = app.buttons["fawaz.translation.edition"]
-        waitFor(translation)
-        translation.tap()
-        app.buttons["Russian"].tap()
-        app.buttons["fawaz.read"].tap()
-        expectNumber("1", in: app)
-        waitFor(app.staticTexts["reader.arabic"])
-        waitFor(app.staticTexts["fawaz.translation.text"])
-        capture("Synthetic Arabic and Russian")
+        tryJump("1.25", in: app)
+        waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1.25")).firstMatch)
+        waitFor(app.staticTexts["fawaz.translation.missing"].firstMatch)
+        capture("Hadithly Reader with a missing translation")
+        tryJump("3", in: app)
+        waitFor(app.staticTexts["fawaz.arabic.missing"].firstMatch)
+        waitFor(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Arabic source number 17")).firstMatch)
 
-        app.buttons["fawaz.contents"].tap()
-        let book = app.buttons["fawaz.book.1"]
-        waitFor(book)
-        book.tap()
-        let entry = app.buttons["fawaz.jump.1.25"]
-        waitFor(entry)
-        entry.tap()
-        expectNumber("1.25", in: app)
-        waitFor(app.staticTexts["fawaz.translation.missing"])
-        capture("Synthetic missing translation")
-        app.buttons["fawaz.next"].tap()
-        expectNumber("3", in: app)
-        waitFor(app.staticTexts["fawaz.arabic.missing"])
-        waitFor(app.staticTexts["fawaz.translation.text"])
-        waitFor(app.staticTexts["Arabic source number in this edition: 17"])
-        XCTAssertFalse(app.buttons["fawaz.next"].isEnabled)
-
-        goBack(in: app, from: "Example collection")
-        goBack(in: app, from: "Example collection")
+        revealChrome(in: app)
+        app.buttons["reader.close"].tap()
+        waitFor(collection)
         remove(in: app)
         app.terminate()
         app.launch()
@@ -65,33 +61,75 @@ final class FawazPreviewUITests: XCTestCase {
     }
 
     private func importFixture(in app: XCUIApplication) {
-        app.buttons["fawaz.import"].tap()
+        let importButton = app.buttons["fawaz.import"]
+        waitFor(importButton)
+        importButton.tap()
         let file = app.buttons["fawaz.file.Synthetic.fawazpreview"]
         waitFor(file)
         file.tap()
     }
 
     private func remove(in app: XCUIApplication) {
-        app.buttons["fawaz.manage"].tap()
-        app.buttons["Remove imported copy"].firstMatch.tap()
+        app.tabBars.buttons["Settings"].tap()
+        let remove = app.buttons["fawaz.remove"]
+        reveal(remove, in: app)
+        remove.tap()
         let confirmation = app.sheets.buttons["Remove imported copy"].firstMatch
         waitFor(confirmation)
         confirmation.tap()
+        app.tabBars.buttons["Library"].tap()
         waitFor(app.buttons["fawaz.import"])
     }
 
-    private func expectNumber(_ number: String, in app: XCUIApplication) {
-        let heading = app.staticTexts["fawaz.number"]
-        waitFor(heading)
-        XCTAssertEqual(heading.label, "Fawaz #\(number)")
+    private func setRussian(in app: XCUIApplication) {
+        openMenu(in: app)
+        XCTAssertFalse(app.buttons["reader.menu.saved"].exists)
+        XCTAssertFalse(app.buttons["reader.menu.bookmark"].exists)
+        app.buttons["reader.menu.settings"].tap()
+        let translation = app.buttons["reader.settings.translation"]
+        reveal(translation, in: app)
+        translation.tap()
+        let languagePicker = app.buttons["reader.translationLanguages"]
+        reveal(languagePicker, in: app)
+        languagePicker.tap()
+        let russian = app.buttons["reader.language.ru"]
+        reveal(russian, in: app)
+        russian.tap()
+        app.buttons["reader.settings.close"].tap()
     }
 
-    private func goBack(in app: XCUIApplication, from title: String) {
-        app.navigationBars[title].buttons.firstMatch.tap()
+    private func tryJump(_ number: String, in app: XCUIApplication) {
+        openMenu(in: app)
+        app.buttons["reader.menu.contents"].tap()
+        let field = app.textFields["reader.contents.jump"]
+        waitFor(field)
+        field.tap()
+        field.typeText(number)
+        app.buttons["reader.contents.jumpGo"].tap()
+        XCTAssertTrue(app.staticTexts["reader.contents.title"].waitForNonExistence(timeout: 10))
+    }
+
+    private func revealChrome(in app: XCUIApplication) {
+        let button = app.buttons["reader.menu"]
+        if !button.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.52)).tap()
+        }
+        waitFor(button)
+    }
+
+    private func openMenu(in app: XCUIApplication) {
+        revealChrome(in: app)
+        app.buttons["reader.menu"].tap()
+        waitFor(app.buttons["reader.menu.contents"])
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable)
     }
 
     private func waitFor(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 15), file: file, line: line)
+        XCTAssertTrue(element.waitForExistence(timeout: 20), file: file, line: line)
     }
 
     private func capture(_ name: String) {

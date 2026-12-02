@@ -376,10 +376,13 @@ struct CollectionOutlineSheet: View {
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets())
                         } footer: {
-                            Text(LocalizedStringKey(jumpError ?? "Jump to a hadith number, e.g. 57."))
+                            let hint =
+                                model.isLocalPreview
+                                ? "Enter a Fawaz passage number." : "Jump to a hadith number, e.g. 57."
+                            Text(LocalizedStringKey(jumpError ?? hint))
                                 .accessibilityIdentifier(jumpError == nil ? "reader.contents.jumpHint" : "reader.contents.jumpError")
                         }
-                        Section("Volumes") {
+                        Section(model.isLocalPreview ? "Books" : "Volumes") {
                             ForEach(model.volumes) { volume in
                                 Group {
                                     if let chapters = volume.chapters, !chapters.isEmpty { volumeDisclosure(volume, chapters: chapters) }
@@ -442,6 +445,14 @@ struct CollectionOutlineSheet: View {
 #if DEBUG
         model.navigationTraceForUITest?("submit:" + input)
 #endif
+        if model.isLocalPreview {
+            if model.jumpToReference(input) {
+                dismiss()
+            } else {
+                jumpError = "This number is unavailable in the Fawaz snapshot."
+            }
+            return
+        }
         guard ReaderShare.isValidReferenceNumber(input, collectionSlug: model.collectionSlug) else {
             jumpError = "Enter a hadith number like 57 or 4.5."
             return
@@ -852,6 +863,7 @@ struct ReaderSearchSheet: View {
     @Environment(\.locale) private var locale
     let collectionSlug: String
     let collectionName: String
+    var searchesFawazNumbers = false
     /// Injected for tests: production passes the model's query call.
     let search: (String) async -> [EnglishSearchResult]
     let onOpen: (EnglishSearchResult) -> Void
@@ -899,9 +911,15 @@ struct ReaderSearchSheet: View {
             // dead blank region below short content.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(
+            ReaderPalette.preferredColorScheme(
+                for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
+        )
         .onChange(of: query) { _, _ in scheduleSearch() }
-        .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search English text")
+        .searchable(
+            text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
+        )
         .onSubmit(of: .search) { scheduleSearch() }
         .onDisappear { searchTask?.cancel() }
     }
@@ -910,20 +928,39 @@ struct ReaderSearchSheet: View {
         List {
             Section {
                 ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
-                    Button { onOpen(result) } label: {
+                    Button {
+                        onOpen(result)
+                    } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
+                                palette.textPrimary)
                             Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
                                 .font(.subheadline)
                                 .lineLimit(3)
-                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(
+                            Rectangle())
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
-                    .accessibilityLabel(Text(verbatim: AppLocalization.format("%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay)))
+                    .accessibilityLabel(
+                        Text(
+                            verbatim: searchesFawazNumbers
+                                ? result.referenceDisplay
+                                : AppLocalization.format(
+                                    "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
+                    )
                     .accessibilityIdentifier("reader.search.result.\(index)")
                 }
-            } header: { Text(AppLocalization.format("Sunnah.now English (%@)", locale: locale, results.rows.count.formatted(.number.locale(locale)))).textCase(nil).accessibilityIdentifier("reader.search.section") }
+            } header: {
+                let count = results.rows.count.formatted(.number.locale(locale))
+                Text(
+                    searchesFawazNumbers
+                        ? "Fawaz numbers (\(count))"
+                        : AppLocalization.format(
+                            "Sunnah.now English (%@)", locale: locale, count)
+                )
+                .textCase(nil).accessibilityIdentifier("reader.search.section")
+            }
         }.listStyle(.plain).scrollContentBackground(.hidden)
     }
 
@@ -934,10 +971,13 @@ struct ReaderSearchSheet: View {
         guard !literal.isEmpty else { return styled }
 
         var start = snippet.startIndex
-        while let match = snippet.range(of: literal, options: [.caseInsensitive, .literal], range: start..<snippet.endIndex) {
+        while let match = snippet.range(
+            of: literal, options: [.caseInsensitive, .literal], range: start..<snippet.endIndex)
+        {
             start = match.upperBound
             guard let lower = AttributedString.Index(match.lowerBound, within: styled),
-                  let upper = AttributedString.Index(match.upperBound, within: styled) else { continue }
+                let upper = AttributedString.Index(match.upperBound, within: styled)
+            else { continue }
             styled[lower..<upper].foregroundColor = palette.textPrimary
             styled[lower..<upper].backgroundColor = palette.interactiveSoft
             styled[lower..<upper].font = .subheadline.weight(.semibold)
@@ -946,22 +986,35 @@ struct ReaderSearchSheet: View {
     }
 
     private var loadingState: some View {
-        ContentSkeleton(kind: .rows, label: "Searching cached English…")
-            .padding(.vertical, 12)
-            .accessibilityIdentifier("reader.search.loading")
+        ContentSkeleton(
+            kind: .rows, label: searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
+        )
+        .padding(.vertical, 12)
+        .accessibilityIdentifier("reader.search.loading")
     }
 
     private var hintState: some View {
-        QuietEmptyState(title: "Search this collection", message: "Find a word or phrase in the available English text.", symbol: "magnifyingglass")
-            .accessibilityIdentifier("reader.search.hint")
+        QuietEmptyState(
+            title: "Search this collection",
+            message: searchesFawazNumbers
+                ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
+            symbol: "magnifyingglass"
+        )
+        .accessibilityIdentifier("reader.search.hint")
     }
     private var emptyState: some View {
-        QuietEmptyState(title: "No results", message: "Try another word or a shorter phrase.", symbol: "magnifyingglass")
-            .accessibilityIdentifier("reader.search.empty")
+        QuietEmptyState(
+            title: "No results",
+            message: searchesFawazNumbers ? "Try another Fawaz number." : "Try another word or a shorter phrase.",
+            symbol: "magnifyingglass"
+        )
+        .accessibilityIdentifier("reader.search.empty")
     }
     private var failureState: some View {
         VStack {
-            QuietEmptyState(title: "Search is unavailable", message: "Try again when you are connected. You can keep reading.", symbol: "wifi.exclamationmark")
+            QuietEmptyState(
+                title: "Search is unavailable", message: "Try again when you are connected. You can keep reading.",
+                symbol: "wifi.exclamationmark")
             Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, 24)
         }.accessibilityIdentifier("reader.search.error")
     }

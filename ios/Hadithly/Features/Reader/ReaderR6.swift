@@ -81,7 +81,9 @@ enum ReaderSourceLabel {
     }
 
     static func text(for hadith: ReaderHadith) -> String {
-        "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
+        if hadith.provider == "fawaz_private" { return "Fawaz #\(hadith.providerHadithId)" }
+        return
+            "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
     }
 
     /// The per-hadith header label (`Bukhari – 57`). The header row pairs this with the grade dot

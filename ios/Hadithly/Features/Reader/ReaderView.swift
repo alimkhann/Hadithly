@@ -12,7 +12,7 @@ import os
 struct ReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+    @Environment(Clerk.self) private var clerk: Clerk?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.readerSystemDark) private var deviceSystemDark
@@ -75,6 +75,12 @@ environment.readerExperience.pageTransition == .fastFade
         return view
     }
 #endif
+
+    static func localPreview(model: ReaderModel) -> ReaderView {
+        var view = ReaderView(collectionSlug: model.collectionSlug, collectionName: model.collectionName)
+        view._model = State(initialValue: model)
+        return view
+    }
 
     private var readingPreferences: ReaderPreferences {
 #if DEBUG
@@ -265,13 +271,17 @@ environment.readerExperience.pageTransition == .fastFade
             }
         }
         .task {
+            if let model, model.isLocalPreview {
+                model.start()
+                return
+            }
             if model == nil {
                 model = ReaderModel(
                     convex: environment.convex,
                     collectionSlug: collectionSlug,
                     collectionName: collectionName,
                     language: environment.preferences.preferences.translationLocale,
-                    isSignedIn: { clerk.session != nil },
+                    isSignedIn: { clerk?.session != nil },
                     library: environment.library,
                     openVolumeId: openVolumeId,
                     openHadithNumber: openHadithNumber,
@@ -296,7 +306,7 @@ environment.readerExperience.pageTransition == .fastFade
             model?.saveCurrentProgress()
             model?.stop()
         }
-        .onChange(of: clerk.user?.id) { _, _ in
+        .onChange(of: clerk?.user?.id) { _, _ in
             model?.clearRecentPositions(restartLoading: true)
             model?.resetTranslationRequestsForAccount()
             showQuotaPaywall = false
@@ -349,6 +359,7 @@ environment.readerExperience.pageTransition == .fastFade
                     ReaderSearchSheet(
                         collectionSlug: model.collectionSlug,
                         collectionName: model.collectionName,
+                        searchesFawazNumbers: model.isLocalPreview,
                         search: { text in await model.searchEnglish(text: text) },
                         onOpen: { result in
                             showSearch = false
@@ -556,7 +567,7 @@ environment.readerExperience.pageTransition == .fastFade
                     SavedUndoBanner(notice: notice, onExpire: {
                         if readerUndoNotice?.id == notice.id { readerUndoNotice = nil }
                     })
-                } else if environment.readerExperience.showsActionHint {
+                } else if !model.isLocalPreview, environment.readerExperience.showsActionHint {
                     HStack(spacing: 12) {
                         Text("Touch and hold a hadith to bookmark, add a note or share.").font(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
@@ -576,6 +587,7 @@ environment.readerExperience.pageTransition == .fastFade
             .animation(chromeAnimation, value: readerUndoNotice?.id)
         }
         .task {
+            guard !model.isLocalPreview else { return }
             environment.readerExperience.offerActionHint()
             do { try await Task.sleep(for: .seconds(7)) } catch { return }
             withAnimation(chromeAnimation) { environment.readerExperience.dismissActionHint() }
@@ -1143,6 +1155,8 @@ environment.readerExperience.pageTransition == .fastFade
                     positionedReference: positionedHadith(model)?.referenceDisplay ?? "",
                     palette: palette,
                     orientation: orientation,
+                    showsPersonalActions: !model.isLocalPreview,
+                    contentsSubtitle: model.isLocalPreview ? "Books in this Fawaz snapshot" : "Volumes and chapters",
                     onContents: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
                         showReaderMenu = false
@@ -1395,6 +1409,8 @@ struct ReaderMenuStack: View {
     let positionedReference: String
     let palette: ReaderPalette
     var orientation: ReaderOrientation? = nil
+    var showsPersonalActions = true
+    var contentsSubtitle = "Volumes and chapters"
     let onContents: () -> Void
     let onSaved: () -> Void
     let onSettings: () -> Void
@@ -1418,8 +1434,9 @@ struct ReaderMenuStack: View {
 
     private var menuContent: some View {
         VStack(spacing: 6) {
-                menuCard(title: "Contents", subtitle: "Volumes and chapters", image: "list.bullet", action: onContents)
-                    .accessibilityIdentifier("reader.menu.contents")
+            menuCard(title: "Contents", subtitle: contentsSubtitle, image: "list.bullet", action: onContents)
+                .accessibilityIdentifier("reader.menu.contents")
+            if showsPersonalActions {
                 menuCard(
                     title: "Bookmarks & Notes",
                     subtitle: "Your private saved reading",
@@ -1427,9 +1444,13 @@ struct ReaderMenuStack: View {
                     action: onSaved
                 )
                 .accessibilityIdentifier("reader.menu.saved")
-                menuCard(title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings)
-                    .accessibilityIdentifier("reader.menu.settings")
-                HStack(spacing: 8) {
+            }
+            menuCard(
+                title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings
+            )
+            .accessibilityIdentifier("reader.menu.settings")
+            HStack(spacing: 8) {
+                if showsPersonalActions {
                     menuIconButton(
                         image: bookmarked ? "bookmark.fill" : "bookmark",
                         tint: bookmarked ? Theme.bookmark : palette.textSecondary,
@@ -1437,24 +1458,22 @@ struct ReaderMenuStack: View {
                         identifier: "reader.menu.bookmark",
                         action: onBookmark
                     )
-                    if let orientation {
-                        menuIconButton(
-                            image: orientation.controlImage,
-                            tint: orientation.isLocked ? palette.interactive : palette.textSecondary,
-                            label: orientation.controlLabel,
-                            identifier: "reader.menu.orientation",
-                            action: orientation.toggleLock
-                        )
-                    }
+                }
+                if let orientation {
                     menuIconButton(
-                        image: "magnifyingglass",
-                        tint: palette.textSecondary,
-                        label: "Search",
-                        identifier: "reader.menu.search",
-                        action: onSearch
+                        image: orientation.controlImage,
+                        tint: orientation.isLocked ? palette.interactive : palette.textSecondary,
+                        label: orientation.controlLabel,
+                        identifier: "reader.menu.orientation",
+                        action: orientation.toggleLock
                     )
                 }
+                menuIconButton(
+                    image: "magnifyingglass", tint: palette.textSecondary, label: "Search",
+                    identifier: "reader.menu.search", action: onSearch
+                )
             }
+        }
     }
 
     /// One equal-size icon-only menu button for the bottom row.
@@ -2650,7 +2669,11 @@ struct HadithBlock: View {
                 narratorView(arabicAligned: true)
             }
 
-            if preferences.arabicVisible {
+            if preferences.arabicVisible, model.isLocalPreview, hadith.arabicText.isEmpty {
+                Text("No Arabic text in this Fawaz edition.")
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("fawaz.arabic.missing")
+            } else if preferences.arabicVisible {
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
@@ -2673,13 +2696,16 @@ struct HadithBlock: View {
         // long-press. VoiceOver custom actions on the header are the
         // screen-reader equivalent (see headerRow).
         .contextMenu {
-            Text(hadith.referenceDisplay)
-            hadithMenuContents
+            if !model.isLocalPreview {
+                Text(hadith.referenceDisplay)
+                hadithMenuContents
+            }
         }
         // The open tick fires only when the menu actually presents (after
         // the 0.5s hold): a touch-down that becomes a swipe or scroll must
         // never tick.
         .onLongPressGesture(minimumDuration: 0.5) {
+            guard !model.isLocalPreview else { return }
             environment.readerExperience.dismissActionHint()
             ReaderHapticDispatcher.trigger(.contextMenuOpen)
         }
@@ -2772,29 +2798,23 @@ struct HadithBlock: View {
             .accessibilityIdentifier("reader.hadithLabel")
             .accessibilityLabel("\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)")
             .accessibilityHint("Shows source details")
-            .accessibilityAction(named: Text(LocalizedStringKey(bookmarked ? "Remove bookmark" : "Add bookmark"))) {
-                requestBookmarkToggle()
-            }
-            .accessibilityAction(named: Text(LocalizedStringKey(favorited ? "Remove favorite" : "Add to favorites"))) {
-                requestFavoriteToggle()
-            }
-            .accessibilityAction(named: Text(LocalizedStringKey(model.noteContent(for: hadith) != nil ? "Edit note" : "Add note"))) {
-                isEditingNote = true
-            }
-            .accessibilityAction(named: "Copy") {
-                copyHadith()
-            }
-            .accessibilityAction(named: "Share") {
-                shareHadith()
-            }
             .accessibilityActions {
-                if canSuggestTranslation {
-                    Button("Suggest a translation", action: suggestTranslation)
+                if !model.isLocalPreview {
+                    Button(
+                        LocalizedStringKey(bookmarked ? "Remove bookmark" : "Add bookmark"),
+                        action: requestBookmarkToggle)
+                    Button(
+                        LocalizedStringKey(favorited ? "Remove favorite" : "Add to favorites"),
+                        action: requestFavoriteToggle)
+                    Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
+                    Button("Copy", action: copyHadith)
+                    Button("Share", action: shareHadith)
+                    if canSuggestTranslation { Button("Suggest a translation", action: suggestTranslation) }
                 }
             }
             .modifier(
                 HadithReportAction(
-                    translation: reportableTranslation,
+                    translation: model.isLocalPreview ? nil : reportableTranslation,
                     reportedTranslation: $reportedTranslation
                 )
             )
@@ -2826,7 +2846,7 @@ struct HadithBlock: View {
     }
 
     private func shareHadith() {
-        guard let url = ReaderShare.canonicalURL(for: hadith) else { return }
+        guard !model.isLocalPreview, let url = ReaderShare.canonicalURL(for: hadith) else { return }
         guard let scene = UIApplication.shared.connectedScenes.first(
             where: { $0.activationState == .foregroundActive }
         ) as? UIWindowScene,
@@ -2922,6 +2942,7 @@ struct HadithBlock: View {
     }
 
     private func copyHadith() {
+        guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
             arabicVisible: preferences.arabicVisible,
@@ -2970,7 +2991,20 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var translationSection: some View {
-        if let editions = hadith.sourceEditions {
+        if model.isLocalPreview {
+            if let translation = activeTranslation {
+                translationText(translation.translation, storedTranslation: translation)
+                Text(verbatim: translation.sourceLabel).font(.caption).foregroundStyle(palette.textSecondary)
+            } else if language != "ar" {
+                if case .loading? = translationState {
+                    ProgressView().accessibilityLabel("Loading Fawaz translation")
+                } else {
+                    Text("No translation in this Fawaz edition at this number.")
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("fawaz.translation.missing")
+                }
+            }
+        } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
                 translationText(translation)
                 Text(edition.source.label)
@@ -3396,31 +3430,36 @@ struct HadithSourceSheet: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.sourceSheet.scope")
-                if let url = sourceURL {
-                    Button {
-                        openURL(url)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "link")
-                                .font(.caption)
-                            Text(url.host ?? hadith.authenticity.sourceUrl)
-                                .font(.footnote)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .foregroundStyle(palette.interactive)
+                    if hadith.provider == "fawaz_private" {
+                        Text(verbatim: hadith.referenceDisplay).font(.subheadline)
+                        Text(verbatim: hadith.authenticity.sourceLabel)
+                            .font(.footnote).foregroundStyle(palette.textSecondary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("reader.sourceSheet.url")
+                    if let url = sourceURL {
+                        Button {
+                            openURL(url)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "link")
+                                    .font(.caption)
+                                Text(url.host ?? hadith.authenticity.sourceUrl)
+                                    .font(.footnote)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .foregroundStyle(palette.interactive)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("reader.sourceSheet.url")
+                    }
+                    if let translation {
+                        Divider().overlay(palette.divider).padding(.vertical, 8)
+                        Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
+                        TranslationSourceDetails(translation: translation, showsTranslation: false)
+                    }
                 }
-                if let translation {
-                    Divider().overlay(palette.divider).padding(.vertical, 8)
-                    Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
-                    TranslationSourceDetails(translation: translation, showsTranslation: false)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
             }
             .background(palette.background)
             .navigationTitle(ReaderSourceLabel.text(for: hadith))

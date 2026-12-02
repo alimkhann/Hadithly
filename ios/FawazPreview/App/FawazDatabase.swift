@@ -116,14 +116,14 @@ struct FawazDatabase {
         return revision == pinnedRevision && collections == 10 && editions == 74 && languages == 9
     }
 
-    func outline(arabic: String, translation: FawazEdition?) throws -> FawazOutline {
-        let selected = translation?.id ?? arabic
+    func outline(collection: String, arabic: String, headingEdition: String?) throws -> FawazOutline {
         var passages: [FawazReference] = []
         try rows(
             """
-            SELECT number, min(book), min(book_number) FROM passage
-            WHERE edition IN (?, ?) GROUP BY number ORDER BY min(ordinal)
-            """, [arabic, selected]
+            SELECT p.number, min(p.book), min(p.book_number) FROM passage p
+            JOIN edition e ON p.edition = e.id
+            WHERE e.collection = ? GROUP BY p.number ORDER BY min(p.ordinal)
+            """, [collection]
         ) { row in
             passages.append(
                 FawazReference(
@@ -134,36 +134,35 @@ struct FawazDatabase {
         var books: [FawazBook] = []
         try rows(
             """
-            SELECT a.number, coalesce(nullif(trim(t.title), ''), b.title, ''), coalesce(nullif(trim(t.title), ''), '') != ''
-            FROM (SELECT DISTINCT number FROM book WHERE edition IN (?, ?)) AS a
+            SELECT a.number, coalesce(t.title, ''), coalesce(b.title, '')
+            FROM (SELECT DISTINCT b.number FROM book b JOIN edition e ON b.edition = e.id WHERE e.collection = ?) AS a
             LEFT JOIN book AS t ON a.number = t.number AND t.edition = ?
             LEFT JOIN book AS b ON a.number = b.number AND b.edition = ?
             ORDER BY a.number
-            """,
-            [arabic, selected, selected, arabic]
+            """, [collection, headingEdition ?? "", arabic]
         ) { row in
             let number = Self.integer(row, 0)
             guard let entries = groups[number] else { return }
             books.append(
                 FawazBook(
-                    id: number, heading: Self.string(row, 1),
-                    rightToLeft: Self.integer(row, 2) == 0 || (translation?.rightToLeft ?? true), passages: entries
+                    id: number, heading: Self.string(row, 1), arabicHeading: Self.string(row, 2), passages: entries
                 ))
         }
         return FawazOutline(passages: passages, books: books)
     }
 
-    func reading(arabic: String, translation: String?, reference: String) throws -> FawazReading {
-        let base = try text(arabic, number: reference)
-        let translated = try translation.flatMap { try text($0, number: reference) }
-        return FawazReading(arabic: base, translation: translated)
-    }
-
-    private func text(_ edition: String, number: String) throws -> FawazText? {
-        try value("SELECT text, arabic_number FROM passage WHERE edition = ? AND number = ?", [edition, number]) {
-            row, _ in
-            FawazText(text: Self.string(row, 0), arabicNumber: Self.optionalString(row, 1))
+    func entries(edition: String, numbers: [String]) throws -> [String: FawazText] {
+        guard !numbers.isEmpty else { return [:] }
+        let placeholders = Array(repeating: "?", count: numbers.count).joined(separator: ",")
+        var entries: [String: FawazText] = [:]
+        try rows(
+            "SELECT number, text, arabic_number FROM passage WHERE edition = ? AND number IN (\(placeholders))",
+            [edition] + numbers
+        ) { row in
+            entries[Self.string(row, 0)] = FawazText(
+                text: Self.string(row, 1), arabicNumber: Self.optionalString(row, 2))
         }
+        return entries
     }
 
     private func value<T>(

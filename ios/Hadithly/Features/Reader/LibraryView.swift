@@ -11,6 +11,9 @@ struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if FAWAZ_PREVIEW
+    @Environment(FawazPreviewSession.self) private var preview
+    #endif
 
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
@@ -33,8 +36,11 @@ struct LibraryView: View {
     }
 
     private var collections: [(slug: String, name: String)] {
-        ReaderModels.collections
-            + environment.offline.curatedCollections
+        #if FAWAZ_PREVIEW
+        preview.collections
+        #else
+        ReaderModels.collections + environment.offline.curatedCollections
+        #endif
     }
 
     var body: some View {
@@ -42,6 +48,23 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
                     .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
+                #if FAWAZ_PREVIEW
+                if let catalog = preview.catalog {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text(
+                            "\(catalog.collections.count) collections · \(catalog.editionCount) editions · \(catalog.languageCount) languages"
+                        )
+                        .foregroundStyle(Theme.textSecondary).accessibilityIdentifier("fawaz.catalog.counts")
+                        NavigationLink("Fawaz editions and coverage") { FawazEditionsView() }
+                    }
+                    .font(.footnote)
+                } else {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text("Private Fawaz catalog").font(.headline)
+                        FawazCatalogControls()
+                    }
+                }
+                #endif
                 Group {
                     switch presentation {
                     case .grid:
@@ -49,7 +72,9 @@ struct LibraryView: View {
                             ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
                                     .task {
-                                        await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        if !AppMode.isPrivatePreview {
+                                            await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        }
                                     }
                             }
                         }
@@ -58,7 +83,9 @@ struct LibraryView: View {
                             ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
                                 collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
                                     .task {
-                                        await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        if !AppMode.isPrivatePreview {
+                                            await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        }
                                     }
                             }
                         }
@@ -81,6 +108,7 @@ struct LibraryView: View {
                 .padding(.trailing, Theme.Spacing.lg)
         }
         .task {
+            guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
             if isPreview { return }
             #endif
@@ -120,7 +148,7 @@ struct LibraryView: View {
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
                 CollectionTitle(number: position, name: name)
-                progressSlot(summary(for: slug))
+                collectionCaption(slug)
             }
         }
         .buttonStyle(QuietPressStyle())
@@ -138,7 +166,7 @@ struct LibraryView: View {
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: 7) {
                     CollectionTitle(number: position, name: name, font: .body)
-                    progressSlot(summary(for: slug))
+                    collectionCaption(slug)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -155,6 +183,17 @@ struct LibraryView: View {
         readerEntry.open(
             .collection(slug: slug, name: name, progress: library.progress(for: slug), origin: .libraryCollection(slug))
         )
+    }
+
+    @ViewBuilder
+    private func collectionCaption(_ slug: String) -> some View {
+        #if FAWAZ_PREVIEW
+        if let count = preview.collection(for: slug)?.editions.count {
+            Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
+        }
+        #else
+        progressSlot(summary(for: slug))
+        #endif
     }
 
     private func progressSlot(_ summary: LibraryModel.ProgressSummary?) -> some View {

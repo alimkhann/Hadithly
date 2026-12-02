@@ -7,11 +7,19 @@ import UIKit
 struct HadithlyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var environment = AppEnvironment()
+    #if FAWAZ_PREVIEW
+    @State private var fawazPreview = FawazPreviewSession()
+    #endif
 
     var body: some Scene {
         WindowGroup {
             LocalizedAppRoot()
                 .environment(environment)
+                #if FAWAZ_PREVIEW
+            .modifier(PrivatePreviewCover())
+            .environment(fawazPreview)
+            .environment(\.openURL, OpenURLAction { _ in .discarded })
+                #endif
         }
     }
 }
@@ -30,18 +38,20 @@ private struct LocalizedAppRoot: View {
         AppPaletteRoot(theme: preferences.appTheme) {
             RootView()
         }
-            .environment(environment.guestData)
-            .environment(environment.library)
-            .environment(environment.push)
-            .environment(Clerk.shared)
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { environment.analytics.flush() }
-            }
-            .environment(\.locale, Locale(identifier: uiLocale))
-            .environment(
-                \.layoutDirection,
-                LocaleFallback.isRTL(uiLocale) ? .rightToLeft : .leftToRight
-            )
+        .environment(environment.guestData)
+        .environment(environment.library)
+        .environment(environment.push)
+        #if !FAWAZ_PREVIEW
+        .environment(Clerk.shared)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { environment.analytics.flush() }
+        }
+        #endif
+        .environment(\.locale, Locale(identifier: uiLocale))
+        .environment(
+            \.layoutDirection,
+            LocaleFallback.isRTL(uiLocale) ? .rightToLeft : .leftToRight
+        )
     }
 }
 

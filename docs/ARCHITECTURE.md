@@ -41,7 +41,7 @@ flowchart LR
 
 ## Owner-private Fawaz Preview
 
-The separate iOS Debug app reads only its own local Files folder and installed database. The SQLite builder verifies the pinned audit inputs and records Fawaz edition-qualified numbering. The preview reuses Reader typography and has no dependency on the public catalog, account environment, or Convex. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)
+A separate Debug target uses the existing Hadithly tabs, Library and Reader with a local catalog. The SQLite builder verifies the pinned audit inputs. The preview adapter supplies the normal Reader page cache and exact Fawaz references. The preview target disables account, shared catalog, progress, translation requests, and export paths. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)
 
 ## Corpus release formats
 

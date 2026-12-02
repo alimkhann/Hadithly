@@ -1,0 +1,175 @@
+import ConvexMobile
+import SwiftUI
+
+struct PrivatePreviewAuthProvider: AuthProvider {
+    func login(onIdToken: @Sendable @escaping (String?) -> Void) async throws -> String {
+        throw CancellationError()
+    }
+
+    func loginFromCache(onIdToken: @Sendable @escaping (String?) -> Void) async throws -> String {
+        throw CancellationError()
+    }
+
+    func logout() async throws {}
+
+    func extractIdToken(from authResult: String) -> String { authResult }
+}
+
+@MainActor
+@Observable
+final class FawazPreviewSession {
+    let store = FawazStore()
+    private(set) var catalog: FawazCatalog?
+    private(set) var folderReady = false
+    private(set) var opening = true
+    var showingImport = false
+    var confirmingRemoval = false
+    var error: String?
+    var arabicSelections: [String: String] = [:]
+
+    var collections: [(slug: String, name: String)] {
+        catalog?.collections.map { (slug: "fawaz-\($0.id)", name: $0.title) } ?? []
+    }
+
+    func collection(for slug: String) -> FawazCollection? {
+        catalog?.collections.first { "fawaz-\($0.id)" == slug }
+    }
+
+    func prepare() async {
+        defer { opening = false }
+        do {
+            try await store.prepareIncomingFolder()
+            folderReady = true
+            catalog = try await store.catalog()
+        } catch {
+            self.error = "Could not open the local Fawaz catalog."
+        }
+    }
+
+    func didImport(_ catalog: FawazCatalog) {
+        self.catalog = catalog
+    }
+
+    func remove() async {
+        do {
+            try await store.remove()
+            catalog = nil
+            arabicSelections = [:]
+        } catch {
+            self.error = "Could not remove the installed Fawaz catalog."
+        }
+    }
+}
+
+struct PrivatePreviewCover: ViewModifier {
+    @Environment(FawazPreviewSession.self) private var preview
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        @Bindable var preview = preview
+        content
+            .task { await preview.prepare() }
+            .sheet(isPresented: $preview.showingImport) {
+                FawazImportView(store: preview.store, onImport: preview.didImport)
+            }
+            .confirmationDialog(
+                "Remove the imported catalog?", isPresented: $preview.confirmingRemoval, titleVisibility: .visible
+            ) {
+                Button("Remove imported copy", role: .destructive) { Task { await preview.remove() } }
+            } message: {
+                Text("You can import your original file again from Files.")
+            }
+            .alert(
+                "Private Fawaz preview",
+                isPresented: Binding(
+                    get: { preview.error != nil }, set: { if !$0 { preview.error = nil } }
+                )
+            ) {
+                Button("OK") { preview.error = nil }
+            } message: {
+                Text(preview.error ?? "")
+            }
+            .overlay {
+                if phase != .active { Rectangle().fill(.background).ignoresSafeArea().accessibilityHidden(true) }
+            }
+    }
+}
+
+struct FawazCatalogControls: View {
+    @Environment(FawazPreviewSession.self) private var preview
+
+    var body: some View {
+        if preview.opening {
+            ProgressView("Opening local catalog…")
+        } else if preview.folderReady {
+            Button("Import from Files") { preview.showingImport = true }
+                .accessibilityIdentifier("fawaz.import")
+            if preview.catalog != nil {
+                NavigationLink("Fawaz editions and coverage") { FawazEditionsView() }
+                Button("Remove imported copy", role: .destructive) { preview.confirmingRemoval = true }
+                    .accessibilityIdentifier("fawaz.remove")
+            }
+        } else {
+            Button("Retry local folder setup") { Task { await preview.prepare() } }
+        }
+    }
+}
+
+struct FawazEditionsView: View {
+    @Environment(FawazPreviewSession.self) private var preview
+
+    var body: some View {
+        List(preview.catalog?.collections ?? []) { collection in
+            NavigationLink(collection.title) { FawazCollectionEditions(collection: collection) }
+                .accessibilityIdentifier("fawaz.editions.\(collection.id)")
+        }
+        .navigationTitle("Fawaz editions")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct FawazCollectionEditions: View {
+    let collection: FawazCollection
+    @Environment(FawazPreviewSession.self) private var preview
+
+    var body: some View {
+        List {
+            Section("Arabic edition") {
+                Picker(
+                    "Arabic edition",
+                    selection: Binding(
+                        get: {
+                            preview.arabicSelections[collection.id] ?? collection.editions.first(where: \.isArabic)?.id
+                                ?? ""
+                        },
+                        set: { preview.arabicSelections[collection.id] = $0 }
+                    )
+                ) {
+                    ForEach(collection.editions.filter(\.isArabic)) { edition in
+                        Text(verbatim: edition.name).tag(edition.id)
+                    }
+                }
+                .accessibilityIdentifier("fawaz.arabic.edition")
+            }
+            Section("Fawaz catalog editions") {
+                ForEach(collection.editions) { edition in
+                    DisclosureGroup {
+                        LabeledContent("Edition code", value: edition.id)
+                        LabeledContent("Catalog credit", value: edition.credit.isEmpty ? "Unspecified" : edition.credit)
+                        if !edition.source.isEmpty { LabeledContent("Catalog source", value: edition.source) }
+                        if !edition.comments.isEmpty { Text(verbatim: edition.comments).foregroundStyle(.secondary) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Text(verbatim: edition.name)
+                            Text("\(edition.populated) of \(edition.total) source entries contain text")
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("fawaz.coverage.\(edition.id)")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(collection.title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

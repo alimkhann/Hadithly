@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "9A936374985E1BD50D8BECA2"
-               BuildableName = "FawazPreview.app"
-               BlueprintName = "FawazPreview"
-               ReferencedContainer = "container:FawazPreview.xcodeproj">
+               BlueprintIdentifier = "15D743841755EE7C9A4BE3DB"
+               BuildableName = "HadithlyFawazPreview.app"
+               BlueprintName = "HadithlyFawazPreview"
+               ReferencedContainer = "container:Hadithly.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -29,10 +29,10 @@
             buildForAnalyzing = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EBC98013ECA13E781EFAD0BA"
-               BuildableName = "FawazPreviewUITests.xctest"
-               BlueprintName = "FawazPreviewUITests"
-               ReferencedContainer = "container:FawazPreview.xcodeproj">
+               BlueprintIdentifier = "18B70BAB14B36F5A25224C8A"
+               BuildableName = "HadithlyFawazPreviewUITests.xctest"
+               BlueprintName = "HadithlyFawazPreviewUITests"
+               ReferencedContainer = "container:Hadithly.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -46,10 +46,10 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "9A936374985E1BD50D8BECA2"
-            BuildableName = "FawazPreview.app"
-            BlueprintName = "FawazPreview"
-            ReferencedContainer = "container:FawazPreview.xcodeproj">
+            BlueprintIdentifier = "15D743841755EE7C9A4BE3DB"
+            BuildableName = "HadithlyFawazPreview.app"
+            BlueprintName = "HadithlyFawazPreview"
+            ReferencedContainer = "container:Hadithly.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
@@ -57,10 +57,10 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "EBC98013ECA13E781EFAD0BA"
-               BuildableName = "FawazPreviewUITests.xctest"
-               BlueprintName = "FawazPreviewUITests"
-               ReferencedContainer = "container:FawazPreview.xcodeproj">
+               BlueprintIdentifier = "18B70BAB14B36F5A25224C8A"
+               BuildableName = "HadithlyFawazPreviewUITests.xctest"
+               BlueprintName = "HadithlyFawazPreviewUITests"
+               ReferencedContainer = "container:Hadithly.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -81,10 +81,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "9A936374985E1BD50D8BECA2"
-            BuildableName = "FawazPreview.app"
-            BlueprintName = "FawazPreview"
-            ReferencedContainer = "container:FawazPreview.xcodeproj">
+            BlueprintIdentifier = "15D743841755EE7C9A4BE3DB"
+            BuildableName = "HadithlyFawazPreview.app"
+            BlueprintName = "HadithlyFawazPreview"
+            ReferencedContainer = "container:Hadithly.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
       <CommandLineArguments>
@@ -100,10 +100,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "9A936374985E1BD50D8BECA2"
-            BuildableName = "FawazPreview.app"
-            BlueprintName = "FawazPreview"
-            ReferencedContainer = "container:FawazPreview.xcodeproj">
+            BlueprintIdentifier = "15D743841755EE7C9A4BE3DB"
+            BuildableName = "HadithlyFawazPreview.app"
+            BlueprintName = "HadithlyFawazPreview"
+            ReferencedContainer = "container:Hadithly.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

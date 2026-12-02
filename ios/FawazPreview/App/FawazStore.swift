@@ -54,14 +54,14 @@ actor FawazStore {
         if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
     }
 
-    func outline(arabic: FawazEdition, translation: FawazEdition?) throws -> FawazOutline {
-        try readDatabase(databaseLocation()) { try $0.outline(arabic: arabic.id, translation: translation) }
+    func outline(collection: String, arabic: String, headingEdition: String?) throws -> FawazOutline {
+        try readDatabase(databaseLocation()) {
+            try $0.outline(collection: collection, arabic: arabic, headingEdition: headingEdition)
+        }
     }
 
-    func reading(arabic: FawazEdition, translation: FawazEdition?, reference: String) throws -> FawazReading {
-        try readDatabase(databaseLocation()) {
-            try $0.reading(arabic: arabic.id, translation: translation?.id, reference: reference)
-        }
+    func entries(edition: String, references: [String]) throws -> [String: FawazText] {
+        try readDatabase(databaseLocation()) { try $0.entries(edition: edition, numbers: references) }
     }
 
     private func copyProtectedFile(from source: URL, to destination: URL, size: Int) throws {

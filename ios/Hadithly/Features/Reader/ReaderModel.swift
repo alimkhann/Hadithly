@@ -77,6 +77,8 @@ final class ReaderModel {
     private let currentPreferences: () -> ReaderPreferences
     private let widthClass: ReadingWidthClass
     private let pageStore: ReaderPageContentStore
+    private let localContent: LocalReaderContent?
+    var isLocalPreview: Bool { localContent != nil }
 #if DEBUG
     var navigationTraceForUITest: ((String) -> Void)?
     var searchForUITest: ((String) -> [EnglishSearchResult])?
@@ -90,6 +92,7 @@ final class ReaderModel {
     }
     private var developmentManifest: OfflineManifest?
     var publishedTranslationLocales: [String]? {
+        if let localContent { return localContent.translationLocales }
         guard developmentManifest?.offlineAccessUntil == nil else { return nil }
         return developmentManifest?.locales?.map(\.locale)
     }
@@ -699,21 +702,23 @@ final class ReaderModel {
         targetSource: ReaderTargetSource = .collection,
         currentPreferences: @escaping () -> ReaderPreferences = { ReaderPreferences() },
         widthClass: ReadingWidthClass = .compact,
-        pageStore: ReaderPageContentStore? = nil
+        pageStore: ReaderPageContentStore? = nil,
+        localContent: LocalReaderContent? = nil
     ) {
         self.convex = convex
         self.collectionSlug = collectionSlug
         self.collectionName = collectionName
         self.language = language
-        self.isSignedIn = isSignedIn
-        self.library = library
+        self.isSignedIn = localContent == nil ? isSignedIn : { false }
+        self.library = localContent == nil ? library : nil
         self.openVolumeId = openVolumeId
         self.openHadithNumber = openHadithNumber
         self.openPosition = openPosition
         self.targetSource = targetSource
         self.currentPreferences = currentPreferences
         self.widthClass = widthClass
-        self.pageStore = pageStore ?? ReaderPageContentStore(convex: convex)
+        self.localContent = localContent
+        self.pageStore = localContent?.pages ?? pageStore ?? ReaderPageContentStore(convex: convex)
         self.pageStore.beginReading()
     }
 
@@ -799,7 +804,7 @@ final class ReaderModel {
     /// URLSession's own threads, so it answers even when every Convex call
     /// would wedge the cooperative pool.
     private func backendUnreachable() async -> Bool {
-        guard !isCuratedCollection, let probeURL = offlineProbeBaseURL else { return false }
+        guard !isLocalPreview, !isCuratedCollection, let probeURL = offlineProbeBaseURL else { return false }
         return await OfflineProbe.shared.isReachable(probeURL) == false
     }
 
@@ -855,7 +860,9 @@ final class ReaderModel {
                 return
             }
             let result: CollectionOutlineResult
-            if isCuratedCollection, let store = offlineStore {
+            if let localContent {
+                result = localContent.outline
+            } else if isCuratedCollection, let store = offlineStore {
                 let published = await store.publishedReaderManifest(collectionSlug)
                 let allowed: OfflineManifest?
                 if published != nil || store.isPublishedCollection(collectionSlug) {
@@ -901,8 +908,9 @@ final class ReaderModel {
             ))
             restoredPosition = target.position
             landingHadithNumber = target.hadithNumber
-            let targetVolume = target.hadithNumber.flatMap {
-                Self.volumeId(forHadithNumber: $0, in: volumes)
+            let targetVolume = target.hadithNumber.flatMap { number in
+                if let localContent { return localContent.bookForReference(number) }
+                return Self.volumeId(forHadithNumber: number, in: volumes)
             }
             let requested = result.volumes.first { $0.volumeId == openVolumeId }?.volumeId
             let restoredVolume = result.volumes.first { $0.volumeId == target.volumeId }?.volumeId
@@ -1265,6 +1273,11 @@ final class ReaderModel {
         navigationTraceForUITest?("jump:" + number)
 #endif
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let localContent {
+            guard let book = localContent.bookForReference(trimmed) else { return false }
+            jumpToHadith(volumeId: book, hadithNumber: trimmed)
+            return true
+        }
         guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return false }
         if isCuratedCollection {
             guard developmentManifest?.chunks.contains(where: { $0.number == trimmed }) == true else { return false }
@@ -1295,7 +1308,11 @@ final class ReaderModel {
     /// volume is unknown or not in the outline.
     func jumpToHadith(volumeId: String?, hadithNumber: String) {
         let trimmed = hadithNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return }
+        if let localContent {
+            guard localContent.bookForReference(trimmed) != nil else { return }
+        } else {
+            guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return }
+        }
         collapseToFocused()
         if let volumeId,
            volumes.contains(where: { $0.volumeId == volumeId }) {
@@ -1319,6 +1336,7 @@ final class ReaderModel {
     func searchEnglish(text: String, limit: Int = ReaderPrefetchTargets.defaultSearchLimit) async -> [EnglishSearchResult] {
         let queryText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !queryText.isEmpty else { return [] }
+        if let localContent { return localContent.search(queryText, limit) }
 #if DEBUG
         if let searchForUITest { return EnglishSearchMapping.navigable(searchForUITest(queryText)) }
 #endif
@@ -1449,7 +1467,7 @@ final class ReaderModel {
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
-                if isCuratedCollection { scheduleTranslationsForCurrentPage() }
+                if isLocalPreview || isCuratedCollection { scheduleTranslationsForCurrentPage() }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {
@@ -1583,6 +1601,20 @@ final class ReaderModel {
         guard pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
+        if let localContent {
+            translationTask?.cancel()
+            let requested = language
+            for hadith in hadiths { translations[hadith.internalId] = .loading }
+            translationTask = Task { [weak self] in
+                let result = await localContent.translations(hadiths, requested)
+                guard let self, !Task.isCancelled, language == requested else { return }
+                for hadith in hadiths {
+                    let key = hadith.internalId
+                    translations[key] = result[key].map(TranslationState.loaded)
+                }
+            }
+            return
+        }
         if isCuratedCollection {
             for hadith in hadiths {
                 if let translation = hadith.sourceEditions?[language]?.first?.translation(
@@ -1865,6 +1897,7 @@ final class ReaderModel {
     }
 
     private func watchLoadedPublications() {
+        guard !isLocalPreview else { return }
         publicationTask?.cancel()
         publicationDeadlineTask?.cancel()
         let entries = translations.compactMap { key, state -> (String, String)? in
