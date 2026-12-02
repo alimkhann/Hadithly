@@ -19,8 +19,8 @@
 - Use the [corpus development policy](docs/evidence/HAD-57/README.md#development-and-release)
   for source ingestion, adapters, Reader, search, offline, and release work.
   Complete local, Cloud Development, and pre-release acceptance before launch.
-  When source terms limit an operation, use a permitted private test or a
-  synthetic equivalent. Use published permissions directly and record remaining
+  Use source artifacts in permitted private environments. Apply published
+  permissions directly and record remaining
   public release questions once in the [pre-launch review](docs/OPEN_GATES.md#corpus-rights-review).
 - An implementation request authorizes routine changes through verified merge
   and safe cleanup. Follow the [integration workflow](docs/agents/issue-tracker.md#integrate-through-main).

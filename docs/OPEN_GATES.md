@@ -24,7 +24,7 @@ the published terms or grant. Record attribution, updates, and withdrawal
 conditions. Use published permission directly when it covers the operation.
 If scope is unclear, keep that delivery disabled and resolve only that
 question. Free access does not override explicit redistribution or commercial
-restrictions. Finish hosted engineering and pre-release acceptance with a
-permitted private test or synthetic equivalent. Retain all technical, language,
+restrictions. Finish hosted engineering and pre-release acceptance with
+permitted private source artifacts. Retain all technical, language,
 device, budget, and production acceptance requirements. Resolve remaining
 source-specific public availability at the consolidated review before launch.

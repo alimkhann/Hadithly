@@ -7,8 +7,8 @@ Read the Linear issue and linked evidence using [the tracker workflow](../../../
 Use [the release gate audit](https://linear.app/hadithly/issue/HAD-5) when the task intersects launch acceptance.
 For corpus work, use the [corpus development policy](../../../docs/evidence/HAD-57/README.md#development-and-release).
 Choose the next usable collection, edition, or language. Complete hosted
-engineering and acceptance before launch with permitted private content or a
-synthetic equivalent. Keep unresolved public rights on the release checklist.
+engineering and acceptance before launch with permitted private source
+artifacts. Keep unresolved public rights on the release checklist.
 
 Turn the request into a short task contract:
 

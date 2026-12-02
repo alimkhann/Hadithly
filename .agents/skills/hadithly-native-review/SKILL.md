@@ -31,8 +31,8 @@ and the smallest proposed repair. If asked to implement, fix only the selected
 unit, rerun its original journey and verify the other native app's contract.
 Keep fixtures and authenticated/device evidence labeled separately.
 For corpus journeys, verify local and hosted reading, installation, offline
-restart, update, withdrawal, and rollback. Use eligible private content or a
-synthetic equivalent when the source restricts distribution. Check that eligible
+restart, update, withdrawal, and rollback. Use permitted private source artifacts
+when public distribution is unresolved. Check that eligible
 corpus reading and downloads work without a subscription.
 
 Verify both apps for shared behavior. For changes isolated to one app, verify

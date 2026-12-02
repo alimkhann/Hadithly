@@ -16,8 +16,7 @@ and technical acceptance checks are in the
 [5C.1 packet](https://linear.app/hadithly/document/5c1-hadeethenc-staging-decision-d9ea79a83b16).
 
 Finish hosted acceptance before launch. Use an isolated Cloud Development
-target and eligible private content or a synthetic equivalent when a source
-restriction limits publication. Verify registration and target authorities,
+target and permitted private source artifacts. Verify registration and target authorities,
 native installs, updates, withdrawal, and recovery over the real transport.
 The owner's approval covers the bounded private HadeethEnc stage subject to
 the published terms and actual free-plan headroom.
