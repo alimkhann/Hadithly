@@ -2,6 +2,16 @@
 
 December 2, 2026. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
 
+The table below records the December 2 decision. The dormant schema 2 catalog
+deployed later that day. For current 5C work, reuse the sealed Arabic, English,
+and Russian objects in loopback and verify the target-local Saved index,
+manifest, and withdrawal path. Use published terms for covered operations.
+Keep the aligned subset and hosted-use question in the
+[pre-launch rights review](OPEN_GATES.md#corpus-rights-review). Resume covered
+local integration while that question is open. The current hosted decision
+and technical acceptance checks are in the
+[5C.1 packet](https://linear.app/hadithly/document/5c1-hadeethenc-staging-decision-d9ea79a83b16).
+
 | Decision | Recommendation |
 | --- | --- |
 | Dormant catalog code | Request explicit approval for the five-file candidate after the immediate read-only preflight below. Keep the delivery flag and origin unset. |

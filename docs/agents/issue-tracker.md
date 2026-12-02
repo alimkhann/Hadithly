@@ -16,7 +16,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
 2. Query the **Ready to pick up** view. Inspect blockers and choose an
    unblocked **Todo** in order of Urgent, High, Medium, Low, and no priority.
    Break ties by oldest creation time, then lowest HAD issue number. An issue
-   that needs an unavailable device, permission, or owner decision is not actionable.
+   that needs an unavailable device, permission, or owner decision is actionable
+   only for work that can proceed independently. Continue permitted local corpus
+   work while hosted release questions are open.
 3. Read the issue, its evidence, and the relevant code. Check for an existing
    writer before claiming it **In Progress**. Set one outcome, acceptance
    checks, and a stop point. Name the exact platform and journey.
@@ -34,10 +36,11 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
   **Done** after verified integration and issue acceptance.
   Keep any separate production, store, device, or language gates open on a named
   issue. Keep private evidence in Linear or in the owner's local artifact folder.
-- Close a rights-acquisition task when the owner confirms permission for its
-  scope. Record the date, covered uses, and owner confirmation in Linear.
-  The underlying correspondence may stay private. Before enabling delivery,
-  record the exact licensed material, attribution, and applicable terms.
+- Use the [pre-launch corpus rights review](../OPEN_GATES.md#corpus-rights-review).
+  Record the dated published terms or exact owner-confirmed grant, covered
+  editions and uses, and attribution before enabling delivery. Close the
+  rights task once those receipts establish its scope. Keep any correspondence
+  private and link the existing record when work resumes.
 - Before opening a follow-up, search HAD for the same symptom or outcome.
   Update the existing issue when it fits. Record a new idea in **Backlog**.
   Use a blocker relationship for a real dependency. Use **Duplicate** for a

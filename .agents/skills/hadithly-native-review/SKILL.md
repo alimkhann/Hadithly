@@ -30,6 +30,9 @@ Return a ranked short list with reproduction, screenshot/trace path, user impact
 and the smallest proposed repair. If asked to implement, fix only the selected
 unit, rerun its original journey and verify the other native app's contract.
 Keep fixtures and authenticated/device evidence labeled separately.
+For corpus journeys, use permitted local snapshots or synthetic fixtures while
+hosted rights are open. Check that eligible corpus reading and downloads work
+without a subscription. Keep hosted delivery acceptance on the release checklist.
 
 Verify both apps for shared behavior. For changes isolated to one app, verify
 that app. Record the device, build and results in the issue. Keep live device

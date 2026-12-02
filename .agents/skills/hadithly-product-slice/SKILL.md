@@ -5,6 +5,9 @@ description: Load this when a Hadithly request needs to be narrowed to one verif
 
 Read the Linear issue and linked evidence using [the tracker workflow](../../../docs/agents/issue-tracker.md).
 Use [the release gate audit](https://linear.app/hadithly/issue/HAD-5) when the task intersects launch acceptance.
+For corpus work, use the [corpus development policy](../../../docs/evidence/HAD-57/README.md#development-and-release).
+Choose the next usable collection, edition, or language. Keep unresolved hosted
+rights on the release checklist and continue permitted local engineering.
 
 Turn the request into a short task contract:
 

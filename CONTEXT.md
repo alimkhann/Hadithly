@@ -116,8 +116,10 @@ _Avoid_: Successful charge, purchased credit
 
 ## Product boundaries
 
-- Keep core reading available signed out. Accounts add private sync and
-  account-specific services. Reading time, optional goals, and personal streaks
+- Keep core corpus reading and downloads free and available signed out where
+  source terms permit that audience. Optional subscriptions cover additional
+  features. Accounts add private sync and account-specific services.
+  Reading time, optional goals, and personal streaks
   are private. Exclude rankings, contributor scores, and public Saved items.
 - Convex is the mobile API and control plane. Verify Clerk credentials before
   resolving identity. Broker provider calls and secrets in Convex. Clients may
@@ -132,7 +134,9 @@ _Avoid_: Successful charge, purchased credit
   Use a semantic anchor when a reading position's layout or content changes.
 - Preserve canonical provider identity across links, Saved, and offline packs.
   The public route is `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
-  Display passage text publicly only with affirmative rights. Verify artifact
+  Serve publisher bytes only within their recorded terms and authorized audience.
+  Use the [corpus development policy](docs/evidence/HAD-57/README.md#development-and-release)
+  to continue permitted local work when hosted use is unresolved. Verify artifact
   schema and checksums before atomic activation and retain a working rollback.
 - New AI generation takes an explicit user action. Cached or approved text
   consumes no new-generation allowance. Keep upgrade paths explicit and core
