@@ -1963,6 +1963,7 @@ struct ReaderPageView: View {
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
                     volumeNumber: context.volumeNumber,
+                    sourceBookID: model.isLocalPreview ? volume.volumeId : nil,
                     typeScale: preferences.headingTypeScale
                 )
             } else {
@@ -2360,6 +2361,7 @@ struct ReaderVolumeHeaderView: View {
     var translationVisible: Bool = true
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
+    var sourceBookID: String?
     var typeScale = 1.0
 
     private var prefs: ReaderPreferences {
@@ -2380,10 +2382,15 @@ struct ReaderVolumeHeaderView: View {
         )
     }
 
+    private var eyebrow: String? {
+        if let sourceBookID { return "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)" }
+        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            if let volumeNumber {
-                Text(AppLocalization.format("Volume %lld", locale: locale, volumeNumber))
+            if let eyebrow {
+                Text(eyebrow)
                     .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
                     .foregroundStyle(palette.textSecondary.opacity(0.8))
                     .accessibilityHidden(true)

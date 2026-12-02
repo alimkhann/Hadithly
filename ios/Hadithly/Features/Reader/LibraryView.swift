@@ -143,7 +143,7 @@ struct LibraryView: View {
             openCollection(slug: slug, name: name)
         } label: {
             VStack(alignment: .leading, spacing: 9) {
-                CollectionCover(position: position)
+                CollectionCover.catalog(slug: slug, position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
@@ -161,7 +161,7 @@ struct LibraryView: View {
             openCollection(slug: slug, name: name)
         } label: {
             HStack(spacing: 14) {
-                CollectionCover(position: position)
+                CollectionCover.catalog(slug: slug, position: position)
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: 7) {

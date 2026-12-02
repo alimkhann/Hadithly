@@ -260,7 +260,8 @@ struct TodayView: View {
                                     origin: .todayCollection(collection.slug)))
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                CollectionCover(position: index + 1).frame(width: 126, height: 164)
+                                CollectionCover.catalog(slug: collection.slug, position: index + 1)
+                                    .frame(width: 126, height: 164)
                                     .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
                                 CollectionTitle(number: index + 1, name: collection.name)
                                 if !AppMode.isPrivatePreview { homeProgress(for: collection.slug) }
