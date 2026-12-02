@@ -331,6 +331,7 @@ private struct LanguageListView: View {
     let accessibilityPrefix: String
     let onSelect: (String) -> Void
     let footer: LocalizedStringKey
+    var languages = SupportedLanguages.all
 
     var body: some View {
         SettingsList(title) {
@@ -339,7 +340,7 @@ private struct LanguageListView: View {
                     get: { selection },
                     set: onSelect
                 )) {
-                    ForEach(SupportedLanguages.all) { language in
+                    ForEach(languages) { language in
                         Text("\(language.flag)  \(language.name)")
                             .tag(language.code)
                             .accessibilityIdentifier("\(accessibilityPrefix).\(language.code)")
@@ -370,13 +371,23 @@ struct AppLanguageView: View {
 
 struct TranslationLanguageView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.locale) private var locale
+    var availableLocales: [String]?
+
+    private var languages: [ReadingLanguage] {
+        availableLocales?.map { code in
+            SupportedLanguages.all.first { $0.code == code }
+                ?? ReadingLanguage(code: code, name: locale.localizedString(forIdentifier: code) ?? code)
+        } ?? SupportedLanguages.all
+    }
+
     var body: some View {
         LanguageListView(
             title: "Hadith translation",
             selection: environment.preferences.preferences.translationLocale,
             accessibilityPrefix: "settings.language",
             onSelect: { environment.preferences.setTranslationLocale($0) },
-            footer: "\(SupportedLanguages.all.count) languages available"
+            footer: "\(languages.count) languages available", languages: languages
         )
     }
 }
@@ -386,15 +397,19 @@ struct TranslationLanguageView: View {
 struct ReadingTypeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
+    var availableTranslationLocales: [String]?
 
     var body: some View {
         SettingsList("Reading & type") {
-            ReaderPreferenceSections(prefix: "settings")
+            ReaderPreferenceSections(prefix: "settings", publishedLocales: availableTranslationLocales)
             Section("Reading direction") {
-                Picker("Reading direction", selection: Binding(
-                    get: { environment.preferences.preferences.readingDirection },
-                    set: { environment.preferences.setReadingDirection($0) }
-                )) {
+                Picker(
+                    "Reading direction",
+                    selection: Binding(
+                        get: { environment.preferences.preferences.readingDirection },
+                        set: { environment.preferences.setReadingDirection($0) }
+                    )
+                ) {
                     Text("Automatic").tag(ReadingDirection.auto)
                     Text("Right to left").tag(ReadingDirection.rtl)
                     Text("Left to right").tag(ReadingDirection.ltr)
@@ -402,19 +417,23 @@ struct ReadingTypeView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            Section("Saved") {
-                Toggle(isOn: Binding(
-                        get: { environment.savedSafety.confirmsRemoval },
-                        set: { environment.savedSafety.confirmsRemoval = $0 }
-                    )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Confirm before removing")
-                        Text("Ask before removing saved items")
-                            .font(.caption)
-                            .foregroundStyle(palette.textSecondary)
+            if !AppMode.isPrivatePreview {
+                Section("Saved") {
+                    Toggle(
+                        isOn: Binding(
+                            get: { environment.savedSafety.confirmsRemoval },
+                            set: { environment.savedSafety.confirmsRemoval = $0 }
+                        )
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Confirm before removing")
+                            Text("Ask before removing saved items")
+                                .font(.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
                     }
+                    .accessibilityIdentifier("settings.confirmSavedRemoval")
                 }
-                .accessibilityIdentifier("settings.confirmSavedRemoval")
             }
         }
     }

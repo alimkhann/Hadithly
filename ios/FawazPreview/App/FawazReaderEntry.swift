@@ -38,9 +38,8 @@ struct FawazReaderEntry: View {
             let preferences = environment.preferences
             let language = preferences.preferences.translationLocale
             do {
-                let headings = collection.editions.first { $0.locale == language && !$0.isArabic }
                 let outline = try await preview.store.outline(
-                    collection: collection.id, arabic: arabic.id, headingEdition: headings?.id)
+                    collection: collection.id, arabic: arabic.id)
                 let edition = FawazReaderEdition(
                     store: preview.store, collection: collection, arabic: arabic,
                     outline: outline, slug: target.slug)
@@ -81,8 +80,7 @@ private struct FawazReaderEdition {
     }
 
     private func bookTitle(_ book: FawazBook) -> String {
-        if !book.heading.isEmpty { return book.heading }
-        if !book.arabicHeading.isEmpty { return book.arabicHeading }
+        if !book.title.isEmpty { return book.title }
         return book.id == 0 ? "Introduction" : "Book \(book.id)"
     }
 
@@ -126,24 +124,29 @@ private struct FawazReaderEdition {
         )
     }
 
-    private func translations(_ hadiths: [ReaderHadith], _ locale: String) async -> [String: ReaderTranslation] {
-        guard let edition = collection.editions.first(where: { $0.locale == locale && !$0.isArabic }),
-            let entries = try? await store.entries(edition: edition.id, references: hadiths.map(\.providerHadithId))
-        else { return [:] }
-        var results: [String: ReaderTranslation] = [:]
+    private func translations(_ hadiths: [ReaderHadith], _ locale: String) async throws -> [String:
+        LocalReaderTranslation]
+    {
+        guard let edition = collection.editions.first(where: { $0.locale == locale && !$0.isArabic }) else {
+            return [:]
+        }
+        let entries = try await store.entries(edition: edition.id, references: hadiths.map(\.providerHadithId))
+        var results: [String: LocalReaderTranslation] = [:]
         for hadith in hadiths {
             let entry = entries[hadith.providerHadithId]
-            guard let text = populated(entry?.text) else { continue }
             let alternative = entry?.arabicNumber.flatMap {
                 $0 == hadith.providerHadithId ? nil : "Arabic source number \($0)"
             }
             let credit = [edition.language, edition.credit, alternative].compactMap { $0 }
                 .filter { !$0.isEmpty }.joined(separator: " · ")
-            results[hadith.internalId] = ReaderTranslation(
-                translationId: "\(edition.id):\(hadith.providerHadithId)", translation: text, confidence: nil,
-                riskFlags: [], glossaryNotes: [], source: "fawaz_private", sourceLabel: credit,
-                aiModel: nil, groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: true
-            )
+            let translation = populated(entry?.text).map { text in
+                ReaderTranslation(
+                    translationId: "\(edition.id):\(hadith.providerHadithId)", translation: text, confidence: nil,
+                    riskFlags: [], glossaryNotes: [], source: "fawaz_private", sourceLabel: credit,
+                    aiModel: nil, groundingUsed: false, citations: [], sourceReferenceUrl: nil, cached: true
+                )
+            }
+            if entry != nil { results[hadith.internalId] = .init(text: translation, sourceLabel: credit) }
         }
         return results
     }

@@ -37,10 +37,15 @@ final class FawazPreviewUITests: XCTestCase {
         setRussian(in: app)
         waitFor(app.staticTexts["reader.translation"].firstMatch)
         capture("Hadithly Reader with synthetic Arabic and Russian")
+        app.buttons["reader.hadithLabel"].firstMatch.tap()
+        waitFor(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example translator")).firstMatch)
+        app.buttons["Done"].tap()
 
         tryJump("1.25", in: app)
         waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1.25")).firstMatch)
         waitFor(app.staticTexts["fawaz.translation.missing"].firstMatch)
+        waitFor(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Arabic source number 16")).firstMatch)
         capture("Hadithly Reader with a missing translation")
         tryJump("3", in: app)
         waitFor(app.staticTexts["fawaz.arabic.missing"].firstMatch)

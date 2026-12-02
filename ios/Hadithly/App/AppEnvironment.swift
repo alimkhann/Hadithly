@@ -174,68 +174,35 @@ final class AppEnvironment {
         let purchaseClient = self.convex
         purchases.verifyBackendAccess = { try await purchaseClient.action("actions/subscriptions:refresh", with: [:]) }
         let libraryClient = self.convex
-        self.librarySync = LibrarySync(
-            store: self.guestData,
-            transport: .init(
-                namespace: dataURL,
-                open: {
-                    let _: String? = try await libraryClient.mutation("users:ensureCurrentUser", with: [:])
-                    return try await libraryClient.mutation("librarySync:openManifestBinding", with: [:])
-                },
-                acknowledge: { capability, acknowledgement in
-                    try await libraryClient.mutation(
-                        "librarySync:acknowledge", with: ["capability": capability, "acknowledgement": acknowledgement])
-                },
-                send: { capability, frame in
-                    try await libraryClient.mutation(
-                        "librarySync:applyBatch", with: ["capability": capability, "frame": frame])
-                },
-                retireInvalid: { capability, frame in
-                    try await libraryClient.mutation(
-                        "librarySync:retireInvalidFrame",
-                        with: ["capability": capability, "clientKey": frame.clientKey, "sequence": frame.sequence])
-                },
-                poll: { capability, pending in
-                    for try await value in libraryClient.subscribe(
-                        to: "librarySync:pollPending", with: ["capability": capability, "pending": pending],
-                        yielding: SyncExchange.self
-                    ).values { return value }
-                    throw LibrarySyncFailure.invalidReceipt
-                },
-                outcomePage: { capability, request in
-                    for try await value in libraryClient.subscribe(
-                        to: "librarySync:outcomePage", with: ["capability": capability, "request": request],
-                        yielding: SyncOutcomePage.self
-                    ).values { return value }
-                    throw LibrarySyncFailure.invalidReceipt
-                },
-                savedHeads: { capability in
-                    libraryClient.subscribe(
-                        to: "librarySync:savedHead", with: ["capability": capability], yielding: SavedReadHead.self
-                    ).mapError { value -> Error in value }.eraseToAnyPublisher()
-                },
-                savedFacts: { capability, continuation in
-                    var arguments: [String: ConvexEncodable?] = ["capability": capability]
-                    if let continuation { arguments["continuation"] = continuation }
-                    for try await value in libraryClient.subscribe(
-                        to: "librarySync:savedFactsPage", with: arguments, yielding: SavedFactsReply.self
-                    ).values { return value }
-                    throw LibrarySyncFailure.invalidReceipt
-                },
-                savedReference: { capability, hadithID in
-                    for try await value in libraryClient.subscribe(
-                        to: "librarySync:savedReference", with: ["capability": capability, "hadithId": hadithID],
-                        yielding: SavedReferenceReply.self
-                    ).values { return value }
-                    throw LibrarySyncFailure.invalidReceipt
-                },
-                savedText: { capability, hadithID in
-                    for try await value in libraryClient.subscribe(
-                        to: "librarySync:savedText", with: ["capability": capability, "hadithId": hadithID],
-                        yielding: SavedTextReply.self
-                    ).values { return value }
-                    throw LibrarySyncFailure.invalidReceipt
-                }), currentSession: currentLibrarySession)
+        self.librarySync = LibrarySync(store: self.guestData, transport: .init(namespace: dataURL, open: {
+            let _: String? = try await libraryClient.mutation("users:ensureCurrentUser", with: [:])
+            return try await libraryClient.mutation("librarySync:openManifestBinding", with: [:])
+        }, acknowledge: { capability, acknowledgement in
+            try await libraryClient.mutation("librarySync:acknowledge", with: ["capability": capability, "acknowledgement": acknowledgement])
+        }, send: { capability, frame in
+            try await libraryClient.mutation("librarySync:applyBatch", with: ["capability": capability, "frame": frame])
+        }, retireInvalid: { capability, frame in
+            try await libraryClient.mutation("librarySync:retireInvalidFrame", with: ["capability": capability, "clientKey": frame.clientKey, "sequence": frame.sequence])
+        }, poll: { capability, pending in
+            for try await value in libraryClient.subscribe(to: "librarySync:pollPending", with: ["capability": capability, "pending": pending], yielding: SyncExchange.self).values { return value }
+            throw LibrarySyncFailure.invalidReceipt
+        }, outcomePage: { capability, request in
+            for try await value in libraryClient.subscribe(to: "librarySync:outcomePage", with: ["capability": capability, "request": request], yielding: SyncOutcomePage.self).values { return value }
+            throw LibrarySyncFailure.invalidReceipt
+        }, savedHeads: { capability in
+            libraryClient.subscribe(to: "librarySync:savedHead", with: ["capability": capability], yielding: SavedReadHead.self).mapError { value -> Error in value }.eraseToAnyPublisher()
+        }, savedFacts: { capability, continuation in
+            var arguments: [String: ConvexEncodable?] = ["capability": capability]
+            if let continuation { arguments["continuation"] = continuation }
+            for try await value in libraryClient.subscribe(to: "librarySync:savedFactsPage", with: arguments, yielding: SavedFactsReply.self).values { return value }
+            throw LibrarySyncFailure.invalidReceipt
+        }, savedReference: { capability, hadithID in
+            for try await value in libraryClient.subscribe(to: "librarySync:savedReference", with: ["capability": capability, "hadithId": hadithID], yielding: SavedReferenceReply.self).values { return value }
+            throw LibrarySyncFailure.invalidReceipt
+        }, savedText: { capability, hadithID in
+            for try await value in libraryClient.subscribe(to: "librarySync:savedText", with: ["capability": capability, "hadithId": hadithID], yielding: SavedTextReply.self).values { return value }
+            throw LibrarySyncFailure.invalidReceipt
+        }), currentSession: currentLibrarySession)
         self.library =
             AppMode.isPrivatePreview
             ? UserLibraryModel(guestData: self.guestData)

@@ -38,6 +38,7 @@ def fixture_edition(code):
         record(Decimal("1.25"), 1, 1, "هذا نص تجريبي طويل لاختبار التفاف السطر على شاشة الهاتف" if arabic else "  "),
     ]
     if not arabic:
+        rows[1]["arabicnumber"] = 16
         rows.append(record(3, 1, 2, "В этой записи есть только перевод.") | {"arabicnumber": 17})
     return {"metadata": {"sections": {"0": "", "1": "كتاب الاختبار" if arabic else "Пробный раздел"}}, "hadiths": rows}
 

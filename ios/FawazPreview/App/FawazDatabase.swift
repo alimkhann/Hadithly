@@ -116,7 +116,7 @@ struct FawazDatabase {
         return revision == pinnedRevision && collections == 10 && editions == 74 && languages == 9
     }
 
-    func outline(collection: String, arabic: String, headingEdition: String?) throws -> FawazOutline {
+    func outline(collection: String, arabic: String) throws -> FawazOutline {
         var passages: [FawazReference] = []
         try rows(
             """
@@ -134,18 +134,17 @@ struct FawazDatabase {
         var books: [FawazBook] = []
         try rows(
             """
-            SELECT a.number, coalesce(t.title, ''), coalesce(b.title, '')
+            SELECT a.number, coalesce(b.title, '')
             FROM (SELECT DISTINCT b.number FROM book b JOIN edition e ON b.edition = e.id WHERE e.collection = ?) AS a
-            LEFT JOIN book AS t ON a.number = t.number AND t.edition = ?
             LEFT JOIN book AS b ON a.number = b.number AND b.edition = ?
             ORDER BY a.number
-            """, [collection, headingEdition ?? "", arabic]
+            """, [collection, arabic]
         ) { row in
             let number = Self.integer(row, 0)
             guard let entries = groups[number] else { return }
             books.append(
                 FawazBook(
-                    id: number, heading: Self.string(row, 1), arabicHeading: Self.string(row, 2), passages: entries
+                    id: number, title: Self.string(row, 1), passages: entries
                 ))
         }
         return FawazOutline(passages: passages, books: books)

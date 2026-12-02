@@ -72,15 +72,17 @@ struct MainTabsView: View {
             .tag(2)
 
             NavigationStack {
+                #if FAWAZ_PREVIEW
+                FawazPreviewSettingsView()
+                #else
                 SettingsView(showSignIn: $showSignIn)
-                    #if !FAWAZ_PREVIEW
                     .navigationDestination(isPresented: $showSignIn) {
                         SignInView(onAuthenticated: {
                             await environment.completeSignIn()
                             showSignIn = false
                         }, onDismiss: { showSignIn = false }, embeddedInNavigation: true)
                     }
-                    #endif
+                #endif
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(3)

@@ -189,6 +189,7 @@ struct ReaderPreferenceSections: View {
     let prefix: String
     var inQuickSettings = false
     var onLanguage: (String) -> Void = { _ in }
+    var publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
@@ -242,7 +243,8 @@ struct ReaderPreferenceSections: View {
                 NavigationLink(value: panel) { row(panel, value: value) }
             } else {
                 NavigationLink {
-                    ReaderPreferenceDetail(panel: panel, prefix: prefix, onLanguage: onLanguage)
+                    ReaderPreferenceDetail(
+                        panel: panel, prefix: prefix, onLanguage: onLanguage, publishedLocales: publishedLocales)
                 } label: { row(panel, value: value) }
             }
         }

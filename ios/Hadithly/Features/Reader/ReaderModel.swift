@@ -79,6 +79,7 @@ final class ReaderModel {
     private let pageStore: ReaderPageContentStore
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
+    private(set) var localTranslationSources: [String: String] = [:]
 #if DEBUG
     var navigationTraceForUITest: ((String) -> Void)?
     var searchForUITest: ((String) -> [EnglishSearchResult])?
@@ -1336,11 +1337,11 @@ final class ReaderModel {
     func searchEnglish(text: String, limit: Int = ReaderPrefetchTargets.defaultSearchLimit) async -> [EnglishSearchResult] {
         let queryText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !queryText.isEmpty else { return [] }
-        if let localContent { return localContent.search(queryText, limit) }
+        let clamped = max(1, min(25, limit))
+        if let localContent { return localContent.search(queryText, clamped) }
 #if DEBUG
         if let searchForUITest { return EnglishSearchMapping.navigable(searchForUITest(queryText)) }
 #endif
-        let clamped = max(1, min(25, limit))
         do {
             for try await rows in convex.subscribe(
                 to: "hadiths:searchEnglish",
@@ -1596,6 +1597,11 @@ final class ReaderModel {
 
     // MARK: - Translations
 
+    func retryLocalTranslations() {
+        guard isLocalPreview else { return }
+        scheduleTranslationsForCurrentPage()
+    }
+
     /// Opening and paging only read existing exact-locale translations.
     private func scheduleTranslationsForCurrentPage() {
         guard pages.indices.contains(pageIndex) else { return }
@@ -1604,13 +1610,22 @@ final class ReaderModel {
         if let localContent {
             translationTask?.cancel()
             let requested = language
+            localTranslationSources = [:]
             for hadith in hadiths { translations[hadith.internalId] = .loading }
             translationTask = Task { [weak self] in
-                let result = await localContent.translations(hadiths, requested)
-                guard let self, !Task.isCancelled, language == requested else { return }
-                for hadith in hadiths {
-                    let key = hadith.internalId
-                    translations[key] = result[key].map(TranslationState.loaded)
+                do {
+                    let result = try await localContent.translations(hadiths, requested)
+                    guard let self, !Task.isCancelled, language == requested else { return }
+                    localTranslationSources = result.mapValues(\.sourceLabel)
+                    for hadith in hadiths {
+                        let key = hadith.internalId
+                        translations[key] = result[key]?.text.map(TranslationState.loaded)
+                    }
+                } catch {
+                    guard let self, !Task.isCancelled, language == requested else { return }
+                    for hadith in hadiths {
+                        translations[hadith.internalId] = .failed(.failed("The local translation could not be read."))
+                    }
                 }
             }
             return

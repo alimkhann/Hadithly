@@ -529,7 +529,8 @@ environment.readerExperience.pageTransition == .fastFade
                 ReaderUnfocusedProgressPills(
                     pageNumber: model.pageIndex + 1, pageFill: 0,
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
-                    volumeCount: model.volumes.count, volumeFill: 0, palette: palette
+                    volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
+                    sourceBookID: model.isLocalPreview ? model.selectedVolumeId : nil
                 )
                 .frame(width: viewport.size.width)
                 .hidden().allowsHitTesting(false).accessibilityHidden(true)
@@ -1142,6 +1143,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                 volumeCount: model.volumes.count,
                 palette: palette,
+                sourceBookID: model.isLocalPreview ? model.selectedVolumeId : nil,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
             .background(GeometryReader { proxy in
@@ -1248,13 +1250,14 @@ private struct ReaderProgressPillsObserver: View {
     let volumeNumber: Int?
     let volumeCount: Int
     let palette: ReaderPalette
+    var sourceBookID: String?
     let onOpen: (() -> Void)?
     var body: some View {
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
             pageFill: ReaderProgressBars.pagePillFillFraction(progress.fraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: progress.fraction),
-            palette: palette, onOpen: onOpen)
+            palette: palette, sourceBookID: sourceBookID, onOpen: onOpen)
     }
 }
 
@@ -1581,6 +1584,7 @@ private struct ReaderUnfocusedProgressPills: View {
     /// Page fraction within the volume behind the Volume pill.
     let volumeFill: Double?
     let palette: ReaderPalette
+    var sourceBookID: String?
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1599,7 +1603,16 @@ private struct ReaderUnfocusedProgressPills: View {
     @ViewBuilder private var pills: some View {
         progressPill(number: pageNumber.formatted(.number.locale(locale)), suffix: AppLocalization.string("page", locale: locale), fill: pageFill,
                      label: AppLocalization.format("Page %1$@", locale: locale, pageNumber.formatted(.number.locale(locale))), identifier: "reader.jump.openPage")
-        if let volumeNumber {
+        if let sourceBookID {
+            let introduction = sourceBookID == "0"
+            progressPill(
+                number: introduction ? "" : sourceBookID,
+                suffix: AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale),
+                fill: volumeFill ?? 0,
+                label: introduction ? AppLocalization.string("Introduction", locale: locale) : "Book \(sourceBookID)",
+                identifier: "reader.jump.openVolume"
+            )
+        } else if let volumeNumber {
             progressPill(number: volumeNumber.formatted(.number.locale(locale)), suffix: AppLocalization.string("volume", locale: locale), fill: volumeFill ?? 0,
                          label: AppLocalization.format("Volume %1$@ of %2$@", locale: locale, volumeNumber.formatted(.number.locale(locale)), volumeCount.formatted(.number.locale(locale))), identifier: "reader.jump.openVolume")
         }
@@ -2585,6 +2598,37 @@ struct ReaderVolumePills: View {
 
 // MARK: - One hadith
 
+struct ReaderArabicText: View {
+    let text: String
+    let size: Double
+    let font: ArabicFont
+    let color: Color
+    var spacing = 0
+    var margin = 0
+    var justified = false
+    var wordSpacing = 0
+    @ScaledMetric(relativeTo: .body) private var textScale = 1.0
+
+    var body: some View {
+        Group {
+            if justified {
+                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: false, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: color, rightToLeft: true)
+            } else {
+                readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
+            }
+        }
+            .font(Theme.arabic(size, font))
+            .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, CGFloat(margin))
+            .environment(\.layoutDirection, .rightToLeft)
+            .accessibilityIdentifier("reader.arabic")
+    }
+}
+
 struct HadithBlock: View {
     let model: ReaderModel
     let hadith: ReaderHadith
@@ -2994,15 +3038,25 @@ struct HadithBlock: View {
         if model.isLocalPreview {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
-                Text(verbatim: translation.sourceLabel).font(.caption).foregroundStyle(palette.textSecondary)
             } else if language != "ar" {
-                if case .loading? = translationState {
+                switch translationState {
+                case .loading?:
                     ProgressView().accessibilityLabel("Loading Fawaz translation")
-                } else {
-                    Text("No translation in this Fawaz edition at this number.")
+                case .failed?:
+                    Text("The local translation could not be read.").foregroundStyle(palette.textSecondary)
+                    Button("Try again", action: model.retryLocalTranslations)
+                default:
+                    let missingEdition = model.publishedTranslationLocales?.contains(language) == false
+                    let message = missingEdition
+                        ? "This Fawaz collection has no edition in this language."
+                        : "No translation in this Fawaz edition at this number."
+                    Text(LocalizedStringKey(message))
                         .foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("fawaz.translation.missing")
                 }
+            }
+            if let source = model.localTranslationSources[hadith.internalId], language != "ar" {
+                Text(verbatim: source).font(.caption).foregroundStyle(palette.textSecondary)
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
@@ -3455,7 +3509,11 @@ struct HadithSourceSheet: View {
                     if let translation {
                         Divider().overlay(palette.divider).padding(.vertical, 8)
                         Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
-                        TranslationSourceDetails(translation: translation, showsTranslation: false)
+                        if translation.source == "fawaz_private" {
+                            Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
+                        } else {
+                            TranslationSourceDetails(translation: translation, showsTranslation: false)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

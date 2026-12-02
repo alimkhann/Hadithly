@@ -54,9 +54,9 @@ actor FawazStore {
         if files.fileExists(atPath: destination.path) { try files.removeItem(at: destination) }
     }
 
-    func outline(collection: String, arabic: String, headingEdition: String?) throws -> FawazOutline {
+    func outline(collection: String, arabic: String) throws -> FawazOutline {
         try readDatabase(databaseLocation()) {
-            try $0.outline(collection: collection, arabic: arabic, headingEdition: headingEdition)
+            try $0.outline(collection: collection, arabic: arabic)
         }
     }
 

@@ -39,8 +39,7 @@ struct FawazOutline: Sendable {
 
 struct FawazBook: Identifiable, Sendable {
     let id: Int
-    let heading: String
-    let arabicHeading: String
+    let title: String
     let passages: [FawazReference]
 }
 

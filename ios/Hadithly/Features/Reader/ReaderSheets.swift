@@ -54,7 +54,8 @@ struct ReaderJumpSheet: View {
             }
             .padding(.top, 2)
             HStack {
-                Text(AppLocalization.string("volume", locale: locale)).frame(maxWidth: .infinity)
+                Text(AppLocalization.string(model.isLocalPreview ? "Book" : "volume", locale: locale))
+                    .frame(maxWidth: .infinity)
                 Text(AppLocalization.string("page", locale: locale)).frame(maxWidth: .infinity)
             }
             .font(.caption.weight(.semibold))
@@ -70,6 +71,7 @@ struct ReaderJumpSheet: View {
                 locale: locale,
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
+                usesSourceBooks: model.isLocalPreview,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -170,6 +172,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let locale: Locale
     let rowColor: Color
     let pageEnabled: Bool
+    let usesSourceBooks: Bool
     let onVolume: (String) -> Void
     let onPage: (Int) -> Void
 
@@ -219,7 +222,8 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
-            AppLocalization.string(component == 0 ? "volume" : "page", locale: parent.locale)
+            let title = component == 0 ? (parent.usesSourceBooks ? "Book" : "volume") : "page"
+            return AppLocalization.string(title, locale: parent.locale)
         }
 
         func pickerView(_ pickerView: UIPickerView, viewForRow row: Int, forComponent component: Int, reusing view: UIView?) -> UIView {
@@ -228,8 +232,14 @@ private struct ReaderJumpWheels: UIViewRepresentable {
             label.font = .preferredFont(forTextStyle: .title3)
             label.adjustsFontForContentSizeCategory = true
             label.textColor = UIColor(parent.rowColor)
-            let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
-            label.text = component == 1 && parent.pageCount == 0 ? "–" : value.formatted(.number.locale(parent.locale))
+            if component == 0, parent.usesSourceBooks, parent.volumes.indices.contains(row) {
+                let number = parent.volumes[row]
+                label.text = number == "0" ? AppLocalization.string("Introduction", locale: parent.locale) : number
+            } else {
+                let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
+                label.text = component == 1 && parent.pageCount == 0
+                    ? "–" : value.formatted(.number.locale(parent.locale))
+            }
             return label
         }
 
@@ -555,6 +565,9 @@ struct CollectionOutlineSheet: View {
             arabicVisible: arabicVisible, translationVisible: translationVisible)
         let name = localizedVolumeTitle(sourceName, preferences: prefs, locale: locale)
         let number = ReaderVolumeTitle.volumeNumber(in: volume.title) ?? Int(volume.volumeId)
+        let hasArabicTitle = model.isLocalPreview && name.unicodeScalars.contains {
+            (0x0600...0x06ff).contains($0.value)
+        }
         let title: String
         if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
@@ -565,6 +578,7 @@ struct CollectionOutlineSheet: View {
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, hasArabicTitle ? .rightToLeft : .leftToRight)
             Text(volume.hadithCount.formatted(.number.locale(locale)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.textSecondary)
@@ -1234,6 +1248,120 @@ struct ReaderBookmarkPlacementDialog: View {
         action()
     }
 
+}
+
+func readerWordSpacedText(_ text: String, tracking: Int, wordSpacing: Int) -> Text {
+    guard wordSpacing > 0 else { return Text(verbatim: text) }
+    var result = AttributedString()
+    var run = ""
+    for character in text {
+        if character == " " || character == "\u{00a0}" || character == "\u{202f}" {
+            result.append(AttributedString(run))
+            run = ""
+            var space = AttributedString(String(character))
+            space.kern = Double(tracking + wordSpacing) / 10
+            result.append(space)
+        } else {
+            run.append(character)
+        }
+    }
+    result.append(AttributedString(run))
+    return Text(result)
+}
+
+enum ReaderJustifiedFont {
+    case arabic(ArabicFont)
+    case translation(TranslationFont)
+}
+
+private final class ReaderJustifiedLabel: UILabel {
+    var alignsFinalLineRight = false
+
+    override func drawText(in rect: CGRect) {
+        guard alignsFinalLineRight, let attributedText else { super.drawText(in: rect); return }
+        // UILabel leaves the last line of a justified RTL paragraph at the left edge.
+        let storage = NSTextStorage(attributedString: attributedText)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: rect.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = numberOfLines
+        container.lineBreakMode = lineBreakMode
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        let glyphs = layout.glyphRange(for: container)
+        let source = attributedText.string as NSString
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, range, _ in
+            let characters = layout.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+            let end = NSMaxRange(characters)
+            let paragraphEnd = end == source.length || (end > 0 && Unicode.Scalar(source.character(at: end - 1)).map { CharacterSet.newlines.contains($0) } == true)
+            let finalVisibleLine = NSMaxRange(range) == NSMaxRange(glyphs)
+            let shift = paragraphEnd || finalVisibleLine ? max(0, line.maxX - used.maxX) : 0
+            layout.drawGlyphs(forGlyphRange: range, at: CGPoint(x: rect.minX + shift, y: rect.minY))
+        }
+    }
+}
+
+struct ReaderJustifiedText: UIViewRepresentable {
+    let text: String
+    let font: ReaderJustifiedFont
+    let size: CGFloat
+    let bold: Bool
+    let lineSpacing: CGFloat
+    let tracking: Int
+    let wordSpacing: Int
+    let color: Color
+    let rightToLeft: Bool
+    var maxLines = 0
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = ReaderJustifiedLabel()
+        label.numberOfLines = 0
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.numberOfLines = maxLines
+        label.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
+        (label as? ReaderJustifiedLabel)?.alignsFinalLineRight = rightToLeft
+        let face: UIFont
+        switch font {
+        case .translation(.system): face = .systemFont(ofSize: size)
+        case .translation(.literata): face = UIFont(name: "Literata-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .translation(.notoSans): face = UIFont(name: "NotoSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        case .translation(.systemSerif):
+            let system = UIFont.systemFont(ofSize: size)
+            face = UIFont(descriptor: system.fontDescriptor.withDesign(.serif) ?? system.fontDescriptor, size: size)
+        case .translation(.monospace): face = .monospacedSystemFont(ofSize: size, weight: .regular)
+        case .arabic(.system): face = .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.amiri): face = UIFont(name: "Amiri-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.scheherazadeNew): face = UIFont(name: "ScheherazadeNew-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        case .arabic(.notoNaskhArabic): face = UIFont(name: "NotoNaskhArabic-Regular", size: size) ?? .systemFont(ofSize: size, weight: .medium)
+        }
+        let selectedFont = bold ? UIFont(descriptor: face.fontDescriptor.withSymbolicTraits(.traitBold) ?? face.fontDescriptor, size: size) : face
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .justified
+        paragraph.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        paragraph.lineSpacing = lineSpacing
+        let attributed = NSMutableAttributedString(string: text, attributes: [
+            .font: selectedFont, .foregroundColor: UIColor(color), .paragraphStyle: paragraph,
+        ])
+        if tracking != 0 {
+            attributed.addAttribute(.kern, value: CGFloat(tracking) / 10, range: NSRange(location: 0, length: attributed.length))
+        }
+        if wordSpacing > 0 {
+            let source = text as NSString
+            for index in 0..<source.length where [0x20, 0xa0, 0x202f].contains(Int(source.character(at: index))) {
+                attributed.addAttribute(.kern, value: CGFloat(tracking + wordSpacing) / 10, range: NSRange(location: index, length: 1))
+            }
+        }
+        label.attributedText = attributed
+        label.accessibilityLabel = text
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    }
 }
 
 struct ReaderStoredTranslationView: View {

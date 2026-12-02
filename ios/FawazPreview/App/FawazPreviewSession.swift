@@ -22,10 +22,15 @@ final class FawazPreviewSession {
     private(set) var catalog: FawazCatalog?
     private(set) var folderReady = false
     private(set) var opening = true
+    private(set) var catalogUnreadable = false
     var showingImport = false
     var confirmingRemoval = false
     var error: String?
     var arabicSelections: [String: String] = [:]
+
+    var availableLocales: [String] {
+        Set(catalog?.collections.flatMap { $0.editions.map(\.locale) } ?? []).sorted()
+    }
 
     var collections: [(slug: String, name: String)] {
         catalog?.collections.map { (slug: "fawaz-\($0.id)", name: $0.title) } ?? []
@@ -36,24 +41,29 @@ final class FawazPreviewSession {
     }
 
     func prepare() async {
+        opening = true
+        catalogUnreadable = false
         defer { opening = false }
         do {
             try await store.prepareIncomingFolder()
             folderReady = true
             catalog = try await store.catalog()
         } catch {
+            catalogUnreadable = folderReady
             self.error = "Could not open the local Fawaz catalog."
         }
     }
 
     func didImport(_ catalog: FawazCatalog) {
         self.catalog = catalog
+        catalogUnreadable = false
     }
 
     func remove() async {
         do {
             try await store.remove()
             catalog = nil
+            catalogUnreadable = false
             arabicSelections = [:]
         } catch {
             self.error = "Could not remove the installed Fawaz catalog."
@@ -106,6 +116,9 @@ struct FawazCatalogControls: View {
                 .accessibilityIdentifier("fawaz.import")
             if preview.catalog != nil {
                 NavigationLink("Fawaz editions and coverage") { FawazEditionsView() }
+            }
+            if preview.catalogUnreadable { Button("Retry opening the catalog") { Task { await preview.prepare() } } }
+            if preview.catalog != nil || preview.catalogUnreadable {
                 Button("Remove imported copy", role: .destructive) { preview.confirmingRemoval = true }
                     .accessibilityIdentifier("fawaz.remove")
             }
@@ -171,5 +184,54 @@ private struct FawazCollectionEditions: View {
         }
         .navigationTitle(collection.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct FawazPreviewSettingsView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(FawazPreviewSession.self) private var preview
+    @Environment(\.readerPalette) private var palette
+
+    var body: some View {
+        List {
+            Section {
+                TabHeading("Settings")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(TabHeading.contentGap)
+            Section("Reading") {
+                SettingsLinkRow(destination: .appearance)
+                SettingsLinkRow(
+                    destination: .appLanguage, value: languageName(for: environment.preferences.preferences.uiLocale))
+                SettingsLinkRow(
+                    destination: .hadithTranslation,
+                    value: languageName(for: environment.preferences.preferences.translationLocale))
+                SettingsLinkRow(destination: .readingAndType)
+            }
+            .listRowBackground(palette.surface)
+            Section("Private Fawaz catalog") { FawazCatalogControls() }
+                .listRowBackground(palette.surface)
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(palette.background)
+        .toolbarBackground(palette.background, for: .navigationBar)
+        .navigationDestination(for: SettingsDestination.self) { destination in
+            switch destination {
+            case .appearance: AppearanceView()
+            case .appLanguage: AppLanguageView()
+            case .hadithTranslation: TranslationLanguageView(availableLocales: preview.availableLocales)
+            case .readingAndType: ReadingTypeView(availableTranslationLocales: preview.availableLocales)
+            default: EmptyView()
+            }
+        }
+        .appTabTitle("Settings")
+    }
+
+    private func languageName(for code: String) -> String {
+        SupportedLanguages.all.first(where: { $0.code == code })?.name ?? code
     }
 }
