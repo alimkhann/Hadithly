@@ -899,12 +899,13 @@ final class OfflineStore {
     }
 
     /// A download uses one file, which is renamed after verification.
-    func storageError(for manifest: OfflineManifest) -> String? {
+    func storageError(for manifest: OfflineManifest, retainedBytes: Int64 = 0) -> String? {
         let headroom: Int64 = 8 * 1024 * 1024
         guard let size = Int64(exactly: manifest.byteSize), size > 0, size <= Int64.max - headroom else {
             return "The download size is invalid."
         }
-        let need = size + headroom
+        let retained = (0...size).contains(retainedBytes) ? retainedBytes : 0
+        let need = size - retained + headroom
         guard let free = freeBytes() else { return nil }
         if free < need {
             return
@@ -1076,7 +1077,13 @@ final class OfflineStore {
             // locale, so a single call serves both kinds. Bounded: a hung
             // subscription fails the run instead of queueing forever.
             if download.kind == "base", isPublishedCollection(slug) {
+                let expectedRefresh = (publishedRefreshGenerations[slug] ?? 0) + 1
                 await refreshPublishedManifest(slug)
+                guard isCurrentRun(slug: slug, generation: generation) else { return }
+                if publishedRefreshGenerations[slug] != expectedRefresh {
+                    setRecord(slug) { $0.download?.state = .paused }
+                    return
+                }
             } else {
                 guard await refreshDownloadManifests(download: download, slug: slug, generation: generation)
                 else { return }
@@ -1197,9 +1204,14 @@ final class OfflineStore {
             .appendingPathComponent("download.tmp")
     }
 
-    private func downloadBytes(slug: String, download: OfflineDownloadRecord, manifest: OfflineManifest, generation: Int) async {
+    private func downloadBytes(
+        slug: String, download: OfflineDownloadRecord, manifest: OfflineManifest, generation: Int
+    ) async {
         guard isCurrentRun(slug: slug, generation: generation) else { return }
-        if let reason = storageError(for: manifest) {
+        let dir = versionDir(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
+        let tmp = dir.appendingPathComponent("download.tmp")
+        let retained = (try? fileManager.attributesOfItem(atPath: tmp.path)[.size] as? Int64) ?? 0
+        if let reason = storageError(for: manifest, retainedBytes: retained) {
             setRecord(slug) {
                 $0.download?.state = .failed
                 $0.download?.reason = reason
@@ -1208,9 +1220,7 @@ final class OfflineStore {
         }
         setRecord(slug) { $0.download?.state = .downloading }
         let key = Self.progressKey(slug: slug, kind: download.kind, locale: download.locale)
-        let dir = versionDir(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tmp = dir.appendingPathComponent("download.tmp")
         guard let url = URL(string: manifest.downloadUrl ?? "") else {
             if isCurrentRun(slug: slug, generation: generation) {
                 setRecord(slug) {
@@ -1296,7 +1306,8 @@ final class OfflineStore {
                 if !missing.isEmpty {
                     setRecord(slug) {
                         $0.download?.state = .failed
-                        $0.download?.reason = "The new file is missing \(missing.count) of your saved hadiths. Your copy stays active."
+                        $0.download?.reason =
+                            "The new file is missing \(missing.count) of your saved hadiths. Your copy stays active."
                         $0.stagedBase = nil
                     }
                     try? fileManager.removeItem(at: tmp)

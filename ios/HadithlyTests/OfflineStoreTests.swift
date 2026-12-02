@@ -161,7 +161,7 @@ final class OfflineStoreTests: XCTestCase {
         let retained = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         XCTAssertEqual(retained, 14_295_690, "Truncated transfer must keep the received bytes")
 
-        _ = try await get("mode/normal")
+        _ = try await get("mode/upper-range")
         let restarted = reopen()
         restarted.retry(slug: slug)
         await waitUntil(restarted.registry.record(for: slug).activeBase == next.contentVersion, timeout: 45)
@@ -183,11 +183,11 @@ final class OfflineStoreTests: XCTestCase {
         _ = restarted.enqueue(slug: slug, kind: "base", locale: nil)
         await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 15)
         XCTAssertEqual(partialSize(), 14_295_690)
-        for mode in ["bad-range", "changed", "drop", "weak", "drop"] {
+        for mode in ["bad-range", "drop", "changed", "drop", "weak", "drop"] {
             _ = try await get("mode/\(mode)")
             restarted.retry(slug: slug)
             await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 15)
-            XCTAssertEqual(partialSize(), mode == "changed" || mode == "weak" ? 0 : 14_295_690)
+            XCTAssertEqual(partialSize(), mode == "drop" ? 14_295_690 : 0)
             XCTAssertEqual(restarted.registry.record(for: slug).activeBase, next.contentVersion)
         }
         let handle = try FileHandle(forWritingTo: staged)
@@ -237,6 +237,7 @@ final class OfflineStoreTests: XCTestCase {
         let tooLarge = try JSONDecoder().decode(
             OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
         XCTAssertTrue(store.storageError(for: tooLarge)?.hasPrefix("Not enough storage:") == true)
+        XCTAssertNil(store.storageError(for: tooLarge, retainedBytes: 999_999_999_999_000))
     }
 
     func testPackRetryAfterProcessStop() async throws {

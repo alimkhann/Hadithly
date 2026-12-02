@@ -144,21 +144,26 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
     private func openFile(_ file: URL, size: Int64, offset: Int64, etag: String?, response: HTTPURLResponse) throws {
         let append = response.statusCode == 206
         guard response.statusCode == 200 || append else {
+            if response.statusCode == 416, offset > 0 { try? FileManager.default.removeItem(at: file) }
             throw OfflineDownloadError.httpStatus(response.statusCode)
         }
         let encoding = response.value(forHTTPHeaderField: "Content-Encoding")
         let identity = encoding == nil || encoding?.lowercased() == "identity"
-        guard identity || (!append && etag == nil) else { throw OfflineDownloadError.invalidRange }
         if append {
-            guard offset > 0,
-                response.value(forHTTPHeaderField: "Content-Range") == "bytes \(offset)-\(size - 1)/\(size)"
+            let range = response.value(forHTTPHeaderField: "Content-Range")?.lowercased()
+                .wholeMatch(of: /bytes ([0-9]+)-([0-9]+)\/([0-9]+)/)
+            guard identity, offset > 0, let range, Int64(range.1) == offset,
+                Int64(range.2) == size - 1, Int64(range.3) == size
             else {
+                try? FileManager.default.removeItem(at: file)
                 throw OfflineDownloadError.invalidRange
             }
             if let etag, let responseTag = response.value(forHTTPHeaderField: "ETag"), responseTag != etag {
                 try? FileManager.default.removeItem(at: file)
                 throw OfflineDownloadError.changedRevision
             }
+        } else if !identity, etag != nil {
+            throw OfflineDownloadError.invalidRange
         }
         written = append ? offset : 0
         if identity, response.expectedContentLength >= 0, response.expectedContentLength != size - written {

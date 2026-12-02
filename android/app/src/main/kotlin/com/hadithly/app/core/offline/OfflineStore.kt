@@ -852,9 +852,9 @@ class OfflineStore(
         }
     }
 
-    private fun writeAtomically(file: File, bytes: ByteArray) {
+    private fun writeAtomically(file: File, bytes: ByteArray, createParent: Boolean = true) {
         val directory = requireNotNull(file.parentFile)
-        directory.mkdirs()
+        if (createParent) directory.mkdirs()
         val tmp = File.createTempFile("hadithly-", ".tmp", directory)
         try {
             tmp.writeBytes(bytes)
@@ -1080,7 +1080,7 @@ class OfflineStore(
     /**
      * A download uses one file, which is renamed after verification.
      */
-    fun storageError(manifest: OfflineManifest): String? {
+    fun storageError(manifest: OfflineManifest, retainedBytes: Long = 0): String? {
         val headroom = 8 * 1024 * 1024L
         val size = manifest.byteSize
         if (!size.isFinite() || size <= 0 || size % 1.0 != 0.0 ||
@@ -1088,7 +1088,8 @@ class OfflineStore(
         ) {
             return "The download size is invalid."
         }
-        val need = size.toLong() + headroom
+        val retained = retainedBytes.takeIf { it in 0..size.toLong() } ?: 0
+        val need = size.toLong() - retained + headroom
         val free = freeBytes()
         if (free < need) {
             return "Not enough storage: need ${OfflineModels.formatBytes(need)}, ${OfflineModels.formatBytes(free)} free."
@@ -1249,7 +1250,17 @@ class OfflineStore(
                 ?.takeIf { OfflineDownloadState.fromWire(it.state) == OfflineDownloadState.QUEUED }
                 ?: return
             if (download.kind == "base" && isPublishedCollection(slug)) {
+                val expectedRefresh = (publishedRefreshGenerations[slug] ?: 0) + 1
                 refreshPublishedManifest(slug)
+                if (!isCurrentRun(slug, generation)) return
+                if (publishedRefreshGenerations[slug] != expectedRefresh) {
+                    updateRecord(slug) {
+                        it.copy(
+                            download = it.download?.copy(state = OfflineDownloadState.PAUSED.wire)
+                        )
+                    }
+                    return
+                }
             } else if (!refreshDownloadManifests(download, slug, generation)) {
                 return
             }
@@ -1384,7 +1395,9 @@ class OfflineStore(
         generation: Int,
     ) {
         if (!isCurrentRun(slug, generation)) return
-        storageError(manifest)?.let { reason ->
+        val dir = versionDir(slug, download.kind, download.contentVersion, download.locale)
+        val tmp = File(dir, "download.tmp")
+        storageError(manifest, retainedBytes = tmp.length())?.let { reason ->
             failDownload(slug, reason)
             return
         }
@@ -1392,12 +1405,7 @@ class OfflineStore(
             it.copy(download = it.download?.copy(state = OfflineDownloadState.DOWNLOADING.wire))
         }
         val key = OfflineModels.progressKey(slug, download.kind, download.locale)
-        val dir = versionDir(slug, download.kind, download.contentVersion, download.locale)
-        val tmp: File
-        withContext(Dispatchers.IO) {
-            dir.mkdirs()
-            tmp = File(dir, "download.tmp")
-        }
+        withContext(Dispatchers.IO) { dir.mkdirs() }
         if (manifest.downloadUrl.isNullOrBlank()) {
             if (isCurrentRun(slug, generation)) {
                 updateRecord(slug) {
@@ -1555,7 +1563,8 @@ class OfflineStore(
                         json.encodeToString(
                             OfflineManifest.serializer(),
                             manifest
-                        ).encodeToByteArray()
+                        ).encodeToByteArray(),
+                        createParent = false
                     )
                 }
                 problem

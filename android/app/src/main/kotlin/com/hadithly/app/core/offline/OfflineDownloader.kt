@@ -21,6 +21,7 @@ interface OfflineDownloadTransport {
 
 class HttpOfflineTransport : OfflineDownloadTransport {
     private val packName = Regex("pack-([0-9a-f]{64})\\.json")
+    private val contentRange = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)", RegexOption.IGNORE_CASE)
 
     override suspend fun downloadToFile(
         url: String,
@@ -71,18 +72,21 @@ class HttpOfflineTransport : OfflineDownloadTransport {
         val identity = encoding == null || encoding.equals("identity", ignoreCase = true)
         val append = status == HttpURLConnection.HTTP_PARTIAL
         if (status != HttpURLConnection.HTTP_OK && !append) {
+            if (status == 416 && offset > 0) file.delete()
             throw OfflineDownloadException("Download failed (HTTP $status).")
         }
-        if ((!identity && (etag != null || append)) ||
-            (
-                append && (
-                    offset == 0L ||
-                        connection.getHeaderField("Content-Range") !=
-                        "bytes $offset-${byteSize - 1}/$byteSize"
-                    )
-                )
-        ) {
-            throw OfflineDownloadException("Invalid download range.")
+        if (append) {
+            val range = connection.getHeaderField("Content-Range")?.let(contentRange::matchEntire)
+            if (!identity || offset == 0L || range == null ||
+                range.groupValues[1].toLongOrNull() != offset ||
+                range.groupValues[2].toLongOrNull() != byteSize - 1 ||
+                range.groupValues[3].toLongOrNull() != byteSize
+            ) {
+                file.delete()
+                throw OfflineDownloadException("Invalid download range.")
+            }
+        } else if (!identity && etag != null) {
+            throw OfflineDownloadException("Invalid download encoding.")
         }
         val responseTag = connection.getHeaderField("ETag")
         if (append && etag != null && responseTag != null && responseTag != etag) {

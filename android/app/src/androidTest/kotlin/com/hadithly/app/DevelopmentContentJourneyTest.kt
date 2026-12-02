@@ -299,6 +299,10 @@ class DevelopmentContentJourneyTest {
             )
             val lowSpaceError = store.storageError(previous.copy(byteSize = 1e15))
             assertTrue(lowSpaceError?.startsWith("Not enough storage:") == true)
+            assertEquals(
+                null,
+                store.storageError(previous.copy(byteSize = 1e15), 999_999_999_999_000)
+            )
             compose.runOnIdle { store.enqueue(slug, "base", null) }
             compose.waitUntil(15_000) {
                 store.recordFor(slug).activeBase == previous.contentVersion
@@ -329,7 +333,7 @@ class DevelopmentContentJourneyTest {
                 retained
             )
 
-            URL("$origin/mode/normal").readText()
+            URL("$origin/mode/upper-range").readText()
             val restarted = reopen()
             compose.runOnIdle { restarted.retry(slug) }
             compose.waitUntil(45_000) {
@@ -362,17 +366,11 @@ class DevelopmentContentJourneyTest {
             }
             awaitFailure()
             assertEquals(14_295_690L, staged.length())
-            for (mode in listOf("bad-range", "changed", "drop", "weak", "drop")) {
+            for (mode in listOf("bad-range", "drop", "changed", "drop", "weak", "drop")) {
                 retryIn(mode)
                 awaitFailure()
                 assertEquals(
-                    if (mode == "changed" ||
-                        mode == "weak"
-                    ) {
-                        0L
-                    } else {
-                        14_295_690L
-                    },
+                    if (mode == "drop") 14_295_690L else 0L,
                     staged.length()
                 )
                 assertEquals(next.contentVersion, restarted.recordFor(slug).activeBase)
@@ -380,6 +378,7 @@ class DevelopmentContentJourneyTest {
             RandomAccessFile(staged, "rw").use { it.write(0) }
             retryIn("normal")
             awaitFailure()
+            compose.waitUntil(10_000) { !staged.exists() }
             assertEquals(0L, staged.length())
             assertEquals(next.contentVersion, restarted.loadActiveDump(slug)?.contentVersion)
 
