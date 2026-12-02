@@ -8,6 +8,9 @@ import { internalAction } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 
+const MAX_CAPABILITY_BYTES = 4_096;
+const MAX_PROCESSOR_RESULT_BYTES = 15_000_000;
+
 type Source = { kind: "html_chars"; start: number; end: number } |
   { kind: "page_box"; page: number; x: number; y: number; width: number; height: number };
 type Result = { kind: "infected" } | { kind: "failed"; retryable: boolean } |
@@ -56,22 +59,7 @@ function processorConfig(): { url: string; credentials: { client_email: string; 
   return { url: url.origin, credentials: { client_email: credentials.client_email, private_key: credentials.private_key } };
 }
 
-async function privateProcess(payload: object, config: ReturnType<typeof processorConfig>): Promise<Result> {
-  const client = new JWT({ email: config.credentials.client_email, key: config.credentials.private_key });
-  client.transporter.defaults.timeout = 5_000;
-  client.transporter.defaults.retry = false;
-  const idToken = await client.fetchIdToken(config.url);
-  if ("kind" in payload && payload.kind === "url") {
-    const health = await fetch(`${config.url}/health`, { redirect: "error", signal: AbortSignal.timeout(15_000), headers: { Authorization: `Bearer ${idToken}` } });
-    if (!health.ok) throw new Error("Processor unavailable");
-    const capability: unknown = await health.json();
-    if (!record(capability) || record(capability)?.accessPolicyVersion !== "e3-v1") throw new Error("Processor access policy unavailable");
-  }
-  const response = await fetch(`${config.url}/process`, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(115_000),
-    headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+async function readProcessorJson(response: Response, maxBytes: number): Promise<unknown> {
   if (!response.ok || !response.body) throw new Error("Evidence processor unavailable");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -80,11 +68,31 @@ async function privateProcess(payload: object, config: ReturnType<typeof process
     const next = await reader.read();
     if (next.done) break;
     total += next.value.length;
-    if (total > 15_000_000) { await reader.cancel(); throw new Error("Evidence processor response too large"); }
+    if (total > maxBytes) {
+      await reader.cancel();
+      throw new Error("Evidence processor response too large");
+    }
     chunks.push(next.value);
   }
-  const body = Buffer.concat(chunks.map(chunk => Buffer.from(chunk))).toString("utf8");
-  return parseResult(JSON.parse(body));
+  return JSON.parse(Buffer.concat(chunks, total).toString("utf8"));
+}
+
+async function privateProcess(payload: object, config: ReturnType<typeof processorConfig>): Promise<Result> {
+  const client = new JWT({ email: config.credentials.client_email, key: config.credentials.private_key });
+  client.transporter.defaults.timeout = 5_000;
+  client.transporter.defaults.retry = false;
+  const idToken = await client.fetchIdToken(config.url);
+  if ("kind" in payload && payload.kind === "url") {
+    const health = await fetch(`${config.url}/health`, { redirect: "error", signal: AbortSignal.timeout(15_000), headers: { Authorization: `Bearer ${idToken}` } });
+    const capability = record(await readProcessorJson(health, MAX_CAPABILITY_BYTES));
+    if (capability?.accessPolicyVersion !== "e3-v1") throw new Error("Processor access policy unavailable");
+  }
+  const response = await fetch(`${config.url}/process`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(115_000),
+    headers: { "Authorization": `Bearer ${idToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseResult(await readProcessorJson(response, MAX_PROCESSOR_RESULT_BYTES));
 }
 
 export const processItem = internalAction({

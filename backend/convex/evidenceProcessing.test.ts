@@ -186,6 +186,33 @@ describe("E2 processing state and privacy", () => {
     expect(JSON.stringify(await owner.query(api.evidence.getOwnEvidenceDraft, { submissionId: draft.submissionId }))).not.toContain("sourceStorageId");
   });
 
+  test("an oversized streamed capability response stops URL evidence before dispatch", async () => {
+    const { t, owner, draft, itemId } = await fixture();
+    vi.stubEnv("EVIDENCE_PROCESSOR_URL", "https://hadithly-evidence-example.run.app");
+    vi.stubEnv("EVIDENCE_PROCESSOR_GOOGLE_CREDENTIALS", JSON.stringify({ client_email: "invoker@example.iam.gserviceaccount.com", private_key: "test-only-key" }));
+    vi.spyOn(JWT.prototype, "fetchIdToken").mockResolvedValue("test-only-id-token");
+    const capability = new TextEncoder().encode(JSON.stringify({ accessPolicyVersion: "e3-v1", diagnostics: "a".repeat(4_096) }));
+    const cancel = vi.fn();
+    const fetch = vi.fn(async (_url: string) => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(capability.subarray(0, 2_048));
+        controller.enqueue(capability.subarray(2_048, 4_097));
+        controller.enqueue(capability.subarray(4_097));
+        controller.close();
+      },
+      cancel,
+    })));
+    vi.stubGlobal("fetch", fetch);
+
+    await t.action(internal.actions.evidenceProcessing.processItem, { itemId });
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["https://hadithly-evidence-example.run.app/health"]);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(await owner.query(api.evidence.getOwnEvidenceDraft, { submissionId: draft.submissionId })).toMatchObject({
+      status: "processing_failed", items: [{ state: "failed", retryable: true }],
+    });
+  });
+
   test("an infected item cancels in-flight siblings and removes their private bytes", async () => {
     const { t, itemId, draft } = await fixture("file");
     const claim = await t.mutation(internal.evidenceProcessing.claim, { itemId });
