@@ -3,9 +3,12 @@
 December 2, 2026. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
 
 The table below records the December 2 decision. The dormant schema 2 catalog
-deployed later that day. For current 5C work, reuse the sealed Arabic, English,
-and Russian objects in loopback and verify the target-local Saved index,
-manifest, and withdrawal path. Use published terms for covered operations.
+deployed later that day. The December 3 loopback replay reused the sealed
+Arabic, English, and Russian artifacts. It provisioned and verified 3,581
+target-local Saved references, reused all IDs on retry, and passed catalog,
+manifest, pack range, and withdrawal checks. The temporary deployment was
+discarded. Hosted target bindings and signed-device acceptance remain separate.
+Use published terms for covered operations.
 Keep the aligned subset and hosted-use question in the
 [pre-launch rights review](OPEN_GATES.md#corpus-rights-review). Resume covered
 local integration while that question is open. The current hosted decision
