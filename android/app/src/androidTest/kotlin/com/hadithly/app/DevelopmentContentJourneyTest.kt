@@ -297,9 +297,8 @@ class DevelopmentContentJourneyTest {
                 "The download size is invalid.",
                 store.storageError(previous.copy(byteSize = Double.MAX_VALUE))
             )
-            assertTrue(
-                store.storageError(previous.copy(byteSize = 1e15))?.startsWith("Not enough storage:") == true
-            )
+            val lowSpaceError = store.storageError(previous.copy(byteSize = 1e15))
+            assertTrue(lowSpaceError?.startsWith("Not enough storage:") == true)
             compose.runOnIdle { store.enqueue(slug, "base", null) }
             compose.waitUntil(15_000) {
                 store.recordFor(slug).activeBase == previous.contentVersion
