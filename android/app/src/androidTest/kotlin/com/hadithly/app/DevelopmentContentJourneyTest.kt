@@ -52,6 +52,28 @@ import java.net.URL
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun layeredLibraryOpensReaderAndReviewedReference() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.library").performClick()
+        var began = 0L
+        openLibraryCollection(app, "synthetic-corpus", 0) { began = SystemClock.elapsedRealtime() }
+        waitFor("reader.arabic")
+        Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        waitFor("reader.contents.jump")
+        compose.onNodeWithTag("reader.contents.jump").performTextReplacement("7")
+        compose.onNodeWithTag("reader.contents.go").performClick()
+        waitFor("reader.hadithLabel")
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        waitFor("reader.arabicEdition")
+    }
+
     @Test fun coldReaderAndLanguageSwitch() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         openReader()

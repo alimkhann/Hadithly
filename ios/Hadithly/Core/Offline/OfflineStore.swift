@@ -53,6 +53,15 @@ final class OfflineStore {
     var publishedAnchorProvider: ((String) -> Set<String>)?
     private var developmentRefreshGeneration = 0
     private let appVersion: String
+    private let layeredClient: LayeredContentClient?
+    private let layeredInstallation: LayeredInstallation?
+    private let layeredCatalogURL: URL?
+    private var layeredCatalog: [LayeredCatalogPage.Item] = []
+    private var layeredCursor: String?
+    private var loadingLayeredCatalog = false
+    private var layeredRuns: [String: Task<Void, Never>] = [:]
+    private var installedLayered: [String: LayeredSelection] = [:]
+    private var layeredRollback = Set<String>()
     /// Base URL for the pool-independent reachability probe (see
     /// OfflineProbe). When set, manifest fetches check it first so a
     /// stalled network fails the run visibly instead of queueing forever.
@@ -74,7 +83,8 @@ final class OfflineStore {
         manifestProvider: ManifestProvider? = nil,
         probeBaseURL: URL? = nil,
         developmentManifestProvider: (@Sendable () async throws -> OfflineManifest?)? = nil,
-        publishedContentProvider: PublishedContentProvider? = nil
+        publishedContentProvider: PublishedContentProvider? = nil,
+        layeredLocalAPI: URL? = nil
     ) {
         let base = rootURL ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("offline", isDirectory: true)
@@ -90,6 +100,21 @@ final class OfflineStore {
         self.publishedContentProvider = publishedContentProvider
         self.probeBaseURL = probeBaseURL
         self.registry = OfflineRegistry.empty()
+        let layeredClient = LayeredContentClient(localAPI: layeredLocalAPI)
+        self.layeredClient = layeredClient
+        if layeredClient != nil, let layeredLocalAPI {
+            let namespace = LayeredContent.digest(Data(layeredLocalAPI.absoluteString.utf8))
+            let directory = base.appendingPathComponent("layered", isDirectory: true)
+                .appendingPathComponent(namespace, isDirectory: true)
+            layeredInstallation = LayeredInstallation(root: directory, appVersion: appVersion)
+            layeredCatalogURL = directory.appendingPathComponent("catalog")
+        } else {
+            layeredInstallation = nil
+            layeredCatalogURL = nil
+        }
+        if let layeredCatalogURL, let bytes = try? Data(contentsOf: layeredCatalogURL), bytes.count <= 256 * 1024 {
+            layeredCatalog = (try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)) ?? []
+        }
         try? fileManager.createDirectory(at: base, withIntermediateDirectories: true)
         if developmentManifestProvider != nil, let bytes = try? Data(contentsOf: developmentManifestURL),
             let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: bytes), manifest.schemaVersion == 2,
@@ -289,10 +314,164 @@ final class OfflineStore {
     var curatedCollections: [(slug: String, name: String)] {
         let active = publishedCollections.filter(\.isAvailable)
         var collections = active.map { ($0.collectionSlug, $0.collectionName) }
+        collections += layeredCatalog.filter {
+            $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }.map { ($0.collectionId, $0.collectionName) }
         if let developmentManifest, !isPublishedCollection(developmentManifest.collectionSlug) {
             collections.append((developmentManifest.collectionSlug, developmentManifest.developmentDisplayName))
         }
-        return collections
+        var seen = Set<String>()
+        return collections.filter { seen.insert($0.0).inserted }
+    }
+
+    func isLayeredCollection(_ slug: String) -> Bool {
+        layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
+    }
+
+    private func loadLayeredCatalog(after: String?) async {
+        guard let layeredClient, !loadingLayeredCatalog else { return }
+        loadingLayeredCatalog = true
+        defer { loadingLayeredCatalog = false }
+        var cursor = after
+        var visible = after == nil ? [] : layeredCatalog
+        var seen = Set(visible.map(\.collectionId))
+        do {
+            for _ in 0..<8 {
+                let page = try await layeredClient.catalog(after: cursor)
+                try Task.checkCancellation()
+                let additions = page.items.filter { seen.insert($0.collectionId).inserted }
+                visible += additions
+                let next = page.next
+                guard next != cursor || next == nil else { throw LayeredContentError.invalidManifest }
+                cursor = next
+                if !additions.isEmpty || cursor == nil { break }
+            }
+            layeredCursor = cursor
+            layeredCatalog = visible
+            if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
+                try fileManager.createDirectory(
+                    at: layeredCatalogURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: layeredCatalogURL, options: .atomic)
+            }
+        } catch {
+            // Preserve cached discovery when the local control plane cannot be reached.
+        }
+    }
+
+    func openLayeredReader(_ slug: String, locale: String) async throws -> LayeredReaderSession? {
+        guard let layeredClient, let layeredInstallation else { return nil }
+        let installed = try await layeredInstallation.active(collection: slug, locale: locale)
+        let authorized: LayeredSelection?
+        if let installed {
+            do {
+                authorized = try await layeredInstallation.reauthorize(
+                    collection: slug, locale: locale, check: layeredClient.check
+                )
+            } catch is URLError {
+                authorized = installed
+            }
+        } else {
+            authorized = nil
+        }
+        let selection: LayeredSelection?
+        if let authorized {
+            selection = authorized
+        } else {
+            selection = try await layeredClient.selection(collection: slug, locale: locale)
+        }
+        guard let selection else { return nil }
+        try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
+        return LayeredReaderSession(
+            selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion)
+    }
+
+    func updateLayeredInstallStatus(_ slug: String, locale: String) async {
+        installedLayered[slug] = try? await layeredInstallation?.active(collection: slug, locale: locale)
+        if await layeredInstallation?.hasPrevious(collection: slug) == true {
+            layeredRollback.insert(slug)
+        } else {
+            layeredRollback.remove(slug)
+        }
+    }
+
+    func canRollbackLayered(_ slug: String) -> Bool { layeredRollback.contains(slug) }
+
+    func rollbackLayered(_ slug: String, locale: String) async {
+        guard let layeredClient, let layeredInstallation else { return }
+        do {
+            guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
+            else { throw OfflineDownloadError.changedRevision }
+            await updateLayeredInstallStatus(slug, locale: locale)
+        } catch {
+            lastError = "The previous edition is unavailable."
+        }
+    }
+
+    func removeLayered(_ slug: String, locale: String) async {
+        do {
+            try await layeredInstallation?.remove(collection: slug)
+            await updateLayeredInstallStatus(slug, locale: locale)
+        } catch {
+            lastError = "Could not remove the selected edition."
+        }
+    }
+
+    @discardableResult
+    func downloadLayered(_ slug: String, locale: String?) -> OfflineEnqueueResult {
+        guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
+            return .blocked(reason: "Another collection is downloading.")
+        }
+        let key = Self.progressKey(slug: slug, kind: "base", locale: nil)
+        progress[key] = 0
+        lastError = nil
+        layeredRuns[slug] = Task {
+            defer {
+                layeredRuns[slug] = nil
+                progress[key] = nil
+            }
+            do {
+                let old = try await layeredInstallation.active(collection: slug, locale: nil)
+                let expected = locale != nil ? old?.arabicContentSHA256 : nil
+                guard
+                    let selection = try await layeredClient.selection(
+                        collection: slug, locale: locale, expectedArabicDigest: expected)
+                else { throw OfflineDownloadError.changedRevision }
+                if let locale, locale != "ar", selection.translation == nil {
+                    throw OfflineDownloadError.noData
+                }
+                try await layeredInstallation.install(
+                    selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check
+                )
+                await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
+            } catch is CancellationError {
+                return
+            } catch {
+                lastError =
+                    error is LayeredContentError
+                    ? "Could not verify the selected edition." : "Could not download the selected edition."
+            }
+        }
+        return .started
+    }
+
+    func pauseLayered(_ slug: String) { layeredRuns[slug]?.cancel() }
+
+    func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
+        guard let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale else { return false }
+        return pack.access.allowsReading(at: Date())
+    }
+
+    func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
+        if layeredRuns[slug] != nil { return .downloading(progress: 0) }
+        guard let installed = installedLayered[slug], installed.arabic.access.allowsReading(at: Date()) else {
+            return .notInstalled
+        }
+        let current = layeredCatalog.first { $0.collectionId == slug }
+        return .active(
+            version: installed.arabic.access.manifestSHA256,
+            updateAvailable: current.map { $0.manifestSHA256 != installed.arabic.access.manifestSHA256 } ?? false,
+            stalePack: false
+        )
     }
 
     func isPublishedCollection(_ slug: String) -> Bool {
@@ -303,12 +482,17 @@ final class OfflineStore {
 
     func refreshContentCatalog() async {
         await loadContentCatalogPage(after: nil)
+        await loadLayeredCatalog(after: layeredCatalog.isEmpty ? layeredCursor : nil)
         if !isPublishedCollection(DevelopmentContent.slug) { await refreshDevelopmentManifest() }
     }
 
     func loadMoreContentCollections(after slug: String) async {
-        guard let catalogCursor, slug == publishedCollections.last?.collectionSlug else { return }
-        await loadContentCatalogPage(after: catalogCursor)
+        if let catalogCursor, slug == publishedCollections.last?.collectionSlug {
+            await loadContentCatalogPage(after: catalogCursor)
+        }
+        if let layeredCursor, slug == layeredCatalog.last?.collectionId {
+            await loadLayeredCatalog(after: layeredCursor)
+        }
     }
 
     private func loadContentCatalogPage(after: String?) async {

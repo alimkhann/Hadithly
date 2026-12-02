@@ -603,7 +603,7 @@ private fun OfflineStorageDestination() {
     }
 
     val collections = remember(revision) {
-        Collections.all + store.curatedCollections()
+        (Collections.all + store.curatedCollections()).distinctBy { it.first }
     }
     key(revision) {
     ScrollColumn {
@@ -713,7 +713,18 @@ private fun OfflineCollectionRow(
     val store = app.offline
     val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
-    val status = store.status(slug, locale)
+    val layered = store.isLayeredCollection(slug)
+    val status = if (layered) store.layeredStatus(slug) else store.status(slug, locale)
+    LaunchedEffect(slug, locale, layered) {
+        if (layered) store.updateLayeredInstallStatus(slug, locale)
+    }
+    fun report(result: OfflineEnqueueResult) {
+        if (result is OfflineEnqueueResult.Blocked) {
+            onNotice(
+                resources.offlineNoticeText(result.reason)
+            )
+        }
+    }
     var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
@@ -734,7 +745,51 @@ private fun OfflineCollectionRow(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            when (status) {
+            if (layered) {
+                when (status) {
+                    is OfflineCollectionStatus.Downloading -> TextButton(
+                        onClick = { store.pauseLayered(slug) },
+                        modifier = Modifier.testTag("settings.offline.$slug.pause")
+                    ) { Text(nativeText("Pause"), color = colors.accent) }
+                    else -> {
+                        if (status !is OfflineCollectionStatus.Active || status.updateAvailable) {
+                            TextButton(
+                                onClick = { report(store.downloadLayered(slug, null)) },
+                                modifier = Modifier.testTag("settings.offline.$slug.download")
+                            ) {
+                                val label = if (status is OfflineCollectionStatus.Active) {
+                                    nativeText("Update")
+                                } else {
+                                    nativeText("Download Arabic")
+                                }
+                                Text(label, color = colors.accent)
+                            }
+                        }
+                        if (locale != "ar" && !store.hasLayeredTranslation(slug, locale) &&
+                            (status !is OfflineCollectionStatus.Active || !status.updateAvailable)
+                        ) {
+                            TextButton(
+                                onClick = { report(store.downloadLayered(slug, locale)) },
+                                modifier = Modifier.testTag("settings.offline.$slug.translation")
+                            ) { Text(nativeText("Download translation"), color = colors.accent) }
+                        }
+                        if (status is OfflineCollectionStatus.Active) {
+                            if (store.canRollbackLayered(slug)) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch { store.rollbackLayered(slug, locale) }
+                                    }
+                                ) { Text(nativeText("Roll back"), color = colors.accent) }
+                            }
+                            TextButton(onClick = {
+                                scope.launch { store.removeLayered(slug, locale) }
+                            }) {
+                                Text(nativeText("Remove"), color = colors.destructive)
+                            }
+                        }
+                    }
+                }
+            } else when (status) {
                 is OfflineCollectionStatus.NotInstalled -> {
                     TextButton(
                         onClick = {

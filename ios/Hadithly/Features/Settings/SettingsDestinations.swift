@@ -453,8 +453,7 @@ struct OfflineStorageView: View {
     }
 
     private var offlineCollections: [(slug: String, name: String)] {
-        ReaderModels.collections
-            + environment.offline.curatedCollections
+        LibraryView.mergedCollections(environment.offline.curatedCollections)
     }
 
     var body: some View {
@@ -610,7 +609,8 @@ struct OfflineCollectionRow: View {
 
     var body: some View {
         let store = environment.offline
-        let status = store.status(for: slug, translationLocale: locale)
+        let layered = store.isLayeredCollection(slug)
+        let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
         HStack(spacing: 12) {
             CollectionCover(position: position).frame(width: 40, height: 58)
             VStack(alignment: .leading, spacing: 6) {
@@ -625,8 +625,17 @@ struct OfflineCollectionRow: View {
             }
             }
             Spacer()
-            actionButtons(for: status, store: store)
-                .buttonStyle(.borderless)
+            Group {
+                if layered {
+                    layeredButtons(for: status, store: store)
+                } else {
+                    actionButtons(for: status, store: store)
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+        .task(id: layered ? locale : "") {
+            if layered { await store.updateLayeredInstallStatus(slug, locale: locale) }
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
@@ -666,6 +675,36 @@ struct OfflineCollectionRow: View {
             return parts.joined(separator: " · ")
         case .appUpdateRequired(let minimum):
             return AppLocalization.format("Needs Hadithly %@ or newer.", locale: uiLocale, minimum)
+        }
+    }
+
+    @ViewBuilder
+    private func layeredButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
+        switch status {
+        case .downloading:
+            Button("Pause") { store.pauseLayered(slug) }
+                .accessibilityIdentifier("settings.offline.\(slug).pause")
+        case .active(_, let updateAvailable, _):
+            if updateAvailable {
+                Button("Update") { report(store.downloadLayered(slug, locale: nil)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).update")
+            } else if locale != "ar", !store.hasLayeredTranslation(slug, locale: locale) {
+                Button("Download translation") { report(store.downloadLayered(slug, locale: locale)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).translation")
+            }
+            if store.canRollbackLayered(slug) {
+                Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+            }
+            Button("Remove", role: .destructive) { Task { await store.removeLayered(slug, locale: locale) } }
+        default:
+            VStack(alignment: .trailing) {
+                Button("Download Arabic") { report(store.downloadLayered(slug, locale: nil)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).download")
+                if locale != "ar" {
+                    Button("Download translation") { report(store.downloadLayered(slug, locale: locale)) }
+                        .accessibilityIdentifier("settings.offline.\(slug).translation")
+                }
+            }
         }
     }
 

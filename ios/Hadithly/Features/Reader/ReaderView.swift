@@ -314,6 +314,7 @@ environment.readerExperience.pageTransition == .fastFade
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
+                model?.refreshLayeredAuthorization()
             } else {
                 model?.endViewportInteractions()
                 model?.saveCurrentProgress()
@@ -340,7 +341,9 @@ environment.readerExperience.pageTransition == .fastFade
             readerSheet {
                 if let model {
                     ReaderSettingsSheet(
-                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales)
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales
+                    )
+                    .task { await model.loadLayeredLocales() }
                 }
             }
         }
@@ -3079,6 +3082,17 @@ struct HadithBlock: View {
             if let source = model.localTranslationSources[hadith.internalId], language != "ar" {
                 Text(verbatim: source).font(.caption).foregroundStyle(palette.textSecondary)
             }
+        } else if hadith.provider == "layered" {
+            if let translation = activeTranslation {
+                translationText(translation.translation, storedTranslation: translation)
+                Text(verbatim: translation.sourceLabel)
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.publisherEdition")
+            } else if language != "ar" {
+                Text("No translation yet")
+                    .foregroundStyle(palette.textSecondary)
+            }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
                 translationText(translation)
@@ -3390,7 +3404,7 @@ struct HadithBlock: View {
     }
 
     private var canSuggestTranslation: Bool {
-        hadith.sourceEditions == nil || visibleSharedTranslation != nil
+        hadith.provider != "layered" && (hadith.sourceEditions == nil || visibleSharedTranslation != nil)
     }
 
     private func suggestTranslation() {
@@ -3404,6 +3418,7 @@ struct HadithBlock: View {
     }
 
     private var reportableTranslation: TranslationReportSelection? {
+        guard hadith.provider != "layered" else { return nil }
         if hadith.sourceEditions != nil {
             guard let shared = visibleSharedTranslation,
                 let submit = model.sharedTranslationReport(for: hadith, translation: shared)
@@ -3496,12 +3511,24 @@ struct HadithSourceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(hadith.authenticity.sourceName)
-                    .font(.headline)
-                    .foregroundStyle(palette.textPrimary)
-                    .accessibilityIdentifier("reader.sourceSheet.name")
-                Text(AppLocalization.authenticity(scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade, sourceName: hadith.authenticity.sourceName, locale: locale))
+                VStack(alignment: .leading, spacing: 12) {
+                    if let edition = hadith.layeredArabicEdition {
+                        Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
+                            .font(.headline).foregroundStyle(palette.textPrimary)
+                            .accessibilityIdentifier("reader.arabicEdition")
+                        if let url = URL(string: edition.sourceUrl) {
+                            Link(destination: url) { Text(verbatim: edition.sourceUrl).font(.footnote) }
+                        }
+                    }
+                    Text(hadith.authenticity.sourceName)
+                        .font(.headline)
+                        .foregroundStyle(palette.textPrimary)
+                        .accessibilityIdentifier("reader.sourceSheet.name")
+                    Text(
+                        AppLocalization.authenticity(
+                            scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
+                            sourceName: hadith.authenticity.sourceName, locale: locale)
+                    )
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.sourceSheet.scope")
@@ -3550,7 +3577,10 @@ struct HadithSourceSheet: View {
                 }
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(
+            ReaderPalette.preferredColorScheme(
+                for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
+        )
         .accessibilityIdentifier("reader.sourceSheet")
     }
 

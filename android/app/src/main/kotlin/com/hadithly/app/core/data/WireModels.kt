@@ -48,7 +48,10 @@ data class ReaderHadith(
     val collectionName: String,
     val chapterName: String? = null,
     val authenticity: AuthenticityClaim,
-    val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null
+    val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null,
+    val layeredArabicIndexSHA256: String? = null,
+    val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
+    val layeredLegacyAnchor: ReadingPositionAnchor? = null
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String
@@ -81,6 +84,8 @@ data class OutlineChapter(
     val arabicTitle: String? = null,
     val hadithCount: Double = 0.0,
     val firstProviderHadithId: String,
+    val isBookHeading: Boolean = false,
+    val isLayeredHeading: Boolean = false
 )
 
 @Serializable

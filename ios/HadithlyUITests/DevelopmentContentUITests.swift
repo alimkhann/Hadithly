@@ -314,3 +314,48 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(row.isHittable)
     }
 }
+
+final class LayeredCorpusUITests: XCTestCase {
+    func testLibraryOpensLayeredReaderAndReviewedReference() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_NATIVE_UI"] == "1")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-onboarding.completed", "YES", "-AppleLanguages", "(en)",
+            "-reader.preferences.v1", "{}", "-user.preferredLanguage", "en",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        library.tap()
+        let collection = app.buttons["library.collection.synthetic-corpus"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 15))
+        for _ in 0..<8 where !collection.isHittable { app.swipeUp() }
+        let began = ProcessInfo.processInfo.systemUptime
+        collection.tap()
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 18))
+        print("HAD66_UI ios coldReaderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { arabic.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        let contents = app.buttons["reader.menu.contents"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 8))
+        contents.tap()
+        let secondVolume = app.buttons["reader.volume.volume-2"]
+        XCTAssertTrue(secondVolume.waitForExistence(timeout: 12))
+        let field = app.textFields["reader.contents.jump"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("7")
+        app.buttons["reader.contents.jumpGo"].tap()
+        let label = app.buttons["reader.hadithLabel"].firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 12))
+        label.tap()
+        let edition = app.staticTexts["reader.arabicEdition"]
+        XCTAssertTrue(edition.waitForExistence(timeout: 8))
+        XCTAssertTrue(edition.label.contains("ar-1"))
+    }
+}

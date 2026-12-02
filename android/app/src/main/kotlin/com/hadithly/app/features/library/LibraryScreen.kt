@@ -116,7 +116,7 @@ internal fun LibraryContent(
     onCollectionShown: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
-    val collections = Collections.all + curatedCollections
+    val collections = (Collections.all + curatedCollections).distinctBy { it.first }
     val colors = LocalHadithlyColors.current
     val listPadding = mainTabContentPadding(
         PaddingValues(

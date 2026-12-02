@@ -39,8 +39,13 @@ struct LibraryView: View {
         #if FAWAZ_PREVIEW
         preview.collections
         #else
-        ReaderModels.collections + environment.offline.curatedCollections
+        Self.mergedCollections(environment.offline.curatedCollections)
         #endif
+    }
+
+    static func mergedCollections(_ published: [(slug: String, name: String)]) -> [(slug: String, name: String)] {
+        var seen = Set<String>()
+        return (ReaderModels.collections + published).filter { seen.insert($0.slug).inserted }
     }
 
     var body: some View {

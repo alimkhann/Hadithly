@@ -37,6 +37,10 @@ flowchart LR
     Convex --> Pilot["Development v2 manifest"]
     Pilot --> Static
     Static --> Native
+    Convex --> Layered["Schema 3 local catalog and exact-layer grants"]
+    Layered --> Shards["Verified outline, index and passage shards"]
+    Shards --> Native
+    Native --> Installed["Atomic installed edition and selected locales"]
 ```
 
 ## Owner-private Fawaz Preview
@@ -45,7 +49,7 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 ## Corpus release formats
 
-The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection and a loopback-only artifact reader. The native installer uses the existing formats until the native adoption slice.
+The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection and a loopback-only artifact reader. In local Debug builds, both native Offline Stores delegate schema 3 reads and installs to the layered content components. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts.
 
 ## Where to start
 

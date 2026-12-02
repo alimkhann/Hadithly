@@ -1,0 +1,502 @@
+package com.hadithly.app.core.offline
+
+import com.hadithly.app.core.data.AuthenticityClaim
+import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.OutlineChapter
+import com.hadithly.app.core.data.OutlineVolume
+import com.hadithly.app.core.data.ReaderHadith
+import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.data.ReadingPositionAnchor
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** One Reader session pins an Arabic revision. Only a deliberate reopen chooses a newer base. */
+internal class LayeredReaderSession(
+    private val selection: LayeredSelection,
+    private val installation: LayeredInstallation,
+    private val client: LayeredContentClient,
+    private val appVersion: String
+) {
+    enum class AccessState { AUTHORIZED, TRANSLATION_UNAVAILABLE, ARABIC_UNAVAILABLE }
+
+    private data class CachedShard(
+        val digest: String,
+        val index: List<LayeredIndexEntry>,
+        val bytes: ByteArray
+    )
+
+    private val shards = selection.arabic.manifest.shards
+    private val indexesByVolume = shards.indices.groupBy { shards[it].volumeId }
+    private val mutex = Mutex()
+    private var headings = emptyMap<String, List<LayeredHeading>>()
+    private val chapterLists = mutableMapOf<String, List<OutlineChapter>>()
+    private val headingLandings = mutableMapOf<String, LayeredPassageLocation>()
+    private val arabicShards = linkedMapOf<String, CachedShard>()
+    private var translatedShard: CachedShard? = null
+    private val translationIndexes = mutableMapOf<String, List<LayeredIndexEntry>>()
+    private var translationLocale = selection.translation?.manifest?.locale
+    private var translationLayer = selection.translation
+    private var checkedTranslation = selection.translation != null
+
+    @Volatile private var arabicRevoked = false
+
+    val deadline: Double get() = selection.arabic.access.expiresAt
+
+    suspend fun availableLocales(): List<String> {
+        val digest = selection.arabic.access.manifestSHA256
+        val collection = selection.arabic.manifest.collectionId
+        val locales = mutableSetOf("ar")
+        var cursor: String? = null
+        try {
+            for (pageNumber in 0 until 8) {
+                val page = client.localeCoverage(digest, cursor)
+                page.items.mapTo(locales) { it.locale }
+                if (page.next == null || page.next == cursor) break
+                cursor = page.next
+            }
+        } catch (_: IOException) {
+            locales.addAll(installation.activeLocales(collection, digest))
+        }
+        return locales.sorted()
+    }
+
+    suspend fun translationDeadline(locale: String): Double? = mutex.withLock {
+        translationLayer?.access?.expiresAt?.takeIf { translationLocale == locale }
+    }
+
+    suspend fun refreshAccess(locale: String): AccessState {
+        if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
+            return AccessState.ARABIC_UNAVAILABLE
+        }
+        val base = selection.arabic.access.manifestSHA256
+        val pack = mutex.withLock {
+            translationLayer?.access?.manifestSHA256?.takeIf {
+                translationLocale ==
+                    locale
+            }
+        }
+        val result = client.check(base, pack)
+        val state = mutex.withLock {
+            if (result?.arabic?.manifestSHA256 != base ||
+                !result.arabic.allowsReading(System.currentTimeMillis())
+            ) {
+                arabicRevoked = true
+                arabicShards.clear()
+                translatedShard = null
+                AccessState.ARABIC_UNAVAILABLE
+            } else if (pack != null && (
+                    result.translation?.manifestSHA256 != pack ||
+                        !result.translation.allowsReading(System.currentTimeMillis())
+                    )
+            ) {
+                if (translationLayer?.access?.manifestSHA256 == pack) {
+                    translationLayer = null
+                    translatedShard = null
+                    translationIndexes.clear()
+                }
+                AccessState.TRANSLATION_UNAVAILABLE
+            } else {
+                AccessState.AUTHORIZED
+            }
+        }
+        try {
+            installation.reauthorize(
+                selection.arabic.manifest.collectionId,
+                locale,
+                expectedArabic = base
+            ) {
+                    baseDigest,
+                    packDigest
+                ->
+                if (base == baseDigest &&
+                    pack == packDigest
+                ) {
+                    result
+                } else {
+                    client.check(baseDigest, packDigest)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            // The current session has already dropped the denied layer.
+        }
+        return state
+    }
+
+    suspend fun outline(): CollectionOutlineResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            requireArabicAccess()
+            if (headings.isEmpty()) {
+                val collected = linkedMapOf<String, MutableList<LayeredHeading>>()
+                val definitions = mutableMapOf<String, LayeredHeading>()
+                var currentVolume: String? = null
+                var currentBook: String? = null
+                val ids = mutableSetOf<String>()
+                for (shard in selection.arabic.manifest.outline.orEmpty()) {
+                    val bytes = artifact(shard.`object`, selection.arabic.access)
+                    for (heading in LayeredContent.headings(bytes, shard)) {
+                        when (heading.kind) {
+                            LayeredHeading.Kind.VOLUME -> {
+                                require(heading.id == shard.volumeId && heading.id !in collected)
+                                collected[heading.id] = mutableListOf()
+                                currentVolume = heading.id
+                                currentBook = null
+                                ids.clear()
+                            }
+                            LayeredHeading.Kind.BOOK -> currentBook = heading.id
+                            LayeredHeading.Kind.CHAPTER -> require(heading.bookId == currentBook)
+                        }
+                        val earlier = definitions.put(heading.id, heading)
+                        require(
+                            currentVolume == shard.volumeId && ids.add(heading.id) &&
+                                (earlier == null || earlier == heading)
+                        )
+                        collected.getValue(shard.volumeId).add(heading)
+                    }
+                }
+                require(collected.keys.containsAll(indexesByVolume.keys))
+                headings = collected
+            }
+            CollectionOutlineResult(
+                volumes = headings.map { (volume, sections) ->
+                    OutlineVolume(
+                        volumeId = volume,
+                        title = sections.first().title,
+                        hadithCount = indexesByVolume[volume].orEmpty().sumOf {
+                            shards[it].count
+                        }.toDouble()
+                    )
+                }
+            )
+        }
+    }
+
+    suspend fun contents(volume: String): List<OutlineChapter> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            chapterLists[volume]?.let { return@withLock it }
+            requireArabicAccess()
+            val sections = headings.getValue(volume)
+            val counts = mutableMapOf<String, Int>()
+            val first = mutableMapOf<String, LayeredPassageLocation>()
+            for (shardIndex in indexesByVolume[volume].orEmpty()) {
+                val shard = shards[shardIndex]
+                val loaded = loadShard(shard, selection.arabic.access, arabic = true)
+                loaded.index.forEachIndexed { row, entry ->
+                    val passage = LayeredContent.passage(
+                        loaded.bytes,
+                        entry,
+                        row == loaded.index.lastIndex,
+                        true
+                    )
+                    for (id in listOfNotNull(passage.bookId, passage.chapterId)) {
+                        counts[id] = counts.getOrDefault(id, 0) + 1
+                        if (id !in first) {
+                            first[id] = LayeredPassageLocation(
+                                passage.canonicalId,
+                                shardIndex,
+                                row,
+                                shard.index.sha256,
+                                volume
+                            )
+                        }
+                    }
+                }
+            }
+            val chapters = sections.filter {
+                it.kind != LayeredHeading.Kind.VOLUME
+            }.map { heading ->
+                val position = first[heading.id]
+                position?.let { headingLandings[it.canonicalId] = it }
+                OutlineChapter(
+                    chapterId = heading.id,
+                    title = heading.title,
+                    hadithCount = counts.getOrDefault(heading.id, 0).toDouble(),
+                    firstProviderHadithId = position?.canonicalId.orEmpty(),
+                    isBookHeading = heading.kind == LayeredHeading.Kind.BOOK,
+                    isLayeredHeading = true
+                )
+            }
+            chapterLists[volume] = chapters
+            chapters
+        }
+    }
+
+    suspend fun location(target: Map<String, String>): LayeredPassageLocation? {
+        requireArabicAccess()
+        val local = mutex.withLock { target["canonicalId"]?.let(headingLandings::get) }
+        if (local != null) return local
+        val legacy = if (target["kind"] == "legacy") {
+            val provider = target["provider"] ?: return null
+            val slug = target["collectionSlug"] ?: return null
+            val number = target["providerHadithId"] ?: return null
+            ReadingPositionAnchor(provider, slug, number)
+        } else {
+            null
+        }
+        val position = try {
+            client.locate(selection.arabic.access.manifestSHA256, target)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            legacy?.let { installation.savedAlias(it, selection.arabic.access) }
+        } ?: return null
+        val shard =
+            shards.getOrNull(position.shard)
+                ?: throw IOException("Invalid layered passage location")
+        require(
+            shard.index.sha256 == position.indexSHA256 && shard.volumeId == position.volumeId &&
+                position.row in 0 until shard.count && LayeredContent.isId(position.canonicalId)
+        )
+        if (legacy == null || position.savedHadithId == null ||
+            position.legacyAnchor != null
+        ) {
+            return position
+        }
+        return position.copy(legacyAnchor = legacy).also {
+            installation.saveAlias(it, selection.arabic.access)
+        }
+    }
+
+    suspend fun page(
+        volume: String,
+        index: Int,
+        target: LayeredPassageLocation? = null
+    ): ReaderPageResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            requireArabicAccess()
+            val shardIndexes = indexesByVolume[volume].orEmpty()
+            val count = shardIndexes.sumOf { shards[it].count }
+            var start = 0
+            for (shardIndex in shardIndexes) {
+                val shard = shards[shardIndex]
+                val requested =
+                    target?.let { it.shard == shardIndex }
+                        ?: (index in start until start + shard.count)
+                if (requested) {
+                    val row = target?.row ?: index - start
+                    val loaded = loadShard(shard, selection.arabic.access, arabic = true)
+                    val entry =
+                        loaded.index.getOrNull(row)
+                            ?: throw IOException("Missing layered passage range")
+                    require(target == null || target.canonicalId == entry.canonicalId)
+                    val passage = LayeredContent.passage(
+                        loaded.bytes,
+                        entry,
+                        row == loaded.index.lastIndex,
+                        true
+                    )
+                    val number = start + row + 1
+                    requireArabicAccess()
+                    return@withLock ReaderPageResult(
+                        items = listOf(hadith(passage, volume, shard.index.sha256, target)),
+                        page = number.toDouble(),
+                        pageSize = 1.0,
+                        totalPages = count.toDouble(),
+                        hasMore = number < count,
+                        contentVersion =
+                        "cv1:layered:" + selection.arabicContentSHA256,
+                        paginationVersion = 3.0,
+                        pageKey = "pg1:layered:" + entry.sha256
+                    )
+                }
+                start += shard.count
+            }
+            throw IOException("Layered page unavailable")
+        }
+    }
+
+    suspend fun translation(hadith: ReaderHadith, locale: String): ReaderTranslation? =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val volume = hadith.volumeId ?: return@withLock null
+                val arabicIndex = hadith.layeredArabicIndexSHA256 ?: return@withLock null
+                if (locale == "ar") return@withLock null
+                requireArabicAccess()
+                val layer = translationLayer(locale) ?: return@withLock null
+                if (!layer.access.allowsReading(System.currentTimeMillis())) return@withLock null
+                for (shard in layer.manifest.shards) {
+                    if (shard.volumeId != volume || shard.arabicIndexSHA256 != arabicIndex) continue
+                    val index = translationIndexes[shard.index.sha256] ?: run {
+                        val loaded = LayeredContent.index(
+                            artifact(shard.index, layer.access),
+                            shard
+                        )
+                        if (translationIndexes.size == 4) translationIndexes.clear()
+                        translationIndexes[shard.index.sha256] = loaded
+                        loaded
+                    }
+                    val row = index.indexOfFirst { it.canonicalId == hadith.canonicalId }
+                    if (row < 0) continue
+                    val content = loadShard(shard, layer.access, arabic = false, index)
+                    val passage = LayeredContent.passage(
+                        content.bytes,
+                        index[row],
+                        row == index.lastIndex,
+                        false
+                    )
+                    requireArabicAccess()
+                    if (!layer.access.allowsReading(
+                            System.currentTimeMillis()
+                        )
+                    ) {
+                        return@withLock null
+                    }
+                    val edition = layer.manifest.edition
+                    val identifier = "${edition.editionId}:${edition.revision}:${passage.sourceRecordId}"
+                    val attribution = "${edition.publisher} ${edition.editionId} · ${edition.revision}"
+                    return@withLock ReaderTranslation(
+                        translationId = identifier,
+                        translation = passage.text,
+                        source = "official",
+                        sourceLabel = attribution,
+                        sourceReferenceUrl = edition.sourceUrl,
+                        cached = true
+                    )
+                }
+                null
+            }
+        }
+
+    private suspend fun translationLayer(locale: String): AuthorizedLayer? {
+        if (checkedTranslation && translationLocale == locale) return translationLayer
+        val base = selection.arabic.manifest
+        val installed = installation.active(base.collectionId, locale)
+        val selected = try {
+            val active = if (installed?.arabicContentSHA256 == selection.arabicContentSHA256 &&
+                installed.translation != null
+            ) {
+                installation.reauthorize(
+                    base.collectionId,
+                    locale,
+                    expectedArabic = selection.arabic.access.manifestSHA256,
+                    check = client::check
+                )
+            } else {
+                client.selection(base.collectionId, locale, selection.arabicContentSHA256)?.also {
+                    it.validate(base.collectionId, locale, appVersion, System.currentTimeMillis())
+                }
+            }
+            checkedTranslation = true
+            active?.translation
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            checkedTranslation = true
+            installed?.takeIf {
+                it.arabicContentSHA256 == selection.arabicContentSHA256
+            }?.translation
+        }
+        translationLocale = locale
+        translationLayer = selected
+        translationIndexes.clear()
+        translatedShard = null
+        return selected
+    }
+
+    private suspend fun loadShard(
+        shard: LayeredManifest.PassageShard,
+        layer: LayeredAccess,
+        arabic: Boolean,
+        index: List<LayeredIndexEntry>? = null
+    ): CachedShard {
+        if (arabic) {
+            arabicShards.remove(shard.index.sha256)?.let { cached ->
+                arabicShards[shard.index.sha256] = cached
+                return cached
+            }
+        } else {
+            translatedShard?.takeIf { it.digest == shard.index.sha256 }?.let { return it }
+        }
+        val indexed = index ?: LayeredContent.index(artifact(shard.index, layer), shard)
+        val result = CachedShard(shard.index.sha256, indexed, artifact(shard.pack, layer))
+        if (arabic) {
+            if (arabicShards.size == 2) arabicShards.remove(arabicShards.keys.first())
+            arabicShards[result.digest] = result
+        } else {
+            translatedShard = result
+        }
+        return result
+    }
+
+    private fun requireArabicAccess() {
+        if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
+            throw IOException("Layered access expired")
+        }
+    }
+
+    private suspend fun artifact(receipt: LayeredArtifact, layer: LayeredAccess): ByteArray {
+        requireArabicAccess()
+        if (!layer.allowsReading(
+                System.currentTimeMillis()
+            )
+        ) {
+            throw IOException("Layered access expired")
+        }
+        return try {
+            installation.readObject(receipt)
+        } catch (_: IOException) {
+            client.artifact(receipt, selection.arabic.access, layer)
+        }
+    }
+
+    private fun hadith(
+        passage: LayeredPassage,
+        volume: String,
+        indexDigest: String,
+        target: LayeredPassageLocation?
+    ): ReaderHadith {
+        val base = selection.arabic.manifest
+        val edition = base.edition
+        val grade = passage.grades?.firstOrNull()
+        val claim = AuthenticityClaim(
+            kind = if (grade ==
+                null
+            ) {
+                "unverified"
+            } else {
+                "source_grade"
+            },
+            normalizedGrade = grade?.grade,
+            claimScope = if (grade ==
+                null
+            ) {
+                "none"
+            } else {
+                "hadith"
+            },
+            sourceLabel = grade?.label ?: edition.editionId,
+            sourceName = grade?.authority ?: edition.publisher,
+            sourceUrl =
+            grade?.sourceUrl ?: edition.sourceUrl,
+            verificationMethod = if (grade == null) "unavailable" else "publisher"
+        )
+        val section = headings[volume]?.firstOrNull {
+            it.id == (passage.chapterId ?: passage.bookId)
+        }
+        val labels = passage.printedNumbers.joinToString(" / ") { it.label }
+        val display = if (labels.isEmpty()) base.collectionName else "${base.collectionName} · $labels"
+        return ReaderHadith(
+            _id = target?.savedHadithId ?: "${base.collectionId}:${passage.canonicalId}",
+            provider = "layered",
+            canonicalId = passage.canonicalId,
+            providerHadithId = passage.canonicalId,
+            collectionSlug = base.collectionId,
+            volumeId = volume,
+            chapterId = passage.chapterId,
+            arabicText = passage.text,
+            referenceDisplay = display,
+            collectionName = base.collectionName,
+            chapterName = section?.title,
+            authenticity = claim,
+            layeredArabicIndexSHA256 = indexDigest,
+            layeredArabicEdition = edition,
+            layeredLegacyAnchor = target?.legacyAnchor
+        )
+    }
+}

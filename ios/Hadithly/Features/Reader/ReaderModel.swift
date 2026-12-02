@@ -101,8 +101,60 @@ final class ReaderModel {
             || offlineStore?.isPublishedCollection(collectionSlug) == true
     }
     private var developmentManifest: OfflineManifest?
+    private var layeredSession: LayeredReaderSession?
+    private var firstLayeredTarget: LayeredPassageLocation?
+    private var layeredLocales = ["ar"]
+
+    func loadLayeredLocales() async {
+        guard let session = layeredSession else { return }
+        let locales = await session.availableLocales()
+        guard !Task.isCancelled, layeredSession === session else { return }
+        layeredLocales = locales
+    }
+    var isLayeredReading: Bool { layeredSession != nil }
+
+    func refreshLayeredAuthorization() {
+        guard let session = layeredSession else { return }
+        curatedAccessTask?.cancel()
+        let locale = language
+        curatedAccessTask = Task { [weak self] in
+            guard let result = try? await session.refreshAccess(locale: locale), let self,
+                !Task.isCancelled, layeredSession === session
+            else { return }
+            switch result {
+            case .arabicUnavailable:
+                pageStore.clear()
+                closeCuratedReading()
+            case .translationUnavailable:
+                if language == locale {
+                    translationTask?.cancel()
+                    translations = [:]
+                }
+            case .authorized:
+                break
+            }
+        }
+    }
+
+    func loadLayeredContents(_ volumeId: String) async {
+        guard let session = layeredSession, let volume = volumes.first(where: { $0.volumeId == volumeId }),
+            volume.chapters == nil
+        else { return }
+        do {
+            let chapters = try await session.contents(volume: volumeId)
+            guard !Task.isCancelled, layeredSession === session,
+                let index = volumes.firstIndex(where: { $0.volumeId == volumeId })
+            else { return }
+            volumes[index] = OutlineVolume(
+                volumeId: volume.volumeId, title: volume.title, hadithCount: volume.hadithCount, chapters: chapters
+            )
+        } catch {
+            // The volume can still open at its first passage when section loading fails.
+        }
+    }
     var publishedTranslationLocales: [String]? {
         if let localContent { return localContent.translationLocales }
+        if layeredSession != nil { return layeredLocales }
         guard developmentManifest?.offlineAccessUntil == nil else { return nil }
         return developmentManifest?.locales?.map(\.locale)
     }
@@ -814,7 +866,9 @@ final class ReaderModel {
     /// URLSession's own threads, so it answers even when every Convex call
     /// would wedge the cooperative pool.
     private func backendUnreachable() async -> Bool {
-        guard !isLocalPreview, !isCuratedCollection, let probeURL = offlineProbeBaseURL else { return false }
+        guard !isLocalPreview, !isCuratedCollection, layeredSession == nil,
+            let probeURL = offlineProbeBaseURL
+        else { return false }
         return await OfflineProbe.shared.isReachable(probeURL) == false
     }
 
@@ -853,6 +907,37 @@ final class ReaderModel {
         phase = .failed(.connection)
     }
 
+    private func openLayeredOutline() async throws -> CollectionOutlineResult? {
+        guard let offlineStore, offlineStore.isLayeredCollection(collectionSlug),
+            let candidate = try await offlineStore.openLayeredReader(collectionSlug, locale: language)
+        else { return nil }
+        let position = openPosition?.anchor
+        if let number = position?.providerHadithId ?? openHadithNumber {
+            let address: [String: String]
+            if position?.provider == "layered" {
+                address = ["canonicalId": number]
+            } else {
+                address = [
+                    "kind": "legacy", "provider": position?.provider ?? "sunnah_now",
+                    "collectionSlug": collectionSlug, "providerHadithId": number,
+                ]
+            }
+            guard let target = try? await candidate.location(target: address) else { return nil }
+            firstLayeredTarget = target
+        }
+        let outline = try await candidate.outline()
+        layeredSession = candidate
+        pageStore.clear()
+        curatedAccessDeadlineTask?.cancel()
+        let deadline = await candidate.deadline
+        curatedAccessDeadlineTask = Task { [weak self] in
+            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            self?.closeCuratedReading()
+        }
+        return outline
+    }
+
     private func loadOutline() async {
         defer { if !Task.isCancelled { outlineTask = nil } }
         do {
@@ -861,6 +946,9 @@ final class ReaderModel {
                 throw OfflineFetchTimeout.timedOut
             }
 #endif
+            layeredSession = nil
+            firstLayeredTarget = nil
+            let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
             let unreachable = await backendUnreachable()
             guard !Task.isCancelled else { return }
             if unreachable {
@@ -870,7 +958,9 @@ final class ReaderModel {
                 return
             }
             let result: CollectionOutlineResult
-            if let localContent {
+            if let layeredOutline {
+                result = layeredOutline
+            } else if let localContent {
                 result = localContent.outline
             } else if isCuratedCollection, let store = offlineStore {
                 let published = await store.publishedReaderManifest(collectionSlug)
@@ -917,7 +1007,8 @@ final class ReaderModel {
                 position: openPosition
             ))
             restoredPosition = target.position
-            landingHadithNumber = target.hadithNumber
+            let landingNumber = firstLayeredTarget?.canonicalId ?? target.hadithNumber
+            landingHadithNumber = landingNumber
             let targetVolume = target.hadithNumber.flatMap { number in
                 if let localContent { return localContent.bookForReference(number) }
                 return Self.volumeId(forHadithNumber: number, in: volumes)
@@ -928,13 +1019,14 @@ final class ReaderModel {
                 target.source == .canonicalLink
                 ? result.volumes.first { $0.volumeId == result.canonicalVolumeId }?.volumeId : nil
             let firstVolume =
-                restoredVolume ?? requested ?? exactVolume ?? targetVolume ?? result.volumes.first?.volumeId
+                firstLayeredTarget?.volumeId ?? restoredVolume ?? requested ?? exactVolume ?? targetVolume
+                ?? result.volumes.first(where: { layeredSession == nil || $0.hadithCount > 0 })?.volumeId
             selectedVolumeId = firstVolume
             if let firstVolume {
                 await loadPage(
                     0,
                     volumeId: firstVolume,
-                    jumpToHadithNumber: target.hadithNumber
+                    jumpToHadithNumber: landingNumber
                 )
             } else {
                 phase = .failed(.emptyOutline)
@@ -1032,7 +1124,7 @@ final class ReaderModel {
               let index = volumes.firstIndex(where: { $0.volumeId == id }),
               index > 0
         else { return nil }
-        return volumes[index - 1]
+        return volumes[..<index].last(where: { layeredSession == nil || $0.hadithCount > 0 })
     }
 
     var nextVolume: OutlineVolume? {
@@ -1040,7 +1132,7 @@ final class ReaderModel {
               let index = volumes.firstIndex(where: { $0.volumeId == id }),
               index < volumes.count - 1
         else { return nil }
-        return volumes[index + 1]
+        return volumes[(index + 1)...].first(where: { layeredSession == nil || $0.hadithCount > 0 })
     }
 
     /// Where a cross-volume jump lands: the neighbor's first page, or its
@@ -1165,6 +1257,25 @@ final class ReaderModel {
     private func fetchReaderPage(_ index: Int, volumeId: String, targetHadithNumber: String? = nil) async throws -> ReaderPageResult {
         let request = ReaderPageContentStore.Request(collection: collectionSlug, volume: volumeId,
             index: index, target: targetHadithNumber)
+        if let layeredSession {
+            let initialTarget = firstLayeredTarget
+            return try await pageStore.load(
+                request,
+                fetch: { request in
+                    let target: LayeredPassageLocation?
+                    if let number = request.target {
+                        if initialTarget?.canonicalId == number {
+                            target = initialTarget
+                        } else {
+                            target = try await layeredSession.location(target: ["canonicalId": number])
+                        }
+                        guard target != nil else { throw OfflineDownloadError.noData }
+                    } else {
+                        target = nil
+                    }
+                    return try await layeredSession.page(volume: request.volume, index: request.index, target: target)
+                })
+        }
         if isCuratedCollection {
             guard let manifest = developmentManifest, let store = offlineStore else {
                 throw OfflineDownloadError.noData
@@ -1263,12 +1374,32 @@ final class ReaderModel {
     /// `jumpToHadithNumber`). Unlike `selectVolume`, this always navigates —
     /// even inside the current volume — because the target hadith differs.
     func selectChapter(volumeId: String, chapter: OutlineChapter) {
+        guard !chapter.firstProviderHadithId.isEmpty else { return }
         selectedVolumeId = volumeId
         resetReading()
         collapseToFocused()
         landingHadithNumber = chapter.firstProviderHadithId
         restoredPosition = nil
         pageTask = Task { await loadPage(0, volumeId: volumeId, jumpToHadithNumber: chapter.firstProviderHadithId) }
+    }
+
+    func jumpToLayeredReference(_ number: String) async -> Bool {
+        guard let session = layeredSession, ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug),
+            let location = try? await session.location(target: [
+                "kind": "legacy", "provider": "sunnah_now", "collectionSlug": collectionSlug,
+                "providerHadithId": number,
+            ]), !Task.isCancelled, layeredSession === session
+        else { return false }
+        firstLayeredTarget = location
+        selectedVolumeId = location.volumeId
+        resetReading()
+        collapseToFocused()
+        landingHadithNumber = location.canonicalId
+        restoredPosition = nil
+        pageTask = Task {
+            await loadPage(0, volumeId: location.volumeId, jumpToHadithNumber: location.canonicalId)
+        }
+        return true
     }
 
     /// R5 jump-to-reference: validates the number against the canonical
@@ -1345,7 +1476,7 @@ final class ReaderModel {
     /// query call, so this takes the first subscription emission.
     func searchEnglish(text: String, limit: Int = ReaderPrefetchTargets.defaultSearchLimit) async -> [EnglishSearchResult] {
         let queryText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !queryText.isEmpty else { return [] }
+        guard !queryText.isEmpty, !isLayeredReading else { return [] }
         let clamped = max(1, min(25, limit))
         if let localContent { return localContent.search(queryText, clamped) }
 #if DEBUG
@@ -1477,7 +1608,9 @@ final class ReaderModel {
                 requestEntryLanding(for: landingIndex)
                 restoreCachedNeighbors()
                 trimPageSlots()
-                if isLocalPreview || isCuratedCollection { scheduleTranslationsForCurrentPage() }
+                if isLocalPreview || isCuratedCollection || layeredSession != nil {
+                    scheduleTranslationsForCurrentPage()
+                }
                 warmAdjacentVolumes()
                 shouldPrefetchNeighbor = true
             } else {
@@ -1544,6 +1677,7 @@ final class ReaderModel {
     }
 
     private func offlinePayload(_ index: Int, volumeId: String, jumpToHadithNumber: String?) -> ReaderPageResult? {
+        guard layeredSession == nil else { return nil }
         guard !isCuratedCollection, let store = offlineStore else { return nil }
         return store.offlinePage(
             slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
@@ -1616,6 +1750,33 @@ final class ReaderModel {
         guard pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
+        if let layeredSession, let hadith = hadiths.first {
+            translationTask?.cancel()
+            publicationDeadlineTask?.cancel()
+            let requested = language
+            translations = [:]
+            translationTask = Task { [weak self] in
+                do {
+                    let result = try await layeredSession.translation(for: hadith, locale: requested)
+                    let deadline = await layeredSession.translationDeadline(for: requested)
+                    guard let self, !Task.isCancelled, language == requested,
+                        currentPageHadiths.first?.canonicalId == hadith.canonicalId
+                    else { return }
+                    translations[hadith.internalId] = result.map(TranslationState.loaded)
+                    if let deadline, result != nil {
+                        publicationDeadlineTask = Task { [weak self] in
+                            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
+                            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                            self?.translations[hadith.internalId] = nil
+                        }
+                    }
+                } catch {
+                    guard let self, !Task.isCancelled, language == requested else { return }
+                    translations[hadith.internalId] = nil
+                }
+            }
+            return
+        }
         if let localContent {
             translationTask?.cancel()
             let requested = language
@@ -1963,6 +2124,7 @@ final class ReaderModel {
 
     /// The only path that creates new reader translations.
     func retryTranslation(for hadith: ReaderHadith) {
+        guard !isLayeredReading else { return }
         guard generationTasks[hadith.internalId] == nil else { return }
         let requestedLanguage = language
         let epoch = generationRequestEpoch
@@ -2070,7 +2232,7 @@ final class ReaderModel {
             collectionSlug: hadith.collectionSlug,
             collectionName: hadith.collectionName,
             volumeId: selectedVolumeId,
-            hadithNumber: hadith.providerHadithId,
+            hadithNumber: hadith.layeredLegacyAnchor?.providerHadithId ?? hadith.providerHadithId,
             arabicText: hadith.arabicText,
             englishText: hadith.englishText,
             referenceDisplay: hadith.referenceDisplay
@@ -2099,12 +2261,14 @@ final class ReaderModel {
     func restoreFavorite(_ hadith: ReaderHadith, createdAt: Date) { library?.restoreFavorite(ref(for: hadith), createdAt: createdAt) }
 
     func toggleBookmark(_ hadith: ReaderHadith) {
+        guard maySave(hadith) else { return }
         let adding = !isBookmarked(hadith)
         library?.toggleBookmark(ref(for: hadith))
         ReaderHapticDispatcher.trigger(adding ? .bookmarkAdd : .bookmarkRemove)
     }
 
     func toggleFavorite(_ hadith: ReaderHadith) {
+        guard maySave(hadith) else { return }
         let adding = !isFavorite(hadith)
         library?.toggleFavorite(ref(for: hadith))
         ReaderHapticDispatcher.trigger(adding ? .favoriteAdd : .favoriteRemove)
@@ -2113,8 +2277,13 @@ final class ReaderModel {
     var libraryActionScope: UUID? { library?.actionScope }
     func isLibraryActionCurrent(_ captured: UUID?) -> Bool { library?.isActionCurrent(captured) ?? false }
 
+    private func maySave(_ hadith: ReaderHadith) -> Bool {
+        hadith.provider != "layered" || hadith.layeredLegacyAnchor != nil
+    }
+
     @discardableResult func saveNote(_ hadith: ReaderHadith, content: String) -> Bool {
-        library?.saveNote(ref(for: hadith), content: content) ?? false
+        guard maySave(hadith) else { return false }
+        return library?.saveNote(ref(for: hadith), content: content) ?? false
     }
 
     func noteContent(for hadith: ReaderHadith) -> String? {
@@ -2139,9 +2308,9 @@ final class ReaderModel {
         let effectivePosition = recentPosition(for: pageIndex)?.position ?? restoredPosition
         let restoredHadith = effectivePosition.flatMap { position in
             page.items.first(where: {
-                $0.provider == position.anchor.provider
-                    && $0.collectionSlug == position.anchor.collectionSlug
-                    && $0.providerHadithId == position.anchor.providerHadithId
+                $0.layeredLegacyAnchor == position.anchor
+                    || ($0.provider == position.anchor.provider && $0.collectionSlug == position.anchor.collectionSlug
+                        && $0.providerHadithId == position.anchor.providerHadithId)
             })
         }
         let landingHadith = landingHadithNumber.flatMap { number in
@@ -2248,10 +2417,13 @@ final class ReaderModel {
         recentPositions.removeAll { $0.volumeId == volumeId && $0.pageIndex == page }
         let items = pages[page].items
         if let position = restoredPosition,
-           items.contains(where: { $0.providerHadithId == position.anchor.providerHadithId }) {
+            let match = items.first(where: {
+                $0.providerHadithId == position.anchor.providerHadithId || $0.layeredLegacyAnchor == position.anchor
+            })
+        {
             requestVerticalLanding(
                 .semantic(
-                    providerHadithId: position.anchor.providerHadithId,
+                    providerHadithId: match.providerHadithId,
                     normalizedOffset: position.normalizedOffset
                 ),
                 volumeId: volumeId,
@@ -2377,7 +2549,7 @@ final class ReaderModel {
         coalescingScroll: Bool = false,
         capturedAt: Double? = nil
     ) {
-        guard let library else { return }
+        guard let library, maySave(anchor) else { return }
         if coalescingScroll {
             pendingScrollSave = (scope: library.actionScope, updatedAt: capturedAt ?? nextPositionUpdatedAt())
             if scrollProgressTask == nil {
@@ -2408,7 +2580,7 @@ final class ReaderModel {
         let layout = readingLayout(page.paginationVersion ?? 1)
         let updatedAt = capturedAt ?? nextPositionUpdatedAt()
         let position = ReadingPosition(
-            anchor: .init(
+            anchor: anchor.layeredLegacyAnchor ?? .init(
                 provider: anchor.provider,
                 collectionSlug: anchor.collectionSlug,
                 providerHadithId: anchor.providerHadithId

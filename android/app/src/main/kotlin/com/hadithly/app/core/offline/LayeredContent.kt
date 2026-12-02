@@ -1,0 +1,426 @@
+@file:kotlinx.serialization.UseSerializers(LayeredWireInt::class)
+
+package com.hadithly.app.core.offline
+
+import com.hadithly.app.core.data.ReadingPositionAnchor
+import java.net.URI
+import java.security.MessageDigest
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+
+internal object LayeredWireInt : KSerializer<Int> {
+    override val descriptor = PrimitiveSerialDescriptor("LayeredWireInt", PrimitiveKind.INT)
+
+    override fun deserialize(decoder: Decoder): Int {
+        if (decoder !is JsonDecoder) return decoder.decodeInt()
+        val primitive = decoder.decodeJsonElement() as? JsonPrimitive
+        val number = primitive?.takeUnless { it.isString }?.doubleOrNull
+        if (number == null || number !in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() ||
+            number % 1.0 != 0.0
+        ) {
+            throw SerializationException("Expected an integral layered content number")
+        }
+        return number.toInt()
+    }
+
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+}
+
+@Serializable
+internal data class LayeredArtifact(val sha256: String, val byteSize: Int) {
+    fun isValid(limit: Int): Boolean = LayeredContent.isDigest(sha256) && byteSize in 1..limit
+
+    fun verify(bytes: ByteArray) {
+        require(bytes.size == byteSize && LayeredContent.digest(bytes) == sha256) {
+            "Invalid layered artifact digest or size"
+        }
+    }
+}
+
+@Serializable
+data class LayeredEdition(
+    val editionId: String,
+    val publisher: String,
+    val sourceUrl: String,
+    val revision: String,
+    val snapshotSHA256: String
+)
+
+@Serializable
+internal data class LayeredLicense(
+    val sourceKey: String,
+    val sourceName: String,
+    val sourceUrl: String,
+    val terms: Terms
+) {
+    @Serializable
+    data class Terms(
+        val kind: String,
+        val licenseName: String? = null,
+        val licenseUrl: String? = null,
+        val permitsDisplay: Boolean? = null,
+        val permitsRedistribution: Boolean? = null,
+        val permitsOfflineDistribution: Boolean? = null,
+        val verifiedAt: Double? = null
+    ) {
+        val allowsOffline: Boolean
+            get() = kind == "verified" && permitsDisplay == true &&
+                permitsRedistribution == true && permitsOfflineDistribution == true &&
+                licenseName?.let { LayeredContent.label(it, 512) } == true &&
+                licenseUrl?.let(LayeredContent::isSourceUrl) == true &&
+                (verifiedAt ?: 0.0) > 0.0
+    }
+
+    val allowsOffline: Boolean
+        get() = LayeredContent.label(sourceKey, 160) && LayeredContent.label(sourceName, 512) &&
+            LayeredContent.isSourceUrl(sourceUrl) && terms.allowsOffline
+}
+
+@Serializable
+internal data class LayeredManifest(
+    val format: String,
+    val schemaVersion: Int,
+    val kind: String,
+    val collectionId: String,
+    val collectionName: String,
+    val edition: LayeredEdition,
+    val locale: String,
+    val minAppVersion: String,
+    val passageCount: Int,
+    val license: LayeredLicense,
+    val shards: List<PassageShard>,
+    val outline: List<OutlineShard>? = null,
+    val arabicContentSHA256: String? = null
+) {
+    @Serializable
+    data class PassageShard(
+        val volumeId: String,
+        val count: Int,
+        val index: LayeredArtifact,
+        val pack: LayeredArtifact,
+        val firstPosition: Int? = null,
+        val arabicIndexSHA256: String? = null
+    )
+
+    @Serializable
+    data class OutlineShard(val volumeId: String, val count: Int, val `object`: LayeredArtifact)
+
+    fun validate(collection: String, appVersion: String) {
+        require(
+            format == "hadithly-offline-manifest" && schemaVersion == 3 &&
+                collectionId == collection && LayeredContent.isId(collectionId) &&
+                LayeredContent.label(
+                    collectionName,
+                    512
+                ) && LayeredContent.isId(edition.editionId) &&
+                LayeredContent.label(edition.publisher, 512) &&
+                LayeredContent.isSourceUrl(edition.sourceUrl) &&
+                LayeredContent.label(edition.revision, 160) &&
+                LayeredContent.isDigest(edition.snapshotSHA256) &&
+                appVersionPattern.matches(minAppVersion) && license.allowsOffline &&
+                shards.size in 1..256 && passageCount in 1..(256 * 512)
+        ) { "Invalid layered manifest" }
+        require(OfflineModels.appVersionSatisfiesMinimum(appVersion, minAppVersion)) {
+            "Layered manifest requires app version $minAppVersion"
+        }
+        require(LayeredContent.json.encodeToString(this).encodeToByteArray().size <= 128 * 1024) {
+            "Layered manifest exceeds maximum size"
+        }
+
+        val base = kind == "base"
+        if (base) {
+            require(
+                locale == "ar" && arabicContentSHA256 == null && outline != null &&
+                    outline.size in 1..256 &&
+                    outline.all {
+                        LayeredContent.isId(it.volumeId) && it.count in 1..512 &&
+                            it.`object`.isValid(256 * 1024)
+                    }
+            ) { "Invalid layered outline" }
+        } else {
+            require(
+                kind == "pack" && locale.isNotEmpty() && locale.substringBefore('-') != "ar" &&
+                    outline == null && arabicContentSHA256?.let(LayeredContent::isDigest) == true
+            ) { "Invalid translation manifest" }
+        }
+
+        val indexes = mutableSetOf<String>()
+        var count = 0
+        for (shard in shards) {
+            require(
+                LayeredContent.isId(shard.volumeId) && shard.count in 1..512 &&
+                    shard.index.isValid(128 * 1024) && shard.pack.isValid(2 * 1024 * 1024) &&
+                    indexes.add(shard.index.sha256)
+            ) { "Invalid layered shard" }
+            if (base) {
+                require(shard.firstPosition == count + 1 && shard.arabicIndexSHA256 == null) {
+                    "Invalid Arabic shard order"
+                }
+            } else {
+                require(
+                    shard.firstPosition == null &&
+                        shard.arabicIndexSHA256?.let(LayeredContent::isDigest) == true
+                ) {
+                    "Invalid translation shard dependency"
+                }
+            }
+            count += shard.count
+        }
+        require(count == passageCount) { "Invalid layered passage count" }
+    }
+
+    private companion object {
+        val appVersionPattern = Regex("[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}")
+    }
+}
+
+@Serializable
+internal data class LayeredAccess(val manifestSHA256: String, val expiresAt: Double) {
+    fun allowsReading(now: Long): Boolean =
+        LayeredContent.isDigest(manifestSHA256) && expiresAt.isFinite() && expiresAt > now
+}
+
+@Serializable
+internal data class AuthorizedLayer(val manifest: LayeredManifest, val access: LayeredAccess)
+
+@Serializable
+internal data class LayeredSelection(
+    val arabic: AuthorizedLayer,
+    val arabicContentSHA256: String,
+    val translation: AuthorizedLayer? = null,
+    val artifactPath: String
+) {
+    fun validate(collection: String, locale: String?, appVersion: String, now: Long) {
+        require(
+            arabic.manifest.kind == "base" && LayeredContent.isDigest(arabicContentSHA256) &&
+                artifactPath == "/content/layered/"
+        ) { "Invalid Arabic selection" }
+        arabic.manifest.validate(collection, appVersion)
+        require(arabic.access.allowsReading(now)) { "Arabic delivery grant expired" }
+
+        val selected = translation ?: return
+        selected.manifest.validate(collection, appVersion)
+        require(
+            selected.manifest.kind == "pack" && selected.manifest.locale == locale &&
+                selected.manifest.arabicContentSHA256 == arabicContentSHA256
+        ) { "Translation does not match the Arabic selection" }
+        require(selected.access.allowsReading(now)) { "Translation delivery grant expired" }
+
+        val arabicIndexes = arabic.manifest.shards.associateBy { it.index.sha256 }
+        val translatedCounts = mutableMapOf<String, Int>()
+        for (shard in selected.manifest.shards) {
+            val index = requireNotNull(shard.arabicIndexSHA256)
+            val base = requireNotNull(arabicIndexes[index])
+            val translated = translatedCounts.getOrDefault(index, 0) + shard.count
+            require(base.volumeId == shard.volumeId && translated <= base.count) {
+                "Translation shard does not match the Arabic index"
+            }
+            translatedCounts[index] = translated
+        }
+    }
+}
+
+@Serializable
+internal data class LayeredIndexEntry(
+    val canonicalId: String,
+    val offset: Int,
+    val byteSize: Int,
+    val sha256: String
+)
+
+@Serializable
+internal data class LayeredHeading(
+    val kind: Kind,
+    val id: String,
+    val title: String,
+    val bookId: String? = null
+) {
+    @Serializable
+    enum class Kind {
+        @SerialName("volume")
+        VOLUME,
+
+        @SerialName("book")
+        BOOK,
+
+        @SerialName("chapter")
+        CHAPTER
+    }
+}
+
+@Serializable
+internal data class LayeredPassage(
+    val canonicalId: String,
+    val sourceRecordId: String,
+    val text: String,
+    val printedNumbers: List<PrintedNumber>,
+    val bookId: String? = null,
+    val chapterId: String? = null,
+    val grades: List<Grade>? = null
+) {
+    @Serializable
+    data class PrintedNumber(val scheme: String, val label: String)
+
+    @Serializable
+    data class Grade(
+        val grade: String,
+        val label: String,
+        val authority: String,
+        val sourceUrl: String
+    )
+}
+
+internal object LayeredContent {
+    val json = Json
+    private val stableId = Regex("[a-z0-9][a-z0-9-]{0,79}")
+    private val sha256 = Regex("[0-9a-f]{64}")
+    private val hex = "0123456789abcdef"
+
+    fun isDigest(value: String): Boolean = sha256.matches(value)
+    fun isId(value: String): Boolean = stableId.matches(value)
+    fun isSourceUrl(value: String): Boolean {
+        val url = runCatching { URI(value) }.getOrNull() ?: return false
+        return value.length <= 2048 && url.scheme == "https" && !url.host.isNullOrEmpty() &&
+            url.rawUserInfo == null
+    }
+
+    fun label(value: String, limit: Int): Boolean =
+        value.length <= limit && '\u0000' !in value && value.isNotBlank()
+
+    fun digest(bytes: ByteArray): String {
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return buildString(hash.size * 2) {
+            for (byte in hash) {
+                val value = byte.toInt() and 0xff
+                append(hex[value ushr 4])
+                append(hex[value and 0x0f])
+            }
+        }
+    }
+
+    fun index(bytes: ByteArray, shard: LayeredManifest.PassageShard): List<LayeredIndexEntry> {
+        shard.index.verify(bytes)
+        val rows = json.decodeFromString<List<LayeredIndexEntry>>(
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        )
+        require(rows.size == shard.count) { "Invalid layered index count" }
+        val ids = mutableSetOf<String>()
+        var expectedOffset = 1
+        for (row in rows) {
+            require(
+                isId(row.canonicalId) && ids.add(row.canonicalId) && isDigest(row.sha256) &&
+                    row.byteSize in 1..256_000 && row.offset == expectedOffset &&
+                    row.byteSize < shard.pack.byteSize - expectedOffset
+            ) { "Invalid layered byte range" }
+            expectedOffset += row.byteSize + 1
+        }
+        require(expectedOffset == shard.pack.byteSize) { "Invalid layered pack framing" }
+        return rows
+    }
+
+    fun passage(
+        pack: ByteArray,
+        entry: LayeredIndexEntry,
+        endOfPack: Boolean,
+        arabic: Boolean
+    ): LayeredPassage {
+        require(
+            entry.offset in 1 until pack.size &&
+                entry.byteSize in 1 until pack.size - entry.offset &&
+                pack.first() == '['.code.toByte() && pack.last() == ']'.code.toByte()
+        ) { "Invalid layered passage range" }
+        val start = entry.offset
+        val end = start + entry.byteSize
+        require(
+            pack[start - 1] == (if (start == 1) '[' else ',').code.toByte() &&
+                pack[end] == (if (endOfPack) ']' else ',').code.toByte()
+        ) { "Invalid layered passage framing" }
+        val bytes = pack.copyOfRange(start, end)
+        require(digest(bytes) == entry.sha256) { "Invalid layered passage digest" }
+        val row = json.decodeFromString<LayeredPassage>(
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        )
+        val validKind = if (arabic) {
+            row.bookId?.let(::isId) == true && row.grades != null
+        } else {
+            row.bookId == null && row.chapterId == null && row.grades == null
+        }
+        require(
+            row.canonicalId == entry.canonicalId && label(row.sourceRecordId, 256) &&
+                label(
+                    row.text,
+                    256_000
+                ) && '\uFFFD' !in row.text && row.printedNumbers.size <= 16 &&
+                row.printedNumbers.all { label(it.scheme, 80) && label(it.label, 128) } &&
+                validKind && row.chapterId?.let(::isId) != false
+        ) { "Invalid layered passage" }
+        return row
+    }
+
+    fun headings(bytes: ByteArray, shard: LayeredManifest.OutlineShard): List<LayeredHeading> {
+        shard.`object`.verify(bytes)
+        val rows = json.decodeFromString<List<LayeredHeading>>(
+            bytes.decodeToString(throwOnInvalidSequence = true)
+        )
+        require(
+            rows.size == shard.count && rows.all {
+                val validParent = if (it.kind ==
+                    LayeredHeading.Kind.CHAPTER
+                ) {
+                    it.bookId?.let(::isId) == true
+                } else {
+                    it.bookId == null
+                }
+                isId(it.id) && label(it.title, 512) && validParent
+            }
+        ) { "Invalid layered headings" }
+        return rows
+    }
+}
+
+@Serializable
+internal data class LayeredCatalogPage(val items: List<Item>, val next: String? = null) {
+    @Serializable
+    data class Item(
+        val collectionId: String,
+        val collectionName: String,
+        val editionId: String,
+        val manifestSHA256: String,
+        val passageCount: Int,
+        val offlineAccessUntil: Double
+    )
+}
+
+@Serializable
+internal data class LayeredLocalePage(val items: List<Coverage>, val next: String? = null) {
+    @Serializable
+    data class Coverage(
+        val locale: String,
+        val editionId: String,
+        val publisher: String,
+        val revision: String,
+        val passageCount: Int
+    )
+}
+
+@Serializable
+internal data class LayeredPassageLocation(
+    val canonicalId: String,
+    val shard: Int,
+    val row: Int,
+    val indexSHA256: String,
+    val volumeId: String,
+    val savedHadithId: String? = null,
+    val legacyAnchor: ReadingPositionAnchor? = null
+)

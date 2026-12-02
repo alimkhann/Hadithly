@@ -396,8 +396,13 @@ struct CollectionOutlineSheet: View {
                         Section(model.isLocalPreview ? "Books" : "Volumes") {
                             ForEach(model.volumes) { volume in
                                 Group {
-                                    if let chapters = volume.chapters, !chapters.isEmpty { volumeDisclosure(volume, chapters: chapters) }
-                                    else { volumeRow(volume) }
+                                    if model.isLayeredReading {
+                                        volumeDisclosure(volume, chapters: volume.chapters ?? [])
+                                    } else if let chapters = volume.chapters, !chapters.isEmpty {
+                                        volumeDisclosure(volume, chapters: chapters)
+                                    } else {
+                                        volumeRow(volume)
+                                    }
                                 }
                                 .multilineTextAlignment(.leading)
                                 .environment(\.layoutDirection, .leftToRight)
@@ -411,6 +416,11 @@ struct CollectionOutlineSheet: View {
             }
         }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .task(id: expandedVolumes) {
+            for volume in expandedVolumes.sorted() {
+                await model.loadLayeredContents(volume)
+            }
+        }
         .onAppear {
             if let selected = model.selectedVolumeId {
                 expandedVolumes.insert(selected)
@@ -456,6 +466,16 @@ struct CollectionOutlineSheet: View {
 #if DEBUG
         model.navigationTraceForUITest?("submit:" + input)
 #endif
+        if model.isLayeredReading {
+            Task {
+                if await model.jumpToLayeredReference(input) {
+                    dismiss()
+                } else {
+                    jumpError = "This number has no reviewed link. Choose a section in Contents."
+                }
+            }
+            return
+        }
         if model.isLocalPreview {
             if model.jumpToReference(input) {
                 dismiss()
@@ -504,7 +524,7 @@ struct CollectionOutlineSheet: View {
         .accessibilityValue(Text(LocalizedStringKey(expansion.wrappedValue ? "Expanded" : "Collapsed")))
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
-            volumeStartRow(volume)
+            if volume.hadithCount > 0 { volumeStartRow(volume) }
             ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
         }
     }
@@ -533,18 +553,24 @@ struct CollectionOutlineSheet: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(display).foregroundStyle(palette.textPrimary)
-                    if let subtitle = ReaderChapterLine.arabicSubtitle(title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible) {
+                    Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
+                        palette.textPrimary)
+                    if let subtitle = ReaderChapterLine.arabicSubtitle(
+                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible)
+                    {
                         Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
                     }
                 }
-                .padding(.leading, 16)
+                .padding(.leading, chapter.isLayeredHeading && !chapter.isBookHeading ? 32 : 16)
                 Spacer()
                 Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit()).foregroundStyle(palette.textSecondary)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .accessibilityIdentifier("reader.contents.chapter.\(volume.volumeId).\(chapter.firstProviderHadithId)")
+        .disabled(chapter.firstProviderHadithId.isEmpty)
+        .accessibilityIdentifier(
+            "reader.contents.chapter.\(volume.volumeId).\(chapter.isLayeredHeading ? chapter.id : chapter.firstProviderHadithId)"
+        )
     }
 
     private func volumeRow(_ volume: OutlineVolume) -> some View {
