@@ -98,6 +98,28 @@ targets:
           DIAGNOSTICS_ENVIRONMENT: development
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
           APP_ATTEST_ENVIRONMENT: development
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist
+    preBuildScripts:
+      - name: Configure development networking
+        inputFiles:
+          - $(SRCROOT)/Hadithly/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          cp "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+          if [ "$CONFIGURATION" = Debug ]; then
+            case "$(printf '%s' "${CONVEX_URL:-}" | tr '[:upper:]' '[:lower:]')" in
+              *giddy-ox-648.*)
+                echo "error: Use local Convex or explicit Cloud Development for a Debug build."
+                exit 1
+                ;;
+            esac
+            /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' "$SCRIPT_OUTPUT_FILE_0"
+            /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$SCRIPT_OUTPUT_FILE_0"
+            /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string Connect to the local Hadithly development server.' "$SCRIPT_OUTPUT_FILE_0"
+          fi
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig
