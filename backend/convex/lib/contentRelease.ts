@@ -127,7 +127,7 @@ export function releaseHasGrant(
   license: Doc<"licenseRecords"> | null,
 ): boolean {
   const { scope } = grant;
-  return grant.revokedAt === undefined && license?.sourceKey === input.licenseSourceKey &&
+  return !("kind" in scope) && grant.revokedAt === undefined && license?.sourceKey === input.licenseSourceKey &&
     license.terms.kind === "verified" && license.terms.permitsDisplay && license.terms.permitsOfflineDistribution &&
     license.terms.permitsRedistribution && scope.collectionSlug === input.collectionSlug &&
     scope.contentVersion === input.contentVersion && scope.offlineAccessUntil === input.offlineAccessUntil &&
