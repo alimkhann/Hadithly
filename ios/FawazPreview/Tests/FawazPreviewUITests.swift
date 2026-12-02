@@ -33,6 +33,7 @@ final class FawazPreviewUITests: XCTestCase {
         app.launch()
         waitFor(collection)
         collection.tap()
+        waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1,")).firstMatch)
         waitFor(app.staticTexts["reader.arabic"].firstMatch)
         setRussian(in: app)
         waitFor(app.staticTexts["reader.translation"].firstMatch)

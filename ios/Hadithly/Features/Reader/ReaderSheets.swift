@@ -71,7 +71,7 @@ struct ReaderJumpSheet: View {
                 locale: locale,
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
-                usesSourceBooks: model.isLocalPreview,
+                sourceBookLabels: model.isLocalPreview ? model.volumes.map(model.sourceBookLabel) : nil,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -172,7 +172,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let locale: Locale
     let rowColor: Color
     let pageEnabled: Bool
-    let usesSourceBooks: Bool
+    let sourceBookLabels: [String]?
     let onVolume: (String) -> Void
     let onPage: (Int) -> Void
 
@@ -222,7 +222,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
-            let title = component == 0 ? (parent.usesSourceBooks ? "Book" : "volume") : "page"
+            let title = component == 0 ? (parent.sourceBookLabels != nil ? "Book" : "volume") : "page"
             return AppLocalization.string(title, locale: parent.locale)
         }
 
@@ -232,9 +232,9 @@ private struct ReaderJumpWheels: UIViewRepresentable {
             label.font = .preferredFont(forTextStyle: .title3)
             label.adjustsFontForContentSizeCategory = true
             label.textColor = UIColor(parent.rowColor)
-            if component == 0, parent.usesSourceBooks, parent.volumes.indices.contains(row) {
-                let number = parent.volumes[row]
-                label.text = number == "0" ? AppLocalization.string("Introduction", locale: parent.locale) : number
+            if component == 0, let books = parent.sourceBookLabels, books.indices.contains(row) {
+                let labelValue = books[row]
+                label.text = AppLocalization.string(labelValue, locale: parent.locale)
             } else {
                 let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
                 label.text =

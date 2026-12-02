@@ -530,7 +530,7 @@ environment.readerExperience.pageTransition == .fastFade
                     pageNumber: model.pageIndex + 1, pageFill: 0,
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                     volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
-                    sourceBookID: model.isLocalPreview ? model.selectedVolumeId : nil
+                    sourceBookLabel: model.currentSourceBookLabel
                 )
                 .frame(width: viewport.size.width)
                 .hidden().allowsHitTesting(false).accessibilityHidden(true)
@@ -1143,7 +1143,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                 volumeCount: model.volumes.count,
                 palette: palette,
-                sourceBookID: model.isLocalPreview ? model.selectedVolumeId : nil,
+                sourceBookLabel: model.currentSourceBookLabel,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
             .background(GeometryReader { proxy in
@@ -1250,14 +1250,14 @@ private struct ReaderProgressPillsObserver: View {
     let volumeNumber: Int?
     let volumeCount: Int
     let palette: ReaderPalette
-    var sourceBookID: String?
+    var sourceBookLabel: String?
     let onOpen: (() -> Void)?
     var body: some View {
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
             pageFill: ReaderProgressBars.pagePillFillFraction(progress.fraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: progress.fraction),
-            palette: palette, sourceBookID: sourceBookID, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, onOpen: onOpen)
     }
 }
 
@@ -1584,7 +1584,7 @@ private struct ReaderUnfocusedProgressPills: View {
     /// Page fraction within the volume behind the Volume pill.
     let volumeFill: Double?
     let palette: ReaderPalette
-    var sourceBookID: String?
+    var sourceBookLabel: String?
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1603,13 +1603,14 @@ private struct ReaderUnfocusedProgressPills: View {
     @ViewBuilder private var pills: some View {
         progressPill(number: pageNumber.formatted(.number.locale(locale)), suffix: AppLocalization.string("page", locale: locale), fill: pageFill,
                      label: AppLocalization.format("Page %1$@", locale: locale, pageNumber.formatted(.number.locale(locale))), identifier: "reader.jump.openPage")
-        if let sourceBookID {
-            let introduction = sourceBookID == "0"
+        if let sourceBookLabel {
+            let introduction = sourceBookLabel == "Introduction"
+            let suffix = AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale)
             progressPill(
-                number: introduction ? "" : sourceBookID,
-                suffix: AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale),
+                number: introduction ? "" : sourceBookLabel,
+                suffix: suffix,
                 fill: volumeFill ?? 0,
-                label: introduction ? AppLocalization.string("Introduction", locale: locale) : "Book \(sourceBookID)",
+                label: introduction ? suffix : "\(suffix) \(sourceBookLabel)",
                 identifier: "reader.jump.openVolume"
             )
         } else if let volumeNumber {

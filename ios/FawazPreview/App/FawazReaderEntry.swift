@@ -46,7 +46,8 @@ struct FawazReaderEntry: View {
                 model = ReaderModel(
                     convex: environment.convex, collectionSlug: target.slug, collectionName: target.name,
                     language: language, isSignedIn: { false },
-                    openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
+                    openVolumeId: target.volumeId ?? outline.passages.first.map { String($0.book) },
+                    openHadithNumber: target.hadithNumber,
                     targetSource: target.source, currentPreferences: { preferences.preferences },
                     widthClass: width == .regular ? .regular : .compact, localContent: edition.content()
                 )
@@ -81,7 +82,7 @@ private struct FawazReaderEdition {
 
     private func bookTitle(_ book: FawazBook) -> String {
         if !book.title.isEmpty { return book.title }
-        return book.id == 0 ? "Introduction" : "Book \(book.id)"
+        return "Book \(book.id)"
     }
 
     private func page(_ request: ReaderPageContentStore.Request) async throws -> ReaderPageResult {

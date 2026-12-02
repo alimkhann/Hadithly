@@ -34,12 +34,12 @@ def record(number, book, index, text):
 def fixture_edition(code):
     arabic = code.startswith("ara-")
     rows = [
-        record(1, 0, 1, "هذه جملة عربية لاختبار اتجاه النص" if arabic else "Пример русского текста"),
-        record(Decimal("1.25"), 1, 1, "هذا نص تجريبي طويل لاختبار التفاف السطر على شاشة الهاتف" if arabic else "  "),
+        record(1, 1, 1, "هذه جملة عربية لاختبار اتجاه النص" if arabic else "Пример русского текста"),
+        record(Decimal("1.25"), 0, 1, "هذا نص تجريبي طويل لاختبار التفاف السطر على شاشة الهاتف" if arabic else "  "),
     ]
     if not arabic:
         rows[1]["arabicnumber"] = 16
-        rows.append(record(3, 1, 2, "В этой записи есть только перевод.") | {"arabicnumber": 17})
+        rows.append(record(3, 0, 2, "В этой записи есть только перевод.") | {"arabicnumber": 17})
     return {"metadata": {"sections": {"0": "", "1": "كتاب الاختبار" if arabic else "Пробный раздел"}}, "hadiths": rows}
 
 
@@ -70,7 +70,7 @@ class PreviewTests(unittest.TestCase):
                 rows = database.execute(
                     "SELECT DISTINCT number, ordinal, book, book_number FROM passage ORDER BY ordinal",
                 ).fetchall()
-                self.assertEqual(rows, [("1", 0, 0, 1), ("1.25", 1, 1, 1), ("3", 2, 1, 2)])
+                self.assertEqual(rows, [("1", 0, 1, 1), ("1.25", 1, 0, 1), ("3", 2, 0, 2)])
                 self.assertEqual(database.execute("PRAGMA foreign_key_check").fetchall(), [])
             with self.assertRaisesRegex(ValueError, "already exists"):
                 make_fixture(output)

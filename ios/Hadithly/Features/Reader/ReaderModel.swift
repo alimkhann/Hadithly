@@ -79,6 +79,15 @@ final class ReaderModel {
     private let pageStore: ReaderPageContentStore
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
+
+    var currentSourceBookLabel: String? {
+        guard isLocalPreview, let volume = volumes.first(where: { $0.volumeId == selectedVolumeId }) else { return nil }
+        return sourceBookLabel(volume)
+    }
+
+    func sourceBookLabel(_ volume: OutlineVolume) -> String {
+        volume.title == "Introduction" ? volume.title : volume.volumeId
+    }
     private(set) var localTranslationSources: [String: String] = [:]
 #if DEBUG
     var navigationTraceForUITest: ((String) -> Void)?
