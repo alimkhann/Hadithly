@@ -1,78 +1,86 @@
 import Foundation
 
-struct OfflineDownloadResponse: Sendable {
-    let data: Data
-    let statusCode: Int
-}
-
-/// The store can resume from its staged bytes when the server honors Range.
 protocol OfflineDownloadTransport: Sendable {
     func download(
         from url: URL,
-        resumingFrom offset: Int64,
+        to file: URL,
+        byteSize: Int64,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> OfflineDownloadResponse
+    ) async throws
 }
 
 enum OfflineDownloadError: Error, Equatable {
     case noData
     case httpStatus(Int)
+    case invalidRange
+    case changedRevision
 }
 
 struct URLSessionOfflineTransport: OfflineDownloadTransport {
     func download(
         from url: URL,
-        resumingFrom offset: Int64,
+        to file: URL,
+        byteSize: Int64,
         progress: @Sendable @escaping (Double) -> Void
-    ) async throws -> OfflineDownloadResponse {
-        var request = URLRequest(url: url)
-        if Self.isImmutablePack(url) {
+    ) async throws {
+        let retained = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
+        if retained == byteSize { return }
+        let offset = retained < byteSize ? retained : 0
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let digest = url.lastPathComponent.wholeMatch(of: /^pack-([0-9a-f]{64})\.json$/)?.1
+        let etag = digest.map { "\"\($0)\"" }
+        if etag != nil || offset > 0 {
             request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         }
         if offset > 0 {
             request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
+            request.setValue(etag, forHTTPHeaderField: "If-Range")
         }
-        return try await OfflineDownloadOperation().run(request, progress: progress)
-    }
-
-    fileprivate static func isImmutablePack(_ url: URL?) -> Bool {
-        url?.lastPathComponent.wholeMatch(of: /^pack-[0-9a-f]{64}\.json$/) != nil
+        _ = try await OfflineDownloadOperation().run(
+            request, destination: .file(file, size: byteSize, offset: offset, etag: etag), progress: progress)
     }
 
     static func fetchBoundedArtifact(from url: URL, decodedSize: Int) async throws -> Data {
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        return try await OfflineDownloadOperation().run(request, decodedSize: decodedSize) { _ in }.data
+        return try await OfflineDownloadOperation().run(request, destination: .memory(decodedSize)) { _ in }
+    }
+}
+
+private enum OfflineDownloadDestination: Sendable {
+    case memory(Int)
+    case file(URL, size: Int64, offset: Int64, etag: String?)
+
+    var permitsRedirect: Bool {
+        if case .file(_, _, _, etag: nil) = self { return true }
+        return false
     }
 }
 
 private actor OfflineDownloadOperation {
     private var session: URLSession?
-    private var continuation: CheckedContinuation<OfflineDownloadResponse, Error>?
+    private var continuation: CheckedContinuation<Data, Error>?
 
     func run(
-        _ request: URLRequest, decodedSize: Int? = nil, progress: @escaping @Sendable (Double) -> Void
-    ) async throws -> OfflineDownloadResponse {
+        _ request: URLRequest, destination: OfflineDownloadDestination,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> Data {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                let delegate = OfflineDownloadDelegate(operation: self, decodedSize: decodedSize, progress: progress)
-                let configuration: URLSessionConfiguration = decodedSize == nil ? .default : .ephemeral
-                if decodedSize != nil { configuration.timeoutIntervalForResource = 6 }
+                let delegate = OfflineDownloadDelegate(operation: self, destination: destination, progress: progress)
+                let configuration = URLSessionConfiguration.ephemeral
+                if case .memory = destination { configuration.timeoutIntervalForResource = 6 }
                 let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
                 self.continuation = continuation
                 self.session = session
-                if decodedSize == nil {
-                    session.downloadTask(with: request).resume()
-                } else {
-                    session.dataTask(with: request).resume()
-                }
+                session.dataTask(with: request).resume()
             }
         } onCancel: {
             Task { await self.cancel() }
         }
     }
 
-    func finish(_ result: Result<OfflineDownloadResponse, Error>) {
+    func finish(_ result: Result<Data, Error>) {
         session?.finishTasksAndInvalidate()
         session = nil
         let completion = continuation
@@ -82,23 +90,26 @@ private actor OfflineDownloadOperation {
 
     private func cancel() {
         session?.invalidateAndCancel()
-        session = nil
-        finish(.failure(CancellationError()))
     }
 }
 
-private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegate, URLSessionDataDelegate,
-    @unchecked Sendable
-{
+private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private weak var operation: OfflineDownloadOperation?
+    private let destination: OfflineDownloadDestination
     private let progress: @Sendable (Double) -> Void
-    private let decodedSize: Int?
-    // The session delivers its delegate callbacks on a single serial queue.
+    // URLSession serializes response, data and completion callbacks.
     private var bytes = Data()
+    private var handle: FileHandle?
+    private var written: Int64 = 0
+    private var reportedPercent = -1
+    private var failure: Error?
 
-    init(operation: OfflineDownloadOperation, decodedSize: Int?, progress: @escaping @Sendable (Double) -> Void) {
+    init(
+        operation: OfflineDownloadOperation, destination: OfflineDownloadDestination,
+        progress: @escaping @Sendable (Double) -> Void
+    ) {
         self.operation = operation
-        self.decodedSize = decodedSize
+        self.destination = destination
         self.progress = progress
     }
 
@@ -106,69 +117,104 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDownloadDelegat
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
-        let immutablePack = URLSessionOfflineTransport.isImmutablePack(task.originalRequest?.url)
-        let permitsRedirect = decodedSize == nil && !immutablePack
-        completionHandler(permitsRedirect ? request : nil)
+        completionHandler(destination.permitsRedirect ? request : nil)
     }
 
     func urlSession(
         _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void
     ) {
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-            response.url == dataTask.originalRequest?.url
-        else {
+        do {
+            guard let response = response as? HTTPURLResponse else { throw OfflineDownloadError.noData }
+            switch destination {
+            case .memory:
+                guard response.statusCode == 200, response.url == dataTask.originalRequest?.url else {
+                    throw OfflineDownloadError.httpStatus(response.statusCode)
+                }
+            case .file(let file, let size, let offset, let etag):
+                try openFile(file, size: size, offset: offset, etag: etag, response: response)
+            }
+            completionHandler(.allow)
+        } catch {
+            failure = error
             completionHandler(.cancel)
-            return
         }
-        completionHandler(.allow)
+    }
+
+    private func openFile(_ file: URL, size: Int64, offset: Int64, etag: String?, response: HTTPURLResponse) throws {
+        let append = response.statusCode == 206
+        guard response.statusCode == 200 || append else {
+            throw OfflineDownloadError.httpStatus(response.statusCode)
+        }
+        let encoding = response.value(forHTTPHeaderField: "Content-Encoding")
+        let identity = encoding == nil || encoding?.lowercased() == "identity"
+        guard identity || (!append && etag == nil) else { throw OfflineDownloadError.invalidRange }
+        if append {
+            guard offset > 0,
+                response.value(forHTTPHeaderField: "Content-Range") == "bytes \(offset)-\(size - 1)/\(size)"
+            else {
+                throw OfflineDownloadError.invalidRange
+            }
+            if let etag, let responseTag = response.value(forHTTPHeaderField: "ETag"), responseTag != etag {
+                try? FileManager.default.removeItem(at: file)
+                throw OfflineDownloadError.changedRevision
+            }
+        }
+        written = append ? offset : 0
+        if identity, response.expectedContentLength >= 0, response.expectedContentLength != size - written {
+            throw OfflineDownloadError.noData
+        }
+        if !FileManager.default.fileExists(atPath: file.path) {
+            try Data().write(to: file)
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        self.handle = handle
+        if append {
+            guard try handle.seekToEnd() == UInt64(offset) else { throw OfflineDownloadError.invalidRange }
+        } else {
+            try handle.truncate(atOffset: 0)
+        }
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let decodedSize, data.count <= decodedSize - bytes.count else {
+        guard failure == nil else { return }
+        do {
+            switch destination {
+            case .memory(let size):
+                guard data.count <= size - bytes.count else { throw OfflineDownloadError.noData }
+                bytes.append(data)
+            case .file(_, let size, _, _):
+                guard let handle, Int64(data.count) <= size - written else { throw OfflineDownloadError.noData }
+                try handle.write(contentsOf: data)
+                written += Int64(data.count)
+                let fraction = Double(written) / Double(size)
+                let percent = Int(fraction * 100)
+                if percent > reportedPercent {
+                    reportedPercent = percent
+                    progress(fraction)
+                }
+            }
+        } catch {
+            failure = error
             dataTask.cancel()
-            return
         }
-        bytes.append(data)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
-    }
-
-    func urlSession(
-        _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
-    ) {
-        // URLSession may remove location as soon as this delegate call returns.
-        let result = Result {
-            guard let status = (downloadTask.response as? HTTPURLResponse)?.statusCode else {
-                throw OfflineDownloadError.noData
-            }
-            guard (200...299).contains(status) else {
-                throw OfflineDownloadError.httpStatus(status)
-            }
-            return OfflineDownloadResponse(data: try Data(contentsOf: location), statusCode: status)
-        }
-        Task { await operation?.finish(result) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
-            let failure = (error as? URLError)?.code == .cancelled ? CancellationError() : error
-            Task { await operation?.finish(.failure(failure)) }
-        } else if let decodedSize {
-            let result: Result<OfflineDownloadResponse, Error> =
-                bytes.count == decodedSize
-                ? .success(OfflineDownloadResponse(data: bytes, statusCode: 200))
-                : .failure(OfflineDownloadError.noData)
-            Task { await operation?.finish(result) }
+        let result = Result {
+            try handle?.close()
+            if let failure { throw failure }
+            if (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if let error { throw error }
+            switch destination {
+            case .memory(let size):
+                guard bytes.count == size else { throw OfflineDownloadError.noData }
+            case .file(_, let size, _, _):
+                guard written == size else { throw OfflineDownloadError.noData }
+            }
+            return bytes
         }
+        handle = nil
+        Task { await operation?.finish(result) }
     }
 }

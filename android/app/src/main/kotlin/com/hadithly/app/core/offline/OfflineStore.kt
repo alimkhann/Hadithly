@@ -9,18 +9,27 @@ import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 @Serializable
 data class OfflineManifestsResponse(
@@ -860,8 +869,10 @@ class OfflineStore(
         }
     }
 
-    private fun verifiedBase(bytes: ByteArray, manifest: OfflineManifest): OfflineBaseDump {
-        val dump = json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
+    private fun verifiedBase(bytes: ByteArray, manifest: OfflineManifest): OfflineBaseDump =
+        verifiedBase(json.decodeFromString<OfflineBaseDump>(bytes.decodeToString()), manifest)
+
+    private fun verifiedBase(dump: OfflineBaseDump, manifest: OfflineManifest): OfflineBaseDump {
         OfflineDumps.validateBaseDump(dump)
         require(dump.schemaVersion == manifest.schemaVersion)
         if (dump.schemaVersion == 2.0) {
@@ -1067,11 +1078,17 @@ class OfflineStore(
     fun freeBytes(): Long = root.usableSpace
 
     /**
-     * Refuses a download the device cannot hold: the manifest bytes twice
-     * (partial `.tmp` plus verified final) plus an 8 MB headroom.
+     * A download uses one file, which is renamed after verification.
      */
     fun storageError(manifest: OfflineManifest): String? {
-        val need = manifest.byteSize.toLong() * 2 + 8 * 1024 * 1024
+        val headroom = 8 * 1024 * 1024L
+        val size = manifest.byteSize
+        if (!size.isFinite() || size <= 0 || size % 1.0 != 0.0 ||
+            size >= (Long.MAX_VALUE - headroom).toDouble()
+        ) {
+            return "The download size is invalid."
+        }
+        val need = size.toLong() + headroom
         val free = freeBytes()
         if (free < need) {
             return "Not enough storage: need ${OfflineModels.formatBytes(need)}, ${OfflineModels.formatBytes(free)} free."
@@ -1148,7 +1165,17 @@ class OfflineStore(
             analytics?.record(com.hadithly.app.core.analytics.AnalyticsMetric.offlineActivationResultCancelled)
             _progress.value = _progress.value - OfflineModels.progressKey(slug, download.kind, download.locale)
         }
-        tmpFile(slug, record)?.delete()
+        val partial = tmpFile(slug, record)
+        val previous = runJobs[slug]
+        if (partial != null) {
+            partial.delete()
+            runJobs[slug] = ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                withContext(NonCancellable) {
+                    previous?.join()
+                    partial.delete()
+                }
+            }
+        }
         updateRecord(slug) { it.copy(download = null) }
     }
 
@@ -1193,17 +1220,20 @@ class OfflineStore(
 
     private fun invalidateRun(slug: String) {
         runGenerations[slug] = (runGenerations[slug] ?: 0) + 1
-        runJobs.remove(slug)?.cancel()
+        runJobs[slug]?.cancel()
     }
 
     private fun isCurrentRun(slug: String, generation: Int): Boolean =
         (runGenerations[slug] ?: 0) == generation
 
     private fun startRun(slug: String) {
+        val previous = runJobs[slug]
         invalidateRun(slug)
         val generation = runGenerations[slug] ?: 0
-        runJobs[slug] = ioScope.launch {
+        runJobs[slug] = ioScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                withContext(NonCancellable) { previous?.join() }
+                yield()
                 runLoop(slug, generation)
             } finally {
                 // Only the current run clears its own handle; a newer run's
@@ -1214,67 +1244,94 @@ class OfflineStore(
     }
 
     private suspend fun runLoop(slug: String, generation: Int) {
-        val provider = manifestProvider ?: return
-        while (true) {
-            val download = recordFor(slug).download
+        while (isCurrentRun(slug, generation)) {
+            var download = recordFor(slug).download
                 ?.takeIf { OfflineDownloadState.fromWire(it.state) == OfflineDownloadState.QUEUED }
                 ?: return
-            if (!isCurrentRun(slug, generation)) return
-            // Fresh signed URL: the cached manifest URL may have expired.
-            // Bounded: a hung subscription fails the run instead of
-            // queueing forever.
-            try {
-                val response = withTimeout(manifestTimeoutMs) { provider(download.locale) }
-                if (download.kind == "base") {
-                    bases = bases + response.bases.associateBy { it.collectionSlug }
-                } else {
-                    packs = packs + response.packs.associateBy {
-                        OfflineModels.packKey(it.collectionSlug, it.locale ?: "")
-                    }
-                }
-            } catch (_: Exception) {
-                if (isCurrentRun(slug, generation)) {
-                    updateRecord(slug) {
-                        it.copy(
-                            download = it.download?.copy(
-                                state = OfflineDownloadState.FAILED.wire,
-                                reason = "Could not reach the server. Try again when you are online.",
-                            ),
-                        )
-                    }
-                }
+            if (download.kind == "base" && isPublishedCollection(slug)) {
+                refreshPublishedManifest(slug)
+            } else if (!refreshDownloadManifests(download, slug, generation)) {
                 return
             }
-            val manifest = currentManifest(slug, recordFor(slug).download ?: return)
-            if (manifest == null) {
-                if (isCurrentRun(slug, generation)) {
-                    updateRecord(slug) {
-                        it.copy(
-                            download = it.download?.copy(
-                                state = OfflineDownloadState.FAILED.wire,
-                                reason = "No offline file is published for this collection yet.",
-                            ),
-                        )
-                    }
-                }
+            if (!isCurrentRun(slug, generation)) return
+            val manifest = currentManifest(slug, download)
+            if (manifest == null ||
+                (manifest.offlineAccessUntil != null && !hasPublishedAccess(manifest))
+            ) {
+                failDownload(slug, "No offline file is published for this collection yet.")
+                return
+            }
+            val record = recordFor(slug)
+            val installed = if (download.kind ==
+                "base"
+            ) {
+                record.activeBase
+            } else {
+                download.locale?.let(record.activePacks::get)
+            }
+            if (installed == manifest.contentVersion) {
+                updateRecord(slug) { it.copy(download = null) }
+                return
+            }
+            if (!OfflineModels.appVersionSatisfiesMinimum(appVersion, manifest.minAppVersion)) {
+                failDownload(slug, "Update Hadithly to download this collection.")
+                return
+            }
+            val activeAt = record.activeBaseGeneratedAt
+            if (download.kind == "base" && activeAt != null && manifest.generatedAt < activeAt) {
+                failDownload(
+                    slug,
+                    "The server offers an older file than your installed copy. Your copy stays active."
+                )
                 return
             }
             if (manifest.contentVersion != download.contentVersion) {
-                // Server moved on mid-queue: adopt the newest manifest
-                // instead of downloading a stale file.
-                updateRecord(slug) {
-                    it.copy(download = it.download?.copy(contentVersion = manifest.contentVersion))
-                }
-                continue
+                tmpFile(slug, record)?.delete()
+                download = download.copy(contentVersion = manifest.contentVersion)
+                updateRecord(slug) { it.copy(download = download) }
             }
             downloadBytes(slug, download, manifest, generation)
+            if (!isCurrentRun(slug, generation)) return
             if (download.kind == "base") {
                 val locale = download.locale ?: packLocaleHint(slug)
-                if (locale != null) {
-                    chainPackIfNeeded(slug, locale)
-                    if (recordFor(slug).download != null) continue
+                if (locale != null) chainPackIfNeeded(slug, locale)
+            }
+        }
+    }
+
+    private suspend fun refreshDownloadManifests(
+        download: OfflineDownloadRecord,
+        slug: String,
+        generation: Int
+    ): Boolean {
+        val provider = manifestProvider ?: return false
+        try {
+            val response = withTimeout(manifestTimeoutMs) { provider(download.locale) }
+            if (!isCurrentRun(slug, generation)) return false
+            if (download.kind == "base") {
+                bases = bases + response.bases.associateBy { it.collectionSlug }
+            } else {
+                packs = packs + response.packs.associateBy {
+                    OfflineModels.packKey(it.collectionSlug, it.locale ?: "")
                 }
             }
+        } catch (_: Exception) {
+            if (isCurrentRun(slug, generation)) {
+                failDownload(slug, "Could not reach the server. Try again when you are online.")
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun failDownload(slug: String, reason: String) {
+        updateRecord(slug) {
+            it.copy(
+                download = it.download?.copy(
+                    state = OfflineDownloadState.FAILED.wire,
+                    reason = reason
+                )
+            )
         }
     }
 
@@ -1327,17 +1384,19 @@ class OfflineStore(
         generation: Int,
     ) {
         if (!isCurrentRun(slug, generation)) return
+        storageError(manifest)?.let { reason ->
+            failDownload(slug, reason)
+            return
+        }
         updateRecord(slug) {
             it.copy(download = it.download?.copy(state = OfflineDownloadState.DOWNLOADING.wire))
         }
         val key = OfflineModels.progressKey(slug, download.kind, download.locale)
         val dir = versionDir(slug, download.kind, download.contentVersion, download.locale)
         val tmp: File
-        val offset: Long
         withContext(Dispatchers.IO) {
             dir.mkdirs()
             tmp = File(dir, "download.tmp")
-            offset = if (tmp.isFile) tmp.length() else 0L
         }
         if (manifest.downloadUrl.isNullOrBlank()) {
             if (isCurrentRun(slug, generation)) {
@@ -1353,11 +1412,22 @@ class OfflineStore(
             return
         }
         try {
-            transport.downloadToFile(manifest.downloadUrl, tmp, offset) { fraction ->
-                _progress.value = _progress.value + (key to fraction)
+            val progressScope = CoroutineScope(currentCoroutineContext())
+            transport.downloadToFile(
+                manifest.downloadUrl,
+                tmp,
+                manifest.byteSize.toLong()
+            ) { fraction ->
+                progressScope.launch {
+                    if (isCurrentRun(slug, generation) &&
+                        recordFor(slug).download?.state == OfflineDownloadState.DOWNLOADING.wire
+                    ) {
+                        _progress.value = _progress.value + (key to fraction)
+                    }
+                }
             }
-            _progress.value = _progress.value + (key to 1.0)
             if (!isCurrentRun(slug, generation)) return
+            _progress.value = _progress.value + (key to 1.0)
             updateRecord(slug) {
                 it.copy(download = it.download?.copy(state = OfflineDownloadState.VERIFYING.wire))
             }
@@ -1394,6 +1464,7 @@ class OfflineStore(
         return runCatching { json.decodeFromString<OfflineManifest>(file.readText()) }.getOrNull()
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun verifyAndStage(
         slug: String,
         download: OfflineDownloadRecord,
@@ -1408,9 +1479,8 @@ class OfflineStore(
         }
         val failure = withContext(Dispatchers.IO) {
             if (!tmp.isFile) return@withContext "The download was interrupted. Your installed copy still works."
-            val bytes = tmp.readBytes()
             try {
-                OfflineDumps.assertValidForBytes(manifest, bytes, expectedBase)
+                OfflineDumps.assertValidForFile(manifest, tmp, expectedBase)
             } catch (error: OfflineDumpException) {
                 return@withContext when (error.code) {
                     "checksum_mismatch" ->
@@ -1430,15 +1500,18 @@ class OfflineStore(
             val stageFailure: String? = try {
                 var problem: String? = null
                 if (download.kind == "base") {
-                    val dump = verifiedBase(bytes, manifest)
-                    for (chunk in manifest.chunks) {
-                        val slice = chunk.packRecord ?: continue
-                        verifiedDevelopmentRecord(
-                            bytes.copyOfRange(slice.offset, slice.offset + slice.byteSize),
-                            manifest,
-                            chunk,
-                            slice
-                        )
+                    val dump = tmp.inputStream().use {
+                        verifiedBase(json.decodeFromStream<OfflineBaseDump>(it), manifest)
+                    }
+                    if (manifest.chunks.isNotEmpty()) {
+                        RandomAccessFile(tmp, "r").use { file ->
+                            for (chunk in manifest.chunks) {
+                                val slice = chunk.packRecord ?: continue
+                                file.seek(slice.offset.toLong())
+                                val bytes = ByteArray(slice.byteSize).also { file.readFully(it) }
+                                verifiedDevelopmentRecord(bytes, manifest, chunk, slice)
+                            }
+                        }
                     }
                     val anchors = pendingAnchors(slug)
                     val activeVersion = record.activeBase
@@ -1451,12 +1524,14 @@ class OfflineStore(
                         } ?: anchors
                         val missing = coveredAnchors.count { it !in ids }
                         if (missing > 0) {
-                            dir.deleteRecursively()
+                            tmp.delete()
                             problem = "__missing_anchors__:$missing"
                         }
                     }
                 } else {
-                    val pack = json.decodeFromString<OfflineTranslationPack>(bytes.decodeToString())
+                    val pack = tmp.inputStream().use {
+                        json.decodeFromStream<OfflineTranslationPack>(it)
+                    }
                     OfflineDumps.validatePack(pack)
                     val baseVersion = record.stagedBase ?: record.activeBase
                     if (pack.baseContentVersion != baseVersion) {
@@ -1465,13 +1540,23 @@ class OfflineStore(
                 }
                 if (problem == null) {
                     val finalName = if (download.kind == "base") "dump.json" else "pack.json"
-                    File(dir, finalName).delete()
-                    if (!tmp.renameTo(File(dir, finalName))) {
-                        tmp.copyTo(File(dir, finalName), overwrite = true)
-                        tmp.delete()
-                    }
-                    stagedManifestFile(slug, download.kind, download.contentVersion, download.locale)
-                        .writeText(json.encodeToString(OfflineManifest.serializer(), manifest))
+                    Files.move(
+                        tmp.toPath(),
+                        File(dir, finalName).toPath(),
+                        StandardCopyOption.ATOMIC_MOVE
+                    )
+                    writeAtomically(
+                        stagedManifestFile(
+                            slug,
+                            download.kind,
+                            download.contentVersion,
+                            download.locale
+                        ),
+                        json.encodeToString(
+                            OfflineManifest.serializer(),
+                            manifest
+                        ).encodeToByteArray()
+                    )
                 }
                 problem
             } catch (_: Exception) {
@@ -1680,6 +1765,7 @@ class OfflineStore(
         return dump
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun readBaseDump(
         slug: String,
         version: String,
@@ -1688,7 +1774,6 @@ class OfflineStore(
         val file = File(versionDir(slug, "base", version, null), "dump.json")
         if (!file.isFile) return null
         return runCatching {
-            val bytes = file.readBytes()
             if (verifyIntegrity || slug == DevelopmentContent.SLUG) {
                 val manifest = stagedManifest(slug, "base", version, null) ?: return null
                 if (manifest.kind != "base" ||
@@ -1697,10 +1782,12 @@ class OfflineStore(
                 ) {
                     return null
                 }
-                OfflineDumps.assertValidForBytes(manifest, bytes)
-                return@runCatching verifiedBase(bytes, manifest)
+                OfflineDumps.assertValidForFile(manifest, file, null)
+                return@runCatching file.inputStream().use {
+                    verifiedBase(json.decodeFromStream<OfflineBaseDump>(it), manifest)
+                }
             }
-            json.decodeFromString<OfflineBaseDump>(bytes.decodeToString())
+            file.inputStream().use { json.decodeFromStream<OfflineBaseDump>(it) }
         }.getOrNull()
     }
 

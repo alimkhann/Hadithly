@@ -70,18 +70,18 @@ final class OfflineStoreTests: XCTestCase {
 
     private final class FakeTransport: OfflineDownloadTransport, @unchecked Sendable {
         var handler: (URL) -> Data = { _ in Data() }
-        var status = 200
         var suspended = false
         func download(
             from url: URL,
-            resumingFrom offset: Int64,
+            to file: URL,
+            byteSize: Int64,
             progress: @Sendable @escaping (Double) -> Void
-        ) async throws -> OfflineDownloadResponse {
+        ) async throws {
             if suspended {
                 try await Task.sleep(for: .milliseconds(5_000))
             }
             progress(1)
-            return OfflineDownloadResponse(data: handler(url), statusCode: status)
+            try handler(url).write(to: file, options: .atomic)
         }
     }
 
@@ -118,6 +118,109 @@ final class OfflineStoreTests: XCTestCase {
         }
     }
 
+    func testLoopbackPackDownloadResumesAfterTruncatedResponse() async throws {
+        let origin = try XCTUnwrap(URL(string: "http://127.0.0.1:8763"))
+        func get(_ path: String) async throws -> Data {
+            let request = URLRequest(url: origin.appendingPathComponent(path), timeoutInterval: 2)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            return data
+        }
+        guard let original = try? await get("manifest/old") else { throw XCTSkip("Requires the loopback pack fixture") }
+        let old = try JSONDecoder().decode(OfflineManifest.self, from: original)
+        let next = try JSONDecoder().decode(OfflineManifest.self, from: await get("manifest/new"))
+        let slug = old.collectionSlug
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manifests = FakeManifests(bases: [old])
+        func reopen() -> OfflineStore {
+            let store = OfflineStore(
+                rootURL: root,
+                manifestProvider: { _ in OfflineManifestsResponse(bases: manifests.bases, packs: []) }
+            )
+            store.noteManifests(bases: manifests.bases)
+            return store
+        }
+        let store = reopen()
+        _ = store.enqueue(slug: slug, kind: "base", locale: nil)
+        await waitUntil(store.registry.record(for: slug).activeBase == old.contentVersion)
+        XCTAssertEqual(store.registry.record(for: slug).activeBase, old.contentVersion)
+
+        manifests.bases = [next]
+        store.noteManifests(bases: [next])
+        _ = try await get("mode/drop")
+        _ = store.enqueue(slug: slug, kind: "base", locale: nil)
+        await waitUntil(store.registry.record(for: slug).download?.state == .failed, timeout: 15)
+        let record = store.registry.record(for: slug)
+        XCTAssertEqual(record.download?.state, .failed)
+        XCTAssertEqual(record.activeBase, old.contentVersion)
+        XCTAssertEqual(store.loadActiveDump(slug: slug)?.contentVersion, old.contentVersion)
+        let directory = root.appendingPathComponent(slug).appendingPathComponent("base")
+            .appendingPathComponent(OfflineModels.directoryName(for: next.contentVersion))
+        let partial = directory.appendingPathComponent("download.tmp")
+        let retained = (try? partial.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        XCTAssertEqual(retained, 14_295_690, "Truncated transfer must keep the received bytes")
+
+        _ = try await get("mode/normal")
+        let restarted = reopen()
+        restarted.retry(slug: slug)
+        await waitUntil(restarted.registry.record(for: slug).activeBase == next.contentVersion, timeout: 45)
+        XCTAssertEqual(restarted.registry.record(for: slug).activeBase, next.contentVersion)
+        XCTAssertEqual(restarted.registry.record(for: slug).previousBase, old.contentVersion)
+        let bytes = try Data(contentsOf: directory.appendingPathComponent("dump.json"), options: .mappedIfSafe)
+        XCTAssertEqual(OfflineDumpValidation.sha256Hex(bytes), next.sha256)
+
+        let replacement = try JSONDecoder().decode(OfflineManifest.self, from: await get("manifest/next"))
+        manifests.bases = [replacement]
+        restarted.noteManifests(bases: [replacement])
+        let staged = directory.deletingLastPathComponent()
+            .appendingPathComponent(OfflineModels.directoryName(for: replacement.contentVersion))
+            .appendingPathComponent("download.tmp")
+        func partialSize() -> Int {
+            (try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int) ?? 0
+        }
+        _ = try await get("mode/drop")
+        _ = restarted.enqueue(slug: slug, kind: "base", locale: nil)
+        await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 15)
+        XCTAssertEqual(partialSize(), 14_295_690)
+        for mode in ["bad-range", "changed", "drop", "weak", "drop"] {
+            _ = try await get("mode/\(mode)")
+            restarted.retry(slug: slug)
+            await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 15)
+            XCTAssertEqual(partialSize(), mode == "changed" || mode == "weak" ? 0 : 14_295_690)
+            XCTAssertEqual(restarted.registry.record(for: slug).activeBase, next.contentVersion)
+        }
+        let handle = try FileHandle(forWritingTo: staged)
+        try handle.write(contentsOf: Data([0]))
+        try handle.close()
+        _ = try await get("mode/normal")
+        restarted.retry(slug: slug)
+        await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 30)
+        XCTAssertEqual(partialSize(), 0, "A failed digest must discard the corrupted staging file")
+        XCTAssertEqual(restarted.loadActiveDump(slug: slug)?.contentVersion, next.contentVersion)
+
+        _ = try await get("mode/slow")
+        restarted.retry(slug: slug)
+        await waitUntil(partialSize() >= 128 * 1024)
+        restarted.pause(slug: slug)
+        XCTAssertEqual(restarted.registry.record(for: slug).download?.state, .paused)
+        XCTAssertGreaterThan(partialSize(), 0)
+        restarted.cancel(slug: slug)
+        XCTAssertNil(restarted.registry.record(for: slug).download)
+        await waitUntil(partialSize() == 0)
+        XCTAssertEqual(partialSize(), 0)
+
+        _ = try await get("mode/drop")
+        _ = restarted.enqueue(slug: slug, kind: "base", locale: nil)
+        await waitUntil(restarted.registry.record(for: slug).download?.state == .failed, timeout: 15)
+        XCTAssertEqual(partialSize(), 14_295_690)
+        _ = try await get("mode/ignore")
+        restarted.retry(slug: slug)
+        await waitUntil(restarted.registry.record(for: slug).activeBase == replacement.contentVersion, timeout: 45)
+        XCTAssertEqual(restarted.loadActiveDump(slug: slug)?.contentVersion, replacement.contentVersion)
+        XCTAssertEqual(restarted.registry.record(for: slug).previousBase, next.contentVersion)
+    }
+
     func testManifestRejectsAnOversizedByteCount() throws {
         let versionHex = String(repeating: "a", count: 64)
         let bytes = Self.baseDump(versionHex: versionHex, ids: ["1"])
@@ -128,6 +231,84 @@ final class OfflineStoreTests: XCTestCase {
         let invalid = try JSONDecoder().decode(
             OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
         XCTAssertThrowsError(try invalid.assertValid(for: bytes))
+        let (store, _) = makeStore(manifests: FakeManifests(bases: [invalid]))
+        XCTAssertEqual(store.storageError(for: invalid), "The download size is invalid.")
+        fields["byteSize"] = 1e15
+        let tooLarge = try JSONDecoder().decode(
+            OfflineManifest.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertTrue(store.storageError(for: tooLarge)?.hasPrefix("Not enough storage:") == true)
+    }
+
+    func testPackRetryAfterProcessStop() async throws {
+        let origin = try XCTUnwrap(URL(string: "http://127.0.0.1:8763"))
+        func get(_ path: String) async throws -> Data {
+            let request = URLRequest(url: origin.appendingPathComponent(path), timeoutInterval: 2)
+            return try await URLSession.shared.data(for: request).0
+        }
+        guard let phaseData = try? await get("restart-phase"),
+            let phase = String(data: phaseData, encoding: .utf8), ["start", "resume"].contains(phase)
+        else { throw XCTSkip("Requires the two-phase process restart fixture") }
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: await get("manifest/new"))
+        let slug = manifest.collectionSlug
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("had63-process-restart")
+        let store = OfflineStore(
+            rootURL: root,
+            manifestProvider: { _ in OfflineManifestsResponse(bases: [manifest], packs: []) }
+        )
+        store.noteManifests(bases: [manifest])
+        if phase == "start" {
+            XCTAssertEqual(store.enqueue(slug: slug, kind: "base", locale: nil), .started)
+            let key = OfflineStore.progressKey(slug: slug, kind: "base", locale: nil)
+            await waitUntil((store.progress[key] ?? 0) >= 0.02)
+            XCTAssertEqual(store.registry.record(for: slug).download?.state, .downloading)
+            _ = try await get("restart-marker/ios-\(ProcessInfo.processInfo.processIdentifier)")
+            try await Task.sleep(for: .seconds(30))
+            XCTFail("Terminate the app after the fixture receives its restart marker")
+        } else {
+            defer { try? FileManager.default.removeItem(at: root) }
+            XCTAssertEqual(store.registry.record(for: slug).download?.state, .paused)
+            store.retry(slug: slug)
+            await waitUntil(store.registry.record(for: slug).activeBase == manifest.contentVersion, timeout: 30)
+            XCTAssertEqual(store.loadActiveDump(slug: slug)?.contentVersion, manifest.contentVersion)
+            _ = try await get("restart-marker/ios-resumed-\(ProcessInfo.processInfo.processIdentifier)")
+        }
+    }
+
+    func testPublishedRetryReloadsAuthorizedManifestAfterReopeningStore() async throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8763/manifest/published"))
+        let request = URLRequest(url: url, timeoutInterval: 2)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200
+        else { throw XCTSkip("Requires the loopback published pack fixture") }
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: data)
+        let slug = manifest.collectionSlug
+        let collection = PublishedContentCollection(
+            collectionSlug: slug, collectionName: manifest.collectionName ?? slug,
+            contentVersion: manifest.contentVersion, passageCount: manifest.index?.count ?? 0,
+            byteSize: manifest.byteSize, offlineAccessUntil: try XCTUnwrap(manifest.offlineAccessUntil),
+            locales: manifest.locales ?? []
+        )
+        let provider = PublishedContentProvider(
+            catalog: { _ in PublishedContentCatalog(items: [collection], next: nil) },
+            manifest: { _ in manifest },
+            installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } }
+        )
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func reopen() -> OfflineStore {
+            OfflineStore(rootURL: root, publishedContentProvider: provider)
+        }
+        let store = reopen()
+        await store.refreshContentCatalog()
+        await store.refreshPublishedManifest(slug)
+        XCTAssertEqual(store.enqueue(slug: slug, kind: "base", locale: nil), .started)
+        store.pause(slug: slug)
+        let restarted = reopen()
+        XCTAssertNil(restarted.baseManifest(for: slug))
+        XCTAssertEqual(restarted.registry.record(for: slug).download?.state, .paused)
+        restarted.retry(slug: slug)
+        await waitUntil(restarted.registry.record(for: slug).activeBase == manifest.contentVersion, timeout: 20)
+        XCTAssertEqual(restarted.registry.record(for: slug).activeBase, manifest.contentVersion)
     }
 
     // MARK: - Happy path
@@ -410,7 +591,6 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertNil(store.registry.record(for: "bukhari").activeBase)
 
         transport.suspended = false
-        transport.status = 200 // server ignores Range: bytes restart, still verify.
         store.retry(slug: "bukhari")
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
         XCTAssertEqual(store.loadActiveDump(slug: "bukhari")?.hadiths.count, 1)

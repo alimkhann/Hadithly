@@ -661,12 +661,15 @@ class ReaderPendingTurnTest {
             generatedAt = generatedAt,
             license = license, compatiblePacks = emptyList(), downloadUrl = "https://example.invalid/bukhari.json")
         val transport = object : OfflineDownloadTransport {
-            override suspend fun downloadToFile(url: String, tmpFile: File, offset: Long, progress: (Double) -> Unit) {
-                check(offset == 0L)
+            override suspend fun downloadToFile(
+                url: String,
+                tmpFile: File,
+                byteSize: Long,
+                progress: (Double) -> Unit
+            ) {
                 tmpFile.writeBytes(bytes)
                 progress(1.0)
             }
-            override fun cancel() = Unit
         }
         val store = OfflineStore(root = root, transport = transport, appVersion = "0.1.0",
             manifestProvider = { OfflineManifestsResponse(listOf(manifest), emptyList()) }, ioScope = scope)
