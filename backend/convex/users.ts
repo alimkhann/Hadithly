@@ -8,6 +8,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireIdentity } from "./lib/identity";
 import { deleteEvidenceForSubmission } from "./evidence";
+import { deleteV2Report } from "./v2ReportReviews";
 import { deleteContribution } from "./translations";
 import {
   defaultReaderPreferences,
@@ -422,7 +423,7 @@ export const deleteCurrentUser = mutation({
     }
 
     for await (const report of ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q => q.eq("reporterUserId", user._id))) {
-      await ctx.db.delete("v2TranslationReports", report._id);
+      await deleteV2Report(ctx, report);
     }
 
     const contributedIds = new Set(contributedTranslations.map((row) => row._id.toString()));

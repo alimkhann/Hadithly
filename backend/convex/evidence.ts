@@ -10,8 +10,8 @@ import { admitEvidenceRequest } from "./lib/evidenceAdmission";
 import { appealAllowed } from "./lib/evidenceCasePolicy";
 import { appendEvidenceAudit, automatedActor } from "./lib/evidenceAudit";
 import { deleteContribution } from "./translations";
-import { generationLookup } from "./v2Translations";
-import { MAX_SHARED_TRANSLATION_BYTES, v2CorrectionTarget, type V2CorrectionTarget } from "./lib/v2Translation";
+import { currentSharedRevision } from "./v2Translations";
+import { MAX_SHARED_TRANSLATION_BYTES, v2SharedRevisionTarget, type V2SharedRevisionTarget } from "./lib/v2Translation";
 
 const DAY = 24 * 60 * 60 * 1000;
 export const DRAFT_EXPIRY_MS = 7 * DAY;
@@ -78,21 +78,17 @@ async function ownDraft(ctx: QueryCtx | MutationCtx, submissionId: Id<"community
   return { user, submission };
 }
 
-function sameV2Passage(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
+function sameV2Passage(a: V2SharedRevisionTarget, b: V2SharedRevisionTarget): boolean {
   return a.collectionSlug === b.collectionSlug && a.contentVersion === b.contentVersion &&
     a.canonicalId === b.canonicalId && a.locale === b.locale && a.originalRevision === b.originalRevision;
 }
 
-function sameV2Target(a: V2CorrectionTarget, b: V2CorrectionTarget): boolean {
+function sameV2Target(a: V2SharedRevisionTarget, b: V2SharedRevisionTarget): boolean {
   return a.revisionId === b.revisionId && sameV2Passage(a, b);
 }
 
-async function requireCurrentV2Target(ctx: QueryCtx, target: V2CorrectionTarget) {
-  const current = await generationLookup(ctx, target);
-  if (current.state !== "shared" || current.translation.revisionId !== target.revisionId ||
-    current.translation.originalRevision !== target.originalRevision) {
-    throw new Error("V2_TRANSLATION_REVISION_CHANGED");
-  }
+async function requireCurrentV2Target(ctx: QueryCtx, target: V2SharedRevisionTarget) {
+  if (!await currentSharedRevision(ctx, target)) throw new Error("V2_TRANSLATION_REVISION_CHANGED");
 }
 
 function snapshot(submission: { _id: Id<"communitySubmissions">; status: string; proposedContent: string; expiresAt?: number }, items: Array<{ _id: Id<"evidenceItems">; clientItemKey: string; state: string; retryable?: boolean; source: { kind: string; url?: string; displayName?: string; declaredMime?: string; declaredSize?: number; size?: number } }>) {
@@ -107,7 +103,7 @@ function snapshot(submission: { _id: Id<"communitySubmissions">; status: string;
 
 export const createEvidenceDraft = mutation({
   args: {
-    hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2CorrectionTarget),
+    hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2SharedRevisionTarget),
     expectedSubject: v.optional(v.string()), language: v.string(), proposedContent: v.string(),
     replacesTranslationId: v.optional(v.id("translations")),
     legacySubmissionId: v.optional(v.id("communitySubmissions")),
@@ -204,7 +200,7 @@ export const getOwnEvidenceDraft = query({
 });
 
 export const getOwnEvidenceForTarget = query({
-  args: { hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2CorrectionTarget), language: v.string() },
+  args: { hadithInternalId: v.optional(v.string()), v2Target: v.optional(v2SharedRevisionTarget), language: v.string() },
   handler: async (ctx, args) => {
     const user = await currentUser(ctx);
     const target = args.v2Target;
