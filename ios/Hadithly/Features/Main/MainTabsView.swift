@@ -28,7 +28,7 @@ struct MainTabsView: View {
 
     @Namespace private var readerEntryNamespace
     @State private var readerTarget: ReaderOpenTarget?
-    @State private var selection = 0
+    @State private var selection = AppMode.isPrivatePreview ? 1 : 0
     @State private var continueRequestPending = false
     @State private var todayAppeared = false
 
@@ -72,6 +72,9 @@ struct MainTabsView: View {
             .tag(2)
 
             NavigationStack {
+                #if FAWAZ_PREVIEW
+                FawazPreviewSettingsView()
+                #else
                 SettingsView(showSignIn: $showSignIn)
                     .navigationDestination(isPresented: $showSignIn) {
                         SignInView(onAuthenticated: {
@@ -79,11 +82,15 @@ struct MainTabsView: View {
                             showSignIn = false
                         }, onDismiss: { showSignIn = false }, embeddedInNavigation: true)
                     }
+                #endif
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(3)
         }
         .tint(palette.interactive)
+        #if FAWAZ_PREVIEW
+        .readerEntryCover(item: $readerTarget, in: readerEntryNamespace) { FawazReaderEntry(target: $0) }
+        #else
         .readerEntryCover(item: $readerTarget, in: readerEntryNamespace)
         .task {
             environment.library.refresh()
@@ -126,6 +133,7 @@ struct MainTabsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .hadithlyOpenSavedTab)) { _ in
             selection = 2
         }
+        #endif
     }
 
     private func consumePendingLink() {

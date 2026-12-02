@@ -34,6 +34,16 @@ struct AppConfig {
     }
 }
 
+enum AppMode {
+    static let isPrivatePreview: Bool = {
+        #if FAWAZ_PREVIEW
+        true
+        #else
+        false
+        #endif
+    }()
+}
+
 struct CurrentPreferencesRow: Decodable {
     let readerPreferences: ReaderPreferences?
     let translationFontSupported: Bool?
@@ -88,15 +98,17 @@ final class AppEnvironment {
     private var translationFontSyncSession: LibrarySyncSession?
     private(set) var notificationSyncFailed = false
 
-    private let authProvider: ClerkConvexAuthProvider
     private var authStateCancellable: AnyCancellable?
 
     init(config: AppConfig = AppConfig(), guestData: GuestDataStore? = nil) {
         // A rotation fixture may run in the installed app's container on a paired phone.
-        let isolatedReaderFixture = AutomationContext.allows("-IsolatedReaderFixture")
+        let isolatedReading = AutomationContext.allows("-IsolatedReaderFixture") || AppMode.isPrivatePreview
         let fixtureNamespace = "com.hadithly.app.reader-fixture"
-        let defaults = isolatedReaderFixture ? UserDefaults(suiteName: fixtureNamespace)! : .standard
-        let dataURL = isolatedReaderFixture ? "https://example.invalid" : config.convexURL
+        let defaults =
+            isolatedReading && !AppMode.isPrivatePreview ? UserDefaults(suiteName: fixtureNamespace)! : .standard
+        let dataURL =
+            AppMode.isPrivatePreview
+            ? "http://127.0.0.1:1" : isolatedReading ? "https://example.invalid" : config.convexURL
         #if DEBUG
         if AutomationContext.allows("-FreshInstallForUITest"), let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)
@@ -107,7 +119,7 @@ final class AppEnvironment {
         if AutomationContext.allows("-LA1SyntheticCrash") { CrashReporting.shared.setConsent(true) }
         #endif
         #if DEBUG
-        if !AutomationContext.isActive || AutomationContext.allows("-LA1SyntheticCrash") {
+        if !AppMode.isPrivatePreview, !AutomationContext.isActive || AutomationContext.allows("-LA1SyntheticCrash") {
             CrashReporting.shared.startIfConsented()
         }
         #else
@@ -120,7 +132,10 @@ final class AppEnvironment {
         #endif
         let evidenceDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "EvidenceDrafts", directoryHint: .isDirectory)
-        if !isolatedReaderFixture, let files = try? FileManager.default.contentsOfDirectory(at: evidenceDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) {
+        if !isolatedReading,
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: evidenceDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
+        {
             for file in files {
                 if let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                    Date().timeIntervalSince(modified) > 7 * 24 * 60 * 60 {
@@ -130,26 +145,32 @@ final class AppEnvironment {
         }
         self.config = config
         self.analytics = UsageStatistics(cloudURL: dataURL, defaults: defaults)
-        self.guestData = guestData ?? GuestDataStore(inMemory: isolatedReaderFixture)
-        Clerk.configure(publishableKey: config.clerkPublishableKey, options: isolatedReaderFixture
-            ? .init(telemetryEnabled: false, keychainConfig: .init(service: fixtureNamespace), proxyUrl: dataURL)
-            : .init())
-        self.purchases = PurchaseManager(apiKey: isolatedReaderFixture ? "" : config.revenueCatAPIKey,
-                                         pendingStore: PendingPurchaseStore(defaults: defaults))
+        self.guestData = guestData ?? GuestDataStore(inMemory: isolatedReading)
+        if !AppMode.isPrivatePreview {
+            Clerk.configure(
+                publishableKey: config.clerkPublishableKey,
+                options: isolatedReading
+                    ? .init(
+                        telemetryEnabled: false, keychainConfig: .init(service: fixtureNamespace), proxyUrl: dataURL)
+                    : .init())
+        }
+        self.purchases = PurchaseManager(
+            apiKey: isolatedReading ? "" : config.revenueCatAPIKey,
+            pendingStore: PendingPurchaseStore(defaults: defaults))
         self.purchases.analytics = self.analytics
         let store = PreferencesStore(userDefaults: defaults)
         self.preferences = store
         self.readerExperience = ReaderExperiencePreferences(defaults: defaults)
-        if !isolatedReaderFixture { WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale) }
+        if !isolatedReading { WidgetSnapshotStore.saveUILocale(store.preferences.uiLocale) }
         self.savedSafety = SavedSafetyPreferences(defaults: defaults)
+        #if FAWAZ_PREVIEW
+        self.convex = ConvexClientWithAuth(deploymentUrl: dataURL, authProvider: PrivatePreviewAuthProvider())
+        #else
         let provider = ClerkConvexAuthProvider()
-        self.authProvider = provider
-        self.convex = ConvexClientWithAuth(
-            deploymentUrl: dataURL,
-            authProvider: provider
-        )
-        self.readerPages = ReaderPageContentStore(convex: self.convex)
+        self.convex = ConvexClientWithAuth(deploymentUrl: dataURL, authProvider: provider)
         provider.bind(client: convex)
+        #endif
+        self.readerPages = ReaderPageContentStore(convex: self.convex)
         let purchaseClient = self.convex
         purchases.verifyBackendAccess = { try await purchaseClient.action("actions/subscriptions:refresh", with: [:]) }
         let libraryClient = self.convex
@@ -182,20 +203,26 @@ final class AppEnvironment {
             for try await value in libraryClient.subscribe(to: "librarySync:savedText", with: ["capability": capability, "hadithId": hadithID], yielding: SavedTextReply.self).values { return value }
             throw LibrarySyncFailure.invalidReceipt
         }), currentSession: currentLibrarySession)
-        self.library = UserLibraryModel(convex: convex, guestData: self.guestData, sync: self.librarySync, currentSession: currentLibrarySession)
+        self.library =
+            AppMode.isPrivatePreview
+            ? UserLibraryModel(guestData: self.guestData)
+            : UserLibraryModel(
+                convex: convex, guestData: self.guestData, sync: self.librarySync, currentSession: currentLibrarySession
+            )
         let privateLibrary = self.library
         self.librarySync.onOwnerChange = { [weak privateLibrary] _ in privateLibrary?.refresh() }
         self.librarySync.onPartitionChange = { [weak privateLibrary] owner in privateLibrary?.partitionChanged(owner) }
-        if !isolatedReaderFixture { SettingsExport.clearTemporaryFiles() }
+        if !isolatedReading { SettingsExport.clearTemporaryFiles() }
         try? self.guestData.clearAbandonedOutcomeExports()
         let client = convex
         let probeURL = URL(string: dataURL)
-        let fixtureOfflineRoot = isolatedReaderFixture
+        let fixtureOfflineRoot =
+            isolatedReading
             ? FileManager.default.temporaryDirectory.appendingPathComponent(fixtureNamespace, isDirectory: true)
             : nil
         let developmentProvider: (@Sendable () async throws -> OfflineManifest?)?
         #if DEBUG
-        if DevelopmentContent.isLocalBackend(probeURL) {
+        if !AppMode.isPrivatePreview, DevelopmentContent.isLocalBackend(probeURL) {
             developmentProvider = {
                 for try await manifest in client.subscribe(
                     to: "offlineDumps:getDevelopmentContentManifest", with: [:],
@@ -225,7 +252,7 @@ final class AppEnvironment {
                 }
                 throw OfflineDownloadError.noData
             }, probeBaseURL: probeURL, developmentManifestProvider: developmentProvider,
-            publishedContentProvider: isolatedReaderFixture
+            publishedContentProvider: isolatedReading
                 ? nil
                 : PublishedContentProvider(
                     catalog: { after in
@@ -274,7 +301,7 @@ final class AppEnvironment {
                     }))
         let library = self.library
         let offline = self.offline
-        offline.analytics = analytics
+        if !AppMode.isPrivatePreview { offline.analytics = analytics }
         for slug in ReaderModels.collections.map(\.slug) + [DevelopmentContent.slug] {
             offline.setAnchorProvider(for: slug) { [weak library, weak offline] in
                 let content = offline?.installedCuratedManifest(for: slug)
@@ -285,9 +312,9 @@ final class AppEnvironment {
             Self.offlineAnchors(for: slug, library: library, content: offline?.installedCuratedManifest(for: slug))
         }
         self.push = PushNotificationManager.shared
-        if !isolatedReaderFixture { self.widgetProgress.start(convex: convex) }
+        if !isolatedReading { self.widgetProgress.start(convex: convex) }
         self.push.uploadHandler = { [weak self] token in
-            guard !isolatedReaderFixture, let self, Clerk.shared.session != nil else { return }
+            guard !isolatedReading, let self, Clerk.shared.session != nil else { return }
             let prefs = self.preferences.preferences
             let tzOffsetMinutes = Double(-TimeZone.current.secondsFromGMT() / 60)
             try? await self.convex.mutation(
@@ -309,7 +336,7 @@ final class AppEnvironment {
         // Explicit preference changes sync to Convex while signed in; while
         // signed out they stay device-local and merge on the next sign-in.
         store.onPreferencesChanged = { [weak self] updated in
-            guard !isolatedReaderFixture, let self else { return }
+            guard !isolatedReading, let self else { return }
             WidgetSnapshotStore.saveUILocale(updated.uiLocale)
 #if DEBUG
             if AutomationContext.allows("-NativePolishFixture") || AutomationContext.allows("-NativeFinishingFixture") { return }
@@ -320,11 +347,13 @@ final class AppEnvironment {
 
         // Personal-data subscriptions must follow the Convex session: a
         // subscription opened before authentication errors and stays empty.
-        authStateCancellable = convex.authState
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.library.refresh()
-            }
+        if !AppMode.isPrivatePreview {
+            authStateCancellable = convex.authState
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.library.refresh()
+                }
+        }
         #if DEBUG
         Self.activeForStoreVerification = self
         #endif
@@ -582,6 +611,7 @@ final class AppEnvironment {
 
 @MainActor
 func currentLibrarySession() -> LibrarySyncSession? {
+    guard !AppMode.isPrivatePreview else { return nil }
     guard let session = Clerk.shared.session, session.status == .active, let subject = session.user?.id else { return nil }
     return .init(id: session.id, subject: subject)
 }

@@ -39,6 +39,10 @@ flowchart LR
     Static --> Native
 ```
 
+## Owner-private Fawaz Preview
+
+A separate Debug target uses the existing Hadithly tabs, Library and Reader with a local catalog. The SQLite builder verifies the pinned audit inputs. The preview adapter supplies the normal Reader page cache and exact Fawaz references. The preview target disables account, shared catalog, progress, translation requests, and export paths. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)
+
 ## Corpus release formats
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection and a loopback-only artifact reader. The native installer uses the existing formats until the native adoption slice.

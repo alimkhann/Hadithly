@@ -229,3 +229,56 @@ private struct SettingsLinkRow: View {
         .accessibilityIdentifier(destination.accessibilityID)
     }
 }
+
+#if FAWAZ_PREVIEW
+struct FawazPreviewSettingsView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(FawazPreviewSession.self) private var preview
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        List {
+            Section {
+                TabHeading("Settings")
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            .listSectionSpacing(TabHeading.contentGap)
+            Section("Reading") {
+                SettingsLinkRow(destination: .appearance)
+                SettingsLinkRow(
+                    destination: .appLanguage, value: languageName(for: environment.preferences.preferences.uiLocale))
+                SettingsLinkRow(
+                    destination: .hadithTranslation,
+                    value: languageName(for: environment.preferences.preferences.translationLocale))
+                SettingsLinkRow(destination: .readingAndType)
+            }
+            .listRowBackground(palette.surface)
+            Section("Private Fawaz catalog") { FawazCatalogControls() }
+                .listRowBackground(palette.surface)
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
+        .scrollContentBackground(.hidden)
+        .background(palette.background)
+        .toolbarBackground(palette.background, for: .navigationBar)
+        .id(LocaleFallback.isRTL(locale.identifier))
+        .navigationDestination(for: SettingsDestination.self) { destination in
+            switch destination {
+            case .appearance: AppearanceView()
+            case .appLanguage: AppLanguageView()
+            case .hadithTranslation: TranslationLanguageView(availableLocales: preview.availableLocales)
+            case .readingAndType: ReadingTypeView(availableTranslationLocales: preview.availableLocales)
+            default: EmptyView()
+            }
+        }
+        .appTabTitle("Settings")
+    }
+
+    private func languageName(for code: String) -> String {
+        SupportedLanguages.all.first(where: { $0.code == code })?.name ?? code
+    }
+}
+#endif
