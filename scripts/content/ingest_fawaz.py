@@ -7,7 +7,13 @@ from decimal import Decimal
 from pathlib import Path
 
 from ingest import digest, encode
-from ingest_layered import arabic_content_digest, build_arabic, build_translation, private_output, require
+from ingest_layered import (
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    private_output,
+    require,
+)
 
 PREVIEW_TOOL = Path(__file__).resolve().parents[2] / "ios/FawazPreview/Tools/make_preview.py"
 
