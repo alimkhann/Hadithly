@@ -27,6 +27,8 @@ import {
   translationComparison,
   translationSource,
   translationTextDigest,
+  v2SharedRevisionTarget,
+  type V2SharedRevisionTarget,
 } from "./lib/v2Translation";
 
 const releaseArgs = { collectionSlug: v.string(), contentVersion: v.string() };
@@ -433,38 +435,37 @@ export async function generationLookup(ctx: QueryCtx, target: Infer<typeof proce
   return outcomeFor(ctx, release, source, target.locale, Date.now());
 }
 
+export async function currentSharedRevision(ctx: QueryCtx, target: V2SharedRevisionTarget) {
+  const current = await generationLookup(ctx, target);
+  if (current.state !== "shared" || current.translation.revisionId !== target.revisionId ||
+    current.translation.originalRevision !== target.originalRevision) return null;
+  return current.translation;
+}
+
 export const reportShared = mutation({
   args: {
-    ...processingArgs,
-    originalRevision: v.string(),
-    revisionId: v.id("v2TranslationRevisions"),
+    ...v2SharedRevisionTarget.fields,
     expectedSubject: v.string(),
     reason: v.string(),
   },
   returns: v.object({ ok: v.boolean() }),
-  handler: async (ctx, { originalRevision, revisionId, expectedSubject, reason, ...target }) => {
+  handler: async (ctx, { expectedSubject, reason, ...target }) => {
     const user = await evidenceUser(ctx);
     // A request prepared under a previous native session can be replayed after reconnect.
     if (user.clerkId !== expectedSubject) throw new Error("V2_TRANSLATION_REPORT_SIGN_IN");
     const now = Date.now();
     const existing = await ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q =>
-      q.eq("reporterUserId", user._id).eq("revisionId", revisionId),
-    ).first();
-    if (existing && existing.expiresAt > now && existing.collectionSlug === target.collectionSlug &&
-      existing.contentVersion === target.contentVersion && existing.canonicalId === target.canonicalId &&
-      existing.locale === target.locale && existing.originalRevision === originalRevision) return { ok: true };
-
-    const current = await generationLookup(ctx, target);
-    if (current.state !== "shared" || current.translation.revisionId !== revisionId ||
-      current.translation.originalRevision !== originalRevision) {
-      throw new Error("V2_TRANSLATION_REVISION_CHANGED");
-    }
+      q.eq("reporterUserId", user._id).eq("revisionId", target.revisionId)
+        .eq("contentVersion", target.contentVersion).eq("collectionSlug", target.collectionSlug)
+        .eq("canonicalId", target.canonicalId).eq("locale", target.locale).eq("originalRevision", target.originalRevision),
+    ).unique();
     if (existing && existing.expiresAt > now) return { ok: true };
+    if (!await currentSharedRevision(ctx, target)) throw new Error("V2_TRANSLATION_REVISION_CHANGED");
     const explanation = privateExplanation(reason);
     await admitEvidenceRequest(ctx, user._id, "report");
     if (existing) await ctx.db.delete("v2TranslationReports", existing._id);
     await ctx.db.insert("v2TranslationReports", {
-      ...target, originalRevision, revisionId, reporterUserId: user._id, reason: explanation,
+      ...target, reporterUserId: user._id, reason: explanation,
       createdAt: now, expiresAt: now + APPEAL_WINDOW_MS,
     });
     return { ok: true };

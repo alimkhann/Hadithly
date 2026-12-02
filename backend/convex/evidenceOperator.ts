@@ -31,7 +31,7 @@ export const act = mutation({
   handler: async (ctx, args) => {
     const user = await operator(ctx);
     const row = await ctx.db.get(args.caseId);
-    if (!row || await textDigest(canonicalJson(row)) !== args.expectedVersion) throw new Error("Case changed; refresh before acting");
+    if (!row || row.target.kind === "v2_report" || await textDigest(canonicalJson(row)) !== args.expectedVersion) throw new Error("Case changed; refresh before acting");
     let mapping = await ctx.db.query("evidenceAuditActors").withIndex("by_user", q => q.eq("userId", user._id)).unique();
     if (!mapping) { const id = await ctx.db.insert("evidenceAuditActors", { userId: user._id, key: crypto.randomUUID() }); mapping = await ctx.db.get(id); }
     if (!mapping) throw new Error("Operator audit identity unavailable");

@@ -9,6 +9,9 @@ export const caseState = v.union(
   v.object({ kind: v.literal("queued"), dueAt: v.number() }),
   v.object({ kind: v.literal("running"), dueAt: v.number(), token: v.string() }),
   v.object({ kind: v.literal("resolved"), outcome: v.union(v.literal("published"), v.literal("private"), v.literal("expired"), v.literal("deleted")), closedAt: v.number() }),
+  v.object({ kind: v.literal("report_queued"), dueAt: v.number() }),
+  v.object({ kind: v.literal("report_running"), dueAt: v.number(), token: v.string() }),
+  v.object({ kind: v.literal("report_resolved"), outcome: v.union(v.literal("dismissed"), v.literal("held"), v.literal("stale")), closedAt: v.number() }),
 );
 export function retryAt(attempts: number, now: number): number | null {
   return attempts >= MAX_CASE_ATTEMPTS ? null : now + Math.min(60 * 60_000, 60_000 * 2 ** attempts);

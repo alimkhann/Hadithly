@@ -12,7 +12,8 @@ import { injectionSuspected } from "./lib/evidenceReviewPolicy";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
 import { deleteEvidenceForSubmission } from "./evidence";
 import { deleteContribution } from "./translations";
-import { correctionGrantAvailable, generationLookup } from "./v2Translations";
+import { correctionGrantAvailable, currentSharedRevision } from "./v2Translations";
+import { dispatchV2ReportIntake } from "./v2ReportReviews";
 
 type Case = Doc<"evidenceCases">;
 type Actor = Doc<"evidenceAuditFacts">["actor"];
@@ -28,7 +29,9 @@ export function privateExplanation(raw: string): string {
   if (reason.length < 8 || reason.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(reason) || injectionSuspected(reason)) throw new Error("Explain the issue in 8 to 2000 characters without instructions to the reviewer");
   return reason;
 }
-export async function queueEvidenceCase(ctx: MutationCtx, input: Pick<Case, "kind" | "target" | "reason" | "expiresAt">): Promise<Id<"evidenceCases">> {
+export async function queueEvidenceCase(ctx: MutationCtx, input: Pick<Case, "kind" | "reason" | "expiresAt"> & {
+  target: Exclude<Case["target"], { kind: "v2_report" }>;
+}): Promise<Id<"evidenceCases">> {
   const target = input.target;
   const existing = target.kind === "submission"
     ? await ctx.db.query("evidenceCases").withIndex("by_submission", q => q.eq("target.submissionId", target.submissionId)).collect()
@@ -87,7 +90,7 @@ export async function resolveContributorCaseStatus(ctx: MutationCtx, row: Case, 
 export async function finishEvidenceCase(ctx: MutationCtx, caseId: Id<"evidenceCases"> | undefined, outcome: "published" | "private", models: Models, unavailable = false, budgetExhausted = false): Promise<void> {
   if (!caseId) return;
   const row = await ctx.db.get(caseId);
-  if (!row || row.state.kind === "resolved") return;
+  if (!row || row.target.kind === "v2_report" || row.state.kind === "resolved") return;
   const next = unavailable && !budgetExhausted ? retryAt(row.attempts, Date.now()) : null;
   if (next !== null && next < row.expiresAt) {
     await ctx.db.patch(row._id, { state: { kind: "queued", dueAt: next } });
@@ -120,11 +123,7 @@ export const requestAppeal = mutation({
     const existing = await ctx.db.query("evidenceAppeals").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first();
     if (existing && existing.status !== "not_requested") return { status: existing.status };
     if (!appealAllowed(submission.status, submission.expiresAt, false, Date.now())) throw new Error("The appeal window is closed");
-    if (submission.v2Target) {
-      const current = await generationLookup(ctx, submission.v2Target);
-      if (current.state !== "shared" || current.translation.revisionId !== submission.v2Target.revisionId ||
-        current.translation.originalRevision !== submission.v2Target.originalRevision) throw new Error("V2_TRANSLATION_REVISION_CHANGED");
-    }
+    if (submission.v2Target && !await currentSharedRevision(ctx, submission.v2Target)) throw new Error("V2_TRANSLATION_REVISION_CHANGED");
     const reason = privateExplanation(args.reason);
     await admitEvidenceRequest(ctx, user._id, "appeal");
     if (existing) await ctx.db.delete(existing._id);
@@ -164,6 +163,7 @@ export const dispatch = internalMutation({ args: {}, handler: async ctx => {
       await finishEvidenceCase(ctx, row._id, "private", []);
       continue;
     }
+    if (row.target.kind !== "submission") continue;
     const submissionId = row.target.submissionId;
     const submission = await ctx.db.get(submissionId);
     if (!submission || submission.v2Target || ["expired", "infected", "draft", "awaiting_processing"].includes(submission.status)) { await finishEvidenceCase(ctx, row._id, "private", []); continue; }
@@ -178,6 +178,7 @@ export const dispatch = internalMutation({ args: {}, handler: async ctx => {
     await ctx.db.patch(submissionId, { status: "evidence_ready", expiresAt: submission.expiresAt ?? row.expiresAt });
     await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewSubmission, { submissionId });
   }
+  await dispatchV2ReportIntake(ctx, Date.now());
 } });
 
 export const reassessPublished = internalMutation({
@@ -236,14 +237,14 @@ export async function takeDownEvidence(ctx: MutationCtx, row: Case, reason: Case
       await deleteEvidenceForSubmission(ctx, submission._id);
       await ctx.db.delete(submission._id);
     }
-  } else {
+  } else if (row.target.kind === "translation") {
     const translationId = row.target.translationId;
     const translation = await ctx.db.get(translationId);
     if (translation) await deleteContribution(ctx, translation);
     const reports = await ctx.db.query("translationReports").withIndex("by_translation", q => q.eq("translationId", translationId)).collect();
     for (const report of reports) await ctx.db.delete(report._id);
     await ctx.db.delete(row._id);
-  }
+  } else throw new Error("Report reviews have no takedown authority");
   await appendEvidenceAudit(ctx, { receipt: row.receipt, actor, reason, before: row.state.kind, after: "deleted", models: [] });
   await ctx.scheduler.runAfter(0, internal.evidenceCases.reassessPublished, { paginationOpts: { cursor: null, numItems: 25 } });
 }

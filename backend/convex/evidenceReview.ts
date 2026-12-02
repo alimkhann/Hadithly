@@ -18,7 +18,7 @@ import { finishEvidenceCase, queueEvidenceCase, revokeEvidencePublication } from
 import { RELATED_TRANSLATION_LANGUAGES } from "./lib/generationPolicy";
 import { activeAuthorizedRelease } from "./contentReleases";
 import { outcomeFor, publishWithGrant, sourceFor } from "./v2Translations";
-import { isTranslationCanonicalId, readTranslationSource, translationTextDigest, v2CorrectionTarget } from "./lib/v2Translation";
+import { isTranslationCanonicalId, readTranslationSource, translationTextDigest, v2SharedRevisionTarget } from "./lib/v2Translation";
 
 export const CONSENT_VERSION = "e3-contribution-v1";
 const SUNNAH_COM_COLLECTIONS: Readonly<Record<string, string>> = {
@@ -350,7 +350,7 @@ async function readV2Original(ctx: ActionCtx, target: NonNullable<Doc<"community
 }
 
 export const loadV2CorrectionOriginal = internalAction({
-  args: { target: v2CorrectionTarget },
+  args: { target: v2SharedRevisionTarget },
   returns: v2Original,
   handler: async (ctx, { target }): Promise<V2Original> => readV2Original(ctx, target),
 });

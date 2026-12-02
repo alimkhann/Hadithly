@@ -22,7 +22,8 @@ export const baseline = internalQuery({ args: {}, handler: async ctx => {
       submissionIds.has(row._id) || translationIds.has(row._id) ||
       "submissionId" in row && row.submissionId !== undefined && submissionIds.has(row.submissionId) ||
       "translationId" in row && row.translationId !== undefined && translationIds.has(row.translationId) ||
-      "target" in row && (row.target.kind === "submission" ? submissionIds.has(row.target.submissionId) : translationIds.has(row.target.translationId)) ||
+      "target" in row && (row.target.kind === "submission" && submissionIds.has(row.target.submissionId) ||
+        row.target.kind === "translation" && translationIds.has(row.target.translationId)) ||
       "grant" in row && TARGETS.includes(row.grant.canonicalId)
     )).map(row => row._id).sort();
   }
