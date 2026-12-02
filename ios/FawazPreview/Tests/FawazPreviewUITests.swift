@@ -127,8 +127,9 @@ final class FawazPreviewUITests: XCTestCase {
 
     private func revealChrome(in app: XCUIApplication) {
         let button = app.buttons["reader.menu"]
-        if !button.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.52)).tap()
+        for y in [0.72, 0.62, 0.80] where !button.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
+            if button.waitForExistence(timeout: 1) { break }
         }
         waitFor(button)
     }
