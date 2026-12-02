@@ -191,6 +191,7 @@ struct FawazPreviewSettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(FawazPreviewSession.self) private var preview
     @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
 
     var body: some View {
         List {
@@ -219,6 +220,7 @@ struct FawazPreviewSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(palette.background)
         .toolbarBackground(palette.background, for: .navigationBar)
+        .id(LocaleFallback.isRTL(locale.identifier))
         .navigationDestination(for: SettingsDestination.self) { destination in
             switch destination {
             case .appearance: AppearanceView()
