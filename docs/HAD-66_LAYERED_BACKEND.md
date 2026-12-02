@@ -1,0 +1,55 @@
+# HAD-66 5D.2 · Layered corpus backend
+
+The backend extends the existing offline release registry with schema 3 Arabic and translation layers. The [schema 3 contract](HAD-66_LAYERED_CONTENT.md) defines the manifest and object bytes. The current native clients continue to use their schema 2 routes.
+
+## Registry and compatibility
+
+- The catalog uses the existing collection pointer table. Only schema 3 Arabic releases set the optional layered pointer and use its separate active index. Translation pointers are keyed by collection, exact Arabic content digest, and exact locale. Both versions can occupy one collection row. The existing schema 2 responses, grants, Saved state, Continue offsets, routes and exact links require no backfill.
+- Each immutable layer binds one grant in the existing grant table and one existing license record. A grant binds the full manifest digest, expiry and public or exact verified account audience. Before returning a manifest, access receipt, locator or artifact, Convex checks the current license, grant and withdrawal state. A translation always requires authority for its exact Arabic edition too. Arabic and translation keep separate expiry receipts.
+- Operators stage through the [local staging action](../backend/convex/layeredContentAdmin.ts). The action verifies object bytes and byte-range indexes. Translation staging verifies its private alignment receipt against the Arabic content digest, publisher edition, source record IDs and reviewed canonical targets. The review receipt and deployment-local identifiers stay out of portable objects.
+- Activation uses compare-and-swap and checks that exact recorded artifacts and required translation reviews remain available. A missing object can be restored only from bytes with its exact original digest and size. The same rule applies to an identical re-uploaded review receipt. Withdrawal and expiry invalidate access and clear a matching active pointer. Rollback is explicit and rechecks grants and objects. An older still-authorized installed version remains available by exact manifest digest for its valid window.
+- Convex stores one metadata row for each distinct object. Storage holds the bytes. Arabic passage locators use up to 512 compact positions per hash bucket. Their key binds the ordered Arabic indexes so metadata or grant changes can reuse the locator. Reading a passage sequentially uses the verified local shard. There is no database query per passage.
+- Register an exact alias only after an independent review. Crosswalks record reviewed relationships such as split or combined, without becoming aliases. Lookup of a reviewed legacy tuple can return its exact deployment-local hadith ID via the existing provider index. Canonical lookup returns a Saved ID only when a single reviewed legacy address is available. The existing Saved and Continue APIs still own private state and account isolation.
+
+## Local operator workflow
+
+The [ingestion writer](../scripts/content/ingest_layered.py) takes normalized, pinned Arabic or translation input and produces schema 3 digest-named manifests, packed rows, indexes and outline shards. Arabic input uses the HAD-61 projection shape with edition, license and ordered volume records. The translation input names the exact Arabic content digest, publisher edition, locale, and explicitly assigned canonical targets. The operator provides independently reviewed alignments to staging as a separate file. An unverified source may be built for local validation and cannot obtain a delivery grant.
+
+```sh
+python3 -B scripts/content/ingest_layered.py arabic "$projection" "$private_output" \
+  --collection-id synthetic-corpus --collection-name "Synthetic corpus" --min-app-version 1.2.0
+
+node scripts/content/stage-layered-release.mjs --backend "$isolated_backend" \
+  --manifest "$private_manifest" --grant "$approved_local_grant"
+```
+
+Use a fresh output directory outside Git. For translations add `--arabic-release` and `--review`. Translation review receipts support up to 8 MiB of UTF-8 JSON in this workflow. The approved local operator creates the grant with `layeredContentAdmin:issueLayerGrant` against the exact manifest SHA-256 and license ID. The staging command uses the isolated anonymous deployment state, checks rights before upload, and reuses existing verified blobs. Activation is a separate internal operation. The binding and route remain disabled unless the deployment URL is loopback and `HADITHLY_LAYERED_CONTENT_ENABLED=true`. No hosted configuration change is required.
+
+Run the [reproducible local verification](../scripts/verify-layered-content-local.mjs) with Node 22, Python 3.12, backend dependencies and a private evidence path. It creates its own isolated anonymous Convex instance and signs its two synthetic accounts locally. Supply `--private-samt` only on an authorized machine with the 5D.1 projection. The synthetic verification needs no provider or hosted deployment.
+
+```sh
+node scripts/verify-layered-content-local.mjs --output "$private_evidence"
+```
+
+## Measured local workload
+
+The replay on isolated anonymous Convex used 7,277 Arabic passages in two volumes, 1,455 English translations and 428 Russian translations. Two synthetic accounts exercised audience boundaries with verified JWTs. The measurement uses identity encoding and a cold client object cache for the English install. The Russian switch starts with the same client's verified Arabic objects.
+
+| Reader operation | Manifest payload | Manifest document reads | Manifest database bytes | Object GETs | Object transfer |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cold Arabic and English | 11,809 bytes | 8 | 13,527 bytes | 66 | 8,155,921 bytes |
+| Switch to Russian | 11,776 bytes | 8 | 13,527 bytes | 32 | 217,809 bytes |
+
+Each operation used one client manifest call. The switch reused all 34 Arabic objects. The 98 separately authorized object GETs across both operations incurred 584 metadata document reads and about 1.10 MB of database I/O in the local transport. The exact manifest queries did not read file storage. In production sizing, keep the cheap manifest path distinct from the measured local artifact proxy and verify edge authorization before using shared caching.
+
+The three initial layer stages wrote 142 documents and about 508 KB of logged database write I/O. They retained 470 KB of new metadata before index overhead, including 32 locator buckets totaling 431 KB with a 16.7 KB largest bucket. The local SQLite B-trees that back indexes grew by 221,184 bytes including physical page allocation, which is specific to this local backend. There were 98 unique public-contract objects and two private alignment receipts, with 9.14 MB of uploaded bytes. Three activation transactions read 186 metadata documents while rechecking retained objects. No provider calls or paid usage were measured.
+
+The same journey replays an Arabic revision change, a translation-only revision change, rollback, expiry and withdrawal, a 19-entry catalog with an empty filtered first page, and v2 coexistence plus legacy URL, Saved and Continue isolation. The private HAD-61 build validated 1,903 passages and confirmed that the unverified Muwatta license could not issue a grant. Local I/O is evidence for bounds and comparison. Hosted billing, CDN hit rates and native schema 3 behavior are outside this measurement. [Convex transaction limits](https://docs.convex.dev/production/state/limits) · [Cloudflare R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+
+## 5D.3 native handoff
+
+1. Both clients can explicitly request schema 3 through `layeredContent:listLayeredCatalog` and `getLayeredManifest`. Parse an empty filtered page using its continuation cursor. Keep schema 2 catalog and Reader entry points available while schema 3 adoption is staged.
+2. Ask for one exact locale. The response returns the authorized Arabic base, an optional authorized translation, each layer's own expiry, the exact Arabic content digest and the artifact path prefix. A null translation represents unavailable exact-locale content. When waking a pinned install, call `getLayeredInstalledAccess` with its exact digests. Preserve Arabic if the response denies only the translation.
+3. Fetch `/content/layered/{arabicManifestSHA256}/{layerManifestSHA256}/{objectSHA256}` on the configured local Convex site origin, forwarding the verified session token only to that origin for account-bound content. Cache verified Arabic objects by digest across locale switches. Use whole-shard verification and local caching for normal reading. The local range adapter still reads a bounded whole stored object before slicing; reserve range requests for occasional seek or resume in verification. This transport is specific to local development.
+4. Call `locateLayeredPassage` for exact canonical or reviewed edition or legacy targets. The result identifies an Arabic index digest, volume, zero-based shard and row, and optional local Saved reference. A missing alias leaves the existing legacy target and normalized Continue offset eligible for the existing Reader path. Do not synthesize aliases from printed numbers, register provisional Samt mappings or write new user state until native acceptance.
+5. Verify on both platforms from signed-out cold first open through locale switch, offline restart, expiry, pause and resume, withdrawal, rollback and a retained legacy Saved and Continue path. This slice validates backend contracts and the existing native quality suites. Native schema 3 behavior, hosted delivery, publisher rights and paid resources stay behind their own gates.
