@@ -2566,37 +2566,6 @@ struct ReaderVolumePills: View {
 
 // MARK: - One hadith
 
-struct ReaderArabicText: View {
-    let text: String
-    let size: Double
-    let font: ArabicFont
-    let color: Color
-    var spacing = 0
-    var margin = 0
-    var justified = false
-    var wordSpacing = 0
-    @ScaledMetric(relativeTo: .body) private var textScale = 1.0
-
-    var body: some View {
-        Group {
-            if justified {
-                ReaderJustifiedText(text: text, font: .arabic(font), size: size * textScale, bold: false, lineSpacing: size * 0.75 * (1 + Double(spacing) / 100), tracking: 0, wordSpacing: wordSpacing, color: color, rightToLeft: true)
-            } else {
-                readerWordSpacedText(text, tracking: 0, wordSpacing: wordSpacing)
-            }
-        }
-            .font(Theme.arabic(size, font))
-            .lineSpacing(size * 0.75 * (1 + Double(spacing) / 100))
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, CGFloat(margin))
-            .environment(\.layoutDirection, .rightToLeft)
-            .accessibilityIdentifier("reader.arabic")
-    }
-}
-
 struct HadithBlock: View {
     let model: ReaderModel
     let hadith: ReaderHadith

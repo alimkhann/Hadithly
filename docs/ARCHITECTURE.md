@@ -39,6 +39,10 @@ flowchart LR
     Static --> Native
 ```
 
+## Owner-private Fawaz Preview
+
+The separate iOS Debug app reads only its own local Files folder and installed database. The SQLite builder verifies the pinned audit inputs and records Fawaz edition-qualified numbering. The preview reuses Reader typography and has no dependency on the public catalog, account environment, or Convex. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)
+
 ## Corpus release formats
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests, their immutable shards and the grant and identity validators. The current Convex release registry and native installer serve the existing formats. The next implementation slices connect schema 3 through those same owners.

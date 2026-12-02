@@ -1,0 +1,581 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		04C58AF57F4C9B51F6CEC956 /* FawazPreviewUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 657F753C80B7F333064D8B06 /* FawazPreviewUITests.swift */; };
+		0605C4C320F4A54DF62B1598 /* ReaderPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC9C450C3F75A711A46A9E06 /* ReaderPalette.swift */; };
+		15DDC2A181905BA42367F06A /* FawazPreviewApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBDD2B22061A813957338BF7 /* FawazPreviewApp.swift */; };
+		280C6CA2CAABB3B3E8ECBC2D /* FawazCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A03A9CBEBF574A83C0930851 /* FawazCatalog.swift */; };
+		347FD5F435363915B989D12D /* Amiri-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = DB5790E809401E394BCBA6E5 /* Amiri-OFL.txt */; };
+		36C7B574A56FE09B9CF76682 /* ReaderPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F9B5F21931E44E8C94B57E3 /* ReaderPreferences.swift */; };
+		5C3DF67F186CB88B35DC58B2 /* FawazStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE256CEEEABB9DA53F421EBE /* FawazStore.swift */; };
+		731C5970D269C52ACFBB0F30 /* ReaderText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 474E5E7E4645A13305AADE33 /* ReaderText.swift */; };
+		795BE496803A64A1E909191F /* Amiri-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 2E2200EDB81A5D7E42A46CEF /* Amiri-Regular.ttf */; };
+		9CF85B8C0791858F22C4E2E2 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA3F0272A973ECBEF8644465 /* Theme.swift */; };
+		9DA0E545CB90E96FEA570FD5 /* FawazReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D578623A1B8351FFAD66CEB9 /* FawazReader.swift */; };
+		C38D9549CBD5D25CF766A76D /* FawazDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF8CCEB49B9E7E9CBCB1BFC7 /* FawazDatabase.swift */; };
+		CC881CC0D8D3E02D48C3A634 /* FawazCollectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145D991E06E05AF68D7D2CAD /* FawazCollectionView.swift */; };
+		D071035159F4A165DD1D9DF7 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = C7F414A3E7CACAB44678585A /* libsqlite3.tbd */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		ADB3013E987CA42F929CE18A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A72535747F765B284B098DF4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9A936374985E1BD50D8BECA2;
+			remoteInfo = FawazPreview;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		145D991E06E05AF68D7D2CAD /* FawazCollectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazCollectionView.swift; sourceTree = "<group>"; };
+		2E2200EDB81A5D7E42A46CEF /* Amiri-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Amiri-Regular.ttf"; sourceTree = "<group>"; };
+		474E5E7E4645A13305AADE33 /* ReaderText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderText.swift; sourceTree = "<group>"; };
+		5269128B20316827B461E28C /* FawazPreviewUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FawazPreviewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		657F753C80B7F333064D8B06 /* FawazPreviewUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazPreviewUITests.swift; sourceTree = "<group>"; };
+		6BA2E4613F9072E6480E1120 /* FawazPreview.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FawazPreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7F9B5F21931E44E8C94B57E3 /* ReaderPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPreferences.swift; sourceTree = "<group>"; };
+		A03A9CBEBF574A83C0930851 /* FawazCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazCatalog.swift; sourceTree = "<group>"; };
+		C7F414A3E7CACAB44678585A /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		CE256CEEEABB9DA53F421EBE /* FawazStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazStore.swift; sourceTree = "<group>"; };
+		D578623A1B8351FFAD66CEB9 /* FawazReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazReader.swift; sourceTree = "<group>"; };
+		DA3F0272A973ECBEF8644465 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		DB5790E809401E394BCBA6E5 /* Amiri-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Amiri-OFL.txt"; sourceTree = "<group>"; };
+		DC9C450C3F75A711A46A9E06 /* ReaderPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderPalette.swift; sourceTree = "<group>"; };
+		DF8CCEB49B9E7E9CBCB1BFC7 /* FawazDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazDatabase.swift; sourceTree = "<group>"; };
+		EBDD2B22061A813957338BF7 /* FawazPreviewApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FawazPreviewApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4A3AC712BE5363F8A7A60EAA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D071035159F4A165DD1D9DF7 /* libsqlite3.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0E9CF53AD4477677F04CA074 = {
+			isa = PBXGroup;
+			children = (
+				720B86ECBD48C7B492676E94 /* App */,
+				4DDCC38509FB29ECAF8763DD /* ios */,
+				4C9E1DC0C7B9467CBF4D13B7 /* Tests */,
+				BDE8B781A18EE94B18975F05 /* Frameworks */,
+				15784DFD74DB80F8BD683FAB /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		15784DFD74DB80F8BD683FAB /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6BA2E4613F9072E6480E1120 /* FawazPreview.app */,
+				5269128B20316827B461E28C /* FawazPreviewUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4430C5D3D6EF8BE604E2DC10 /* Reader */ = {
+			isa = PBXGroup;
+			children = (
+				474E5E7E4645A13305AADE33 /* ReaderText.swift */,
+			);
+			path = Reader;
+			sourceTree = "<group>";
+		};
+		4B8827CEB9B866359617AD27 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				DB5790E809401E394BCBA6E5 /* Amiri-OFL.txt */,
+				2E2200EDB81A5D7E42A46CEF /* Amiri-Regular.ttf */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		4C9E1DC0C7B9467CBF4D13B7 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				657F753C80B7F333064D8B06 /* FawazPreviewUITests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		4DDCC38509FB29ECAF8763DD /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				B770DF801BD791E4411668BA /* Hadithly */,
+			);
+			name = ios;
+			path = ..;
+			sourceTree = "<group>";
+		};
+		6A404AA2FF43D2AB76ACD80E /* Preferences */ = {
+			isa = PBXGroup;
+			children = (
+				7F9B5F21931E44E8C94B57E3 /* ReaderPreferences.swift */,
+			);
+			path = Preferences;
+			sourceTree = "<group>";
+		};
+		6AF006B600E130500EFE5385 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				4B8827CEB9B866359617AD27 /* Fonts */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6FA49A43A8B677A8985D960D /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				6A404AA2FF43D2AB76ACD80E /* Preferences */,
+				A45415A1EE8E91CBD822BB99 /* Theme */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		720B86ECBD48C7B492676E94 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A03A9CBEBF574A83C0930851 /* FawazCatalog.swift */,
+				145D991E06E05AF68D7D2CAD /* FawazCollectionView.swift */,
+				DF8CCEB49B9E7E9CBCB1BFC7 /* FawazDatabase.swift */,
+				EBDD2B22061A813957338BF7 /* FawazPreviewApp.swift */,
+				D578623A1B8351FFAD66CEB9 /* FawazReader.swift */,
+				CE256CEEEABB9DA53F421EBE /* FawazStore.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A45415A1EE8E91CBD822BB99 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				DC9C450C3F75A711A46A9E06 /* ReaderPalette.swift */,
+				DA3F0272A973ECBEF8644465 /* Theme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		B770DF801BD791E4411668BA /* Hadithly */ = {
+			isa = PBXGroup;
+			children = (
+				6FA49A43A8B677A8985D960D /* Core */,
+				C1DA1EEABAEBA3A8245FECFD /* Features */,
+				6AF006B600E130500EFE5385 /* Resources */,
+			);
+			path = Hadithly;
+			sourceTree = "<group>";
+		};
+		BDE8B781A18EE94B18975F05 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C7F414A3E7CACAB44678585A /* libsqlite3.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		C1DA1EEABAEBA3A8245FECFD /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				4430C5D3D6EF8BE604E2DC10 /* Reader */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9A936374985E1BD50D8BECA2 /* FawazPreview */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C16F1C8D55CFD3A75FF05F89 /* Build configuration list for PBXNativeTarget "FawazPreview" */;
+			buildPhases = (
+				D2B5D657D4ADAD4A9A51163D /* Require a development build */,
+				63E8F23C9220D58AD4DFB87F /* Sources */,
+				1DF9F1C653E2106C78D62CF8 /* Resources */,
+				4A3AC712BE5363F8A7A60EAA /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FawazPreview;
+			productName = FawazPreview;
+			productReference = 6BA2E4613F9072E6480E1120 /* FawazPreview.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EBC98013ECA13E781EFAD0BA /* FawazPreviewUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C6855CDA84B8F5BC98629B2D /* Build configuration list for PBXNativeTarget "FawazPreviewUITests" */;
+			buildPhases = (
+				CE19DDAEE0B62C15A82D8371 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4A77BCB489B1E448DB318468 /* PBXTargetDependency */,
+			);
+			name = FawazPreviewUITests;
+			productName = FawazPreviewUITests;
+			productReference = 5269128B20316827B461E28C /* FawazPreviewUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A72535747F765B284B098DF4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					9A936374985E1BD50D8BECA2 = {
+						DevelopmentTeam = 6378AFQPXV;
+						ProvisioningStyle = Automatic;
+					};
+					EBC98013ECA13E781EFAD0BA = {
+						DevelopmentTeam = 6378AFQPXV;
+						ProvisioningStyle = Automatic;
+						TestTargetID = 9A936374985E1BD50D8BECA2;
+					};
+				};
+			};
+			buildConfigurationList = D449A71ED978B986AC69C97A /* Build configuration list for PBXProject "FawazPreview" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 0E9CF53AD4477677F04CA074;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9A936374985E1BD50D8BECA2 /* FawazPreview */,
+				EBC98013ECA13E781EFAD0BA /* FawazPreviewUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1DF9F1C653E2106C78D62CF8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				347FD5F435363915B989D12D /* Amiri-OFL.txt in Resources */,
+				795BE496803A64A1E909191F /* Amiri-Regular.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		D2B5D657D4ADAD4A9A51163D /* Require a development build */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Require a development build";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" != Debug ] || [ \"$ACTION\" = install ]; then\n  echo 'error: Fawaz Preview is an owner-private Debug app.'\n  exit 1\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		63E8F23C9220D58AD4DFB87F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				280C6CA2CAABB3B3E8ECBC2D /* FawazCatalog.swift in Sources */,
+				CC881CC0D8D3E02D48C3A634 /* FawazCollectionView.swift in Sources */,
+				C38D9549CBD5D25CF766A76D /* FawazDatabase.swift in Sources */,
+				15DDC2A181905BA42367F06A /* FawazPreviewApp.swift in Sources */,
+				9DA0E545CB90E96FEA570FD5 /* FawazReader.swift in Sources */,
+				5C3DF67F186CB88B35DC58B2 /* FawazStore.swift in Sources */,
+				0605C4C320F4A54DF62B1598 /* ReaderPalette.swift in Sources */,
+				36C7B574A56FE09B9CF76682 /* ReaderPreferences.swift in Sources */,
+				731C5970D269C52ACFBB0F30 /* ReaderText.swift in Sources */,
+				9CF85B8C0791858F22C4E2E2 /* Theme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CE19DDAEE0B62C15A82D8371 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				04C58AF57F4C9B51F6CEC956 /* FawazPreviewUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4A77BCB489B1E448DB318468 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9A936374985E1BD50D8BECA2 /* FawazPreview */;
+			targetProxy = ADB3013E987CA42F929CE18A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0A9642689B166F09CD66878D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		31ECE92D2E2119B2B3DF93C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fawaz Preview";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8B21C328EC952D7220D10110 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview.uitests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FawazPreview;
+			};
+			name = Debug;
+		};
+		8D679F46906502026396E1EE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 6378AFQPXV;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.10;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BBB909ABC1BB94C3E7B8A0AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview.uitests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = FawazPreview;
+			};
+			name = Release;
+		};
+		DB103F207BD858A3C645CF17 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Fawaz Preview";
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIFileSharingEnabled = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.hadithly.fawaz-preview";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C16F1C8D55CFD3A75FF05F89 /* Build configuration list for PBXNativeTarget "FawazPreview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				31ECE92D2E2119B2B3DF93C3 /* Debug */,
+				DB103F207BD858A3C645CF17 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C6855CDA84B8F5BC98629B2D /* Build configuration list for PBXNativeTarget "FawazPreviewUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B21C328EC952D7220D10110 /* Debug */,
+				BBB909ABC1BB94C3E7B8A0AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D449A71ED978B986AC69C97A /* Build configuration list for PBXProject "FawazPreview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A9642689B166F09CD66878D /* Debug */,
+				8D679F46906502026396E1EE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A72535747F765B284B098DF4 /* Project object */;
+}
