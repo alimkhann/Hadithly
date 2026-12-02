@@ -2383,8 +2383,20 @@ struct ReaderVolumeHeaderView: View {
     }
 
     private var eyebrow: String? {
-        if let sourceBookID { return "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)" }
+        if let sourceBookID {
+            let sourceBook = "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)"
+            return title == sourceBook ? nil : sourceBook
+        }
         return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
+    }
+
+    private var passageCount: String {
+        AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount)
+    }
+
+    private var headerAccessibilityLabel: String {
+        if sourceBookID != nil, let eyebrow { return "\(eyebrow), \(title), \(passageCount)" }
+        return "\(title), \(passageCount)"
     }
 
     var body: some View {
@@ -2399,14 +2411,14 @@ struct ReaderVolumeHeaderView: View {
                 .font(.system(size: titleSize * typeScale, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
-            Text(AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount))
+            Text(passageCount)
                 .font(.system(size: countSize * typeScale))
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(title), \(AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount))"))
+        .accessibilityLabel(Text(verbatim: headerAccessibilityLabel))
         .accessibilityIdentifier("reader.volumeHeader")
     }
 }
