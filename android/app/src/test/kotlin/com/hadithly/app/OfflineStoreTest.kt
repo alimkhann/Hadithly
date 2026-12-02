@@ -139,25 +139,15 @@ class OfflineStoreTest {
     private class FakeTransport : OfflineDownloadTransport {
         var handler: (String) -> ByteArray = { ByteArray(0) }
         var gate: CompletableDeferred<Unit>? = null
-        var cancelled = false
         override suspend fun downloadToFile(
             url: String,
             tmpFile: File,
-            offset: Long,
-            progress: (Double) -> Unit,
+            byteSize: Long,
+            progress: (Double) -> Unit
         ) {
             gate?.await()
-            val bytes = handler(url)
-            if (offset > 0) {
-                java.io.FileOutputStream(tmpFile, true).use { it.write(bytes) }
-            } else {
-                tmpFile.writeBytes(bytes)
-            }
+            tmpFile.writeBytes(handler(url))
             progress(1.0)
-        }
-
-        override fun cancel() {
-            cancelled = true
         }
     }
 

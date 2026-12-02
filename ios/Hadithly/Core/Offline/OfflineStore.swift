@@ -898,13 +898,18 @@ final class OfflineStore {
             .flatMap { $0.volumeAvailableCapacityForImportantUsage.map { Int64($0) } }
     }
 
-    /// Refuses a download the device cannot hold: the manifest bytes twice
-    /// (partial `.tmp` plus verified final) plus an 8 MB headroom.
-    func storageError(for manifest: OfflineManifest) -> String? {
-        let need = Int64(manifest.byteSize) * 2 + 8 * 1024 * 1024
+    /// A download uses one file, which is renamed after verification.
+    func storageError(for manifest: OfflineManifest, retainedBytes: Int64 = 0) -> String? {
+        let headroom: Int64 = 8 * 1024 * 1024
+        guard let size = Int64(exactly: manifest.byteSize), size > 0, size <= Int64.max - headroom else {
+            return "The download size is invalid."
+        }
+        let retained = (0...size).contains(retainedBytes) ? retainedBytes : 0
+        let need = size - retained + headroom
         guard let free = freeBytes() else { return nil }
         if free < need {
-            return "Not enough storage: need \(OfflineModels.format(bytes: need)), \(OfflineModels.format(bytes: free)) free."
+            return
+                "Not enough storage: need \(OfflineModels.format(bytes: need)), \(OfflineModels.format(bytes: free)) free."
         }
         return nil
     }
@@ -977,6 +982,13 @@ final class OfflineStore {
         }
         if let tmp = tmpURL(for: slug, record: record) {
             try? fileManager.removeItem(at: tmp)
+            let previous = runTasks[slug]
+            let generation = runGenerations[slug, default: 0]
+            runTasks[slug] = Task {
+                await previous?.value
+                try? fileManager.removeItem(at: tmp)
+                finishRun(slug: slug, generation: generation)
+            }
         }
         setRecord(slug) { $0.download = nil }
     }
@@ -1021,13 +1033,14 @@ final class OfflineStore {
     private func invalidateRun(slug: String) {
         runGenerations[slug, default: 0] += 1
         runTasks[slug]?.cancel()
-        runTasks[slug] = nil
     }
 
     private func startRun(slug: String) {
+        let previous = runTasks[slug]
         invalidateRun(slug: slug)
         let generation = runGenerations[slug, default: 0]
         runTasks[slug] = Task { [weak self] in
+            await previous?.value
             await self?.runLoop(slug: slug, generation: generation)
             self?.finishRun(slug: slug, generation: generation)
         }
@@ -1046,10 +1059,9 @@ final class OfflineStore {
     }
 
     private func runLoop(slug: String, generation: Int) async {
-        guard let manifestProvider else { return }
-        while let download = registry.record(for: slug).download,
-              download.state == .queued,
-              isCurrentRun(slug: slug, generation: generation)
+        while var download = registry.record(for: slug).download,
+            download.state == .queued,
+            isCurrentRun(slug: slug, generation: generation)
         {
             if await backendUnreachable() {
                 if isCurrentRun(slug: slug, generation: generation) {
@@ -1064,49 +1076,93 @@ final class OfflineStore {
             // getOfflineManifests returns every base plus the packs for one
             // locale, so a single call serves both kinds. Bounded: a hung
             // subscription fails the run instead of queueing forever.
-            do {
-                let response = try await OfflineModels.withFetchTimeout(seconds: Self.manifestTimeoutSeconds) {
-                    try await manifestProvider(download.locale)
+            if download.kind == "base", isPublishedCollection(slug) {
+                let expectedRefresh = (publishedRefreshGenerations[slug] ?? 0) + 1
+                await refreshPublishedManifest(slug)
+                guard isCurrentRun(slug: slug, generation: generation) else { return }
+                if publishedRefreshGenerations[slug] != expectedRefresh {
+                    setRecord(slug) { $0.download?.state = .paused }
+                    return
                 }
-                if download.kind == "base" {
-                    for manifest in response.bases { bases[manifest.collectionSlug] = manifest }
-                } else {
-                    for manifest in response.packs {
-                        packs[Self.packKey(slug: manifest.collectionSlug, locale: manifest.locale ?? "")] = manifest
-                    }
-                }
-            } catch {
-                if isCurrentRun(slug: slug, generation: generation) {
-                    setRecord(slug) {
-                        $0.download?.state = .failed
-                        $0.download?.reason = "Could not reach the server. Try again when you are online."
-                    }
+            } else {
+                guard await refreshDownloadManifests(download: download, slug: slug, generation: generation)
+                else { return }
+            }
+            guard isCurrentRun(slug: slug, generation: generation) else { return }
+            guard let manifest = currentManifest(for: slug, download: download),
+                manifest.offlineAccessUntil == nil || hasPublishedAccess(manifest)
+            else {
+                setRecord(slug) {
+                    $0.download?.state = .failed
+                    $0.download?.reason = "No offline file is published for this collection yet."
                 }
                 return
             }
-            guard let manifest = currentManifest(for: slug, download: registry.record(for: slug).download!) else {
-                if isCurrentRun(slug: slug, generation: generation) {
-                    setRecord(slug) {
-                        $0.download?.state = .failed
-                        $0.download?.reason = "No offline file is published for this collection yet."
-                    }
+            let record = registry.record(for: slug)
+            let installed =
+                download.kind == "base" ? record.activeBase : download.locale.flatMap { record.activePacks[$0] }
+            if installed == manifest.contentVersion {
+                setRecord(slug) { $0.download = nil }
+                return
+            }
+            guard OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion) else {
+                setRecord(slug) {
+                    $0.download?.state = .failed
+                    $0.download?.reason = "Update Hadithly to download this collection."
+                }
+                return
+            }
+            if download.kind == "base", let activeAt = record.activeBaseGeneratedAt, manifest.generatedAt < activeAt {
+                setRecord(slug) {
+                    $0.download?.state = .failed
+                    $0.download?.reason =
+                        "The server offers an older file than your installed copy. Your copy stays active."
                 }
                 return
             }
             if manifest.contentVersion != download.contentVersion {
-                // Server moved on mid-queue: adopt the newest manifest instead
-                // of downloading a stale file.
-                setRecord(slug) { $0.download?.contentVersion = manifest.contentVersion }
-                continue
+                if let partial = tmpURL(for: slug, record: record) {
+                    try? fileManager.removeItem(at: partial)
+                }
+                download.contentVersion = manifest.contentVersion
+                setRecord(slug) { $0.download = download }
             }
             await downloadBytes(slug: slug, download: download, manifest: manifest, generation: generation)
-            // After a base run, chain a pending pack update for the same slug
-            // when its manifest targets the just-staged base.
+            guard isCurrentRun(slug: slug, generation: generation) else { return }
+            // After a base run, chain a pending pack update when it targets the just-staged base.
             if download.kind == "base", let locale = download.locale ?? packLocaleHint(for: slug) {
                 chainPackIfNeeded(slug: slug, locale: locale)
-                if registry.record(for: slug).download != nil { continue }
             }
         }
+    }
+
+    private func refreshDownloadManifests(
+        download: OfflineDownloadRecord, slug: String, generation: Int
+    ) async -> Bool {
+        guard let manifestProvider else { return false }
+        do {
+            let locale = download.locale
+            let response = try await OfflineModels.withFetchTimeout(seconds: Self.manifestTimeoutSeconds) {
+                try await manifestProvider(locale)
+            }
+            guard isCurrentRun(slug: slug, generation: generation) else { return false }
+            if download.kind == "base" {
+                for manifest in response.bases { bases[manifest.collectionSlug] = manifest }
+            } else {
+                for manifest in response.packs {
+                    packs[Self.packKey(slug: manifest.collectionSlug, locale: manifest.locale ?? "")] = manifest
+                }
+            }
+        } catch {
+            if isCurrentRun(slug: slug, generation: generation) {
+                setRecord(slug) {
+                    $0.download?.state = .failed
+                    $0.download?.reason = "Could not reach the server. Try again when you are online."
+                }
+            }
+            return false
+        }
+        return true
     }
 
     private func packLocaleHint(for slug: String) -> String? {
@@ -1148,14 +1204,23 @@ final class OfflineStore {
             .appendingPathComponent("download.tmp")
     }
 
-    private func downloadBytes(slug: String, download: OfflineDownloadRecord, manifest: OfflineManifest, generation: Int) async {
+    private func downloadBytes(
+        slug: String, download: OfflineDownloadRecord, manifest: OfflineManifest, generation: Int
+    ) async {
         guard isCurrentRun(slug: slug, generation: generation) else { return }
+        let dir = versionDir(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
+        let tmp = dir.appendingPathComponent("download.tmp")
+        let retained = (try? fileManager.attributesOfItem(atPath: tmp.path)[.size] as? Int64) ?? 0
+        if let reason = storageError(for: manifest, retainedBytes: retained) {
+            setRecord(slug) {
+                $0.download?.state = .failed
+                $0.download?.reason = reason
+            }
+            return
+        }
         setRecord(slug) { $0.download?.state = .downloading }
         let key = Self.progressKey(slug: slug, kind: download.kind, locale: download.locale)
-        let dir = versionDir(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
         try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
-        let tmp = dir.appendingPathComponent("download.tmp")
-        let offset = Int64((try? fileManager.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? 0)
         guard let url = URL(string: manifest.downloadUrl ?? "") else {
             if isCurrentRun(slug: slug, generation: generation) {
                 setRecord(slug) {
@@ -1166,18 +1231,19 @@ final class OfflineStore {
             return
         }
         do {
-            let response = try await transport.download(
-                from: url, resumingFrom: offset,
+            try await transport.download(
+                from: url, to: tmp, byteSize: Int64(manifest.byteSize),
                 progress: { [weak self] fraction in
                     Task { @MainActor in
-                        guard let self, self.isCurrentRun(slug: slug, generation: generation) else { return }
+                        guard let self, self.isCurrentRun(slug: slug, generation: generation),
+                            self.registry.record(for: slug).download?.state == .downloading
+                        else { return }
                         self.progress[key] = fraction
                     }
                 }
             )
             guard isCurrentRun(slug: slug, generation: generation) else { return }
             progress[key] = 1
-            try appendOrReplace(response.data, at: tmp, resumingFrom: offset, statusCode: response.statusCode)
             setRecord(slug) { $0.download?.state = .verifying }
             await verifyAndStage(slug: slug, download: download, manifest: manifest, tmp: tmp)
         } catch is CancellationError {
@@ -1192,19 +1258,6 @@ final class OfflineStore {
                     $0.download?.reason = "The download was interrupted. Your installed copy still works."
                 }
             }
-        }
-    }
-
-    private func appendOrReplace(_ data: Data, at tmp: URL, resumingFrom offset: Int64, statusCode: Int) throws {
-        if offset > 0, statusCode == 206, fileManager.fileExists(atPath: tmp.path) {
-            let handle = try FileHandle(forWritingTo: tmp)
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-            try handle.close()
-        } else {
-            // Fresh 200 (or first run): the server ignored Range, so any
-            // partial file is stale and the bytes restart from zero.
-            try data.write(to: tmp, options: .atomic)
         }
     }
 
@@ -1242,16 +1295,6 @@ final class OfflineStore {
             if manifest.offlineAccessUntil != nil, !hasPublishedAccess(manifest) {
                 throw OfflineDumpError.missingLicense(manifest.license.sourceName)
             }
-            let dir = versionDir(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
-            let finalName = download.kind == "base" ? "dump.json" : "pack.json"
-            let final = dir.appendingPathComponent(finalName)
-            _ = try? fileManager.removeItem(at: final)
-            try fileManager.moveItem(at: tmp, to: final)
-            let manifestData = try JSONEncoder().encode(manifest)
-            try manifestData.write(
-                to: stagedManifestURL(for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale),
-                options: .atomic
-            )
             let anchors = pendingAnchors(for: slug)
             if let stagedDump = stagedBase, let activeVersion = record.activeBase, !anchors.isEmpty {
                 let ids = Set(stagedDump.hadiths.map(\.canonicalId))
@@ -1263,13 +1306,29 @@ final class OfflineStore {
                 if !missing.isEmpty {
                     setRecord(slug) {
                         $0.download?.state = .failed
-                        $0.download?.reason = "The new file is missing \(missing.count) of your saved hadiths. Your copy stays active."
+                        $0.download?.reason =
+                            "The new file is missing \(missing.count) of your saved hadiths. Your copy stays active."
                         $0.stagedBase = nil
                     }
-                    try? fileManager.removeItem(at: dir)
+                    try? fileManager.removeItem(at: tmp)
                     return
                 }
             }
+            let dir = versionDir(
+                for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale)
+            let finalName = download.kind == "base" ? "dump.json" : "pack.json"
+            let final = dir.appendingPathComponent(finalName)
+            if fileManager.fileExists(atPath: final.path) {
+                _ = try fileManager.replaceItemAt(final, withItemAt: tmp)
+            } else {
+                try fileManager.moveItem(at: tmp, to: final)
+            }
+            let manifestData = try JSONEncoder().encode(manifest)
+            try manifestData.write(
+                to: stagedManifestURL(
+                    for: slug, kind: download.kind, version: download.contentVersion, locale: download.locale),
+                options: .atomic
+            )
             setRecord(slug) {
                 if download.kind == "base" {
                     $0.stagedBase = download.contentVersion
@@ -1448,7 +1507,7 @@ final class OfflineStore {
 
     private func readBaseDump(slug: String, version: String, verifyIntegrity: Bool = false) -> OfflineBaseDump? {
         let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
-        guard let bytes = try? Data(contentsOf: url) else { return nil }
+        guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         if verifyIntegrity || slug == DevelopmentContent.slug {
             guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
                 manifest.kind == "base", manifest.collectionSlug == slug, manifest.contentVersion == version,

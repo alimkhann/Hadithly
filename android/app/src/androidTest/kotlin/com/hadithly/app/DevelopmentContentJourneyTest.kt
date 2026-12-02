@@ -25,12 +25,28 @@ import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineDownloadState
+import com.hadithly.app.core.offline.OfflineEnqueueResult
+import com.hadithly.app.core.offline.OfflineManifest
+import com.hadithly.app.core.offline.OfflineManifestsResponse
+import com.hadithly.app.core.offline.OfflineModels
+import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentCollection
+import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
+import java.io.RandomAccessFile
+import java.net.URL
 
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
@@ -257,6 +273,245 @@ class DevelopmentContentJourneyTest {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
         val app = compose.activity.application as HadithlyApplication
         installCollection(app, DevelopmentContent.SLUG)
+    }
+
+    @Test fun loopbackPackDownloadResumesAfterTruncatedResponse() {
+        val origin = "http://127.0.0.1:8763"
+        val json = Json { ignoreUnknownKeys = true }
+        val initial = runCatching { URL("$origin/manifest/old").readText() }.getOrNull()
+        assumeTrue("Requires the loopback pack fixture", initial != null)
+        val previous = json.decodeFromString<OfflineManifest>(requireNotNull(initial))
+        val next = json.decodeFromString<OfflineManifest>(URL("$origin/manifest/new").readText())
+        val slug = previous.collectionSlug
+        val root = File(compose.activity.cacheDir, java.util.UUID.randomUUID().toString())
+        var manifest = previous
+        fun reopen() = compose.runOnIdle {
+            OfflineStore(root, manifestProvider = {
+                OfflineManifestsResponse(listOf(manifest), emptyList())
+            })
+                .also { it.noteManifests(listOf(manifest)) }
+        }
+        try {
+            val store = reopen()
+            assertEquals(
+                "The download size is invalid.",
+                store.storageError(previous.copy(byteSize = Double.MAX_VALUE))
+            )
+            val lowSpaceError = store.storageError(previous.copy(byteSize = 1e15))
+            assertTrue(lowSpaceError?.startsWith("Not enough storage:") == true)
+            assertEquals(
+                null,
+                store.storageError(previous.copy(byteSize = 1e15), 999_999_999_999_000)
+            )
+            compose.runOnIdle { store.enqueue(slug, "base", null) }
+            compose.waitUntil(15_000) {
+                store.recordFor(slug).activeBase == previous.contentVersion
+            }
+
+            URL("$origin/mode/drop").readText()
+            compose.runOnIdle {
+                manifest = next
+                store.noteManifests(listOf(next))
+                store.enqueue(slug, "base", null)
+            }
+            compose.waitUntil(15_000) {
+                store.recordFor(slug).download?.state ==
+                    OfflineDownloadState.FAILED.wire
+            }
+            assertEquals(previous.contentVersion, store.recordFor(slug).activeBase)
+            assertEquals(previous.contentVersion, store.loadActiveDump(slug)?.contentVersion)
+            val directory =
+                File(File(root, "$slug/base"), OfflineModels.directoryName(next.contentVersion))
+            val retained = File(directory, "download.tmp").length()
+            val failure = store.recordFor(slug).download?.reason
+            val files = root.walkTopDown().filter(File::isFile).joinToString {
+                "${it.name}=${it.length()}"
+            }
+            assertEquals(
+                "Truncated transfer must keep the received bytes ($failure, $files)",
+                14_295_690L,
+                retained
+            )
+
+            URL("$origin/mode/upper-range").readText()
+            val restarted = reopen()
+            compose.runOnIdle { restarted.retry(slug) }
+            compose.waitUntil(45_000) {
+                restarted.recordFor(slug).activeBase == next.contentVersion
+            }
+            assertEquals(previous.contentVersion, restarted.recordFor(slug).previousBase)
+            assertEquals(next.byteSize.toLong(), File(directory, "dump.json").length())
+
+            val replacement = json.decodeFromString<OfflineManifest>(
+                URL("$origin/manifest/next").readText()
+            )
+            val staged = File(
+                File(directory.parentFile, OfflineModels.directoryName(replacement.contentVersion)),
+                "download.tmp"
+            )
+            fun awaitFailure() {
+                compose.waitUntil(30_000) {
+                    restarted.recordFor(slug).download?.state == OfflineDownloadState.FAILED.wire
+                }
+            }
+            fun retryIn(mode: String) {
+                URL("$origin/mode/$mode").readText()
+                compose.runOnIdle { restarted.retry(slug) }
+            }
+            URL("$origin/mode/drop").readText()
+            compose.runOnIdle {
+                manifest = replacement
+                restarted.noteManifests(listOf(replacement))
+                restarted.enqueue(slug, "base", null)
+            }
+            awaitFailure()
+            assertEquals(14_295_690L, staged.length())
+            for (mode in listOf("bad-range", "drop", "changed", "drop", "weak", "drop")) {
+                retryIn(mode)
+                awaitFailure()
+                assertEquals(
+                    if (mode == "drop") 14_295_690L else 0L,
+                    staged.length()
+                )
+                assertEquals(next.contentVersion, restarted.recordFor(slug).activeBase)
+            }
+            RandomAccessFile(staged, "rw").use { it.write(0) }
+            retryIn("normal")
+            awaitFailure()
+            compose.waitUntil(10_000) { !staged.exists() }
+            assertEquals(0L, staged.length())
+            assertEquals(next.contentVersion, restarted.loadActiveDump(slug)?.contentVersion)
+
+            retryIn("slow")
+            compose.waitUntil(10_000) { staged.length() >= 128 * 1024 }
+            compose.runOnIdle { restarted.pause(slug) }
+            assertEquals(
+                OfflineDownloadState.PAUSED.wire,
+                restarted.recordFor(slug).download?.state
+            )
+            assertTrue(staged.length() > 0)
+            compose.runOnIdle { restarted.cancel(slug) }
+            assertEquals(null, restarted.recordFor(slug).download)
+            assertEquals(0L, staged.length())
+
+            URL("$origin/mode/drop").readText()
+            compose.runOnIdle { restarted.enqueue(slug, "base", null) }
+            awaitFailure()
+            assertEquals(14_295_690L, staged.length())
+            retryIn("ignore")
+            compose.waitUntil(45_000) {
+                restarted.recordFor(slug).activeBase ==
+                    replacement.contentVersion
+            }
+            assertEquals(replacement.contentVersion, restarted.loadActiveDump(slug)?.contentVersion)
+            assertEquals(next.contentVersion, restarted.recordFor(slug).previousBase)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun publishedRetryReloadsAuthorizedManifestAfterReopeningStore() {
+        val body = runCatching {
+            URL("http://127.0.0.1:8763/manifest/published").readText()
+        }.getOrNull()
+        assumeTrue("Requires the loopback published pack fixture", body != null)
+        val manifest = Json {
+            ignoreUnknownKeys = true
+        }.decodeFromString<OfflineManifest>(requireNotNull(body))
+        val slug = manifest.collectionSlug
+        val collection = PublishedContentCollection(
+            slug,
+            manifest.collectionName ?: slug,
+            manifest.contentVersion,
+            requireNotNull(manifest.index).count,
+            manifest.byteSize,
+            requireNotNull(manifest.offlineAccessUntil),
+            manifest.locales.orEmpty()
+        )
+        val provider = PublishedContentProvider(
+            catalog = { PublishedContentCatalog(listOf(collection), null) },
+            manifest = { manifest },
+            installedAccess = { _, _ -> emptyFlow() }
+        )
+        val root = File(compose.activity.cacheDir, java.util.UUID.randomUUID().toString())
+        fun reopen() = OfflineStore(root, publishedContentProvider = provider)
+        try {
+            val store = compose.runOnIdle { reopen() }
+            runBlocking {
+                store.refreshContentCatalog()
+                store.refreshPublishedManifest(slug)
+            }
+            compose.runOnIdle {
+                assertEquals(OfflineEnqueueResult.Started, store.enqueue(slug, "base", null))
+                store.pause(slug)
+            }
+            val restarted = compose.runOnIdle { reopen() }
+            assertEquals(null, restarted.baseManifest(slug))
+            assertEquals(
+                OfflineDownloadState.PAUSED.wire,
+                restarted.recordFor(slug).download?.state
+            )
+            compose.runOnIdle { restarted.retry(slug) }
+            compose.waitUntil(20_000) {
+                restarted.recordFor(slug).activeBase ==
+                    manifest.contentVersion
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun packRetryAfterProcessStop() {
+        val origin = "http://127.0.0.1:8763"
+        val phase = runCatching { URL("$origin/restart-phase").readText() }.getOrNull()
+        assumeTrue(
+            "Requires the two-phase process restart fixture",
+            phase == "start" || phase == "resume"
+        )
+        val json = Json { ignoreUnknownKeys = true }
+        val manifest = json.decodeFromString<OfflineManifest>(
+            URL("$origin/manifest/new").readText()
+        )
+        val slug = manifest.collectionSlug
+        val root = File(compose.activity.cacheDir, "had63-process-restart")
+        val store = compose.runOnIdle {
+            OfflineStore(root, manifestProvider = {
+                OfflineManifestsResponse(listOf(manifest), emptyList())
+            })
+                .also { it.noteManifests(listOf(manifest)) }
+        }
+        if (phase == "start") {
+            compose.runOnIdle {
+                assertEquals(OfflineEnqueueResult.Started, store.enqueue(slug, "base", null))
+            }
+            val key = OfflineModels.progressKey(slug, "base", null)
+            compose.waitUntil(10_000) { (store.progress.value[key] ?: 0.0) >= 0.02 }
+            assertEquals(
+                OfflineDownloadState.DOWNLOADING.wire,
+                store.recordFor(slug).download?.state
+            )
+            URL("$origin/restart-marker/android-${android.os.Process.myPid()}").readText()
+            SystemClock.sleep(30_000)
+            org.junit.Assert.fail("Terminate the app after the fixture receives its restart marker")
+        } else {
+            try {
+                assertEquals(
+                    OfflineDownloadState.PAUSED.wire,
+                    store.recordFor(slug).download?.state
+                )
+                compose.runOnIdle { store.retry(slug) }
+                compose.waitUntil(30_000) {
+                    store.recordFor(slug).activeBase ==
+                        manifest.contentVersion
+                }
+                assertEquals(manifest.contentVersion, store.loadActiveDump(slug)?.contentVersion)
+                URL(
+                    "$origin/restart-marker/android-resumed-${android.os.Process.myPid()}"
+                ).readText()
+            } finally {
+                root.deleteRecursively()
+            }
+        }
     }
 
     private fun installCollection(

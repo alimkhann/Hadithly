@@ -1,6 +1,7 @@
 package com.hadithly.app.core.offline
 
 import kotlinx.serialization.Serializable
+import java.io.File
 import java.security.MessageDigest
 
 /**
@@ -372,7 +373,33 @@ object OfflineDumps {
     fun assertValidForBytes(
         manifest: OfflineManifest,
         bytes: ByteArray,
-        expectedBaseContentVersion: String? = null,
+        expectedBaseContentVersion: String? = null
+    ) = assertValidArtifact(manifest, bytes.size.toLong(), expectedBaseContentVersion) {
+        sha256Hex(bytes)
+    }
+
+    fun assertValidForFile(
+        manifest: OfflineManifest,
+        file: File,
+        expectedBaseContentVersion: String?
+    ) = assertValidArtifact(manifest, file.length(), expectedBaseContentVersion) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun assertValidArtifact(
+        manifest: OfflineManifest,
+        size: Long,
+        expectedBaseContentVersion: String?,
+        sha256: () -> String
     ) {
         validateManifest(manifest)
         if (manifest.license.sourceKey.isEmpty()) {
@@ -384,11 +411,17 @@ object OfflineDumps {
             }
             throw OfflineDumpException("unlicensed_source", manifest.license.sourceKey)
         }
-        if (bytes.size.toLong() != manifest.byteSize.toLong()) {
-            throw OfflineDumpException("checksum_mismatch", "byte size for ${manifest.collectionSlug}")
+        if (size != manifest.byteSize.toLong()) {
+            throw OfflineDumpException(
+                "checksum_mismatch",
+                "byte size for ${manifest.collectionSlug}"
+            )
         }
-        if (sha256Hex(bytes) != manifest.sha256) {
-            throw OfflineDumpException("checksum_mismatch", "SHA-256 for ${manifest.collectionSlug}")
+        if (sha256() != manifest.sha256) {
+            throw OfflineDumpException(
+                "checksum_mismatch",
+                "SHA-256 for ${manifest.collectionSlug}"
+            )
         }
         if (manifest.kind == "pack" && expectedBaseContentVersion != null &&
             manifest.baseContentVersion != expectedBaseContentVersion
