@@ -131,6 +131,8 @@ struct FawazDatabase {
                 ))
         }
         let groups = Dictionary(grouping: passages, by: \.book)
+        let bookOrder = Dictionary(
+            passages.enumerated().map { ($0.element.book, $0.offset) }, uniquingKeysWith: { first, _ in first })
         var books: [FawazBook] = []
         try rows(
             """
@@ -147,6 +149,7 @@ struct FawazDatabase {
                     id: number, title: Self.string(row, 1), passages: entries
                 ))
         }
+        books.sort { (bookOrder[$0.id] ?? Int.max) < (bookOrder[$1.id] ?? Int.max) }
         return FawazOutline(passages: passages, books: books)
     }
 

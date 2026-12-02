@@ -46,7 +46,7 @@ struct FawazReaderEntry: View {
                 model = ReaderModel(
                     convex: environment.convex, collectionSlug: target.slug, collectionName: target.name,
                     language: language, isSignedIn: { false },
-                    openVolumeId: target.volumeId ?? outline.passages.first.map { String($0.book) },
+                    openVolumeId: target.volumeId,
                     openHadithNumber: target.hadithNumber,
                     targetSource: target.source, currentPreferences: { preferences.preferences },
                     widthClass: width == .regular ? .regular : .compact, localContent: edition.content()

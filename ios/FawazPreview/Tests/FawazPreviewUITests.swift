@@ -42,6 +42,16 @@ final class FawazPreviewUITests: XCTestCase {
         waitFor(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Example translator")).firstMatch)
         app.buttons["Done"].tap()
 
+        let nextBook = app.buttons["reader.nextPage"].firstMatch
+        reveal(nextBook, in: app)
+        XCTAssertTrue(nextBook.label.contains("Book 0"))
+        nextBook.tap()
+        waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1.25,")).firstMatch)
+        let previousBook = app.buttons["reader.previousPage"].firstMatch
+        reveal(previousBook, in: app)
+        previousBook.tap()
+        waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1,")).firstMatch)
+
         tryJump("1.25", in: app)
         waitFor(app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "Fawaz #1.25")).firstMatch)
         waitFor(app.staticTexts["fawaz.translation.missing"].firstMatch)
