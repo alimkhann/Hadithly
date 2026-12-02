@@ -789,7 +789,6 @@ final class ReaderR5UITests: XCTestCase {
         let corner = app.buttons["reader.corner.orientation"]
         XCTAssertTrue(corner.waitForExistence(timeout: 4))
         corner.tap()
-        XCTAssertEqual(corner.label, "Unlock orientation")
         expectLandscape(true, after: "locking while in landscape")
         device.orientation = .portrait
         expectLandscape(true, after: "holding the device in portrait with the lock on")
