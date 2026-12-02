@@ -49,6 +49,27 @@ npx convex deploy     # push to production
 npm run typecheck     # tsc --noEmit
 ```
 
+## Reader fixtures
+
+Use project-local Convex for full-book, global search, cold cross-volume,
+and corpus-scale tests. Configure a local development deployment with
+`npx convex dev --configure existing --dev-deployment local` and verify that
+the app and seed scripts point at loopback. Use approved local corpus fixtures
+and synthetic accounts. The [local recovery drill](../scripts/drill-convex-recovery.mjs)
+shows how to run an isolated Convex restore.
+
+Use shared Cloud Development (`festive-cobra-664`) for representative warm
+Reader and signed-in parity. A volume miss can contact Sunnah.now and cache
+the entire volume. Keep intentional cold-cache and corpus seeding runs on
+local Convex.
+
+For a Cloud Development corpus replacement, verify the corpus writer hold
+and confirm that hosted Reader, Saved, Continue, and manifest checks can run
+before releasing that hold. Convex Pause permits operator exports and
+imports, but it blocks those app calls. Follow the current
+[HAD-63 maintenance decision](https://linear.app/hadithly/issue/HAD-63)
+before replacing any shared data.
+
 ## Auth model
 
 Clients send Clerk JWTs; Convex validates them via `auth.config.ts`.
