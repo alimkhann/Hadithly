@@ -241,3 +241,25 @@ describe("versioned content releases", () => {
     expect(last.next).toBeNull();
   });
 });
+
+test("catalog continues after sixteen filtered entries with zero visible results", async () => {
+  vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+  const db = deployment();
+  for (let i = 1; i <= 19; i++) {
+    const item = await fixture(db, `paged-${String(i).padStart(2, "0")}`);
+    const releaseId = await db.mutation(operator.stage, { release: item });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    if (i <= 16) {
+      await db.run(async ctx => {
+        const grant = await ctx.db.get("contentReleaseGrants", item.grantId);
+        if (!grant) throw new Error("Fixture grant missing");
+        await ctx.db.patch("licenseRecords", grant.licenseId, { terms: { kind: "unverified" } });
+      });
+    }
+  }
+  const first = await db.query(delivery.listPublishedCatalog, {});
+  expect(first).toEqual({ items: [], next: "paged-16" });
+  const second = await db.query(delivery.listPublishedCatalog, { after: first.next ?? undefined });
+  expect(second.items.map(item => item.collectionSlug)).toEqual(["paged-17", "paged-18", "paged-19"]);
+  expect(second.next).toBeNull();
+});

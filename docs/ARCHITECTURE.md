@@ -39,6 +39,10 @@ flowchart LR
     Static --> Native
 ```
 
+## Corpus release formats
+
+The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests, their immutable shards and the grant and identity validators. The current Convex release registry and native installer serve the existing formats. The next implementation slices connect schema 3 through those same owners.
+
 ## Where to start
 
 | Journey | Owners |
