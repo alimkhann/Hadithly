@@ -434,3 +434,9 @@ internal data class LayeredHeadingSummary(
     @Serializable
     data class Position(val canonicalId: String, val shard: Int, val row: Int)
 }
+
+@Serializable
+internal data class LayeredReviewPage(val items: List<Item>, val next: String? = null) {
+    @Serializable
+    data class Item(val location: LayeredPassageLocation, val canonical: Boolean)
+}

@@ -385,7 +385,8 @@ final class OfflineStore {
         guard let selection else { return nil }
         try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
         return LayeredReaderSession(
-            selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion)
+            selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
+            installed: authorized != nil)
     }
 
     private func refreshRetainedLayeredCollections() async {
@@ -448,7 +449,8 @@ final class OfflineStore {
                     throw OfflineDownloadError.noData
                 }
                 try await layeredInstallation.install(
-                    selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check
+                    selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check,
+                    reviews: layeredClient.reviewedAliases
                 )
                 await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
             } catch is CancellationError {

@@ -22,6 +22,7 @@ actor LayeredReaderSession {
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
     private let appVersion: String
+    private let installed: Bool
     private var indexesByVolume: [String: [Int]]
     private var headings: [String: VolumeHeadings] = [:]
     private var chapterLists: [String: [OutlineChapter]] = [:]
@@ -37,12 +38,14 @@ actor LayeredReaderSession {
     private var arabicRevoked = false
 
     init(
-        selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient, appVersion: String
+        selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient,
+        appVersion: String, installed: Bool = false
     ) {
         self.selection = selection
         self.installation = installation
         self.client = client
         self.appVersion = appVersion
+        self.installed = installed
         indexesByVolume = Dictionary(grouping: selection.arabic.manifest.shards.indices) {
             selection.arabic.manifest.shards[$0].volumeId
         }
@@ -231,16 +234,21 @@ actor LayeredReaderSession {
         } else {
             legacy = nil
         }
-        var location: LayeredPassageLocation?
-        do {
-            location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
-        } catch is URLError {
+        func cached() async -> LayeredPassageLocation? {
             if let legacy {
-                location = await installation.savedAlias(legacy, arabic: selection.arabic.access)
-            } else if let id = target["canonicalId"] {
-                location = await installation.savedCanonicalAlias(id, arabic: selection.arabic.access) ?? local
-            } else {
-                location = local
+                return await installation.savedAlias(legacy, arabic: selection.arabic.access)
+            }
+            if let id = target["canonicalId"] {
+                return await installation.savedCanonicalAlias(id, arabic: selection.arabic.access) ?? local
+            }
+            return local
+        }
+        var location = installed ? await cached() : nil
+        if location == nil {
+            do {
+                location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
+            } catch is URLError {
+                location = await cached()
             }
         }
         guard var location else { return nil }
@@ -318,7 +326,9 @@ actor LayeredReaderSession {
         let key = "\(loaded.digest):\(start)"
         let access = selection.arabic.access
         let identity: ReviewWindow
-        if let known = reviewedWindows[key] {
+        if installed {
+            identity = .offline
+        } else if let known = reviewedWindows[key] {
             identity = known
         } else {
             do {

@@ -20,7 +20,8 @@ internal class LayeredReaderSession(
     private val selection: LayeredSelection,
     private val installation: LayeredInstallation,
     private val client: LayeredContentClient,
-    private val appVersion: String
+    private val appVersion: String,
+    private val installed: Boolean = false
 ) {
     enum class AccessState { AUTHORIZED, TRANSLATION_UNAVAILABLE, ARABIC_UNAVAILABLE }
 
@@ -257,16 +258,19 @@ internal class LayeredReaderSession(
         } else {
             null
         }
-        val position = try {
-            client.locate(selection.arabic.access.manifestSHA256, target)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: IOException) {
+        suspend fun cached(): LayeredPassageLocation? =
             legacy?.let { installation.savedAlias(it, selection.arabic.access) }
                 ?: target["canonicalId"]?.let {
                     installation.savedCanonicalAlias(it, selection.arabic.access)
                 }
                 ?: local
+        val cachedPosition = if (installed) cached() else null
+        val position = cachedPosition ?: try {
+            client.locate(selection.arabic.access.manifestSHA256, target)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            cached()
         } ?: return null
         requireArabicAccess()
         val shard =
@@ -355,31 +359,36 @@ internal class LayeredReaderSession(
         val start = row / count * count
         val key = "${loaded.digest}:$start"
         val access = selection.arabic.access
-        val window = reviewedWindows[key] ?: run {
-            val identity = try {
-                val end = minOf(start + count, loaded.index.size)
-                val ids = loaded.index.subList(start, end).map { it.canonicalId }
-                val locations = client.legacyAnchors(access.manifestSHA256, ids)
-                val verified = mutableMapOf<String, LayeredPassageLocation>()
-                for (location in locations) {
-                    require(
-                        location.row in start until end && location.shard == shard &&
-                            location.volumeId == volume && location.indexSHA256 == loaded.digest &&
-                            loaded.index[location.row].canonicalId == location.canonicalId &&
-                            location.legacyAnchor != null && location.savedHadithId != null
-                    )
-                    verified[location.canonicalId] = location
-                    installation.saveAlias(location, access, canonical = true)
+        val window = if (installed) {
+            ReviewWindow.Offline
+        } else {
+            reviewedWindows[key] ?: run {
+                val identity = try {
+                    val end = minOf(start + count, loaded.index.size)
+                    val ids = loaded.index.subList(start, end).map { it.canonicalId }
+                    val locations = client.legacyAnchors(access.manifestSHA256, ids)
+                    val verified = mutableMapOf<String, LayeredPassageLocation>()
+                    for (location in locations) {
+                        require(
+                            location.row in start until end && location.shard == shard &&
+                                location.volumeId == volume &&
+                                location.indexSHA256 == loaded.digest &&
+                                loaded.index[location.row].canonicalId == location.canonicalId &&
+                                location.legacyAnchor != null && location.savedHadithId != null
+                        )
+                        verified[location.canonicalId] = location
+                        installation.saveAlias(location, access, canonical = true)
+                    }
+                    ReviewWindow.Verified(verified)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    ReviewWindow.Offline
                 }
-                ReviewWindow.Verified(verified)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                ReviewWindow.Offline
+                if (reviewedWindows.size >= 8) reviewedWindows.clear()
+                reviewedWindows[key] = identity
+                identity
             }
-            if (reviewedWindows.size >= 8) reviewedWindows.clear()
-            reviewedWindows[key] = identity
-            identity
         }
         val canonicalId = loaded.index[row].canonicalId
         return when (window) {

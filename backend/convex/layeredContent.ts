@@ -260,6 +260,31 @@ export const getLayeredLegacyAnchors = query({
   },
 });
 
+export const listLayeredReviewedAliases = query({
+  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()) },
+  returns: v.union(v.null(), v.object({
+    items: v.array(v.object({ location: resolvedPassage, canonical: v.boolean() })),
+    next: v.union(v.null(), v.string()),
+  })),
+  handler: async (ctx, { arabicManifestSHA256, after }) => {
+    if (after !== undefined && after.length > 4096) return null;
+    const installed = await readInstalledLayers(ctx, arabicManifestSHA256);
+    if (!installed) return null;
+    const { release } = installed.arabic;
+    const collectionId = release.manifest.collectionId;
+    const page = await ctx.db.query("layeredContentAliases").withIndex("by_collection_kind", q =>
+      q.eq("collectionId", collectionId).eq("address.kind", "legacy"))
+      .paginate({ cursor: after ?? null, numItems: 32 });
+    const items = await Promise.all(page.page.map(async alias => {
+      if (alias.address.kind !== "legacy") return null;
+      const location = await resolvePassage(ctx, release, alias.canonicalId, alias.address);
+      if (!location?.legacyAnchor) return null;
+      return { location, canonical: await unambiguousLegacy(ctx, collectionId, alias.canonicalId) !== null };
+    }));
+    return { items: items.filter(item => item !== null), next: page.isDone ? null : page.continueCursor };
+  },
+});
+
 export const locateLayeredPassage = query({
   args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(),
     target: v.union(v.object({ canonicalId: v.string() }), corpusAddress) },

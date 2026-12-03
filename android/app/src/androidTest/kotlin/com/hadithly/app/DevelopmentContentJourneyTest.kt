@@ -71,7 +71,7 @@ class DevelopmentContentJourneyTest {
         Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
         val turns = (2..11).map { passage ->
             val start = SystemClock.elapsedRealtime()
-            compose.onNodeWithTag("reader.pageViewport").performTouchInput { swipeLeft() }
+            compose.onRoot().performTouchInput { swipeLeft() }
             waitForSyntheticPassage(passage)
             SystemClock.elapsedRealtime() - start
         }.sorted()

@@ -100,9 +100,10 @@ extension LayeredContentTests {
         let translation = try await session.translation(for: XCTUnwrap(translated.first), locale: "en")
         XCTAssertTrue(try XCTUnwrap(translation?.translation).hasPrefix("Synthetic en"))
 
-        let legacy = try await session.location(target: [
+        let address = [
             "kind": "legacy", "provider": "sunnah_now", "collectionSlug": slug, "providerHadithId": "7",
-        ])
+        ]
+        let legacy = try await client.locate(arabicDigest: english.arabic.access.manifestSHA256, target: address)
         let target = try XCTUnwrap(legacy)
         XCTAssertEqual(target.volumeId, "volume-2")
         XCTAssertNotNil(target.savedHadithId)
@@ -111,12 +112,6 @@ extension LayeredContentTests {
         let onlineContents = try await session.contents(volume: "volume-2")
         XCTAssertEqual(onlineContents.map(\.hadithCount), [3_638, 0, 3_638])
         XCTAssertEqual(onlineContents.last?.firstProviderHadithId, target.canonicalId)
-        let canonical = try await session.location(target: ["canonicalId": target.canonicalId])
-        XCTAssertEqual(canonical?.savedHadithId, target.savedHadithId)
-        XCTAssertEqual(canonical?.legacyAnchor, target.legacyAnchor)
-        let ordinary = try await session.page(volume: "volume-2", index: 0).items.first
-        XCTAssertEqual(ordinary?._id, target.savedHadithId)
-        XCTAssertEqual(ordinary?.layeredLegacyAnchor, target.legacyAnchor)
         XCTAssertNil(firstHadith.layeredLegacyAnchor)
 
         let incompatible = try await client.selection(
@@ -178,7 +173,8 @@ extension LayeredContentTests {
         let disconnected = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
         let retained = try await reopened.active(collection: slug, locale: "ru")
         let local = LayeredReaderSession(
-            selection: try XCTUnwrap(retained), installation: reopened, client: disconnected, appVersion: "0.1.0"
+            selection: try XCTUnwrap(retained), installation: reopened, client: disconnected, appVersion: "0.1.0",
+            installed: true
         )
         let offlineBegan = ProcessInfo.processInfo.systemUptime
         _ = try await local.outline()
@@ -197,11 +193,16 @@ extension LayeredContentTests {
         XCTAssertEqual(contents.map(\.hadithCount), onlineContents.map(\.hadithCount))
         XCTAssertEqual(contents[1].hadithCount, 0)
         XCTAssertEqual(contents.last?.firstProviderHadithId, target.canonicalId)
-        let located = try await local.location(target: ["canonicalId": target.canonicalId])
+        let offlineOrdinary = try await local.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(offlineOrdinary?._id, target.savedHadithId)
+        XCTAssertEqual(offlineOrdinary?.layeredLegacyAnchor, target.legacyAnchor)
+        let located = try await local.location(target: address)
         let offlineExact = try await local.page(volume: "volume-2", index: 0, target: XCTUnwrap(located))
         XCTAssertEqual(offlineExact.items.first?.canonicalId, target.canonicalId)
-        let offlineOrdinary = try await local.page(volume: "volume-2", index: 0).items.first
-        XCTAssertEqual(offlineOrdinary?.layeredLegacyAnchor, target.legacyAnchor)
+        let canonical = try await session.location(target: ["canonicalId": target.canonicalId])
+        XCTAssertEqual(canonical?.savedHadithId, target.savedHadithId)
+        let ordinary = try await session.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(ordinary?.layeredLegacyAnchor, target.legacyAnchor)
         let russianPassage = try await local.page(volume: "volume-1", index: 16)
         let russianTranslation = try await local.translation(for: XCTUnwrap(russianPassage.items.first), locale: "ru")
         XCTAssertTrue(try XCTUnwrap(russianTranslation?.translation).hasPrefix("Synthetic ru"))
@@ -220,8 +221,11 @@ extension LayeredContentTests {
         let originalPack = try XCTUnwrap(english.translation)
         let correctedAccess = LayeredAccess(
             manifestSHA256: String(repeating: "1", count: 64), expiresAt: originalPack.access.expiresAt)
+        let correctedArabic = LayeredAccess(
+            manifestSHA256: String(repeating: "2", count: 64), expiresAt: english.arabic.access.expiresAt)
         let corrected = LayeredSelection(
-            arabic: english.arabic, arabicContentSHA256: english.arabicContentSHA256,
+            arabic: AuthorizedLayer(manifest: english.arabic.manifest, access: correctedArabic),
+            arabicContentSHA256: english.arabicContentSHA256,
             translation: AuthorizedLayer(manifest: originalPack.manifest, access: correctedAccess),
             artifactPath: english.artifactPath)
         try await reopened.install(
@@ -231,10 +235,10 @@ extension LayeredContentTests {
                 throw LayeredContentError.invalidArtifact
             },
             check: { _, _ in
-                LayeredInstalledAccess(arabic: english.arabic.access, translation: correctedAccess)
+                LayeredInstalledAccess(arabic: correctedArabic, translation: correctedAccess)
             })
         let filtered = try await reopened.reauthorize(collection: slug, locale: "ru") { _, _ in
-            LayeredInstalledAccess(arabic: english.arabic.access, translation: nil)
+            LayeredInstalledAccess(arabic: correctedArabic, translation: nil)
         }
         XCTAssertNotNil(filtered)
         XCTAssertNil(filtered?.translation)
@@ -274,7 +278,7 @@ extension LayeredContentTests {
                 let bytes = try await client.artifact(receipt, arabic: arabic, layer: layer)
                 await measure.record(bytes.count, digest: layer.manifestSHA256)
                 return bytes
-            }, check: client.check)
+            }, check: client.check, reviews: client.reviewedAliases)
         return elapsed(since: start)
     }
 }

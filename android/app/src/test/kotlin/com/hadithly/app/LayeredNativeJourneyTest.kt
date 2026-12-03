@@ -55,16 +55,13 @@ class LayeredNativeJourneyTest {
                 ).translation
                     .startsWith("Synthetic en")
             )
-            val target = checkNotNull(
-                session.location(
-                    mapOf(
-                        "kind" to "legacy",
-                        "provider" to "sunnah_now",
-                        "collectionSlug" to slug,
-                        "providerHadithId" to "7"
-                    )
-                )
+            val address = mapOf(
+                "kind" to "legacy",
+                "provider" to "sunnah_now",
+                "collectionSlug" to slug,
+                "providerHadithId" to "7"
             )
+            val target = checkNotNull(client.locate(english.arabic.access.manifestSHA256, address))
             assertEquals("volume-2", target.volumeId)
             assertTrue(target.savedHadithId != null)
             assertEquals(
@@ -74,12 +71,6 @@ class LayeredNativeJourneyTest {
             val onlineContents = session.contents("volume-2")
             assertEquals(listOf(3638.0, 0.0, 3638.0), onlineContents.map { it.hadithCount })
             assertEquals(target.canonicalId, onlineContents.last().firstProviderHadithId)
-            val canonical = session.location(mapOf("canonicalId" to target.canonicalId))
-            assertEquals(target.savedHadithId, canonical?.savedHadithId)
-            assertEquals(target.legacyAnchor, canonical?.legacyAnchor)
-            val ordinary = session.page("volume-2", 0).items.single()
-            assertEquals(target.savedHadithId, ordinary._id)
-            assertEquals(target.legacyAnchor, ordinary.layeredLegacyAnchor)
             assertNull(start.items.single().layeredLegacyAnchor)
 
             assertNull(client.selection(slug, "en", "0".repeat(64)))
@@ -104,7 +95,7 @@ class LayeredNativeJourneyTest {
                     downloaded += layer.manifestSHA256
                     downloadedBytes += it.size
                 }
-            }, client::check)
+            }, client::check, client::reviewedAliases)
             val firstInstallTime = measureTimeMillis { installEnglish() }
             assertEquals(66, downloaded.size)
             val firstInstallBytes = downloadedBytes
@@ -146,7 +137,8 @@ class LayeredNativeJourneyTest {
             val reopened = LayeredInstallation(root, "0.1.0")
             val disconnected = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
             val installed = checkNotNull(reopened.active(slug, "ru"))
-            val local = LayeredReaderSession(installed, reopened, disconnected, "0.1.0")
+            val local =
+                LayeredReaderSession(installed, reopened, disconnected, "0.1.0", installed = true)
             val offlineStarted = System.nanoTime()
             local.outline()
             val firstOffline = local.page("volume-1", 0)
@@ -157,6 +149,7 @@ class LayeredNativeJourneyTest {
             }.sorted()
             val contents = local.contents("volume-2")
             val offlineOrdinary = local.page("volume-2", 0).items.single()
+            assertEquals(target.savedHadithId, offlineOrdinary._id)
             assertEquals(target.legacyAnchor, offlineOrdinary.layeredLegacyAnchor)
             assertEquals(onlineContents.map { it.hadithCount }, contents.map { it.hadithCount })
             assertEquals(
@@ -167,11 +160,15 @@ class LayeredNativeJourneyTest {
             )
             assertEquals(0.0, contents[1].hadithCount, 0.0)
             assertEquals(target.canonicalId, contents.last().firstProviderHadithId)
-            val linked = checkNotNull(local.location(mapOf("canonicalId" to target.canonicalId)))
+            val linked = checkNotNull(local.location(address))
             assertEquals(
                 target.canonicalId,
                 local.page("volume-2", 0, linked).items.single().canonicalId
             )
+            val canonical = session.location(mapOf("canonicalId" to target.canonicalId))
+            assertEquals(target.savedHadithId, canonical?.savedHadithId)
+            val ordinary = session.page("volume-2", 0).items.single()
+            assertEquals(target.legacyAnchor, ordinary.layeredLegacyAnchor)
             assertTrue(
                 checkNotNull(
                     local.translation(local.page("volume-1", 16).items.single(), "ru")
@@ -189,14 +186,18 @@ class LayeredNativeJourneyTest {
             )
             val originalPack = checkNotNull(english.translation)
             val correctedAccess = originalPack.access.copy(manifestSHA256 = "1".repeat(64))
-            val corrected = english.copy(translation = originalPack.copy(access = correctedAccess))
+            val correctedArabic = english.arabic.access.copy(manifestSHA256 = "2".repeat(64))
+            val corrected = english.copy(
+                arabic = english.arabic.copy(access = correctedArabic),
+                translation = originalPack.copy(access = correctedAccess)
+            )
             reopened.install(corrected, "en", { _, _, _ ->
                 error("The test correction reuses its unchanged artifacts")
             }, { _, _ ->
-                LayeredInstalledAccess(english.arabic.access, correctedAccess)
+                LayeredInstalledAccess(correctedArabic, correctedAccess)
             })
             val filtered = reopened.reauthorize(slug, "ru") { _, _ ->
-                LayeredInstalledAccess(english.arabic.access, null)
+                LayeredInstalledAccess(correctedArabic, null)
             }
             assertTrue(filtered != null)
             assertNull(filtered?.translation)

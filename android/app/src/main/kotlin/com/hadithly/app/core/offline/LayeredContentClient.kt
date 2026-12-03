@@ -77,6 +77,12 @@ internal class LayeredContentClient private constructor(
         )
     }
 
+    suspend fun reviewedAliases(arabicDigest: String, after: String?): LayeredReviewPage? =
+        query("listLayeredReviewedAliases", 64 * 1024) {
+            put("arabicManifestSHA256", arabicDigest)
+            if (after != null) put("after", after)
+        }
+
     suspend fun contents(arabicDigest: String, outlineShard: Int): List<LayeredHeadingSummary>? =
         query("getLayeredContents", 128 * 1024) {
             put("arabicManifestSHA256", arabicDigest)

@@ -358,6 +358,16 @@ struct LayeredHeadingSummary: Codable, Sendable {
     let first: Position
 }
 
+struct LayeredReviewPage: Decodable, Sendable {
+    struct Item: Decodable, Sendable {
+        let location: LayeredPassageLocation
+        let canonical: Bool
+    }
+
+    let items: [Item]
+    let next: String?
+}
+
 /// The first native rollout uses public grants from the isolated local control plane.
 struct LayeredContentClient: Sendable {
     private let apiOrigin: URL
@@ -420,6 +430,13 @@ struct LayeredContentClient: Sendable {
         arguments["arabicManifestSHA256"] = arabicDigest
         arguments["canonicalIds"] = ids
         return try await query("getLayeredLegacyAnchors", arguments: arguments, limit: 32 * 1024)
+    }
+
+    func reviewedAliases(arabicDigest: String, after: String?) async throws -> LayeredReviewPage? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        if let after { arguments["after"] = after }
+        return try await query("listLayeredReviewedAliases", arguments: arguments, limit: 64 * 1024)
     }
 
     func contents(arabicDigest: String, outlineShard: Int) async throws -> [LayeredHeadingSummary]? {

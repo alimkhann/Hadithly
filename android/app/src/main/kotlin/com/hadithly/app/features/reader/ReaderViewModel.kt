@@ -2084,16 +2084,7 @@ class ReaderViewModel(
 
     // Saved data
 
-    private fun refFor(hadith: ReaderHadith) = com.hadithly.app.core.data.HadithRef(
-        hadithId = hadith._id,
-        collectionSlug = hadith.collectionSlug,
-        collectionName = hadith.collectionName,
-        volumeId = _state.value.selectedVolumeId,
-        hadithNumber = hadith.layeredLegacyAnchor?.providerHadithId ?: hadith.providerHadithId,
-        arabicText = hadith.arabicText,
-        englishText = hadith.englishText,
-        referenceDisplay = hadith.referenceDisplay,
-    )
+    private fun refFor(hadith: ReaderHadith) = hadith.savedReference(_state.value.selectedVolumeId)
 
     fun isBookmarked(hadith: ReaderHadith) = library.isBookmarked(hadith._id)
 
@@ -2297,6 +2288,18 @@ class ReaderViewModel(
         super.onCleared()
     }
 }
+
+internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId) =
+    com.hadithly.app.core.data.HadithRef(
+        hadithId = _id,
+        collectionSlug = collectionSlug,
+        collectionName = collectionName,
+        volumeId = volumeId,
+        hadithNumber = layeredLegacyAnchor?.providerHadithId ?: providerHadithId,
+        arabicText = arabicText,
+        englishText = englishText,
+        referenceDisplay = referenceDisplay
+    )
 
 internal fun keepAvailableTranslations(translations: Map<String, TranslationUiState>, statuses: List<PublicationAvailability>, now: Long = System.currentTimeMillis()): Map<String, TranslationUiState> =
     translations.filterValues { state ->

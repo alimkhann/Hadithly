@@ -310,8 +310,14 @@ test("uses a reviewed exact alias for legacy Saved IDs without converting crossw
   expect(await ordinary([passage.canonicalId, f.volumes[1].passages[1].canonicalId]))
     .toEqual([await locate({ canonicalId: passage.canonicalId })]);
   expect(await ordinary(Array(33).fill(passage.canonicalId))).toEqual([]);
+  const reviewSnapshot = () => t.query(reader.listLayeredReviewedAliases, {
+    ...wire, arabicManifestSHA256: base.sha256,
+  });
+  expect(await reviewSnapshot()).toEqual({ items: [{ location: await locate(address), canonical: true }], next: null });
   await expect(t.mutation(admin.recordLayerAlias, { arabicManifestSHA256: base.sha256, address,
     canonicalId: f.volumes[1].passages[1].canonicalId, reviewRef: "different" })).rejects.toThrow("IMMUTABLE_LAYER_ALIAS");
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect(await reviewSnapshot()).toBeNull();
 });
 
 test("an empty filtered catalog page preserves its raw continuation and leaves schema 2 visibility separate", async () => {

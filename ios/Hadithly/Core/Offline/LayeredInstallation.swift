@@ -15,6 +15,7 @@ actor LayeredInstallation {
 
     typealias Fetch = @Sendable (LayeredArtifact, LayeredAccess, LayeredAccess) async throws -> Data
     typealias Check = @Sendable (String, String?) async throws -> LayeredInstalledAccess?
+    typealias FetchReviews = @Sendable (String, String?) async throws -> LayeredReviewPage?
 
     private let root: URL
     private let objects: URL
@@ -22,6 +23,7 @@ actor LayeredInstallation {
     private let availableBytes: @Sendable (URL) -> Int64?
     private let now: @Sendable () -> Date
     private var changing = false
+    private var deniedDigests = Set<String>()
 
     init(
         root: URL,
@@ -68,7 +70,9 @@ actor LayeredInstallation {
     }
 
     /// Uncommitted artifacts can be reused after an interruption. Only committed receipts allow offline reading.
-    func install(_ selection: LayeredSelection, locale: String?, fetch: Fetch, check: Check) async throws {
+    func install(
+        _ selection: LayeredSelection, locale: String?, fetch: Fetch, check: Check, reviews: FetchReviews? = nil
+    ) async throws {
         let collection = selection.arabic.manifest.collectionId
         try selection.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         guard !changing else { throw Failure.busy }
@@ -123,6 +127,7 @@ actor LayeredInstallation {
                     shard, base: base.access, layer: translation.access, isArabic: false, fetch: fetch)
             }
         }
+        if let reviews { try await cacheReviewedAliases(for: base, fetch: reviews) }
 
         try Task.checkCancellation()
         let access = try await check(base.access.manifestSHA256, selection.translation?.access.manifestSHA256)
@@ -152,28 +157,41 @@ actor LayeredInstallation {
         let translation = locale.flatMap { pinned.translations[$0] }
         let access = try await check(base.access.manifestSHA256, translation?.access.manifestSHA256)
         try Task.checkCancellation()
-        guard let current = try read(collection) else { return nil }
         let checkedAt = now()
+        let refreshedArabic: LayeredAccess? = (access?.arabic).flatMap { value in
+            let digest = base.access.manifestSHA256
+            return value.manifestSHA256 == digest && value.allowsReading(at: checkedAt)
+                && !deniedDigests.contains(digest) ? value : nil
+        }
+        if refreshedArabic == nil { deniedDigests.insert(base.access.manifestSHA256) }
+        let refreshedTranslation: LayeredAccess?
+        if refreshedArabic != nil, let digest = translation?.access.manifestSHA256 {
+            refreshedTranslation = (access?.translation).flatMap { value in
+                value.manifestSHA256 == digest && value.allowsReading(at: checkedAt)
+                    && !deniedDigests.contains(digest) ? value : nil
+            }
+            if refreshedTranslation == nil { deniedDigests.insert(digest) }
+        } else {
+            refreshedTranslation = nil
+        }
+        guard let current = try read(collection) else { return nil }
 
         func renewed(_ edition: Edition?) -> Edition? {
-            guard let edition, edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
-            else { return edition }
-            guard let access, access.arabic.manifestSHA256 == base.access.manifestSHA256,
-                access.arabic.allowsReading(at: checkedAt)
-            else { return nil }
+            guard let edition else { return nil }
+            let sameArabic = edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
+            if sameArabic && refreshedArabic == nil { return nil }
             var translations = edition.translations
-            if let locale, let translation,
+            if refreshedArabic != nil, let locale, let translation,
                 translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256
             {
-                translations[locale] = access.translation.flatMap { refreshed in
-                    guard refreshed.manifestSHA256 == translation.access.manifestSHA256,
-                        refreshed.allowsReading(at: checkedAt)
-                    else { return nil }
-                    return AuthorizedLayer(manifest: translation.manifest, access: refreshed)
+                translations[locale] = refreshedTranslation.map { refreshed in
+                    AuthorizedLayer(manifest: translation.manifest, access: refreshed)
                 }
             }
             return Edition(
-                arabic: AuthorizedLayer(manifest: edition.arabic.manifest, access: access.arabic),
+                arabic: AuthorizedLayer(
+                    manifest: edition.arabic.manifest,
+                    access: (sameArabic ? refreshedArabic : nil) ?? edition.arabic.access),
                 arabicContentSHA256: edition.arabicContentSHA256, translations: translations
             )
         }
@@ -246,7 +264,7 @@ actor LayeredInstallation {
             contentsName(digest: edition.arabicContentSHA256, index: $0)
         }
         return Set(
-            summaries
+            [edition.arabic.access.manifestSHA256] + summaries
                 + manifests.flatMap { manifest in
                     manifest.shards.flatMap { [$0.index.sha256, $0.pack.sha256] }
                         + (manifest.outline?.map(\.object.sha256) ?? [])
@@ -276,6 +294,19 @@ actor LayeredInstallation {
                 try FileManager.default.removeItem(at: object)
             }
         }
+        for folder in ["reviews", "aliases", "canonical-aliases"] {
+            let parent = root.appendingPathComponent(folder, isDirectory: true)
+            let editions =
+                (try? FileManager.default.contentsOfDirectory(
+                    at: parent, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for edition in editions where !retained.contains(edition.lastPathComponent) {
+                let modified = try edition.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate
+                if removing.contains(edition.lastPathComponent) || modified.map({ $0 < cutoff }) == true {
+                    try FileManager.default.removeItem(at: edition)
+                }
+            }
+        }
     }
 
     func activeLocales(collection: String, arabicDigest: String) throws -> [String] {
@@ -287,14 +318,16 @@ actor LayeredInstallation {
 
     func savedAlias(_ anchor: ReadingPositionAnchor, arabic: LayeredAccess) -> LayeredPassageLocation? {
         guard let path = aliasURL(anchor, arabic: arabic),
-            let saved = readAlias(at: path, arabic: arabic), saved.legacyAnchor == anchor
+            let saved = readReview(path.lastPathComponent, arabic: arabic) ?? readAlias(at: path, arabic: arabic),
+            saved.legacyAnchor == anchor
         else { return nil }
         return saved
     }
 
     func savedCanonicalAlias(_ id: String, arabic: LayeredAccess) -> LayeredPassageLocation? {
         guard let path = canonicalAliasURL(id, arabic: arabic),
-            let saved = readAlias(at: path, arabic: arabic), saved.canonicalId == id
+            let saved = readReview(canonicalReviewKey(id), arabic: arabic) ?? readAlias(at: path, arabic: arabic),
+            saved.canonicalId == id
         else { return nil }
         return saved
     }
@@ -352,6 +385,73 @@ actor LayeredInstallation {
             .appendingPathComponent(id)
     }
 
+    private func canonicalReviewKey(_ id: String) -> String {
+        LayeredContent.digest(Data("canonical:\(id)".utf8))
+    }
+
+    private func reviewRoot(_ digest: String) -> URL {
+        root.appendingPathComponent("reviews", isDirectory: true).appendingPathComponent(digest, isDirectory: true)
+    }
+
+    private func readReview(_ key: String, arabic: LayeredAccess) -> LayeredPassageLocation? {
+        guard arabic.allowsReading(at: now()) else { return nil }
+        let file = reviewRoot(arabic.manifestSHA256).appendingPathComponent(String(key.prefix(3)))
+        return (try? readReviewBucket(file))?[key]
+    }
+
+    private func readReviewBucket(_ file: URL) throws -> [String: LayeredPassageLocation] {
+        guard FileManager.default.fileExists(atPath: file.path) else { return [:] }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let limit = 128 * 1024
+        guard let bytes = try handle.read(upToCount: limit + 1), bytes.count <= limit
+        else { throw LayeredContentError.invalidArtifact }
+        return try JSONDecoder().decode([String: LayeredPassageLocation].self, from: bytes)
+    }
+
+    private func cacheReviewedAliases(for base: AuthorizedLayer, fetch: FetchReviews) async throws {
+        let digest = base.access.manifestSHA256
+        let destination = reviewRoot(digest)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return }
+        let staged = destination.deletingLastPathComponent()
+            .appendingPathComponent("pending-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staged) }
+        var cursor: String?
+        repeat {
+            try Task.checkCancellation()
+            guard base.access.allowsReading(at: now()), let page = try await fetch(digest, cursor),
+                page.items.count <= 32, page.next == nil || page.next != cursor
+            else { throw Failure.denied }
+            var buckets: [String: [String: LayeredPassageLocation]] = [:]
+            for item in page.items {
+                let location = item.location
+                guard let anchor = location.legacyAnchor, location.savedHadithId != nil,
+                    let legacy = aliasURL(anchor, arabic: base.access)?.lastPathComponent,
+                    LayeredContent.isID(location.canonicalId), base.manifest.shards.indices.contains(location.shard)
+                else { throw LayeredContentError.invalidArtifact }
+                let shard = base.manifest.shards[location.shard]
+                guard shard.volumeId == location.volumeId, shard.index.sha256 == location.indexSHA256,
+                    (0..<shard.count).contains(location.row)
+                else { throw LayeredContentError.invalidArtifact }
+                let keys = item.canonical ? [legacy, canonicalReviewKey(location.canonicalId)] : [legacy]
+                for key in keys {
+                    buckets[String(key.prefix(3)), default: [:]][key] = location
+                }
+            }
+            for (prefix, additions) in buckets {
+                let path = staged.appendingPathComponent(prefix)
+                let values = try readReviewBucket(path).merging(additions) { _, new in new }
+                let bytes = try JSONEncoder().encode(values)
+                guard bytes.count <= 128 * 1024 else { throw LayeredContentError.invalidArtifact }
+                try bytes.write(to: path, options: [.atomic, .completeFileProtection])
+            }
+            cursor = page.next
+        } while cursor != nil
+        try Task.checkCancellation()
+        try FileManager.default.moveItem(at: staged, to: destination)
+    }
+
     func object(_ receipt: LayeredArtifact) throws -> Data {
         guard let result = try stored(receipt) else { throw LayeredContentError.invalidArtifact }
         return result
@@ -376,13 +476,15 @@ actor LayeredInstallation {
         _ selection: LayeredSelection, access: LayeredInstalledAccess, current: Edition?
     ) -> Edition? {
         guard access.arabic.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            !deniedDigests.contains(access.arabic.manifestSHA256),
             access.arabic.allowsReading(at: now())
         else { return nil }
         var translations =
             current?.arabicContentSHA256 == selection.arabicContentSHA256
-            ? current?.translations ?? [:] : [:]
+            ? current?.translations.filter { !deniedDigests.contains($0.value.access.manifestSHA256) } ?? [:] : [:]
         if let requested = selection.translation {
             guard let confirmed = access.translation, confirmed.manifestSHA256 == requested.access.manifestSHA256,
+                !deniedDigests.contains(confirmed.manifestSHA256),
                 confirmed.allowsReading(at: now())
             else { return nil }
             translations[requested.manifest.locale] = AuthorizedLayer(manifest: requested.manifest, access: confirmed)

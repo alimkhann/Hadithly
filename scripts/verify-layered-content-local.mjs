@@ -486,6 +486,10 @@ async function verify() {
       canonicalIds: volumes[1].passages.slice(0, 32).map(passage => passage.canonicalId),
     });
     assert.deepEqual(nearby, [canonicalLocation]);
+    const reviews = await query(guest, "listLayeredReviewedAliases", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+    });
+    assert.deepEqual(reviews, { items: [{ location: canonicalLocation, canonical: true }], next: null });
     await writeFile(destination, JSON.stringify({ cloud, site, collectionId: args.collectionId, canonicalId,
       nativePortPair: [config.ports.cloud, config.ports.site] }) + "\n", { mode: 0o600, flag: "wx" });
     process.stdout.write("Isolated synthetic native backend ready. Stop with SIGINT or SIGTERM.\n");

@@ -774,6 +774,7 @@ export default defineSchema({
     canonicalId: v.string(),
     reviewRef: v.string(),
   }).index("by_address", ["addressKey"])
+    .index("by_collection_kind", ["collectionId", "address.kind"])
     .index("by_passage_kind", ["collectionId", "canonicalId", "address.kind"]),
   layeredContentCrosswalks: defineTable({
     decision: reviewedCrosswalk,

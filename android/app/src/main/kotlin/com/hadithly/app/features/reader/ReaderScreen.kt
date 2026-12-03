@@ -2929,7 +2929,7 @@ internal fun HadithBlock(
     var pendingRemoval by remember { mutableStateOf<String?>(null) }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val savedRef = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
+    val savedRef = hadith.savedReference()
 
     fun toggleBookmarkSafely() {
         if (deps.isBookmarked) {

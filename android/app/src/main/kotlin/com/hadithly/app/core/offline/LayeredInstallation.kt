@@ -36,6 +36,7 @@ internal class LayeredInstallation(
     private val objects = File(root, "objects")
     private val changes = Mutex()
     private val recordWrites = Mutex()
+    private val deniedDigests = mutableSetOf<String>()
 
     @Serializable
     private data class Edition(
@@ -65,7 +66,8 @@ internal class LayeredInstallation(
         selection: LayeredSelection,
         locale: String?,
         fetch: FetchLayeredArtifact,
-        check: CheckLayeredAccess
+        check: CheckLayeredAccess,
+        reviews: (suspend (String, String?) -> LayeredReviewPage?)? = null
     ) = withContext(Dispatchers.IO) {
         val collection = selection.arabic.manifest.collectionId
         selection.validate(collection, locale, appVersion, now())
@@ -118,6 +120,7 @@ internal class LayeredInstallation(
                 }
             }
 
+            if (reviews != null) cacheReviewedAliases(base, reviews)
             ensureActive()
             val access =
                 check(base.access.manifestSHA256, selection.translation?.access?.manifestSHA256)
@@ -162,37 +165,45 @@ internal class LayeredInstallation(
         val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
         ensureActive()
         recordWrites.withLock {
-            val current = read(collection) ?: return@withLock null
             val checkedAt = now()
+            val baseDigest = base.access.manifestSHA256
+            val refreshedArabic = access?.arabic?.takeIf {
+                it.manifestSHA256 == baseDigest && it.allowsReading(checkedAt) &&
+                    baseDigest !in deniedDigests
+            }
+            if (refreshedArabic == null) deniedDigests.add(baseDigest)
+            val refreshedTranslation = if (refreshedArabic != null && translation != null) {
+                val digest = translation.access.manifestSHA256
+                val refreshed = access?.translation?.takeIf {
+                    it.manifestSHA256 == digest && it.allowsReading(checkedAt) &&
+                        digest !in deniedDigests
+                }
+                if (refreshed == null) deniedDigests.add(digest)
+                refreshed
+            } else {
+                null
+            }
+            val current = read(collection) ?: return@withLock null
 
             fun renewed(edition: Edition?): Edition? {
-                if (edition == null ||
-                    edition.arabic.access.manifestSHA256 != base.access.manifestSHA256
-                ) {
-                    return edition
-                }
-                if (access == null || access.arabic.manifestSHA256 != base.access.manifestSHA256 ||
-                    !access.arabic.allowsReading(checkedAt)
-                ) {
-                    return null
-                }
+                if (edition == null) return null
+                val sameArabic = edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
+                if (sameArabic && refreshedArabic == null) return null
                 val translations = edition.translations.toMutableMap()
-                if (locale != null && translation != null &&
+                if (refreshedArabic != null && locale != null && translation != null &&
                     translations[locale]?.access?.manifestSHA256 ==
                     translation.access.manifestSHA256
                 ) {
-                    val refreshed = access.translation?.takeIf {
-                        it.manifestSHA256 == translation.access.manifestSHA256 &&
-                            it.allowsReading(checkedAt)
-                    }
-                    if (refreshed == null) {
+                    if (refreshedTranslation == null) {
                         translations.remove(locale)
                     } else {
-                        translations[locale] = translation.copy(access = refreshed)
+                        translations[locale] = translation.copy(access = refreshedTranslation)
                     }
                 }
                 return edition.copy(
-                    arabic = edition.arabic.copy(access = access.arabic),
+                    arabic = edition.arabic.copy(
+                        access = refreshedArabic?.takeIf { sameArabic } ?: edition.arabic.access
+                    ),
                     translations = translations
                 )
             }
@@ -282,10 +293,11 @@ internal class LayeredInstallation(
         if (edition == null) return emptySet()
         val manifests =
             listOf(edition.arabic.manifest) + edition.translations.values.map { it.manifest }
-        val summaries = edition.arabic.manifest.outline.orEmpty().indices.mapTo(mutableSetOf()) {
+        val names = edition.arabic.manifest.outline.orEmpty().indices.mapTo(mutableSetOf()) {
             contentsName(edition.arabicContentSHA256, it)
         }
-        return manifests.flatMapTo(summaries) { manifest ->
+        names.add(edition.arabic.access.manifestSHA256)
+        return manifests.flatMapTo(names) { manifest ->
             manifest.shards.flatMap { listOf(it.index.sha256, it.pack.sha256) } +
                 manifest.outline.orEmpty().map { it.`object`.sha256 }
         }
@@ -310,6 +322,15 @@ internal class LayeredInstallation(
                 Files.deleteIfExists(file.toPath())
             }
         }
+        for (folder in listOf("reviews", "aliases", "canonical-aliases")) {
+            for (edition in File(root, folder).listFiles().orEmpty()) {
+                if (edition.name !in retained &&
+                    (edition.name in removing || edition.lastModified() in 1 until cutoff)
+                ) {
+                    edition.deleteRecursively()
+                }
+            }
+        }
     }
 
     suspend fun activeLocales(collection: String, arabicDigest: String): List<String> =
@@ -330,13 +351,18 @@ internal class LayeredInstallation(
         arabic: LayeredAccess
     ): LayeredPassageLocation? = withContext(Dispatchers.IO) {
         val file = aliasFile(anchor, arabic) ?: return@withContext null
-        readAlias(file, arabic)?.takeIf { it.legacyAnchor == anchor }
+        (readReview(file.name, arabic) ?: readAlias(file, arabic))?.takeIf {
+            it.legacyAnchor ==
+                anchor
+        }
     }
 
     suspend fun savedCanonicalAlias(id: String, arabic: LayeredAccess): LayeredPassageLocation? =
         withContext(Dispatchers.IO) {
             val file = canonicalAliasFile(id, arabic) ?: return@withContext null
-            readAlias(file, arabic)?.takeIf { it.canonicalId == id }
+            (readReview(canonicalReviewKey(id), arabic) ?: readAlias(file, arabic))?.takeIf {
+                it.canonicalId == id
+            }
         }
 
     private fun readAlias(file: File, arabic: LayeredAccess): LayeredPassageLocation? {
@@ -384,6 +410,89 @@ internal class LayeredInstallation(
         return File(File(File(root, "canonical-aliases"), arabic.manifestSHA256), id)
     }
 
+    private fun canonicalReviewKey(id: String): String =
+        LayeredContent.digest("canonical:$id".encodeToByteArray())
+
+    private fun reviewRoot(digest: String): File = File(File(root, "reviews"), digest)
+
+    private fun readReview(key: String, arabic: LayeredAccess): LayeredPassageLocation? {
+        if (!arabic.allowsReading(now())) return null
+        val file = File(reviewRoot(arabic.manifestSHA256), key.take(3))
+        return runCatching { readReviewBucket(file)[key] }.getOrNull()
+    }
+
+    private fun readReviewBucket(file: File): Map<String, LayeredPassageLocation> {
+        if (!file.exists()) return emptyMap()
+        val bytes =
+            readBounded(file, 128 * 1024) ?: throw IOException("Invalid reviewed alias bucket")
+        return LayeredContent.json.decodeFromString(bytes.decodeToString())
+    }
+
+    private suspend fun cacheReviewedAliases(
+        base: AuthorizedLayer,
+        fetch: suspend (String, String?) -> LayeredReviewPage?
+    ) {
+        val digest = base.access.manifestSHA256
+        val destination = reviewRoot(digest)
+        if (destination.isDirectory) return
+        val folder = checkNotNull(destination.parentFile)
+        if (!folder.mkdirs() &&
+            !folder.isDirectory
+        ) {
+            throw IOException("Missing reviewed alias directory")
+        }
+        val staged = Files.createTempDirectory(folder.toPath(), "pending-").toFile()
+        try {
+            var cursor: String? = null
+            do {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (!base.access.allowsReading(now())) throw IOException("Layered access expired")
+                val page =
+                    fetch(digest, cursor) ?: throw IOException("Reviewed aliases unavailable")
+                require(page.items.size <= 32 && (page.next == null || page.next != cursor))
+                val buckets = mutableMapOf<String, MutableMap<String, LayeredPassageLocation>>()
+                for (item in page.items) {
+                    val location = item.location
+                    val anchor = requireNotNull(location.legacyAnchor)
+                    val legacy = requireNotNull(aliasFile(anchor, base.access)).name
+                    require(
+                        location.savedHadithId != null && LayeredContent.isId(location.canonicalId)
+                    )
+                    val shard = base.manifest.shards.getOrNull(location.shard)
+                        ?: throw IOException("Invalid reviewed alias shard")
+                    require(
+                        shard.volumeId == location.volumeId &&
+                            shard.index.sha256 == location.indexSHA256 &&
+                            location.row in 0 until shard.count
+                    )
+                    val keys = if (item.canonical) {
+                        listOf(legacy, canonicalReviewKey(location.canonicalId))
+                    } else {
+                        listOf(legacy)
+                    }
+                    for (key in keys) {
+                        buckets.getOrPut(key.take(3)) { mutableMapOf() }[key] =
+                            location
+                    }
+                }
+                for ((prefix, additions) in buckets) {
+                    val file = File(staged, prefix)
+                    val bytes = LayeredContent.json.encodeToString(
+                        readReviewBucket(file) + additions
+                    )
+                        .encodeToByteArray()
+                    require(bytes.size <= 128 * 1024)
+                    atomicWrite(file, bytes)
+                }
+                cursor = page.next
+            } while (cursor != null)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            Files.move(staged.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            staged.deleteRecursively()
+        }
+    }
+
     suspend fun readObject(receipt: LayeredArtifact): ByteArray = withContext(Dispatchers.IO) {
         stored(receipt) ?: throw IOException("Missing or corrupt layered object")
     }
@@ -412,6 +521,7 @@ internal class LayeredInstallation(
         current: Edition?
     ): Edition? {
         if (access.arabic.manifestSHA256 != selection.arabic.access.manifestSHA256 ||
+            access.arabic.manifestSHA256 in deniedDigests ||
             !access.arabic.allowsReading(now())
         ) {
             return null
@@ -419,10 +529,13 @@ internal class LayeredInstallation(
         val translations = current?.takeIf {
             it.arabicContentSHA256 == selection.arabicContentSHA256
         }
-            ?.translations.orEmpty().toMutableMap()
+            ?.translations.orEmpty()
+            .filterValues { it.access.manifestSHA256 !in deniedDigests }
+            .toMutableMap()
         selection.translation?.let { requested ->
             val receipt = access.translation ?: return null
             if (receipt.manifestSHA256 != requested.access.manifestSHA256 ||
+                receipt.manifestSHA256 in deniedDigests ||
                 !receipt.allowsReading(now())
             ) {
                 return null
