@@ -88,6 +88,25 @@ The private deployment packet is at `/Users/alim/Developer/Artifacts/Hadithly/HA
 4. If a release has already been staged, preserve the schema and withdraw exposure first. Moving populated tables or restoring database data requires its own reviewed recovery plan. The older HAD-55 fallback `4fc3151` predates the working v1 manifest reads.
 5. Re-run the local [portable inventory procedure](HAD-58_CONTENT_EXPANSION.md), confirm current publisher export hashes, budget the scoped writes and verify object properties on the private origin. Keep the grant unserved until target Saved binding, audience controls and withdrawal pass.
 
+## Provision hosted Saved references
+
+Take the decoded HadeethEnc membership index from the exact sealed release.
+Generate the [operator plan](../scripts/content/publisher-reference-plan.py)
+with the decoded index file and its SHA-256 from the sealed release. Set
+`HADITHLY_PUBLISHER_REFERENCE_PLAN` to the resulting JSON on the selected
+deployment. Upload those same index bytes through
+`contentReleases:prepareSavedReferenceUpload` and pass the resulting storage ID
+to the internal `publisherReferences:prepare` action. It verifies the bytes
+before writing bounded batches and returns the target IDs in membership
+order. Repeating it returns the same IDs. A conflicting identity stops the
+affected batch. The batch digests bind the writes to the approved membership.
+Hosted guest exact links do not expose these Saved anchors.
+
+Verify the returned IDs against the deployment and bind the ordered Saved
+map to the same index digest. Upload that map to the same Convex deployment
+and attach its storage ID, size and SHA-256 when staging the release. Unset
+`HADITHLY_PUBLISHER_REFERENCE_PLAN` when provisioning finishes.
+
 ## Native download recovery
 
 On the iPhone 18 Pro simulator the old transport discarded the 14,295,690 received bytes and made a full second request. On this Android 16 emulator the old transport already retained and resumed those bytes, although a desktop JVM preflight had reported successful early EOF. The Android app did accept a malformed `Content-Range` and activate the replacement when its body happened to pass the digest.

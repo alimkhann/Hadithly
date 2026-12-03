@@ -46,8 +46,10 @@ python3 -B scripts/content/ingest_fawaz.py "$RAW_FAWAZ" "$PRIVATE_OUTPUT/layered
 
 The adapter records the complete edition inventory, source section labels,
 credits, and snapshot hashes. It builds schema 3 Arabic layers in the shared
-format. Blank records remain in the upstream snapshot and the inventory
-counts them as unavailable. Each Arabic edition keeps its own collection
+format. Passage order follows each pinned Arabic edition within its volume.
+Each source book appears once in Contents. Blank and malformed records remain
+in the upstream snapshot. The inventory counts blanks and records the exact
+IDs of rows with null or replacement characters. Each Arabic edition keeps its own collection
 identity until an explicit edition selection is approved for the ordinary
 Library. Untitled sections get a numbered display label and retain their
 empty source title in the inventory.
@@ -56,7 +58,10 @@ To build a translation layer, pass `--review "$REVIEW_JSON"`. Use the keys
 `arabicEdition`, `translationEdition`, `arabicSnapshotSHA256`,
 `translationSnapshotSHA256` and `matches`. Each match specifies an
 `arabicSourceRecordId` and `translationSourceRecordId`. Supply an explicit
-review against both pinned snapshots. Keep unmatched rows unavailable.
+review against both pinned snapshots. Keep unmatched rows unavailable. The
+inventory lists reviewed pairs skipped because one of their source rows was
+quarantined. If a review has no eligible pairs, the inventory records zero
+coverage and the builder omits the translation manifest.
 
 Use [the shared backend workflow](HAD-66_LAYERED_BACKEND.md) for registry
 and app acceptance. The generated editions carry an unverified distribution

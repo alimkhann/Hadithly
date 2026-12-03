@@ -7,6 +7,7 @@ import { parseCanonicalLink } from "./canonicalLinks";
 import type { LicenseRecordDescriptor } from "./contentLicense";
 import { canonicalHadithIdentity } from "./contentPolicy";
 import {
+  arabicContentSHA256,
   encodeLayeredJSON,
   layerManifestReceipt,
   validateLayerManifest,
@@ -106,6 +107,46 @@ describe("layered corpus manifest", () => {
     const manifest = await buildArabic(artifacts, [first, second]);
     expect((await verifyArabicLayer(manifest, artifacts.read)).indexes.size).toBe(2);
     expect(manifest.shards.map((shard) => shard.volumeId)).toEqual([first.id, second.id]);
+  });
+
+  test("retains publisher sequence when passages return to an earlier Contents book", async () => {
+    const [first, second] = syntheticVolumes(6);
+    for (const volume of [first, second]) {
+      volume.outline = volume.outline.filter((heading) => heading.kind !== "chapter");
+      volume.passages = volume.passages.map(({ chapterId: _chapterId, ...row }) => row);
+    }
+    const revisitedBook = first.passages[0].bookId;
+    const interveningBook = "publisher-book";
+    first.outline.push({ kind: "book", id: interveningBook, title: "Publisher book" });
+    first.passages[1].bookId = interveningBook;
+    const grouped = await buildArabic(artifacts, [first, second]);
+    await expect(verifyArabicLayer(grouped, artifacts.read)).rejects.toThrow("passage book order");
+
+    const manifest = { ...grouped, passageOrder: "source" } as const;
+    const verified = await verifyArabicLayer(manifest, artifacts.read);
+    const firstIndex = verified.indexes.get(manifest.shards[0].index.sha256);
+    expect(first.passages[2].bookId).toBe(revisitedBook);
+    expect([...firstIndex!.ids.keys()]).toEqual(first.passages.map((row) => row.canonicalId));
+    expect(verified.contentSHA256).not.toBe(await arabicContentSHA256(grouped));
+
+    const wrongBook = { ...first, passages: [{ ...first.passages[0], bookId: "undeclared" }] };
+    const wrongBase = await buildArabic(artifacts, [wrongBook]);
+    await expect(
+      verifyArabicLayer({ ...wrongBase, passageOrder: "source" }, artifacts.read),
+    ).rejects.toThrow("membership");
+    const chaptered = await buildArabic(artifacts, syntheticVolumes(4));
+    await expect(
+      verifyArabicLayer({ ...chaptered, passageOrder: "source" }, artifacts.read),
+    ).rejects.toThrow("source order chapter");
+    await expect(
+      verifyArabicLayer({
+        ...manifest,
+        shards: [
+          { ...manifest.shards[1], firstPosition: 1 },
+          { ...manifest.shards[0], firstPosition: manifest.shards[1].count + 1 },
+        ],
+      }, artifacts.read),
+    ).rejects.toThrow("passage book order");
   });
 
   test("keeps Saved IDs outside static content and binds each map to one Arabic index", () => {

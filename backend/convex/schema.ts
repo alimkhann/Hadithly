@@ -737,10 +737,12 @@ export default defineSchema({
     collectionSlug: v.string(),
     releaseId: v.optional(v.id("contentReleases")),
     active: v.boolean(),
+    visibleTo: v.optional(v.string()),
     layeredActive: v.optional(v.boolean()),
     layeredArabicReleaseId: v.optional(v.id("layeredContentReleases")),
   }).index("by_collection", ["collectionSlug"])
     .index("by_active_collection", ["active", "collectionSlug"])
+    .index("by_audience_collection", ["active", "visibleTo", "collectionSlug"])
     .index("by_layered_active_collection", ["layeredActive", "collectionSlug"]),
 
   layeredContentReleases: defineTable({

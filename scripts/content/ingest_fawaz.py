@@ -60,6 +60,14 @@ def load_edition(pinned, code):
     return path, data
 
 
+def text_issue(text):
+    if "\0" in text:
+        return "null_character"
+    if "\ufffd" in text:
+        return "replacement_character"
+    return None
+
+
 def arabic_projection(code, revision, path, data):
     descriptor = layer_descriptor(code, revision, path)
     sections = data["metadata"]["sections"]
@@ -69,8 +77,8 @@ def arabic_projection(code, revision, path, data):
         for book, title in sorted(sections.items(), key=lambda item: int(item[0]))
     )
     rows = []
-    for record in sorted(data["hadiths"], key=lambda r: Decimal(r["hadithnumber"])):
-        if not record["text"].strip():
+    for record in data["hadiths"]:
+        if not record["text"].strip() or text_issue(record["text"]):
             continue
         book = record["reference"]["book"]
         require(str(book) in sections, "Fawaz passage references an undeclared book")
@@ -81,10 +89,11 @@ def arabic_projection(code, revision, path, data):
             if item["name"].strip() and item["grade"].strip()
         ]
         rows.append({**identities(code, record), "bookId": f"book-{book}", "grades": grades})
-    return {**descriptor, "volumes": [{"id": "edition", "outline": outline, "passages": rows}]}
+    return {**descriptor, "passageOrder": "source",
+            "volumes": [{"id": "edition", "outline": outline, "passages": rows}]}
 
 
-def write_reviewed_translation(output, review_path, pinned, edition_metadata, arabic, revision):
+def write_reviewed_translation(output, review_path, pinned, edition_metadata, arabic, quarantine, revision):
     review = json.loads(review_path.read_bytes())
     require(set(review) == {"arabicEdition", "translationEdition", "arabicSnapshotSHA256",
                            "translationSnapshotSHA256", "matches"}, "Invalid Fawaz review")
@@ -99,16 +108,25 @@ def write_reviewed_translation(output, review_path, pinned, edition_metadata, ar
             and review["translationSnapshotSHA256"] == descriptor["edition"]["snapshotSHA256"],
             "Fawaz alignment review is for a different snapshot")
     translation_rows = {str(r["hadithnumber"]): r for r in data["hadiths"] if r["text"].strip()}
-    ordered = []
+    ordered, omitted = [], []
     for match in review["matches"]:
         require(set(match) == {"arabicSourceRecordId", "translationSourceRecordId"}, "Invalid Fawaz match")
-        row = identities(translation_code, translation_rows[match["translationSourceRecordId"]])
-        ordered.append({**row, "canonicalId": base_rows[match["arabicSourceRecordId"]]})
+        arabic_id, translation_id = match["arabicSourceRecordId"], match["translationSourceRecordId"]
+        require((arabic_id in base_rows or arabic_id in quarantine[arabic_code])
+                and translation_id in translation_rows, "Fawaz match has an unknown or blank row")
+        if arabic_id in quarantine[arabic_code] or translation_id in quarantine[translation_code]:
+            omitted.append(match)
+            continue
+        row = identities(translation_code, translation_rows[translation_id])
+        ordered.append({**row, "canonicalId": base_rows[arabic_id]})
+    receipt = {"edition": translation_code, "locale": locale, "quarantinedMatches": omitted}
+    if not ordered:
+        return {**receipt, "passages": 0, "manifest": None}
     target = {**descriptor, "locale": locale,
               "arabicContentSHA256": arabic_content_digest(manifest), "passages": ordered}
     directory = f"{arabic_code}-{translation_code}"
     result = build_translation(target, output / arabic_code / name, output / directory)
-    return {"edition": translation_code, "locale": locale, "passages": result["passageCount"],
+    return {**receipt, "passages": result["passageCount"],
             "manifest": f"{directory}/{digest(encode(result))}.json"}
 
 
@@ -117,7 +135,7 @@ def build(source, output, reviews=()):
     revision, languages = preview["SNAPSHOT"], preview["LANGUAGES"]
     pinned = preview["load_receipt"](source)
     catalog = json.loads(pinned["editions.json"].read_bytes())
-    edition_metadata = {}
+    edition_metadata, quarantine = {}, {}
     inventory, arabic = [], {}
     with private_output(output) as directory:
         for slug, collection in sorted(catalog.items()):
@@ -127,6 +145,8 @@ def build(source, output, reviews=()):
                 locale = languages[code.split("-", 1)[0]]
                 records = data["hadiths"]
                 edition_metadata[code] = (slug, locale)
+                quarantine[code] = {str(record["hadithnumber"]): issue
+                                    for record in records if (issue := text_issue(record["text"]))}
                 manifest_receipt = None
                 if locale == "ar":
                     projection = arabic_projection(code, revision, path, data)
@@ -139,10 +159,11 @@ def build(source, output, reviews=()):
                 inventory.append({
                     "collection": slug, "edition": code, "locale": locale, "rows": len(records),
                     "blank": sum(not r["text"].strip() for r in records), "snapshotSHA256": digest(path.read_bytes()),
+                    "quarantinedSourceRecords": quarantine[code],
                     "credits": {name: entry[name] for name in ("author", "source", "comments")},
                     "sourceSections": data["metadata"]["sections"], "arabicManifest": manifest_receipt,
                 })
-        translated = [write_reviewed_translation(directory, p, pinned, edition_metadata, arabic, revision)
+        translated = [write_reviewed_translation(directory, p, pinned, edition_metadata, arabic, quarantine, revision)
                       for p in reviews]
         receipt = {"revision": revision, "sourceEditions": inventory, "reviewedTranslations": translated}
         (directory / "fawaz-inventory.json").write_bytes(encode(receipt) + b"\n")

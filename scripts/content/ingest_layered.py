@@ -182,11 +182,17 @@ def finish_manifest(output, manifest):
 
 
 def arabic_content_digest(manifest):
-    return digest(encode({key: manifest[key] for key in ("collectionId", "edition", "outline", "schemaVersion", "shards")}))
+    fields = {key: manifest[key] for key in ("collectionId", "edition", "outline", "schemaVersion", "shards")}
+    if "passageOrder" in manifest:
+        fields["passageOrder"] = manifest["passageOrder"]
+    return digest(encode(fields))
 
 
 def build_arabic(source, output, *, collection_id, collection_name, min_app_version):
     manifest = manifest_fields(source, collection_id, collection_name, min_app_version)
+    if "passageOrder" in source:
+        require(source["passageOrder"] == "source", "Unknown Arabic passage order")
+        manifest["passageOrder"] = source["passageOrder"]
     volumes = source["volumes"]
     seen_passages = set(), set()
     outline, shards, count, volume_ids = [], [], 0, set()
@@ -197,6 +203,9 @@ def build_arabic(source, output, *, collection_id, collection_name, min_app_vers
             require(isinstance(volume_id, str) and STABLE_ID.fullmatch(volume_id) and volume_id not in volume_ids,
                     "Invalid or duplicate volume ID")
             volume_ids.add(volume_id)
+            if "passageOrder" in manifest:
+                require(all(heading["kind"] != "chapter" for heading in volume["outline"]),
+                        "Source passage order requires a book-only outline")
             for headings in outline_chunks(volume["outline"]):
                 outline.append({
                     "volumeId": volume_id, "count": len(headings),
