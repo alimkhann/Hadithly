@@ -923,7 +923,9 @@ final class ReaderModel {
         guard let offlineStore else { return nil }
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
-        guard known || position != nil || openHadithNumber != nil else { return nil }
+        let hasTarget = position != nil || openHadithNumber != nil
+        guard known || position?.provider == "layered" || offlineStore.permitsLocalLayeredDiscovery && hasTarget
+        else { return nil }
         let session: LayeredReaderSession?
         do {
             session = try await offlineStore.openLayeredReader(collectionSlug, locale: language)

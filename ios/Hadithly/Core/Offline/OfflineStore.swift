@@ -373,6 +373,8 @@ final class OfflineStore {
             || retainedLayeredCollections.contains { $0.slug == slug })
     }
 
+    var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }
+
     private func loadLayeredCatalog(after: String?) async {
         layeredAccountChanged()
         guard let layeredClient, !loadingLayeredCatalog else { return }

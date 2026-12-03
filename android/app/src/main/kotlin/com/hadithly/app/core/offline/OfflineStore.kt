@@ -382,6 +382,9 @@ class OfflineStore(
         layeredScopeIsCurrent && (layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(slug) ||
             retainedLayeredCollections.any { it.first == slug })
 
+    internal val permitsLocalLayeredDiscovery: Boolean
+        get() = layeredHostedApi == null && layeredClient != null
+
     private suspend fun loadLayeredCatalog(after: String?) {
         layeredAccountChanged()
         val client = layeredClient ?: return
