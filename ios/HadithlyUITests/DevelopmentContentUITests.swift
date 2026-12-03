@@ -344,27 +344,41 @@ final class LayeredCorpusUITests: XCTestCase {
             return Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
         }.sorted()
         print("HAD66_UI ios renderedTurnP50Ms=\(turns[4]) renderedTurnP95Ms=\(turns[9])")
-        let menu = app.buttons["reader.menu"]
-        if !menu.isHittable { syntheticPassage(11, in: app).tap() }
-        XCTAssertTrue(menu.waitForExistence(timeout: 8))
-        menu.tap()
-        let contents = app.buttons["reader.menu.contents"]
-        XCTAssertTrue(contents.waitForExistence(timeout: 8))
-        contents.tap()
-        let secondVolume = app.buttons["reader.volume.volume-2"]
-        XCTAssertTrue(secondVolume.waitForExistence(timeout: 12))
+        openContents(in: app, from: 11)
         let field = app.textFields["reader.contents.jump"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("7")
         app.buttons["reader.contents.jumpGo"].tap()
         XCTAssertTrue(syntheticPassage(3640, in: app).waitForExistence(timeout: 12))
+
+        openContents(in: app, from: 3640)
+        let firstVolume = app.buttons["reader.volume.volume-1"]
+        XCTAssertTrue(firstVolume.waitForExistence(timeout: 8))
+        firstVolume.tap()
+        let start = app.buttons["reader.contents.volumeStart.volume-1"]
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<3 where !start.isHittable { list.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(syntheticPassage(1, in: app).waitForExistence(timeout: 12))
+
         let label = app.buttons["reader.hadithLabel"].firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 12))
         label.tap()
         let edition = app.staticTexts["reader.arabicEdition"]
         XCTAssertTrue(edition.waitForExistence(timeout: 8))
         XCTAssertTrue(edition.label.contains("ar-1"))
+    }
+
+    private func openContents(in app: XCUIApplication, from passage: Int) {
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { syntheticPassage(passage, in: app).tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        let contents = app.buttons["reader.menu.contents"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 8))
+        contents.tap()
     }
 
     private func syntheticPassage(_ number: Int, in app: XCUIApplication) -> XCUIElement {
