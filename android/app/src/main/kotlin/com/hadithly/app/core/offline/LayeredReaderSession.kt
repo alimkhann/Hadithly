@@ -487,7 +487,8 @@ internal class LayeredReaderSession(
                         translation = passage.text,
                         source = "official",
                         sourceLabel = attribution,
-                        sourceReferenceUrl = edition.sourceUrl,
+                        sourceReferenceUrl =
+                        passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
                         cached = true,
                         layeredPublisherDetails = passage.publisherDetails
                     )

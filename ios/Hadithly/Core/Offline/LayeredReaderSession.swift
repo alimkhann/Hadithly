@@ -469,7 +469,8 @@ actor LayeredReaderSession {
                 translation: passage.text,
                 confidence: nil, riskFlags: [], glossaryNotes: [], source: "official",
                 sourceLabel: "\(edition.publisher) \(edition.editionId) · \(edition.revision)", aiModel: nil,
-                groundingUsed: false, citations: [], sourceReferenceUrl: edition.sourceUrl, cached: true,
+                groundingUsed: false, citations: [],
+                sourceReferenceUrl: passage.publisherDetails?.sourceUrl ?? edition.sourceUrl, cached: true,
                 layeredPublisherDetails: passage.publisherDetails
             )
         }

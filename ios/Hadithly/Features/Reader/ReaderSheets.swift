@@ -718,15 +718,17 @@ struct TranslationSourceDetails: View {
                 .buttonStyle(.plain)
             }
 
-            Divider().overlay(palette.divider)
+            if translation.source != "official" || !translation.citations.isEmpty {
+                Divider().overlay(palette.divider)
 
-            if translation.citations.isEmpty {
-                Text("No external sources were cited for this translation.")
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-            } else {
-                ForEach(Array(translation.citations.enumerated()), id: \.offset) { index, citation in
-                    citationRow(index: index + 1, citation: citation)
+                if translation.citations.isEmpty {
+                    Text("No external sources were cited for this translation.")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    ForEach(Array(translation.citations.enumerated()), id: \.offset) { index, citation in
+                        citationRow(index: index + 1, citation: citation)
+                    }
                 }
             }
 
@@ -736,6 +738,8 @@ struct TranslationSourceDetails: View {
                 .foregroundStyle(palette.textSecondary)
                 .padding(.top, 4)
                 .accessibilityIdentifier("translation.sources.ai")
+            } else if translation.source == "official" {
+                Text(verbatim: translation.sourceLabel).font(.caption2).foregroundStyle(palette.textSecondary)
             } else {
                 Text("e3.community_sources_message").font(.caption2).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("translation.sources.community")
