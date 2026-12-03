@@ -919,6 +919,13 @@ final class ReaderModel {
         phase = .failed(.connection)
     }
 
+    func recheckPublishedAccount() {
+        guard let manifest = developmentManifest, manifest.restrictedToAccount == true,
+            offlineStore?.allowsPublishedAccount(manifest) != true
+        else { return }
+        closeCuratedReading()
+    }
+
     private func openLayeredOutline() async throws -> CollectionOutlineResult? {
         guard let offlineStore else { return nil }
         let position = openPosition?.anchor

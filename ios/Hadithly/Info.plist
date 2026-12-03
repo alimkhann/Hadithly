@@ -35,6 +35,8 @@
 	<string>$(CLERK_PUBLISHABLE_KEY)</string>
 	<key>ConvexURL</key>
 	<string>$(CONVEX_URL)</string>
+	<key>ProtectedCorpusEnabled</key>
+	<string>$(HADITHLY_PROTECTED_CORPUS_ENABLED)</string>
 	<key>DiagnosticsDSN</key>
 	<string>$(DIAGNOSTICS_DSN)</string>
 	<key>DiagnosticsEnvironment</key>

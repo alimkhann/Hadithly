@@ -74,6 +74,7 @@ targets:
             CFBundleURLSchemes:
               - com.hadithly.app
         ConvexURL: $(CONVEX_URL)
+        ProtectedCorpusEnabled: $(HADITHLY_PROTECTED_CORPUS_ENABLED)
         ClerkPublishableKey: $(CLERK_PUBLISHABLE_KEY)
         RevenueCatAPIKey: $(REVENUECAT_API_KEY)
         PrivacyPolicyURL: $(PRIVACY_POLICY_URL)
