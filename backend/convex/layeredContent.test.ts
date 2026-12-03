@@ -219,6 +219,41 @@ test("retries an identical translation review and repairs a deleted review recei
     arabicManifestSHA256: base.sha256, translationManifestSHA256: original.sha256 })).toBeNull();
 });
 
+test("hosted opt-in serves exact layer bytes only to a verified account", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const publicBase = await f.stage(f.base);
+  const publicPath = asset(publicBase.sha256, publicBase.sha256, f.base.shards[0].pack.sha256);
+  await f.publish(publicBase.id);
+  expect((await t.fetch(publicPath)).status).toBe(200);
+
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://hosted.example.convex.cloud");
+  const readerA = t.withIdentity(owner);
+  const readerB = t.withIdentity(other);
+  expect((await readerA.fetch(publicPath)).status).toBe(404);
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  expect((await readerA.fetch(publicPath)).status).toBe(404);
+  await expect(f.stage(f.base)).rejects.toThrow("INVALID_LAYER_GRANT");
+
+  const manifest = { ...f.base, collectionId: "private-hosted-layer" };
+  const hosted = await f.stage(manifest, { account: owner.tokenIdentifier });
+  const hash = manifest.shards[0].pack.sha256;
+  const path = asset(hosted.sha256, hosted.sha256, hash);
+  await f.publish(hosted.id);
+  for (const denied of [t, readerB]) {
+    expect(await denied.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+    expect(await denied.query(reader.getLayeredManifest, { ...wire, collectionId: manifest.collectionId })).toBeNull();
+    expect((await denied.fetch(path, {headers: {"If-None-Match": `"${hash}"`}})).status).toBe(404);
+  }
+  expect((await readerA.query(reader.listLayeredCatalog, wire)).items).toMatchObject([{ collectionId: manifest.collectionId }]);
+  expect((await readerA.query(reader.getLayeredManifest, { ...wire, collectionId: manifest.collectionId }))
+    ?.arabic.access.manifestSHA256).toBe(hosted.sha256);
+  expect((await readerA.fetch(path, {headers: {Range: "bytes=0-7"}})).status).toBe(206);
+  await t.mutation(admin.withdrawLayer, { releaseId: hosted.id });
+  expect((await readerA.fetch(path)).status).toBe(404);
+  expect(await readerA.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: null });
+});
+
 test("requires grant scope and independently verified rights before opening artifacts", async () => {
   const t = deployment();
   const f = await fixture(t);

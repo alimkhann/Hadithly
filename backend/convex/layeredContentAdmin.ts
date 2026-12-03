@@ -14,7 +14,8 @@ import {
   addressKey, corpusAddress, reviewedAliasLookup, reviewedCrosswalk, validateReviewedCrosswalk,
 } from "./lib/layeredContentReferences";
 import {
-  SHA256, layeredAudience, layeredContentEnabled, layeredGrant, layeredReleaseFields, layerObjects, locatorBucket,
+  SHA256, layeredAudience, layeredContentEnabled, layeredGrant, layeredHostedAccountOnly, layeredReleaseFields,
+  layerObjects, locatorBucket,
   passageLocation, storageDigest, storedLayerObject,
 } from "./lib/layeredRelease";
 import { canonicalJson } from "./lib/offlineDumps";
@@ -29,7 +30,7 @@ const maxObjects = LAYERED_LIMITS.shardsPerLayer * 3;
 const maxReviewBytes = 8 * 1024 * 1024;
 const BATCH_SIZE = 16;
 
-function requireLocal() {
+function requireLayeredContent() {
   if (!layeredContentEnabled()) throw new Error("LAYERED_CONTENT_DISABLED");
 }
 
@@ -43,9 +44,10 @@ export const issueLayerGrant = internalMutation({
   args: { licenseId: v.id("licenseRecords"), manifestSHA256: v.string(), expiresAt: v.number(), audience: layeredAudience },
   returns: v.id("contentReleaseGrants"),
   handler: async (ctx, { licenseId, manifestSHA256, expiresAt, audience }) => {
-    requireLocal();
+    requireLayeredContent();
     const now = Date.now();
     if (!SHA256.test(manifestSHA256) || !Number.isSafeInteger(expiresAt) || expiresAt <= now ||
+      layeredHostedAccountOnly() && audience.kind !== "account" ||
       audience.kind === "account" && (!audience.tokenIdentifier.trim() || audience.tokenIdentifier.length > 512)) {
       throw new Error("INVALID_LAYER_GRANT");
     }
@@ -65,7 +67,7 @@ export const revokeLayerGrant = internalMutation({
   args: { grantId: v.id("contentReleaseGrants") },
   returns: v.null(),
   handler: async (ctx, { grantId }) => {
-    requireLocal();
+    requireLayeredContent();
     const grant = await ctx.db.get("contentReleaseGrants", grantId);
     if (grant && "kind" in grant.scope && grant.revokedAt === undefined) {
       await ctx.db.patch("contentReleaseGrants", grantId, { revokedAt: Date.now() });
@@ -78,7 +80,7 @@ export const checkStagingGrant = internalQuery({
   args: baseStageFields,
   returns: v.boolean(),
   handler: async (ctx, release) => {
-    requireLocal();
+    requireLayeredContent();
     if (!await layeredGrant(ctx, release, Date.now())) return false;
     try {
       const receipt = await layerManifestReceipt(validateLayerManifest(release.manifest));
@@ -93,7 +95,7 @@ export const stagingBaseManifest = internalQuery({
   args: { releaseId: v.id("layeredContentReleases"), arabicContentSHA256: v.string() },
   returns: v.union(v.null(), layerManifestValidator),
   handler: async (ctx, { releaseId, arabicContentSHA256 }) => {
-    requireLocal();
+    requireLayeredContent();
     const release = await ctx.db.get("layeredContentReleases", releaseId);
     return release?.manifest.kind === "base" && release.arabicContentSHA256 === arabicContentSHA256 &&
       await layeredGrant(ctx, release, Date.now()) ? release.manifest : null;
@@ -104,7 +106,7 @@ export const reusableObjects = internalQuery({
   args: { digests: v.array(v.string()) },
   returns: v.array(storedLayerObject),
   handler: async (ctx, { digests }) => {
-    requireLocal();
+    requireLayeredContent();
     if (digests.length > maxObjects || digests.some(digest => !SHA256.test(digest))) {
       throw new Error("INVALID_LAYER_OBJECT_BATCH");
     }
@@ -126,7 +128,7 @@ export const registerLayerObjects = internalMutation({
   args: { objects: v.array(storedLayerObject) },
   returns: v.null(),
   handler: async (ctx, { objects }) => {
-    requireLocal();
+    requireLayeredContent();
     if (objects.length > BATCH_SIZE) throw new Error("INVALID_LAYER_OBJECT_BATCH");
     for (const object of objects) {
       const file = await ctx.db.system.get("_storage", object.storageId);
@@ -148,7 +150,7 @@ export const writeLocationBatch = internalMutation({
   args: { locatorSHA256: v.string(), locations: v.array(locationBatch) },
   returns: v.null(),
   handler: async (ctx, { locatorSHA256, locations }) => {
-    requireLocal();
+    requireLayeredContent();
     if (locations.length > BATCH_SIZE || !SHA256.test(locatorSHA256) ||
       locations.some(batch => batch.records.length > LAYERED_LIMITS.rowsPerShard)) throw new Error("INVALID_LOCATION_BATCH");
     for (const location of locations) {
@@ -165,7 +167,7 @@ export const reusableReview = internalQuery({
   args: { manifestSHA256: v.string(), sha256: v.string(), byteSize: v.number() },
   returns: v.union(v.null(), storedLayerObject),
   handler: async (ctx, { manifestSHA256, sha256, byteSize }) => {
-    requireLocal();
+    requireLayeredContent();
     if (!SHA256.test(manifestSHA256) || !SHA256.test(sha256)) return null;
     const release = await findLayer(ctx, manifestSHA256);
     const receipt = release?.reviewReceipt;
@@ -182,7 +184,7 @@ export const commitLayer = internalMutation({
   args: { release: v.object(layeredReleaseFields) },
   returns: v.id("layeredContentReleases"),
   handler: async (ctx, { release }) => {
-    requireLocal();
+    requireLayeredContent();
     if (!await layeredGrant(ctx, release, Date.now())) throw new Error("LAYER_GRANT_MISMATCH");
     const existing = await findLayer(ctx, release.manifestSHA256);
     const { reviewReceipt, ...metadata } = release;
@@ -234,7 +236,7 @@ export const stageLayer = internalAction({
     arabicReleaseId: v.optional(v.id("layeredContentReleases")), reviewReceipt: v.optional(storedLayerObject) },
   returns: v.id("layeredContentReleases"),
   handler: async (ctx, { manifest, grantId, objects, arabicReleaseId, reviewReceipt }): Promise<Id<"layeredContentReleases">> => {
-    requireLocal();
+    requireLayeredContent();
     if (objects.length > maxObjects || manifest.shards.length > LAYERED_LIMITS.shardsPerLayer ||
       manifest.kind === "base" && manifest.outline.length > LAYERED_LIMITS.shardsPerLayer) throw new Error("LAYER_SIZE_LIMIT");
     const { sha256: manifestSHA256, byteSize } = await layerManifestReceipt(manifest);
@@ -314,12 +316,11 @@ async function layerPointer(ctx: MutationCtx, release: Doc<"layeredContentReleas
   if (kind === "base") {
     const pointer = await findPointer(ctx, collectionId);
     return { releaseId: pointer?.layeredArabicReleaseId,
-      set: async (releaseId?: Id<"layeredContentReleases">) => {
-        if (pointer) await ctx.db.patch("contentReleasePointers", pointer._id, {
-          layeredActive: !!releaseId, layeredArabicReleaseId: releaseId,
-        });
+      set: async (releaseId?: Id<"layeredContentReleases">, layeredVisibleTo?: string) => {
+        const selection = { layeredActive: !!releaseId, layeredArabicReleaseId: releaseId, layeredVisibleTo };
+        if (pointer) await ctx.db.patch("contentReleasePointers", pointer._id, selection);
         else if (releaseId) await ctx.db.insert("contentReleasePointers", {
-          collectionSlug: collectionId, active: false, layeredActive: true, layeredArabicReleaseId: releaseId,
+          collectionSlug: collectionId, active: false, ...selection,
         });
       } };
   }
@@ -354,7 +355,7 @@ export const activateLayer = internalMutation({
   args: { releaseId: v.id("layeredContentReleases"), expectedActiveManifestSHA256: v.union(v.null(), v.string()) },
   returns: v.null(),
   handler: async (ctx, { releaseId, expectedActiveManifestSHA256 }) => {
-    requireLocal();
+    requireLayeredContent();
     const now = Date.now();
     const release = await ctx.db.get("layeredContentReleases", releaseId);
     const grant = release ? await layeredGrant(ctx, release, now) : null;
@@ -372,7 +373,7 @@ export const activateLayer = internalMutation({
     if (pointer.releaseId === releaseId) return null;
     const current = pointer.releaseId ? await ctx.db.get("layeredContentReleases", pointer.releaseId) : null;
     if ((current?.manifestSHA256 ?? null) !== expectedActiveManifestSHA256) throw new Error("LAYER_POINTER_CHANGED");
-    await pointer.set(releaseId);
+    await pointer.set(releaseId, grant.audience.kind === "account" ? grant.audience.tokenIdentifier : undefined);
     if (release.publishedAt === undefined) {
       await ctx.db.patch("layeredContentReleases", releaseId, { publishedAt: now });
       await ctx.scheduler.runAt(grant.expiresAt, internal.layeredContentAdmin.expireLayer, { releaseId });
@@ -402,7 +403,7 @@ export const withdrawLayer = internalMutation({
   args: { releaseId: v.id("layeredContentReleases") },
   returns: v.null(),
   handler: async (ctx, { releaseId }) => {
-    requireLocal();
+    requireLayeredContent();
     const release = await ctx.db.get("layeredContentReleases", releaseId);
     if (!release || release.withdrawnAt !== undefined) return null;
     await ctx.db.patch("layeredContentReleases", releaseId, { withdrawnAt: Date.now() });
@@ -416,7 +417,7 @@ export const recordLayerAlias = internalMutation({
   args: { arabicManifestSHA256: v.string(), address: corpusAddress, canonicalId: v.string(), reviewRef: v.string() },
   returns: v.null(),
   handler: async (ctx, { arabicManifestSHA256, address, canonicalId, reviewRef }) => {
-    requireLocal();
+    requireLayeredContent();
     const release = await findLayer(ctx, arabicManifestSHA256);
     if (release?.manifest.kind !== "base" || !await findPassage(ctx, release, canonicalId) ||
       !await layeredGrant(ctx, release, Date.now())) throw new Error("UNKNOWN_LAYER_PASSAGE");
@@ -436,7 +437,7 @@ export const recordLayerCrosswalk = internalMutation({
   args: { decision: reviewedCrosswalk },
   returns: v.null(),
   handler: async (ctx, { decision }) => {
-    requireLocal();
+    requireLayeredContent();
     const verified = validateReviewedCrosswalk(decision);
     const { sha256 } = await describeArtifact(encodeLayeredJSON(verified));
     const existing = await ctx.db.query("layeredContentCrosswalks").withIndex("by_sha256", q => q.eq("sha256", sha256)).unique();
