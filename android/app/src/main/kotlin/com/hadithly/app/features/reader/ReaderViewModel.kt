@@ -966,7 +966,9 @@ class ReaderViewModel(
         val anchor = openPosition?.anchor
         val number = anchor?.providerHadithId ?: openHadithNumber
         val known = isLayeredCandidate
-        if (!known && anchor?.provider != "layered" && !(offlineStore.permitsLocalLayeredDiscovery && number != null)) {
+        if (!known && anchor?.provider != "layered" &&
+            !(offlineStore.permitsLocalLayeredDiscovery && number != null)
+        ) {
             return null
         }
         val candidate = try {

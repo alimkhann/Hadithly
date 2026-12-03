@@ -21,12 +21,12 @@ import okhttp3.Response
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
     private val siteOrigin: URI,
-    private val account: Account? = null,
+    private val account: Account? = null
 ) {
     data class Account(
         val subject: String,
         val isCurrent: () -> Boolean,
-        val token: suspend () -> String?,
+        val token: suspend () -> String?
     )
 
     private val transport = OkHttpClient.Builder()
@@ -51,9 +51,13 @@ internal class LayeredContentClient private constructor(
         if (locale != null) put("locale", locale)
         if (expectedArabicDigest != null) put("expectedArabicContentSHA256", expectedArabicDigest)
     }.also { selection ->
-        if (selection != null && (!permits(selection.arabic.access) ||
-                selection.translation?.access?.let(::permits) == false)
-        ) throw denied()
+        if (selection != null && (
+                !permits(selection.arabic.access) ||
+                    selection.translation?.access?.let(::permits) == false
+                )
+        ) {
+            throw denied()
+        }
     }
 
     suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? =
@@ -61,7 +65,9 @@ internal class LayeredContentClient private constructor(
             put("arabicManifestSHA256", arabicDigest)
             if (translationDigest != null) put("translationManifestSHA256", translationDigest)
         }.also { access ->
-            if (access != null && (!permits(access.arabic) || access.translation?.let(::permits) == false)) {
+            if (access != null &&
+                (!permits(access.arabic) || access.translation?.let(::permits) == false)
+            ) {
                 throw denied()
             }
         }
@@ -157,8 +163,12 @@ internal class LayeredContentClient private constructor(
 
     private suspend fun request(request: Request, limit: Int): ByteArray {
         requireCurrentAccount()
-        val authorized = if (account == null) request else {
-            val token = account.token()?.takeIf { it.length <= 8192 && bearer.matches(it) } ?: throw denied()
+        val authorized = if (account == null) {
+            request
+        } else {
+            val token =
+                account.token()?.takeIf { it.length <= 8192 && bearer.matches(it) }
+                    ?: throw denied()
             requireCurrentAccount()
             request.newBuilder().header("Authorization", "Bearer " + token).build()
         }
@@ -221,9 +231,11 @@ internal class LayeredContentClient private constructor(
             val origin = runCatching { URI(value) }.getOrNull() ?: return null
             val host = origin.host ?: return null
             if (origin.scheme != "https" || !hostedDomain.matches(host) || origin.port != -1 ||
-                origin.rawUserInfo != null || origin.rawQuery != null || origin.rawFragment != null ||
-                origin.rawPath !in listOf("", "/") || account.subject.isEmpty()
-            ) return null
+                origin.rawUserInfo != null || origin.rawQuery != null ||
+                origin.rawFragment != null || origin.rawPath !in listOf("", "/") || account.subject.isEmpty()
+            ) {
+                return null
+            }
             val site = URI("https", null, host.removeSuffix(".cloud") + ".site", -1, "", null, null)
             return LayeredContentClient(origin, site, account)
         }

@@ -234,9 +234,15 @@ class HadithlyApplication : Application() {
                     null
                 } else {
                     val result = Clerk.auth.getToken()
-                    if (currentLibrarySession() == session && result is ClerkResult.Success) result.value else null
+                    if (currentLibrarySession() == session &&
+                        result is ClerkResult.Success
+                    ) {
+                        result.value
+                    } else {
+                        null
+                    }
                 }
-            },
+            }
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics
@@ -253,6 +259,7 @@ class HadithlyApplication : Application() {
             sync = librarySync,
             push = push,
             purchases = purchases,
+            onAccountChanged = offline::layeredAccountChanged,
         )
         session.start()
         push.start()

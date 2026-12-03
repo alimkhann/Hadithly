@@ -192,7 +192,7 @@ internal data class LayeredManifest(
 internal data class LayeredAccess(
     val manifestSHA256: String,
     val expiresAt: Double,
-    val protectedAccountSubject: String? = null,
+    val protectedAccountSubject: String? = null
 ) {
     fun allowsReading(now: Long): Boolean =
         LayeredContent.isDigest(manifestSHA256) && expiresAt.isFinite() && expiresAt > now
@@ -406,7 +406,7 @@ internal data class LayeredCatalogPage(val items: List<Item>, val next: String? 
         val manifestSHA256: String,
         val passageCount: Int,
         val offlineAccessUntil: Double,
-        val protectedAccountSubject: String? = null,
+        val protectedAccountSubject: String? = null
     )
 }
 

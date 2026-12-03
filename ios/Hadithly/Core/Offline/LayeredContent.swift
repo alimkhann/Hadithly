@@ -432,8 +432,9 @@ struct LayeredContentClient: Sendable {
         guard let account else { return request }
         try await requireCurrentAccount()
         guard let token = try await account.token(), token.utf8.count <= 8192,
-            token.range(of: #"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$"#,
-                        options: .regularExpression) != nil
+            token.range(
+                of: #"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$"#,
+                options: .regularExpression) != nil
         else { throw LayeredInstallation.Failure.denied }
         try await requireCurrentAccount()
         var authorized = request
@@ -458,7 +459,8 @@ struct LayeredContentClient: Sendable {
         arguments["collectionId"] = collection
         if let locale { arguments["locale"] = locale }
         if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
-        let selection: LayeredSelection? = try await query("getLayeredManifest", arguments: arguments, limit: 272 * 1024)
+        let selection: LayeredSelection? = try await query(
+            "getLayeredManifest", arguments: arguments, limit: 272 * 1024)
         if let selection {
             guard permits(selection.arabic.access), selection.translation.map({ permits($0.access) }) != false else {
                 throw LayeredInstallation.Failure.denied
@@ -471,7 +473,8 @@ struct LayeredContentClient: Sendable {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let translationDigest { arguments["translationManifestSHA256"] = translationDigest }
-        let access: LayeredInstalledAccess? = try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
+        let access: LayeredInstalledAccess? = try await query(
+            "getLayeredInstalledAccess", arguments: arguments, limit: 4096)
         if let access, !permits(access.arabic) || access.translation.map(permits) == false {
             throw LayeredInstallation.Failure.denied
         }

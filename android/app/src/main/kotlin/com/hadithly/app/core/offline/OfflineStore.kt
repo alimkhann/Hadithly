@@ -65,7 +65,7 @@ class OfflineStore(
     layeredLocalApi: String? = null,
     private val layeredHostedApi: String? = null,
     private val currentLayeredSubject: () -> String? = { null },
-    private val layeredToken: suspend (String) -> String? = { null },
+    private val layeredToken: suspend (String) -> String? = { null }
 ) {
     var analytics: com.hadithly.app.core.analytics.UsageStatistics? = null
     private var developmentRefreshGeneration = 0
@@ -115,7 +115,9 @@ class OfflineStore(
         layeredInstallation = null
         layeredCatalogFile = null
         if (subject != null) {
-            val account = LayeredContentClient.Account(subject, { currentLayeredSubject() == subject }) {
+            val account = LayeredContentClient.Account(subject, {
+                currentLayeredSubject() == subject
+            }) {
                 layeredToken(subject)
             }
             layeredClient = LayeredContentClient.hosted(api, account)
@@ -366,7 +368,10 @@ class OfflineStore(
     fun curatedCollections(): List<Pair<String, String>> {
         val active = publishedCollections.filter { it.isAvailable }
         val legacy = developmentManifest?.takeUnless { isPublishedCollection(it.collectionSlug) }
-        val layered = layeredCatalog.filter { layeredScopeIsCurrent && it.offlineAccessUntil > System.currentTimeMillis() }
+        val layered = layeredCatalog.filter {
+            layeredScopeIsCurrent &&
+                it.offlineAccessUntil > System.currentTimeMillis()
+        }
             .map { it.collectionId to it.collectionName }
         return (
             active.map { it.collectionSlug to it.collectionName } + layered +
@@ -378,9 +383,13 @@ class OfflineStore(
             ).distinctBy { it.first }
     }
 
-    fun isLayeredCollection(slug: String): Boolean =
-        layeredScopeIsCurrent && (layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(slug) ||
-            retainedLayeredCollections.any { it.first == slug })
+    fun isLayeredCollection(slug: String): Boolean = layeredScopeIsCurrent &&
+        (
+            layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(
+                slug
+            ) ||
+                retainedLayeredCollections.any { it.first == slug }
+            )
 
     internal val permitsLocalLayeredDiscovery: Boolean
         get() = layeredHostedApi == null && layeredClient != null

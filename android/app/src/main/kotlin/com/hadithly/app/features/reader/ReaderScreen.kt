@@ -267,7 +267,11 @@ fun ReaderScreen(
         viewModel.refreshLayeredAuthorization()
     }
     val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(activeSession?.id) { viewModel.updateRecentPositionAccount(activeSession?.id); viewModel.resetTranslationRequestsForAccount() }
+    LaunchedEffect(activeSession?.id) {
+        viewModel.updateRecentPositionAccount(activeSession?.id)
+        viewModel.resetTranslationRequestsForAccount()
+        viewModel.refreshLayeredAuthorization()
+    }
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose { viewModel.endMeasurement(); viewModel.saveCurrentProgress() }

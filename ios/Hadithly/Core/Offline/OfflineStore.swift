@@ -369,8 +369,9 @@ final class OfflineStore {
     }
 
     func isLayeredCollection(_ slug: String) -> Bool {
-        layeredScopeIsCurrent && (layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
-            || retainedLayeredCollections.contains { $0.slug == slug })
+        layeredScopeIsCurrent
+            && (layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
+                || retainedLayeredCollections.contains { $0.slug == slug })
     }
 
     var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }

@@ -302,9 +302,13 @@ final class AppEnvironment {
                         ).values { return response }
                         throw OfflineDownloadError.noData
                     }),
-            layeredLocalAPI: layeredLocalAPI, layeredHostedAPI: isolatedReading ? nil : probeURL.flatMap {
-                $0.scheme == "https" ? $0 : nil
-            }, layeredHostedAccount: {
+            layeredLocalAPI: layeredLocalAPI,
+            layeredHostedAPI: isolatedReading
+                ? nil
+                : probeURL.flatMap {
+                    $0.scheme == "https" ? $0 : nil
+                },
+            layeredHostedAccount: {
                 guard let session = currentLibrarySession() else { return nil }
                 return LayeredContentClient.Account(
                     subject: session.subject, isCurrent: { await currentLibrarySession() == session },

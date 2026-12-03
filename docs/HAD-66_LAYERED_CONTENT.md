@@ -27,6 +27,11 @@ An exact verified account grant is required for registration, activation,
 catalog discovery, and downloads. Published loopback fixtures cannot be opened
 on a hosted deployment under that switch. Hosted artifact requests use the
 selected deployment’s HTTPS site and must include the verified account session.
+Hosted catalog and access receipts identify the authorized account subject.
+The ordinary iOS and Android apps keep hosted catalog and installed editions
+under the deployment and subject. The Reader rechecks that subject before
+using previously verified bytes. Signed-out readers retain their existing
+local and legacy reading paths.
 
 An isolated Cloud Development replay verified the ten immutable objects for
 Samt Muwatta, the 1,903-passage Arabic edition. Guest and wrong-account access

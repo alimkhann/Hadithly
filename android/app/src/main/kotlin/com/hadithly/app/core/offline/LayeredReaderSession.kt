@@ -79,7 +79,12 @@ internal class LayeredReaderSession(
     }
 
     suspend fun refreshAccess(locale: String): AccessState {
-        if (runCatching(client::requireCurrentAccount).isFailure) return AccessState.ARABIC_UNAVAILABLE
+        if (runCatching(
+                client::requireCurrentAccount
+            ).isFailure
+        ) {
+            return AccessState.ARABIC_UNAVAILABLE
+        }
         if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
             return AccessState.ARABIC_UNAVAILABLE
         }

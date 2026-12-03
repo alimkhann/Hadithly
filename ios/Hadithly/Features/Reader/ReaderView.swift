@@ -311,6 +311,9 @@ environment.readerExperience.pageTransition == .fastFade
             model?.resetTranslationRequestsForAccount()
             showQuotaPaywall = false
         }
+        .onChange(of: clerk?.session?.id) { _, _ in
+            model?.refreshLayeredAuthorization()
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
