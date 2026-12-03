@@ -40,6 +40,24 @@ Hosted sidecar costs and usefulness still require an actual user-journey
 measurement. Neither hosted sidecars nor another service are required by the
 installed search implementation. [Authoring comparison](https://github.com/alimkhann/Hadithly/pull/74)
 
+## HadeethEnc measurements
+
+A macOS run used the native Swift FTS4 index and schema 3 passage decoder
+against the six existing HadeethEnc editions. It verified the manifest,
+index, and passage hashes, checked a printed alias and a phrase in each
+edition, and checked one-character searches in Japanese and Chinese. Query
+p95 uses 40 alternating exact and phrase queries per edition. These results
+measure the index only and exclude the Reader and device rendering.
+
+| Edition | Passages | Index bytes | Build ms | Query p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Arabic | 3,581 | 3,059,712 | 1,332 | 0.16 |
+| English | 2,326 | 1,703,936 | 641 | 1.27 |
+| Russian | 2,222 | 2,228,224 | 814 | 0.11 |
+| Urdu | 2,091 | 1,945,600 | 744 | 0.74 |
+| Japanese | 179 | 241,664 | 90 | 0.06 |
+| Chinese | 680 | 610,304 | 119 | 0.15 |
+
 ## Real Bukhari replay
 
 Use the existing private pinned Sunnah.now v0.1.1 artifact bundle and its
@@ -63,6 +81,14 @@ python3 scripts/run-android-ui-tests.py --serial emulator-5554 \
   --class com.hadithly.app.LayeredSearchAcceptanceTest \
   --class 'com.hadithly.app.DevelopmentContentJourneyTest#pinnedBukhariSearchOpensTheExactDownloadedPassage'
 ```
+
+On the iPhone 18 Pro simulator with iOS 27.0, the real Bukhari data-path
+run built Arabic and English indexes and ran the first exact query in
+6.10 s. The indexes occupied 11,411,456 bytes. Warm queries were 11.47 ms
+p50 and 15.11 ms p95. The cold Reader data open was 4.29 s. The 100 offline
+page reads were 0.33 ms p50 and 0.54 ms p95. The English authorization
+denial removed its index and rejected the old English hit. The Arabic
+edition still returned exact reference 6857.
 
 Keep source data and receipts in the private artifact directory. Record
 index build plus first query, warm query percentiles, index bytes, cold
