@@ -9,6 +9,7 @@ import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -34,6 +35,7 @@ internal class LayeredInstallation(
 ) {
     private val objects = File(root, "objects")
     private val changes = Mutex()
+    private val recordWrites = Mutex()
 
     @Serializable
     private data class Edition(
@@ -109,19 +111,23 @@ internal class LayeredInstallation(
             ensureActive()
             val access =
                 check(base.access.manifestSHA256, selection.translation?.access?.manifestSHA256)
-            val edition = access?.let { confirmed(selection, it, current?.active) }
-                ?: throw IOException("Layered delivery grant denied")
             ensureActive()
-            val oldPack = current?.active?.translations?.get(locale)?.access?.manifestSHA256
-            val replacedPack = oldPack != null && selection.translation?.access?.manifestSHA256 != oldPack
-            val replacedArabic = current?.active?.arabic?.access?.manifestSHA256 !=
-                edition.arabic.access.manifestSHA256
-            val previous = if (replacedArabic || replacedPack) {
-                current?.active ?: current?.previous
-            } else {
-                current?.previous
+            recordWrites.withLock {
+                val latest = read(collection)
+                val edition = access?.let { confirmed(selection, it, latest?.active) }
+                    ?: throw IOException("Layered delivery grant denied")
+                val oldPack = latest?.active?.translations?.get(locale)?.access?.manifestSHA256
+                val replacedPack =
+                    oldPack != null && selection.translation?.access?.manifestSHA256 != oldPack
+                val replacedArabic = latest?.active?.arabic?.access?.manifestSHA256 !=
+                    edition.arabic.access.manifestSHA256
+                val previous = if (replacedArabic || replacedPack) {
+                    latest?.active ?: latest?.previous
+                } else {
+                    latest?.previous
+                }
+                write(Releases(edition, previous), collection)
             }
-            write(Releases(edition, previous), collection)
             runCatching { pruneObjects(emptySet()) }
         } finally {
             changes.unlock()
@@ -135,52 +141,37 @@ internal class LayeredInstallation(
         expectedArabic: String? = null,
         check: CheckLayeredAccess
     ): LayeredSelection? = withContext(Dispatchers.IO) {
-        if (!changes.tryLock()) return@withContext active(collection, locale)
-        try {
-            val current = read(collection) ?: return@withContext null
-            val active = current.active ?: return@withContext null
-            val base = active.arabic
-            if (expectedArabic != null &&
-                expectedArabic != base.access.manifestSHA256
-            ) {
-                return@withContext null
-            }
-            val translation = active.translations[locale]
-            val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
-            ensureActive()
+        val pinned = read(collection)?.active ?: return@withContext null
+        val base = pinned.arabic
+        if (expectedArabic != null && expectedArabic != base.access.manifestSHA256) return@withContext null
+        val translation = pinned.translations[locale]
+        val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
+        ensureActive()
+        recordWrites.withLock {
+            val current = read(collection) ?: return@withLock null
+            val active = current.active ?: return@withLock null
+            if (active.arabic.access.manifestSHA256 != base.access.manifestSHA256) return@withLock null
             if (access == null || access.arabic.manifestSHA256 != base.access.manifestSHA256 ||
                 !access.arabic.allowsReading(now())
             ) {
-                if (current.previous !=
-                    null
-                ) {
-                    write(Releases(null, current.previous), collection)
-                } else {
-                    Files.deleteIfExists(recordFile(collection).toPath())
-                }
-                return@withContext null
+                if (current.previous != null) write(Releases(null, current.previous), collection)
+                else Files.deleteIfExists(recordFile(collection).toPath())
+                return@withLock null
             }
 
             val translations = active.translations.toMutableMap()
-            if (locale != null && translation != null) {
+            if (locale != null && translation != null &&
+                translations[locale]?.access?.manifestSHA256 == translation.access.manifestSHA256
+            ) {
                 val refreshed = access.translation?.takeIf {
-                    it.manifestSHA256 == translation.access.manifestSHA256 &&
-                        it.allowsReading(now())
+                    it.manifestSHA256 == translation.access.manifestSHA256 && it.allowsReading(now())
                 }
-                if (refreshed == null) {
-                    translations.remove(locale)
-                } else {
-                    translations[locale] = translation.copy(access = refreshed)
-                }
+                if (refreshed == null) translations.remove(locale)
+                else translations[locale] = translation.copy(access = refreshed)
             }
-            val renewed = active.copy(
-                arabic = base.copy(access = access.arabic),
-                translations = translations
-            )
+            val renewed = active.copy(arabic = base.copy(access = access.arabic), translations = translations)
             write(Releases(renewed, current.previous), collection)
             renewed.selection(locale, now())
-        } finally {
-            changes.unlock()
         }
     }
 
@@ -200,7 +191,10 @@ internal class LayeredInstallation(
                 ) ?: return@withContext false
                 val restored = confirmed(selection, access, previous) ?: return@withContext false
                 ensureActive()
-                write(Releases(restored, saved.active), collection)
+                recordWrites.withLock {
+                    val latest = read(collection)
+                    write(Releases(restored, latest?.active), collection)
+                }
                 true
             } finally {
                 changes.unlock()
@@ -214,8 +208,11 @@ internal class LayeredInstallation(
     suspend fun remove(collection: String): Unit = withContext(Dispatchers.IO) {
         if (!changes.tryLock()) throw IOException("Another layered installation is running")
         try {
-            val existing = read(collection) ?: return@withContext
-            Files.deleteIfExists(recordFile(collection).toPath())
+            val existing = recordWrites.withLock {
+                val saved = read(collection) ?: return@withLock null
+                Files.deleteIfExists(recordFile(collection).toPath())
+                saved
+            } ?: return@withContext
             runCatching { pruneObjects(digests(existing.active) + digests(existing.previous)) }
         } finally {
             changes.unlock()

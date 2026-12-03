@@ -102,14 +102,16 @@ actor LayeredInstallation {
         }
 
         try Task.checkCancellation()
-        guard let access = try await check(base.access.manifestSHA256, selection.translation?.access.manifestSHA256),
-            let edition = confirmed(selection, access: access, current: current?.active)
-        else { throw Failure.denied }
+        let access = try await check(base.access.manifestSHA256, selection.translation?.access.manifestSHA256)
         try Task.checkCancellation()
-        let oldPack = locale.flatMap { current?.active?.translations[$0]?.access.manifestSHA256 }
+        let latest = try read(collection)
+        guard let access, let edition = confirmed(selection, access: access, current: latest?.active) else {
+            throw Failure.denied
+        }
+        let oldPack = locale.flatMap { latest?.active?.translations[$0]?.access.manifestSHA256 }
         let replacedPack = oldPack != nil && selection.translation?.access.manifestSHA256 != oldPack
-        let replacedArabic = current?.active?.arabic.access.manifestSHA256 != edition.arabic.access.manifestSHA256
-        let previous = replacedArabic || replacedPack ? current?.active ?? current?.previous : current?.previous
+        let replacedArabic = latest?.active?.arabic.access.manifestSHA256 != edition.arabic.access.manifestSHA256
+        let previous = replacedArabic || replacedPack ? latest?.active ?? latest?.previous : latest?.previous
         try write(Releases(active: edition, previous: previous), collection: collection)
         try? pruneObjects(removing: [])
     }
@@ -119,17 +121,17 @@ actor LayeredInstallation {
     func reauthorize(
         collection: String, locale: String?, expectedArabic: String? = nil, check: Check
     ) async throws -> LayeredSelection? {
-        guard !changing else { return try active(collection: collection, locale: locale) }
-        guard let current = try read(collection), let active = current.active,
-            expectedArabic.map({ $0 == active.arabic.access.manifestSHA256 }) != false
+        guard let pinned = try read(collection)?.active,
+            expectedArabic.map({ $0 == pinned.arabic.access.manifestSHA256 }) != false
         else { return nil }
-        changing = true
-        defer { changing = false }
 
-        let base = active.arabic
-        let translation = locale.flatMap { active.translations[$0] }
+        let base = pinned.arabic
+        let translation = locale.flatMap { pinned.translations[$0] }
         let access = try await check(base.access.manifestSHA256, translation?.access.manifestSHA256)
         try Task.checkCancellation()
+        guard let current = try read(collection), let active = current.active,
+            active.arabic.access.manifestSHA256 == base.access.manifestSHA256
+        else { return nil }
         guard let access, access.arabic.manifestSHA256 == base.access.manifestSHA256,
             access.arabic.allowsReading(at: now())
         else {
@@ -145,7 +147,8 @@ actor LayeredInstallation {
             arabic: AuthorizedLayer(manifest: base.manifest, access: access.arabic),
             arabicContentSHA256: active.arabicContentSHA256, translations: active.translations
         )
-        if let locale, let translation {
+        if let locale, let translation,
+            active.translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256 {
             renewed.translations[locale] = access.translation.flatMap { refreshed in
                 guard refreshed.manifestSHA256 == translation.access.manifestSHA256, refreshed.allowsReading(at: now())
                 else { return nil }
@@ -171,7 +174,8 @@ actor LayeredInstallation {
             let restored = confirmed(selection, access: access, current: previous)
         else { return false }
         try Task.checkCancellation()
-        try write(Releases(active: restored, previous: saved.active), collection: collection)
+        let latest = try read(collection)
+        try write(Releases(active: restored, previous: latest?.active), collection: collection)
         return true
     }
 

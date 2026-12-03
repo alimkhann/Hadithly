@@ -561,7 +561,7 @@ final class ReaderModel {
         let contentVersion: String?
         let paginationVersion: Double?
         let itemIDs: [String]
-        let position: ReadingPosition
+        let position: ReadingPosition?
         let request: ReaderVerticalLandingRequest
 
         func matches(_ page: ReaderPageResult, volume: String, index: Int) -> Bool {
@@ -736,11 +736,16 @@ final class ReaderModel {
         recentPositionToken -= 1
         let layout = readingLayout(page.paginationVersion ?? 1)
         if recentLayout?.layout != layout { recentLayout = (layout, layout.signature) }
-        let position = ReadingPosition(anchor: .init(provider: anchor.provider, collectionSlug: anchor.collectionSlug,
-            providerHadithId: anchor.providerHadithId), contentVersion: page.contentVersion ?? "legacy",
-            volumeId: volume, chapterId: anchor.chapterId, pageKey: page.pageKey ?? "legacy",
-            displayPageIndex: Double(max(1, page.page)), rawPageOffset: 0, normalizedOffset: normalizedOffset,
-            layoutSignature: recentLayout!.signature, updatedAt: 0)
+        let routeAnchor = anchor.layeredLegacyAnchor ?? (anchor.provider == "layered" ? nil : ReadingPositionAnchor(
+            provider: anchor.provider, collectionSlug: anchor.collectionSlug, providerHadithId: anchor.providerHadithId
+        ))
+        let position = routeAnchor.map {
+            ReadingPosition(
+                anchor: $0, contentVersion: page.contentVersion ?? "legacy", volumeId: volume, chapterId: anchor.chapterId,
+                pageKey: page.pageKey ?? "legacy", displayPageIndex: Double(max(1, page.page)),
+                rawPageOffset: 0, normalizedOffset: normalizedOffset, layoutSignature: recentLayout!.signature, updatedAt: 0
+            )
+        }
         recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == pageIndex }
         recentPositions.append(RecentPagePosition(volumeId: volume, pageIndex: pageIndex,
             pageKey: page.pageKey, contentVersion: page.contentVersion, paginationVersion: page.paginationVersion,

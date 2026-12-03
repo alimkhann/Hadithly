@@ -646,7 +646,7 @@ class ReaderViewModel(
         val contentVersion: String?,
         val paginationVersion: Double?,
         val itemIDs: List<String>,
-        val position: ReadingPosition,
+        val position: ReadingPosition?,
         val request: ReaderVerticalLandingRequest,
     ) {
         fun matches(page: ReaderPageResult, volume: String, index: Int) =
@@ -730,13 +730,25 @@ class ReaderViewModel(
         recentPositionToken -= 1
         val layout = readingLayout(page)
         if (recentLayout?.first != layout) recentLayout = layout to layout.signature
-        val position = ReadingPosition(
-            anchor = ReadingPositionAnchor(anchor.provider, anchor.collectionSlug, anchor.providerHadithId),
-            contentVersion = page.contentVersion, volumeId = volume, chapterId = anchor.chapterId,
-            pageKey = page.pageKey, displayPageIndex = page.page.coerceAtLeast(1.0), rawPageOffset = 0.0,
-            normalizedOffset = offset, layoutSignature = recentLayout!!.second,
-            updatedAt = System.currentTimeMillis().toDouble(),
-        )
+        val routeAnchor = anchor.layeredLegacyAnchor ?: if (anchor.provider == "layered") {
+            null
+        } else {
+            ReadingPositionAnchor(anchor.provider, anchor.collectionSlug, anchor.providerHadithId)
+        }
+        val position = routeAnchor?.let {
+            ReadingPosition(
+                anchor = it,
+                contentVersion = page.contentVersion,
+                volumeId = volume,
+                chapterId = anchor.chapterId,
+                pageKey = page.pageKey,
+                displayPageIndex = page.page.coerceAtLeast(1.0),
+                rawPageOffset = 0.0,
+                normalizedOffset = offset,
+                layoutSignature = recentLayout!!.second,
+                updatedAt = System.currentTimeMillis().toDouble()
+            )
+        }
         recentPositions.removeAll { it.volumeId == volume && it.pageIndex == state.pageIndex }
         recentPositions.add(RecentPagePosition(volume, state.pageIndex, page.pageKey, page.contentVersion,
             page.paginationVersion, page.items.map { it.internalId }, position,
