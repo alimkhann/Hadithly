@@ -3403,16 +3403,25 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
 }
 
 @Composable
-private fun LayeredPublisherSourceDetails(details: com.hadithly.app.core.offline.LayeredPublisherDetails) {
+private fun LayeredPublisherSourceDetails(
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails
+) {
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.testTag("reader.publisherDetails")
     ) {
         if (details.title.isNotBlank()) {
-            Text(details.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(
+                details.title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
         }
-        details.sourceLines.forEach { line -> Text(line, fontSize = 14.sp, color = colors.textPrimary) }
+        details.sourceLines.forEach { line ->
+            Text(line, fontSize = 14.sp, color = colors.textPrimary)
+        }
     }
 }
 
