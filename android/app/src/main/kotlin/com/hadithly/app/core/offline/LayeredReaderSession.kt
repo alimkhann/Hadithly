@@ -610,7 +610,7 @@ internal class LayeredReaderSession(
             sourceLabel = grade?.label ?: edition.editionId,
             sourceName = grade?.authority ?: edition.publisher,
             sourceUrl =
-            grade?.sourceUrl ?: edition.sourceUrl,
+            grade?.sourceUrl ?: passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
             verificationMethod = if (grade == null) "unavailable" else "publisher"
         )
         val labels = passage.printedNumbers.joinToString(" / ") { it.label }

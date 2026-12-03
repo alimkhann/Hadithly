@@ -529,7 +529,8 @@ actor LayeredReaderSession {
         let authenticity = ReaderAuthenticity(
             kind: grade == nil ? "unverified" : "source_grade", normalizedGrade: grade?.grade,
             claimScope: grade == nil ? "none" : "hadith", sourceLabel: grade?.label ?? edition.editionId,
-            sourceName: grade?.authority ?? edition.publisher, sourceUrl: grade?.sourceUrl ?? edition.sourceUrl,
+            sourceName: grade?.authority ?? edition.publisher,
+            sourceUrl: grade?.sourceUrl ?? passage.publisherDetails?.sourceUrl ?? edition.sourceUrl,
             verificationMethod: grade == nil ? "unavailable" : "publisher"
         )
         let labels = passage.printedNumbers.map(\.label).joined(separator: " / ")
