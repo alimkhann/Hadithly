@@ -284,7 +284,7 @@ actor LayeredReaderSession {
         if location == nil {
             do {
                 location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
-            } catch where isLayeredNetworkUnavailable(error) {
+            } catch  where isLayeredNetworkUnavailable(error) {
                 if !installed { location = try await installedLocation() }
             }
         }
