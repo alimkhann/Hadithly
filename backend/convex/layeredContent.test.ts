@@ -266,9 +266,12 @@ test("hosted opt-in serves exact layer bytes only to a verified account", async 
     expect(await denied.query(reader.getLayeredManifest, { ...wire, collectionId: manifest.collectionId })).toBeNull();
     expect((await denied.fetch(path, {headers: {"If-None-Match": `"${hash}"`}})).status).toBe(404);
   }
-  expect((await readerA.query(reader.listLayeredCatalog, wire)).items).toMatchObject([{ collectionId: manifest.collectionId }]);
+  expect((await readerA.query(reader.listLayeredCatalog, wire)).items)
+    .toMatchObject([{ collectionId: manifest.collectionId, protectedAccountSubject: owner.subject }]);
   expect((await readerA.query(reader.getLayeredManifest, { ...wire, collectionId: manifest.collectionId }))
-    ?.arabic.access.manifestSHA256).toBe(hosted.sha256);
+    ?.arabic.access).toMatchObject({ manifestSHA256: hosted.sha256, protectedAccountSubject: owner.subject });
+  expect((await readerA.query(reader.getLayeredInstalledAccess, { ...wire, arabicManifestSHA256: hosted.sha256 }))
+    ?.arabic).toMatchObject({ manifestSHA256: hosted.sha256, protectedAccountSubject: owner.subject });
   expect((await readerA.fetch(path, {headers: {Range: "bytes=0-7"}})).status).toBe(206);
   await t.mutation(admin.withdrawLayer, { releaseId: hosted.id });
   expect((await readerA.fetch(path)).status).toBe(404);

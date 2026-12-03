@@ -1,3 +1,4 @@
+import type { UserIdentity } from "convex/server";
 import { v, type Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
@@ -18,7 +19,9 @@ export const layeredGrantScope = v.object({
 export const storedLayerObject = v.object({ ...artifactReceipt.fields, storageId: v.id("_storage") });
 export const passageLocation = v.object({ canonicalId: v.string(), shard: v.number(), row: v.number() });
 export const layeredHeadingSummary = v.object({ headingId: v.string(), count: v.number(), first: passageLocation });
-export const layerAccess = v.object({ manifestSHA256: v.string(), expiresAt: v.number() });
+export const layerAccess = v.object({
+  manifestSHA256: v.string(), expiresAt: v.number(), protectedAccountSubject: v.optional(v.string()),
+});
 export const layeredReleaseFields = {
   manifest: layerManifestValidator,
   manifestSHA256: v.string(),
@@ -60,11 +63,15 @@ export async function layeredGrant(
 }
 
 export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null,
-  tokenIdentifier: string | undefined, now: number) {
+  identity: UserIdentity | null, now: number) {
   if (!release || release.publishedAt === undefined) return null;
   const scope = await layeredGrant(ctx, release, now);
-  if (!scope || scope.audience.kind === "account" && scope.audience.tokenIdentifier !== tokenIdentifier) return null;
-  return { release, access: { manifestSHA256: scope.manifestSHA256, expiresAt: scope.expiresAt } };
+  if (!scope || scope.audience.kind === "account" && (scope.audience.tokenIdentifier !== identity?.tokenIdentifier ||
+    !identity.subject)) return null;
+  return { release, access: {
+    manifestSHA256: scope.manifestSHA256, expiresAt: scope.expiresAt,
+    ...(scope.audience.kind === "account" && identity ? { protectedAccountSubject: identity.subject } : {}),
+  } };
 }
 
 export function layerObjects(manifest: LayerManifest) {

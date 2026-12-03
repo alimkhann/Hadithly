@@ -302,7 +302,17 @@ final class AppEnvironment {
                         ).values { return response }
                         throw OfflineDownloadError.noData
                     }),
-            layeredLocalAPI: layeredLocalAPI)
+            layeredLocalAPI: layeredLocalAPI, layeredHostedAPI: isolatedReading ? nil : probeURL.flatMap {
+                $0.scheme == "https" ? $0 : nil
+            }, layeredHostedAccount: {
+                guard let session = currentLibrarySession() else { return nil }
+                return LayeredContentClient.Account(
+                    subject: session.subject, isCurrent: { await currentLibrarySession() == session },
+                    token: {
+                        guard await currentLibrarySession() == session else { return nil }
+                        return try await Clerk.shared.session?.getToken()
+                    })
+            })
         let library = self.library
         let offline = self.offline
         if !AppMode.isPrivatePreview { offline.analytics = analytics }
@@ -356,6 +366,7 @@ final class AppEnvironment {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.library.refresh()
+                    self?.offline.layeredAccountChanged()
                 }
         }
         #if DEBUG
@@ -443,6 +454,7 @@ final class AppEnvironment {
 
     /// Rendering is invalidated before account-specific background work stops.
     func handleSignOut() {
+        offline.layeredAccountChanged()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()
         librarySync.deactivate()

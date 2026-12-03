@@ -151,6 +151,13 @@ struct LayeredManifest: Codable, Sendable {
 struct LayeredAccess: Codable, Sendable {
     let manifestSHA256: String
     let expiresAt: Double
+    let protectedAccountSubject: String?
+
+    init(manifestSHA256: String, expiresAt: Double, protectedAccountSubject: String? = nil) {
+        self.manifestSHA256 = manifestSHA256
+        self.expiresAt = expiresAt
+        self.protectedAccountSubject = protectedAccountSubject
+    }
 
     func allowsReading(at now: Date) -> Bool {
         LayeredContent.isDigest(manifestSHA256) && expiresAt.isFinite && expiresAt > now.timeIntervalSince1970 * 1000
@@ -320,6 +327,7 @@ struct LayeredCatalogPage: Codable, Sendable {
         let manifestSHA256: String
         let passageCount: Int
         let offlineAccessUntil: Double
+        let protectedAccountSubject: String?
     }
 
     let items: [Item]
@@ -371,10 +379,16 @@ struct LayeredReviewPage: Decodable, Sendable {
     let next: String?
 }
 
-/// The first native rollout uses public grants from the isolated local control plane.
 struct LayeredContentClient: Sendable {
+    struct Account: Sendable {
+        let subject: String
+        let isCurrent: @Sendable () async -> Bool
+        let token: @Sendable () async throws -> String?
+    }
+
     private let apiOrigin: URL
     private let siteOrigin: URL
+    private let account: Account?
 
     init?(localAPI: URL?) {
         guard let localAPI, var origin = URLComponents(url: localAPI, resolvingAgainstBaseURL: false),
@@ -389,12 +403,52 @@ struct LayeredContentClient: Sendable {
         guard let site = origin.url else { return nil }
         apiOrigin = api
         siteOrigin = site
+        account = nil
+    }
+
+    init?(hostedAPI: URL?, account: Account) {
+        guard let hostedAPI, var origin = URLComponents(url: hostedAPI, resolvingAgainstBaseURL: false),
+            origin.scheme == "https", let host = origin.host,
+            host.range(of: #"^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$"#, options: .regularExpression) != nil,
+            origin.port == nil, origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
+            origin.path.isEmpty || origin.path == "/", !account.subject.isEmpty
+        else { return nil }
+        origin.path = ""
+        guard let api = origin.url else { return nil }
+        origin.host = String(host.dropLast(".cloud".count)) + ".site"
+        guard let site = origin.url else { return nil }
+        apiOrigin = api
+        siteOrigin = site
+        self.account = account
+    }
+
+    func permits(_ access: LayeredAccess) -> Bool { access.protectedAccountSubject == account?.subject }
+
+    func requireCurrentAccount() async throws {
+        if let account, !(await account.isCurrent()) { throw LayeredInstallation.Failure.denied }
+    }
+
+    private func authorize(_ request: URLRequest) async throws -> URLRequest {
+        guard let account else { return request }
+        try await requireCurrentAccount()
+        guard let token = try await account.token(), token.utf8.count <= 8192,
+            token.range(of: #"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$"#,
+                        options: .regularExpression) != nil
+        else { throw LayeredInstallation.Failure.denied }
+        try await requireCurrentAccount()
+        var authorized = request
+        authorized.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        return authorized
     }
 
     func catalog(after: String?) async throws -> LayeredCatalogPage {
         var arguments = argumentsForVersion
         if let after { arguments["after"] = after }
-        return try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024)
+        let page: LayeredCatalogPage = try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024)
+        guard page.items.allSatisfy({ $0.protectedAccountSubject == account?.subject }) else {
+            throw LayeredInstallation.Failure.denied
+        }
+        return page
     }
 
     func selection(collection: String, locale: String?, expectedArabicDigest: String? = nil) async throws
@@ -404,14 +458,24 @@ struct LayeredContentClient: Sendable {
         arguments["collectionId"] = collection
         if let locale { arguments["locale"] = locale }
         if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
-        return try await query("getLayeredManifest", arguments: arguments, limit: 272 * 1024)
+        let selection: LayeredSelection? = try await query("getLayeredManifest", arguments: arguments, limit: 272 * 1024)
+        if let selection {
+            guard permits(selection.arabic.access), selection.translation.map({ permits($0.access) }) != false else {
+                throw LayeredInstallation.Failure.denied
+            }
+        }
+        return selection
     }
 
     func check(arabicDigest: String, translationDigest: String?) async throws -> LayeredInstalledAccess? {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let translationDigest { arguments["translationManifestSHA256"] = translationDigest }
-        return try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
+        let access: LayeredInstalledAccess? = try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
+        if let access, !permits(access.arabic) || access.translation.map(permits) == false {
+            throw LayeredInstallation.Failure.denied
+        }
+        return access
     }
 
     func localeCoverage(arabicDigest: String, after: String?) async throws -> LayeredLocalePage {
@@ -450,6 +514,7 @@ struct LayeredContentClient: Sendable {
     }
 
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
+        guard permits(arabic), permits(layer) else { throw LayeredInstallation.Failure.denied }
         let parts = [arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256]
         guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
             throw LayeredContentError.invalidArtifact
@@ -457,7 +522,10 @@ struct LayeredContentClient: Sendable {
         let url = parts.reduce(siteOrigin.appendingPathComponent("content/layered")) { result, part in
             result.appendingPathComponent(part)
         }
-        let bytes = try await URLSessionOfflineTransport.fetchBoundedArtifact(from: url, decodedSize: receipt.byteSize)
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        let bytes = try await URLSessionOfflineTransport.fetchBounded(
+            authorize(request), limit: receipt.byteSize, exactLength: true)
+        try await requireCurrentAccount()
         try receipt.verify(bytes)
         return bytes
     }
@@ -477,7 +545,9 @@ struct LayeredContentClient: Sendable {
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "path": "layeredContent:" + name, "format": "convex_encoded_json", "args": arguments,
         ])
-        let bytes = try await URLSessionOfflineTransport.fetchBounded(request, limit: limit, exactLength: false)
+        let bytes = try await URLSessionOfflineTransport.fetchBounded(
+            authorize(request), limit: limit, exactLength: false)
+        try await requireCurrentAccount()
         let reply = try JSONDecoder().decode(Reply<Value>.self, from: bytes)
         guard reply.status == "success" else { throw OfflineDownloadError.noData }
         return reply.value

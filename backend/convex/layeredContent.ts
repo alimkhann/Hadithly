@@ -1,3 +1,4 @@
+import type { UserIdentity } from "convex/server";
 import { v } from "convex/values";
 import { internalQuery, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -53,7 +54,7 @@ export function findLegacyHadith(ctx: QueryCtx, address: Extract<CorpusAddress, 
 const loaded = (ctx: QueryCtx, id: Id<"layeredContentReleases"> | undefined) =>
   id ? ctx.db.get("layeredContentReleases", id) : null;
 
-const readArabic = async (ctx: QueryCtx, collectionId: string, identity: string | undefined, now: number) => {
+const readArabic = async (ctx: QueryCtx, collectionId: string, identity: UserIdentity | null, now: number) => {
   const pointer = await findPointer(ctx, collectionId);
   const authorized = await readableLayer(ctx, await loaded(ctx, pointer?.layeredArabicReleaseId), identity, now);
   return authorized?.release.manifest.kind === "base" &&
@@ -79,7 +80,7 @@ export async function selectLayeredManifest(ctx: QueryCtx, args: {
   if (!layeredContentEnabled() || !CORPUS_ID.test(args.collectionId) ||
     args.locale !== undefined && canonicalizeLocaleTag(args.locale) !== args.locale ||
     args.expectedArabicContentSHA256 !== undefined && !SHA256.test(args.expectedArabicContentSHA256)) return null;
-  const identity = (await ctx.auth.getUserIdentity())?.tokenIdentifier;
+  const identity = await ctx.auth.getUserIdentity();
   const now = Date.now();
   const base = await readArabic(ctx, args.collectionId, identity, now);
   if (!base || args.expectedArabicContentSHA256 !== undefined &&
@@ -110,25 +111,28 @@ export const getLayeredManifest = query({
 const catalogItem = v.object({
   collectionId: v.string(), collectionName: v.string(), editionId: v.string(),
   manifestSHA256: v.string(), passageCount: v.number(), offlineAccessUntil: v.number(),
+  protectedAccountSubject: v.optional(v.string()),
 });
 export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefined) {
   if (!layeredContentEnabled() || after !== undefined && !CORPUS_ID.test(after)) return { items: [], next: null };
   const now = Date.now();
-  const identity = (await ctx.auth.getUserIdentity())?.tokenIdentifier;
+  const identity = await ctx.auth.getUserIdentity();
   const hosted = layeredHostedAccountOnly();
   if (hosted && !identity) return { items: [], next: null };
   const pointers = ctx.db.query("contentReleasePointers");
   const rows = await (hosted
     ? pointers.withIndex("by_layered_audience_collection", q =>
-      q.eq("layeredActive", true).eq("layeredVisibleTo", identity).gt("collectionSlug", after ?? ""))
+      q.eq("layeredActive", true).eq("layeredVisibleTo", identity?.tokenIdentifier).gt("collectionSlug", after ?? ""))
     : pointers.withIndex("by_layered_active_collection", q =>
       q.eq("layeredActive", true).gt("collectionSlug", after ?? ""))).take(17);
   const items = await Promise.all(rows.slice(0, 16).map(async row => {
     const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), identity, now);
     if (!layer || layer.release.manifest.kind !== "base") return null;
     const { collectionId, collectionName, edition, passageCount } = layer.release.manifest;
+    const { manifestSHA256, expiresAt, protectedAccountSubject } = layer.access;
     return { collectionId, collectionName, editionId: edition.editionId, passageCount,
-      manifestSHA256: layer.access.manifestSHA256, offlineAccessUntil: layer.access.expiresAt };
+      manifestSHA256, offlineAccessUntil: expiresAt,
+      ...(protectedAccountSubject === undefined ? {} : { protectedAccountSubject }) };
   }));
   return { items: items.filter(item => item !== null), next: rows.length > 16 ? rows[15].collectionSlug : null };
 }
@@ -142,7 +146,7 @@ export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: s
   if (!layeredContentEnabled() || !SHA256.test(arabicManifestSHA256) ||
     translationManifestSHA256 !== undefined && !SHA256.test(translationManifestSHA256)) return null;
   const now = Date.now();
-  const identity = (await ctx.auth.getUserIdentity())?.tokenIdentifier;
+  const identity = await ctx.auth.getUserIdentity();
   const arabic = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
   if (!arabic || arabic.release.manifest.kind !== "base") return null;
   const layer = translationManifestSHA256 ? await findLayer(ctx, translationManifestSHA256) : null;
@@ -163,7 +167,7 @@ export const listLayeredLocales = query({
     const authorized = await readInstalledLayers(ctx, arabicManifestSHA256);
     if (!authorized) return { items: [], next: null };
     const base = authorized.arabic.release;
-    const identity = (await ctx.auth.getUserIdentity())?.tokenIdentifier;
+    const identity = await ctx.auth.getUserIdentity();
     const now = Date.now();
     const pointers = await ctx.db.query("layeredContentLocales")
       .withIndex("by_collection_arabic_locale", q => q.eq("collectionId", base.manifest.collectionId)

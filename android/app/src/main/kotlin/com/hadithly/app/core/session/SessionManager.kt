@@ -64,6 +64,7 @@ class SessionManager(
                 _notificationSyncFailed.value = false
                 sync.deactivate(); initializedSession = null; observedSession = current
                 library.refresh()
+                (context.applicationContext as com.hadithly.app.HadithlyApplication).offline.layeredAccountChanged()
                 if (current != null) scope.launch { completeSignIn() } else handleSignOut()
             }
         }

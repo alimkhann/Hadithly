@@ -2,6 +2,7 @@ package com.hadithly.app
 
 import android.app.Application
 import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.ClerkResult
 import com.google.firebase.FirebaseApp
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
@@ -224,7 +225,18 @@ class HadithlyApplication : Application() {
                 null
             },
             ioScope = appScope,
-            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG }
+            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG },
+            layeredHostedApi = BuildConfig.CONVEX_URL.takeIf { it.startsWith("https://") },
+            currentLayeredSubject = { currentLibrarySession()?.subject },
+            layeredToken = { subject ->
+                val session = currentLibrarySession()
+                if (session?.subject != subject) {
+                    null
+                } else {
+                    val result = Clerk.auth.getToken()
+                    if (currentLibrarySession() == session && result is ClerkResult.Success) result.value else null
+                }
+            },
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics

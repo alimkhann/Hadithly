@@ -57,6 +57,7 @@ actor LayeredReaderSession {
     var deadline: Double { selection.arabic.access.expiresAt }
 
     func availableLocales() async -> [String] {
+        guard (try? await client.requireCurrentAccount()) != nil else { return [] }
         let digest = selection.arabic.access.manifestSHA256
         let collection = selection.arabic.manifest.collectionId
         var locales: Set<String> = ["ar"]
@@ -80,6 +81,7 @@ actor LayeredReaderSession {
     }
 
     func refreshAccess(locale: String) async throws -> AccessState {
+        if (try? await client.requireCurrentAccount()) == nil { return .arabicUnavailable }
         if arabicRevoked || !selection.arabic.access.allowsReading(at: Date()) { return .arabicUnavailable }
         let base = selection.arabic.access.manifestSHA256
         let pack = translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil
@@ -112,7 +114,7 @@ actor LayeredReaderSession {
     }
 
     func outline() async throws -> CollectionOutlineResult {
-        try requireArabicAccess()
+        try await requireArabicAccess()
         if volumes.isEmpty {
             var seen = Set<String>()
             var collected: [OutlineVolume] = []
@@ -126,7 +128,7 @@ actor LayeredReaderSession {
                 }
                 collected.append(OutlineVolume(volumeId: volume, title: title, hadithCount: count))
             }
-            try requireArabicAccess()
+            try await requireArabicAccess()
             guard Set(indexesByVolume.keys).isSubset(of: seen) else { throw LayeredContentError.invalidArtifact }
             volumes = collected
         }
@@ -163,7 +165,7 @@ actor LayeredReaderSession {
                 rows.append(heading)
             }
         }
-        try requireArabicAccess()
+        try await requireArabicAccess()
         if headings[volume] == nil, headings.count >= 4, let oldest = headings.keys.first {
             headings.removeValue(forKey: oldest)
         }
@@ -172,7 +174,7 @@ actor LayeredReaderSession {
     }
 
     func contents(volume: String) async throws -> [OutlineChapter] {
-        try requireArabicAccess()
+        try await requireArabicAccess()
         if let cached = chapterLists[volume] { return cached }
         let headings = try await volumeHeadings(volume, expand: true)
         let headingIDs = Set(headings.filter { $0.kind != .volume }.map(\.id))
@@ -205,7 +207,7 @@ actor LayeredReaderSession {
                     indexSHA256: shard.index.sha256, volumeId: volume, savedHadithId: nil)
             }
         }
-        try requireArabicAccess()
+        try await requireArabicAccess()
         let chapters: [OutlineChapter] = headings.compactMap { heading in
             guard heading.kind != .volume else { return nil }
             let canonicalId = first[heading.id]?.canonicalId
@@ -220,7 +222,7 @@ actor LayeredReaderSession {
     }
 
     func location(target: [String: String]) async throws -> LayeredPassageLocation? {
-        try requireArabicAccess()
+        try await requireArabicAccess()
         let local = target["canonicalId"].flatMap { headingLandings[$0] }
         let legacy: ReadingPositionAnchor?
         if target["kind"] == "legacy", let provider = target["provider"], let slug = target["collectionSlug"],
@@ -248,7 +250,7 @@ actor LayeredReaderSession {
             }
         }
         guard var location else { return nil }
-        try requireArabicAccess()
+        try await requireArabicAccess()
         let shards = selection.arabic.manifest.shards
         guard shards.indices.contains(location.shard) else { throw LayeredContentError.invalidArtifact }
         let shard = shards[location.shard]
@@ -264,7 +266,7 @@ actor LayeredReaderSession {
     }
 
     func page(volume: String, index: Int, target: LayeredPassageLocation? = nil) async throws -> ReaderPageResult {
-        try requireArabicAccess()
+        try await requireArabicAccess()
         let shards = selection.arabic.manifest.shards
         let shardIndexes = indexesByVolume[volume, default: []]
         let count = shardIndexes.reduce(0) { $0 + shards[$1].count }
@@ -296,7 +298,7 @@ actor LayeredReaderSession {
                     identity = try await reviewedIdentity(in: loaded, shard: shardIndex, row: row, volume: volume)
                 }
                 let pageNumber = start + row + 1
-                try requireArabicAccess()
+                try await requireArabicAccess()
                 return ReaderPageResult(
                     items: [
                         hadith(
@@ -364,7 +366,7 @@ actor LayeredReaderSession {
 
     func translation(for hadith: ReaderHadith, locale: String) async throws -> ReaderTranslation? {
         guard locale != "ar", let volume = hadith.volumeId else { return nil }
-        try requireArabicAccess()
+        try await requireArabicAccess()
         let layer: AuthorizedLayer?
         if checkedTranslation, translationLocale == locale {
             layer = translationLayer
@@ -417,7 +419,7 @@ actor LayeredReaderSession {
             let passage = try LayeredContent.passage(
                 content.bytes, entry: content.index[row],
                 endOfPack: row == content.index.count - 1, isArabic: false)
-            try requireArabicAccess()
+            try await requireArabicAccess()
             guard layer.access.allowsReading(at: Date()),
                 translationLayer?.access.manifestSHA256 == layer.access.manifestSHA256
             else { return nil }
@@ -461,15 +463,16 @@ actor LayeredReaderSession {
         return result
     }
 
-    private func requireArabicAccess() throws {
+    private func requireArabicAccess() async throws {
+        try await client.requireCurrentAccount()
         guard !arabicRevoked, selection.arabic.access.allowsReading(at: Date()) else {
             throw LayeredContentError.expired
         }
     }
 
     private func object(_ receipt: LayeredArtifact, _ layer: LayeredAccess) async throws -> Data {
-        try requireArabicAccess()
-        guard layer.allowsReading(at: Date()) else { throw LayeredContentError.expired }
+        try await requireArabicAccess()
+        guard client.permits(layer), layer.allowsReading(at: Date()) else { throw LayeredContentError.expired }
         if let data = try? await installation.object(receipt) { return data }
         return try await client.artifact(receipt, arabic: selection.arabic.access, layer: layer)
     }
