@@ -1,0 +1,158 @@
+"""Check pinned HadeethEnc archives and retain changed bytes for review."""
+
+import argparse
+from hashlib import file_digest, sha256
+from http.client import HTTPException
+import json
+from pathlib import Path
+import re
+import tempfile
+from time import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zipfile import BadZipFile, ZipFile
+
+from ingest import HERE, SCALE_CONFIG, encode
+
+
+class FixedPublisherOrigin(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
+def valid_url(url, locale):
+    parsed = urlsplit(url)
+    return (parsed.scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment) == (
+        "https", "hadeethenc.com", f"/downloads/sqlite/{locale}.sqlite.zip", "", "",
+    )
+
+
+def atomic_receipt(path, receipt):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temporary = Path(temp.name)
+        try:
+            temp.write(encode(receipt) + b"\n")
+            temp.flush()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def checked_headers(response):
+    return {
+        name: value
+        for name in ("ETag", "Last-Modified")
+        if (value := response.headers.get(name)) and len(value) <= 512 and not re.search(r"[\x00-\x1f\x7f]", value)
+    }
+
+
+def fetch_archive(opener, url, locale, directory, validators, limit):
+    headers = {"Accept-Encoding": "identity"}
+    if "ETag" in validators:
+        headers["If-None-Match"] = validators["ETag"]
+    if "Last-Modified" in validators:
+        headers["If-Modified-Since"] = validators["Last-Modified"]
+    try:
+        response = opener.open(Request(url, headers=headers), timeout=25)
+    except HTTPError as error:
+        with error:
+            if error.code == 304 and validators and error.geturl() == url:
+                return None, None
+        raise
+    with response:
+        if response.geturl() != url or response.status != 200 or response.headers.get("Content-Encoding") not in (None, "identity"):
+            raise ValueError("Publisher archive response did not match the pinned origin or encoding")
+        total = 0
+        digest = sha256()
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
+            pending = Path(temp.name)
+            try:
+                while chunk := response.read(64 * 1024):
+                    total += len(chunk)
+                    if total > limit:
+                        raise ValueError("Archive exceeds monitored byte limit")
+                    digest.update(chunk)
+                    temp.write(chunk)
+                temp.flush()
+                with ZipFile(pending) as archive:
+                    member = archive.getinfo(f"{locale}.sqlite")
+                    if member.file_size < 16 or member.file_size > limit * 32:
+                        raise ValueError("Unexpected SQLite member size")
+                    with archive.open(member) as sqlite:
+                        if sqlite.read(16) != b"SQLite format 3\x00":
+                            raise ValueError("Publisher ZIP did not contain SQLite")
+                receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
+                candidate = directory / f"{receipt['sha256']}.sqlite.zip"
+                if candidate.exists():
+                    if candidate.stat().st_size != total or sha256(candidate.read_bytes()).hexdigest() != receipt["sha256"]:
+                        raise ValueError("Existing immutable archive does not match its receipt")
+                else:
+                    pending.replace(candidate)
+                return receipt, candidate
+            finally:
+                pending.unlink(missing_ok=True)
+
+
+def poll(locale, pin, root, *, opener=None, observed_at=None):
+    if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
+        raise ValueError("Invalid trusted publisher pin")
+    directory = root / locale
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state = directory / "observation.json"
+    previous = json.loads(state.read_bytes()) if state.exists() else {}
+    if previous.get("url") != pin["url"] or previous.get("pinSHA256") != pin["sha256"]:
+        previous = {}
+    now = int(time() if observed_at is None else observed_at)
+    if previous and previous.get("retryAfter", 0) > now:
+        return {"locale": locale, "status": "backoff", "retryAfter": previous["retryAfter"]}
+    archive_sha = previous.get("sha256")
+    archive = directory / f"{archive_sha}.sqlite.zip"
+    previous_valid = (
+        isinstance(archive_sha, str) and re.fullmatch(r"[0-9a-f]{64}", archive_sha) and archive.is_file()
+        and archive.stat().st_size == previous.get("bytes")
+    )
+    if previous_valid:
+        with archive.open("rb") as archived:
+            previous_valid = file_digest(archived, "sha256").hexdigest() == archive_sha
+    request = opener or build_opener(FixedPublisherOrigin())
+    limit = max(2 * pin["bytes"], 1024 * 1024)
+    base = {"locale": locale, "url": pin["url"], "pinSHA256": pin["sha256"], "observedAt": now}
+    try:
+        receipt, candidate = fetch_archive(
+            request, pin["url"], locale, directory, previous.get("validators", {}) if previous_valid else {}, limit,
+        )
+    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, KeyError) as error:
+        failures = previous.get("failures", 0) + 1
+        result = {**previous, **base, "status": "unavailable", "failures": failures,
+                  "retryAfter": now + 60 * 2 ** min(failures, 6), "error": type(error).__name__}
+        atomic_receipt(state, result)
+        return result
+    not_modified = receipt is None
+    if not_modified:
+        receipt = {key: previous[key] for key in ("sha256", "bytes", "validators")}
+        candidate = archive
+    result = {**base, **receipt, "status": "pinned" if receipt["sha256"] == pin["sha256"] else "review-required",
+              "conditionalNotModified": not_modified, "archive": candidate.name}
+    atomic_receipt(state, result)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="Private working directory for immutable archives and observations")
+    parser.add_argument("--locale", action="append", help="One or more existing pinned exact locales")
+    args = parser.parse_args()
+    core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
+    extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
+    pins = {**core, **extra}
+    locales = list(dict.fromkeys(args.locale or pins))
+    if any(locale not in pins for locale in locales):
+        parser.error("Every locale must select an existing release pin")
+    args.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for locale in locales:
+        print(json.dumps(poll(locale, pins[locale], args.output), ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    main()
