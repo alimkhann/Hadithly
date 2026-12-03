@@ -34,3 +34,33 @@ Android can read the same file in a separate Debug app that uses its native tab 
 ## Repeat the synthetic checks
 
 Run `python3 -B ios/FawazPreview/Tools/test_preview.py`. Use `--make-fixture "$PRIVATE_OUTPUT/Synthetic.fawazpreview"` to build the synthetic catalog and `--make-broken-fixture "$PRIVATE_OUTPUT/Broken.fawazpreview"` to build a synthetic invalid replacement. Install **HadithlyFawazPreview** on the retained simulator, put both files in the preview app's Documents folder, and run the UI test in the scheme. Start with no imported preview catalog. The test uses the existing tabs, Reader, translation setting and Contents. The app accepts synthetic data only in the simulator.
+
+## Prepare the ordinary Library integration
+
+Run [the Fawaz adapter](../scripts/content/ingest_fawaz.py) against the same
+pinned raw export and a new private output directory.
+
+```sh
+python3 -B scripts/content/ingest_fawaz.py "$RAW_FAWAZ" "$PRIVATE_OUTPUT/layered"
+```
+
+The adapter records the complete edition inventory, source section labels,
+credits, and snapshot hashes. It builds schema 3 Arabic layers in the shared
+format. Blank records remain in the upstream snapshot and the inventory
+counts them as unavailable. Each Arabic edition keeps its own collection
+identity until an explicit edition selection is approved for the ordinary
+Library. Untitled sections get a numbered display label and retain their
+empty source title in the inventory.
+
+To build a translation layer, pass `--review "$REVIEW_JSON"`. Use the keys
+`arabicEdition`, `translationEdition`, `arabicSnapshotSHA256`,
+`translationSnapshotSHA256` and `matches`. Each match specifies an
+`arabicSourceRecordId` and `translationSourceRecordId`. Supply an explicit
+review against both pinned snapshots. Keep unmatched rows unavailable.
+
+Use [the shared backend workflow](HAD-66_LAYERED_BACKEND.md) for registry
+and app acceptance. The generated editions carry an unverified distribution
+record. An ordinary Library release still needs exact edition scope, reviewed
+translation identity, and both native clients' Library, Reader, Contents,
+search, and offline acceptance. The standalone preview remains an owner-local
+tool while that integration proceeds.
