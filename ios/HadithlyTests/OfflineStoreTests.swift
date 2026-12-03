@@ -59,6 +59,47 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertTrue(store.curatedCollections.isEmpty)
     }
 
+    func testNewProtectedCatalogRefreshSupersedesPreviousAccountRequest() async throws {
+        @MainActor final class TestAccount {
+            var subject = "first-owner"
+            var calls = 0
+        }
+        let account = TestAccount()
+        let (firstStarted, notifyFirst) = AsyncStream<Void>.makeStream()
+        let (allowFirst, finishFirst) = AsyncStream<Void>.makeStream()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = PublishedContentProvider(
+            catalog: { _ in
+                let (owner, isFirst) = await MainActor.run {
+                    account.calls += 1
+                    return (account.subject, account.calls == 1)
+                }
+                if isFirst {
+                    notifyFirst.yield(())
+                    for await _ in allowFirst { break }
+                }
+                let item = PublishedContentCollection(collectionSlug: owner, collectionName: owner,
+                    contentVersion: "od2:" + String(repeating: "a", count: 64), passageCount: 1,
+                    byteSize: 500, offlineAccessUntil: 4_000_000_000_000, locales: [], protectedAccountSubject: owner)
+                return PublishedContentCatalog(items: [item], next: nil)
+            },
+            manifest: { _ in nil }, installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } },
+            accountSubject: { account.subject }
+        )
+        let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        let previous = Task { await store.refreshContentCatalog() }
+        for await _ in firstStarted { break }
+        account.subject = "second-owner"
+        store.publishedAccountChanged()
+        await store.refreshContentCatalog()
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [account.subject])
+        finishFirst.yield(())
+        finishFirst.finish()
+        await previous.value
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [account.subject])
+    }
+
     private static let license = """
         {"sourceKey":"sunnah_now","sourceName":"Sunnah.now","sourceUrl":"https://sunnah.now", \
         "terms":{"kind":"verified","licenseName":"Sunnah.now early-access data grant", \

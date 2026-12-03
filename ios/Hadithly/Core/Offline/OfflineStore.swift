@@ -46,7 +46,7 @@ final class OfflineStore {
     private let publishedContentProvider: PublishedContentProvider?
     private(set) var publishedCollections: [PublishedContentCollection] = []
     private var catalogCursor: String?
-    private var loadingCatalog = false
+    private var catalogRequest: (id: UUID, account: String?)?
     private var publishedManifests: [String: OfflineManifest] = [:]
     private var deniedVersions: Set<String> = []
     private var publishedRefreshGenerations: [String: Int] = [:]
@@ -329,13 +329,15 @@ final class OfflineStore {
     }
 
     private func loadContentCatalogPage(after: String?) async {
-        guard let provider = publishedContentProvider, !loadingCatalog else { return }
-        loadingCatalog = true
+        guard let provider = publishedContentProvider else { return }
         let account = publishedAccountSubject
-        defer { loadingCatalog = false }
+        if let catalogRequest, catalogRequest.account == account { return }
+        let id = UUID()
+        catalogRequest = (id, account)
+        defer { if catalogRequest?.id == id { catalogRequest = nil } }
         do {
             let page = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.catalog(after) }
-            guard !Task.isCancelled, publishedAccountSubject == account else { return }
+            guard !Task.isCancelled, catalogRequest?.id == id, publishedAccountSubject == account else { return }
             if after == nil { publishedCollections = [] }
             let existing = Set(publishedCollections.map(\.collectionSlug))
             publishedCollections += page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }

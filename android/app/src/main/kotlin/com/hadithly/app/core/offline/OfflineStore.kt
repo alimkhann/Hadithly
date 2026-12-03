@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -65,7 +66,8 @@ class OfflineStore(
     private var developmentRefreshGeneration = 0
     private var publishedCollections: List<PublishedContentCollection> = emptyList()
     private var catalogCursor: String? = null
-    private var loadingCatalog = false
+    private class CatalogRequest(val account: String?)
+    private var catalogRequest: CatalogRequest? = null
     private val publishedManifests = mutableMapOf<String, OfflineManifest>()
     private val deniedVersions = mutableSetOf<String>()
     private val publishedRefreshGenerations = mutableMapOf<String, Int>()
@@ -350,12 +352,13 @@ class OfflineStore(
 
     private suspend fun loadContentCatalogPage(after: String?) {
         val provider = publishedContentProvider ?: return
-        if (loadingCatalog) return
-        loadingCatalog = true
         val account = publishedAccountSubject
+        if (catalogRequest?.let { it.account == account } == true) return
+        val request = CatalogRequest(account)
+        catalogRequest = request
         try {
             val page = withTimeout(3_000) { provider.catalog(after) }
-            if (publishedAccountSubject != account) return
+            if (catalogRequest !== request || publishedAccountSubject != account) return
             if (after == null) publishedCollections = emptyList()
             val existing = publishedCollections.mapTo(mutableSetOf()) { it.collectionSlug }
             publishedCollections +=
@@ -374,7 +377,7 @@ class OfflineStore(
             }
             // Offline discovery retains the last verified catalog.
         } finally {
-            loadingCatalog = false
+            if (catalogRequest === request) catalogRequest = null
         }
     }
 
@@ -1198,7 +1201,9 @@ class OfflineStore(
         invalidateRun(slug)
         updateRecord(slug) { record ->
             val state = OfflineDownloadState.fromWire(record.download?.state ?: "")
-            if (state == OfflineDownloadState.DOWNLOADING || state == OfflineDownloadState.QUEUED) {
+            if (state == OfflineDownloadState.DOWNLOADING || state == OfflineDownloadState.QUEUED ||
+                state == OfflineDownloadState.VERIFYING
+            ) {
                 record.copy(download = record.download?.copy(state = OfflineDownloadState.PAUSED.wire))
             } else {
                 record
@@ -1524,7 +1529,15 @@ class OfflineStore(
     private fun stagedManifest(slug: String, kind: String, version: String, locale: String?): OfflineManifest? {
         val file = stagedManifestFile(slug, kind, version, locale)
         if (!file.isFile) return null
-        return runCatching { json.decodeFromString<OfflineManifest>(file.readText()) }.getOrNull()
+        return runCatching {
+            json.decodeFromString<OfflineManifest>(file.readText()).also { manifest ->
+                if (version.startsWith("od2:")) {
+                    require(manifest.collectionSlug == slug && manifest.contentVersion == version &&
+                        manifest.kind == kind && manifest.locale == locale)
+                    OfflineDumps.validateManifest(manifest)
+                }
+            }
+        }.getOrNull()
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -1602,6 +1615,7 @@ class OfflineStore(
                     }
                 }
                 if (problem == null) {
+                    currentCoroutineContext().ensureActive()
                     val finalName = if (download.kind == "base") "dump.json" else "pack.json"
                     Files.move(
                         tmp.toPath(),
@@ -1623,6 +1637,8 @@ class OfflineStore(
                     )
                 }
                 problem
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 "This file failed validation. Your installed copy still works."
             }

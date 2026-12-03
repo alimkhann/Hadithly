@@ -12,6 +12,8 @@ import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.OfflineStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -152,6 +154,45 @@ class OfflineDumpsTest {
             assertTrue(store.curatedCollections().isEmpty())
             subject = null
             assertFalse(store.allowsPublishedAccount(restored))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `new account catalog loads while the previous account request is in flight`() = runBlocking {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            var subject = "first-owner"
+            val started = CompletableDeferred<Unit>()
+            val finishFirst = CompletableDeferred<Unit>()
+            val store = OfflineStore(root, publishedContentProvider = PublishedContentProvider(
+                catalog = {
+                    val owner = subject
+                    if (owner == "first-owner") {
+                        started.complete(Unit)
+                        finishFirst.await()
+                    }
+                    val item = PublishedContentCollection(
+                        owner, owner, "od2:" + "a".repeat(64), 1.0, 500.0, 4_000_000_000_000.0,
+                        emptyList(), protectedAccountSubject = owner
+                    )
+                    PublishedContentCatalog(listOf(item), null)
+                },
+                manifest = { null }, installedAccess = { _, _ -> emptyFlow() }, accountSubject = { subject }
+            ))
+            val previous = async { store.refreshContentCatalog() }
+            try {
+                started.await()
+                subject = "second-owner"
+                store.publishedAccountChanged()
+                store.refreshContentCatalog()
+                assertEquals(listOf(subject to subject), store.curatedCollections())
+            } finally {
+                finishFirst.complete(Unit)
+                previous.await()
+            }
+            assertEquals(listOf(subject to subject), store.curatedCollections())
         } finally {
             root.deleteRecursively()
         }
