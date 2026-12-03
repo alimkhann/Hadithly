@@ -112,7 +112,7 @@ import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -614,8 +614,9 @@ private fun OfflineStorageDestination() {
         if (cursor == null) return@LaunchedEffect
         snapshotFlow {
             scrollState.maxValue != Int.MAX_VALUE && !scrollState.canScrollForward
-        }.first { it }
-        store.loadMoreLayeredCollections(cursor)
+        }.filter { it }.collect {
+            store.loadMoreLayeredCollections(cursor)
+        }
     }
     key(revision) {
         ScrollColumn(scrollState) {
