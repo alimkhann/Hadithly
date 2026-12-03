@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { promisify } from "node:util";
 
 const { values } = parseArgs({ options: {
   backend: { type: "string" },
@@ -12,6 +14,9 @@ const { values } = parseArgs({ options: {
   grant: { type: "string" },
   "arabic-release": { type: "string" },
   review: { type: "string" },
+  deployment: { type: "string" },
+  "cloud-url": { type: "string" },
+  "existing-r2": { type: "boolean" },
 } });
 const digest = /^[a-f0-9]{64}$/;
 const limits = { manifest: 131_072, pack: 2_097_152, index: 131_072, outline: 262_144, review: 8_388_608 };
@@ -26,8 +31,82 @@ async function boundedFile(path, limit) {
   return bytes;
 }
 
+async function localRegistry(project, require) {
+  const local = await realpath(join(project, ".convex/local/default"));
+  if (!local.startsWith(project + sep)) throw new StagingInputError("Deployment state must remain inside the local project");
+  const config = JSON.parse(await boundedFile(join(local, "config.json"), 65_536));
+  if (config.deploymentName !== "anonymous-agent" || config.cloudProjectId !== undefined ||
+    !Number.isSafeInteger(config.ports?.cloud) || config.ports.cloud < 1 || config.ports.cloud > 65535 ||
+    typeof config.adminKey !== "string" || config.adminKey.length === 0) {
+    throw new StagingInputError("Expected an anonymous, project-local Convex backend");
+  }
+  const cloud = "http://127.0.0.1:" + config.ports.cloud;
+  const settings = (await boundedFile(join(project, ".env.local"), 65_536)).toString().split(/\r?\n/);
+  if (!settings.includes("CONVEX_URL=" + cloud) || !settings.includes("CONVEX_DEPLOYMENT=anonymous:anonymous-agent")) {
+    throw new StagingInputError("Local project URL does not match anonymous deployment state");
+  }
+  const { ConvexHttpClient } = require("convex/browser");
+  const operator = new ConvexHttpClient(cloud, {
+    logger: false,
+    fetch: (url, options) => fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(180_000) }),
+  });
+  operator.setAdminAuth(config.adminKey);
+  return { cloud, run: (method, args) => operator.function(method, undefined, args), putObject: null };
+}
+
+async function hostedRegistry(project, require, deployment, cloud, existingR2) {
+  const hostname = /^(https:\/\/([a-z0-9-]+)(?:\.[a-z0-9-]+)?\.convex\.cloud)$/.exec(cloud);
+  if (!hostname || hostname[2] !== deployment) {
+    throw new StagingInputError("Cloud Development or pre-release Production requires an exact deployment name and URL");
+  }
+  const {
+    HADITHLY_LAYERED_R2_ACCOUNT: account, HADITHLY_LAYERED_R2_BUCKET: bucket,
+    HADITHLY_LAYERED_R2_UPLOAD_ACCESS_KEY_ID: accessKeyId, HADITHLY_LAYERED_R2_UPLOAD_SECRET_ACCESS_KEY: secretAccessKey,
+    HADITHLY_LAYERED_R2_UPLOAD_SESSION_TOKEN: sessionToken,
+  } = process.env;
+  if (!existingR2 && (!account || !/^[a-f0-9]{32}$/.test(account) || !bucket ||
+    !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !accessKeyId || !secretAccessKey)) {
+    throw new StagingInputError("Configure the intended private R2 bucket and a scoped upload credential");
+  }
+  const cliPath = join(dirname(require.resolve("convex/package.json")), "bin/main.js");
+  const execute = promisify(execFile);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !name.startsWith("CONVEX_") && !name.startsWith("HADITHLY_LAYERED_R2_")));
+  const convex = async (...args) => {
+    const result = await execute(process.execPath, [cliPath, ...args, "--deployment", deployment], {
+      cwd: project, env, timeout: 240_000, maxBuffer: 4 * 1024 * 1024,
+    });
+    return JSON.parse(result.stdout.trim() || "null");
+  };
+  const spec = await convex("function-spec");
+  if (spec?.url !== cloud || !spec.functions?.some(func => func.identifier === "layeredContentAdmin.js:stageLayer")) {
+    throw new StagingInputError("Hosted registry does not match the selected deployment and schema 3 operator API");
+  }
+  const registry = { cloud, run: (fn, args) => convex("run", fn, JSON.stringify(args)) };
+  if (existingR2) return { ...registry, putObject: (_body, receipt) => ({ ...receipt, storage: "r2" }) };
+  const { AwsClient } = require("aws4fetch");
+  const client = new AwsClient({ accessKeyId, secretAccessKey, sessionToken, service: "s3", region: "auto", retries: 0 });
+  const origin = `https://${account}.r2.cloudflarestorage.com/${bucket}/corpus/v3/by-hash/`;
+  return {
+    ...registry,
+    putObject: async (body, receipt) => {
+      const response = await client.fetch(origin + receipt.sha256 + ".json", {
+        method: "PUT", body, redirect: "error", signal: AbortSignal.timeout(30_000),
+        headers: { "If-None-Match": "*", "Content-Type": "application/json" },
+        aws: { allHeaders: true },
+      });
+      await response.body?.cancel();
+      if (!response.ok && response.status !== 412) throw new StagingInputError("Private R2 upload failed");
+      return { ...receipt, storage: "r2" };
+    },
+  };
+}
+
 async function stage() {
-  const { backend, manifest: manifestPath, grant, "arabic-release": arabicReleaseId, review } = values;
+  const {
+    backend, manifest: manifestPath, grant, "arabic-release": arabicReleaseId, review, deployment,
+    "cloud-url": cloudURL, "existing-r2": existingR2,
+  } = values;
   if (!backend || !manifestPath || !grant) throw new StagingInputError("Provide --backend, --manifest and --grant");
   const path = resolve(manifestPath);
   const bytes = await boundedFile(path, limits.manifest);
@@ -44,27 +123,12 @@ async function stage() {
   }
 
   const project = await realpath(backend);
-  const local = await realpath(join(project, ".convex/local/default"));
-  if (!local.startsWith(project + sep)) throw new StagingInputError("Deployment state must remain inside the local project");
-  const config = JSON.parse(await boundedFile(join(local, "config.json"), 65_536));
-  if (config.deploymentName !== "anonymous-agent" || config.cloudProjectId !== undefined ||
-    !Number.isSafeInteger(config.ports?.cloud) || config.ports.cloud < 1 || config.ports.cloud > 65535 ||
-    typeof config.adminKey !== "string" || config.adminKey.length === 0) {
-    throw new StagingInputError("Expected an anonymous, project-local Convex backend");
-  }
-  const cloud = "http://127.0.0.1:" + config.ports.cloud;
-  const settings = (await boundedFile(join(project, ".env.local"), 65_536)).toString().split(/\r?\n/);
-  if (!settings.includes("CONVEX_URL=" + cloud) || !settings.includes("CONVEX_DEPLOYMENT=anonymous:anonymous-agent")) {
-    throw new StagingInputError("Local project URL does not match anonymous deployment state");
-  }
   const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), "../../backend/package.json"));
-  const { ConvexHttpClient } = require("convex/browser");
-  const operator = new ConvexHttpClient(cloud, {
-    logger: false,
-    fetch: (url, options) => fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(180_000) }),
-  });
-  operator.setAdminAuth(config.adminKey);
-  const run = (method, args) => operator.function(method, undefined, args);
+  if (!!deployment !== !!cloudURL || existingR2 && !deployment) {
+    throw new StagingInputError("Provide both --deployment and --cloud-url for hosted staging");
+  }
+  const { cloud, run, putObject } = deployment
+    ? await hostedRegistry(project, require, deployment, cloudURL, existingR2) : await localRegistry(project, require);
   const admin = (method, args) => run("layeredContentAdmin:" + method, args);
   if (!await admin("checkStagingGrant", { manifest, manifestSHA256, grantId: grant })) {
     throw new StagingInputError("The approved grant does not authorize this exact manifest");
@@ -92,15 +156,15 @@ async function stage() {
   async function upload(body, receipt) {
     const url = new URL(await run("contentReleases:prepareSavedReferenceUpload", {}));
     if (url.origin !== cloud || url.pathname !== "/api/storage/upload" || url.username || url.password) {
-      throw new StagingInputError("Upload URL is outside the selected local storage endpoint");
+      throw new StagingInputError("Upload URL is outside the selected Convex storage endpoint");
     }
     const response = await fetch(url, {
       method: "POST", body, headers: { "Content-Type": "application/json" },
       redirect: "error", signal: AbortSignal.timeout(30_000),
     });
-    if (!response.ok) throw new StagingInputError("Local storage upload failed");
+    if (!response.ok) throw new StagingInputError("Convex storage upload failed");
     const { storageId } = await response.json();
-    if (typeof storageId !== "string") throw new StagingInputError("Local storage returned an invalid receipt");
+    if (typeof storageId !== "string") throw new StagingInputError("Convex storage returned an invalid receipt");
     return { ...receipt, storageId };
   }
 
@@ -117,18 +181,21 @@ async function stage() {
     if (known.has(receipt.sha256)) continue;
     const file = await boundedFile(join(dirname(path), receipt.sha256 + ".json"), receipt.byteSize);
     if (file.length !== receipt.byteSize || sha256(file) !== receipt.sha256) throw new StagingInputError("Object receipt mismatch");
-    objects.push(await upload(file, receipt));
+    objects.push(await (putObject ?? upload)(file, receipt));
   }
   if (reviewUpload) reviewReceipt = await upload(reviewUpload.data, reviewUpload.receipt);
   const releaseId = await admin("stageLayer", { manifest, grantId: grant, objects,
     ...(arabicReleaseId ? { arabicReleaseId, reviewReceipt } : {}) });
-  process.stdout.write(JSON.stringify({ releaseId, manifestSHA256, uploadedObjects: objects.length }) + "\n");
+  process.stdout.write(JSON.stringify({
+    releaseId, manifestSHA256, uploadedObjects: existingR2 ? 0 : objects.length,
+    ...(existingR2 ? { existingR2Objects: objects.length } : {}),
+  }) + "\n");
 }
 
 try {
   await stage();
 } catch (error) {
   process.stderr.write((error instanceof StagingInputError
-    ? error.message : "Schema 3 local staging failed. Check the local Convex operator log.") + "\n");
+    ? error.message : "Schema 3 staging failed. Check the selected Convex operator log.") + "\n");
   process.exitCode = 1;
 }

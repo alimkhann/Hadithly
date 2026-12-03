@@ -9,7 +9,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
-import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, storedLayerObject } from "./lib/layeredRelease";
+import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
 import { corpusAddress, reviewedCrosswalk } from "./lib/layeredContentReferences";
 import { v2GenerationJob } from "./lib/v2Generation";
 import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2SharedRevisionTarget } from "./lib/v2Translation";
@@ -766,7 +766,7 @@ export default defineSchema({
     locale: v.string(),
     releaseId: v.optional(v.id("layeredContentReleases")),
   }).index("by_collection_arabic_locale", ["collectionId", "arabicContentSHA256", "locale"]),
-  layeredContentObjects: defineTable(storedLayerObject)
+  layeredContentObjects: defineTable(registeredLayerObject)
     .index("by_sha256", ["sha256"]),
   layeredContentLocations: defineTable({
     locatorSHA256: v.string(),

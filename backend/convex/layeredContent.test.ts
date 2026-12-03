@@ -202,7 +202,9 @@ test("a damaged retained release cannot activate until the exact artifact is res
   const base = await f.stage(f.base);
   const receipt = f.base.shards[0].pack;
   const [stored] = await t.query(admin.reusableObjects, { digests: [receipt.sha256] });
-  await t.run(ctx => ctx.storage.delete(stored.storageId));
+  if (!stored || !("storageId" in stored)) throw new Error("Expected a Convex storage fixture");
+  const { storageId } = stored;
+  await t.run(ctx => ctx.storage.delete(storageId));
   await expect(f.publish(base.id)).rejects.toThrow("LAYER_ARTIFACT_UNAVAILABLE");
   expect(await t.query(admin.reusableObjects, { digests: [receipt.sha256] })).toEqual([]);
   const restored = await upload(t, f.artifacts, receipt);
@@ -303,6 +305,75 @@ test("requires grant scope and independently verified rights before opening arti
   expect((await t.fetch(path)).status).toBe(200);
   await t.run(ctx => ctx.db.patch("licenseRecords", base.licenseId, { terms: { kind: "unverified" } }));
   expect((await t.fetch(path, { headers: { "If-None-Match": `"${f.base.shards[0].pack.sha256}"` } })).status).toBe(404);
+});
+
+test("registers and activates exact R2 artifacts, then denies unauthorized or corrupted reads", async () => {
+  const t = deployment();
+  const { base, artifacts } = await fixture(t);
+  const account = "a".repeat(32);
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://hosted.example.convex.cloud");
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "true");
+  vi.stubEnv("HADITHLY_LAYERED_R2_ACCOUNT", account);
+  vi.stubEnv("HADITHLY_LAYERED_R2_BUCKET", "fixture-content");
+  vi.stubEnv("HADITHLY_LAYERED_R2_ACCESS_KEY_ID", "fixture-id");
+  vi.stubEnv("HADITHLY_LAYERED_R2_SECRET_ACCESS_KEY", "fixture-secret");
+  const objects = layerObjects(base).map(receipt => ({ ...receipt, storage: "r2" as const }));
+  const receipts = new Map(objects.map(receipt => [receipt.sha256, receipt]));
+  const hash = base.shards[0].pack.sha256;
+  let corrupt = false;
+  const origin = vi.spyOn(globalThis, "fetch").mockImplementation(async (request, options) => {
+    const url = new URL(request instanceof Request ? request.url : request);
+    const digest = url.pathname.split("/").at(-1)?.replace(/\.json$/, "");
+    const receipt = digest && receipts.get(digest);
+    expect(url.origin).toBe(`https://${account}.r2.cloudflarestorage.com`);
+    expect(url.pathname).toBe(`/fixture-content/corpus/v3/by-hash/${digest}.json`);
+    expect(options?.redirect ?? (request instanceof Request && request.redirect)).toBe("error");
+    expect(request instanceof Request && request.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    if (!receipt) return new Response(null, { status: 404 });
+    const bytes = Uint8Array.from(await artifacts.read(receipt));
+    if (corrupt && digest === hash) bytes[0] ^= 1;
+    return new Response(bytes, { headers: { "Content-Length": String(bytes.length) } });
+  });
+  try {
+    const { sha256: manifestSHA256 } = await layerManifestReceipt(base);
+    const grantId = await t.mutation(admin.issueLayerGrant, {
+      licenseId: await insertLicense(t, base.license), manifestSHA256, expiresAt: fixtureTime + 10_000,
+      audience: { kind: "account", tokenIdentifier: owner.tokenIdentifier },
+    });
+    corrupt = true;
+    await expect(t.action(admin.stageLayer, { manifest: base, grantId, objects })).rejects.toThrow("MISSING_LAYER_OBJECT");
+    expect(await t.query(admin.reusableObjects, { digests: [hash] })).toEqual([]);
+    corrupt = false;
+    const releaseId = await t.action(admin.stageLayer, { manifest: base, grantId, objects });
+    const activation = { releaseId, expectedActiveManifestSHA256: null };
+    await expect(t.mutation(admin.activateLayer, activation)).rejects.toThrow("LAYER_R2_ACTIVATION_UNAVAILABLE");
+    corrupt = true;
+    await expect(t.action(admin.activateHostedLayer, activation)).rejects.toThrow("LAYER_ARTIFACT_UNAVAILABLE");
+    expect(await t.withIdentity(owner).query(reader.getLayeredManifest, { ...wire, collectionId: base.collectionId }))
+      .toBeNull();
+    corrupt = false;
+    await t.action(admin.activateHostedLayer, activation);
+    const path = asset(manifestSHA256, manifestSHA256, hash);
+    origin.mockClear();
+    expect((await t.fetch(path)).status).toBe(404);
+    expect((await t.withIdentity(other).fetch(path)).status).toBe(404);
+    expect(origin).not.toHaveBeenCalled();
+    const readerA = t.withIdentity(owner);
+    const response = await readerA.fetch(path, { headers: { Range: "bytes=0-7" } });
+    expect(response.status).toBe(206);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      Uint8Array.from(await artifacts.read(receipts.get(hash)!)).slice(0, 8),
+    );
+    corrupt = true;
+    expect((await readerA.fetch(path, { headers: { "If-None-Match": `"${hash}"` } })).status).toBe(404);
+    await t.mutation(admin.withdrawLayer, { releaseId });
+    origin.mockClear();
+    expect((await readerA.fetch(path)).status).toBe(404);
+    expect(origin).not.toHaveBeenCalled();
+  } finally {
+    origin.mockRestore();
+  }
 });
 
 test("uses a reviewed exact alias for legacy Saved IDs without converting crosswalks into aliases", async () => {

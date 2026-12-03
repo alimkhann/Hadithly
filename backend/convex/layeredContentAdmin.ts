@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { findPointer } from "./contentReleases";
 import {
   findAlias, findLayer, findLayeredLocale, findLayerObject, findLayeredOutline, findLegacyHadith,
@@ -14,15 +14,16 @@ import { LAYERED_LIMITS, type ArabicManifest, type ArtifactReceipt, layerManifes
 import {
   addressKey, corpusAddress, reviewedAliasLookup, reviewedCrosswalk, validateReviewedCrosswalk,
 } from "./lib/layeredContentReferences";
+import { layeredR2Available, readLayeredR2 } from "./lib/layeredR2";
 import {
   SHA256, layeredAudience, layeredContentEnabled, layeredGrant, layeredHeadingSummary, layeredHostedAccountOnly,
   layeredReleaseFields,
-  layerObjects, locatorBucket, passageLocation, storageDigest, storedLayerObject,
+  layerObjects, locatorBucket, passageLocation, registeredLayerObject, storageDigest, storedLayerObject,
 } from "./lib/layeredRelease";
 import { canonicalJson } from "./lib/offlineDumps";
 
 type Location = Infer<typeof passageLocation>;
-type Stored = Infer<typeof storedLayerObject>;
+type Stored = Infer<typeof registeredLayerObject>;
 const locationBatch = v.object({ bucket: v.number(), records: v.array(passageLocation) });
 const baseStageFields = {
   manifest: layerManifestValidator, manifestSHA256: v.string(), grantId: v.id("contentReleaseGrants"),
@@ -129,9 +130,18 @@ export const stagingBaseManifest = internalQuery({
   },
 });
 
+async function availableObject(ctx: QueryCtx, object: Stored | null | undefined): Promise<Stored | null> {
+  if (!object) return null;
+  const { sha256, byteSize } = object;
+  if ("storage" in object) return layeredR2Available() ? { sha256, byteSize, storage: "r2" } : null;
+  const file = await ctx.db.system.get("_storage", object.storageId);
+  return file?.size === byteSize && file.sha256 === storageDigest(sha256)
+    ? { sha256, byteSize, storageId: object.storageId } : null;
+}
+
 export const reusableObjects = internalQuery({
   args: { digests: v.array(v.string()) },
-  returns: v.array(storedLayerObject),
+  returns: v.array(registeredLayerObject),
   handler: async (ctx, { digests }) => {
     requireLayeredContent();
     if (digests.length > maxObjects || digests.some(digest => !SHA256.test(digest))) {
@@ -140,10 +150,7 @@ export const reusableObjects = internalQuery({
     const objects = [];
     for (let start = 0; start < digests.length; start += BATCH_SIZE) {
       const batch = await Promise.all(digests.slice(start, start + BATCH_SIZE).map(async digest => {
-        const object = await findLayerObject(ctx, digest);
-        const file = object ? await ctx.db.system.get("_storage", object.storageId) : null;
-        return object && file?.size === object.byteSize && file.sha256 === storageDigest(digest)
-          ? { sha256: digest, byteSize: object.byteSize, storageId: object.storageId } : null;
+        return availableObject(ctx, await findLayerObject(ctx, digest));
       }));
       objects.push(...batch.filter(object => object !== null));
     }
@@ -152,20 +159,21 @@ export const reusableObjects = internalQuery({
 });
 
 export const registerLayerObjects = internalMutation({
-  args: { objects: v.array(storedLayerObject) },
+  args: { objects: v.array(registeredLayerObject) },
   returns: v.null(),
   handler: async (ctx, { objects }) => {
     requireLayeredContent();
     if (objects.length > BATCH_SIZE) throw new Error("INVALID_LAYER_OBJECT_BATCH");
     for (const object of objects) {
-      const file = await ctx.db.system.get("_storage", object.storageId);
-      if (!file || file.sha256 !== storageDigest(object.sha256) || file.size !== object.byteSize ||
-        object.byteSize <= 0 || object.byteSize > LAYERED_LIMITS.packBytes) throw new Error("LAYER_STORAGE_RECEIPT_MISMATCH");
+      if (!SHA256.test(object.sha256) || !Number.isSafeInteger(object.byteSize) ||
+        object.byteSize <= 0 || object.byteSize > LAYERED_LIMITS.packBytes || !await availableObject(ctx, object)) {
+        throw new Error("LAYER_STORAGE_RECEIPT_MISMATCH");
+      }
       const existing = await findLayerObject(ctx, object.sha256);
       if (!existing) await ctx.db.insert("layeredContentObjects", object);
       else if (existing.byteSize !== object.byteSize) throw new Error("LAYER_STORAGE_RECEIPT_MISMATCH");
-      else if (existing.storageId !== object.storageId && !await ctx.db.system.get("_storage", existing.storageId)) {
-        await ctx.db.patch("layeredContentObjects", existing._id, { storageId: object.storageId });
+      else if (!await availableObject(ctx, existing)) {
+        await ctx.db.replace("layeredContentObjects", existing._id, object);
       }
     }
     await recordMetrics(ctx, "registerObjects");
@@ -259,7 +267,7 @@ function buildLocations(indexes: Awaited<ReturnType<typeof verifyArabicLayer>>["
 }
 
 export const stageLayer = internalAction({
-  args: { manifest: layerManifestValidator, grantId: v.id("contentReleaseGrants"), objects: v.array(storedLayerObject),
+  args: { manifest: layerManifestValidator, grantId: v.id("contentReleaseGrants"), objects: v.array(registeredLayerObject),
     arabicReleaseId: v.optional(v.id("layeredContentReleases")), reviewReceipt: v.optional(storedLayerObject) },
   returns: v.id("layeredContentReleases"),
   handler: async (ctx, { manifest, grantId, objects, arabicReleaseId, reviewReceipt }): Promise<Id<"layeredContentReleases">> => {
@@ -281,6 +289,11 @@ export const stageLayer = internalAction({
     };
     const read = async (receipt: ArtifactReceipt): Promise<Uint8Array> => {
       const source = inputs.get(receipt.sha256);
+      if (source && "storage" in source) {
+        const data = await readLayeredR2(receipt);
+        if (!data) throw new Error("MISSING_LAYER_OBJECT");
+        return data;
+      }
       const blob = source ? await ctx.storage.get(source.storageId) : null;
       if (!blob || blob.size !== receipt.byteSize) throw new Error("MISSING_LAYER_OBJECT");
       return new Uint8Array(await blob.arrayBuffer());
@@ -367,42 +380,85 @@ async function layerPointer(ctx: MutationCtx, release: Doc<"layeredContentReleas
   } };
 }
 
-async function requireAvailableObjects(ctx: MutationCtx, release: Doc<"layeredContentReleases">) {
+async function availableReleaseObjects(ctx: QueryCtx, release: Doc<"layeredContentReleases">): Promise<Stored[]> {
   const unique = [...new Map(layerObjects(release.manifest).map(object => [object.sha256, object])).values()];
+  const objects: Stored[] = [];
   for (let start = 0; start < unique.length; start += BATCH_SIZE) {
     const batch = unique.slice(start, start + BATCH_SIZE);
     const present = await Promise.all(batch.map(async receipt => {
       const object = await findLayerObject(ctx, receipt.sha256);
-      const file = object ? await ctx.db.system.get("_storage", object.storageId) : null;
-      return file?.size === receipt.byteSize && file.sha256 === storageDigest(receipt.sha256);
+      return object?.byteSize === receipt.byteSize ? availableObject(ctx, object) : null;
     }));
-    if (present.includes(false)) throw new Error("LAYER_ARTIFACT_UNAVAILABLE");
+    for (const object of present) {
+      if (!object) throw new Error("LAYER_ARTIFACT_UNAVAILABLE");
+      objects.push(object);
+    }
   }
   if (release.reviewReceipt) {
     const { sha256, byteSize, storageId } = release.reviewReceipt;
     const file = await ctx.db.system.get("_storage", storageId);
     if (file?.size !== byteSize || file.sha256 !== storageDigest(sha256)) throw new Error("LAYER_REVIEW_UNAVAILABLE");
   }
+  return objects;
 }
 
-export const activateLayer = internalMutation({
-  args: { releaseId: v.id("layeredContentReleases"), expectedActiveManifestSHA256: v.union(v.null(), v.string()) },
+async function activationCandidate(ctx: QueryCtx, releaseId: Id<"layeredContentReleases">, now: number) {
+  const release = await ctx.db.get("layeredContentReleases", releaseId);
+  const grant = release ? await layeredGrant(ctx, release, now) : null;
+  if (!release || !grant) throw new Error("LAYER_UNAVAILABLE");
+  let objects = await availableReleaseObjects(ctx, release);
+  if (release.manifest.kind === "pack") {
+    const pointer = await findPointer(ctx, release.manifest.collectionId);
+    const base = pointer?.layeredArabicReleaseId ? await ctx.db.get("layeredContentReleases", pointer.layeredArabicReleaseId) : null;
+    if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !await layeredGrant(ctx, base, now)) {
+      throw new Error("INELIGIBLE_ARABIC_DEPENDENCY");
+    }
+    objects = objects.concat(await availableReleaseObjects(ctx, base));
+  }
+  const r2 = new Map(objects.filter(object => "storage" in object).map(({ sha256, byteSize }) =>
+    [sha256, { sha256, byteSize, storage: "r2" as const }]));
+  return { release, grant, r2: [...r2.values()].sort((left, right) => left.sha256.localeCompare(right.sha256)) };
+}
+
+export const activationR2Objects = internalQuery({
+  args: { releaseId: v.id("layeredContentReleases") },
+  returns: v.array(registeredLayerObject),
+  handler: async (ctx, { releaseId }) => {
+    requireLayeredContent();
+    return (await activationCandidate(ctx, releaseId, Date.now())).r2;
+  },
+});
+
+const activationArgs = {
+  releaseId: v.id("layeredContentReleases"), expectedActiveManifestSHA256: v.union(v.null(), v.string()),
+};
+
+export const activateHostedLayer = internalAction({
+  args: activationArgs,
   returns: v.null(),
-  handler: async (ctx, { releaseId, expectedActiveManifestSHA256 }) => {
+  handler: async (ctx, args): Promise<null> => {
+    const r2 = await ctx.runQuery(internal.layeredContentAdmin.activationR2Objects, { releaseId: args.releaseId });
+    if (!r2.length) throw new Error("LAYER_R2_ACTIVATION_UNAVAILABLE");
+    for (let start = 0; start < r2.length; start += 4) {
+      const verified = await Promise.all(r2.slice(start, start + 4).map(readLayeredR2));
+      if (verified.includes(null)) throw new Error("LAYER_ARTIFACT_UNAVAILABLE");
+    }
+    const proof = await describeArtifact(encodeLayeredJSON(r2));
+    return ctx.runMutation(internal.layeredContentAdmin.activateLayer, {
+      ...args, r2Receipt: { sha256: proof.sha256, verifiedAt: Date.now() },
+    });
+  },
+});
+
+export const activateLayer = internalMutation({
+  args: { ...activationArgs, r2Receipt: v.optional(v.object({ sha256: v.string(), verifiedAt: v.number() })) },
+  returns: v.null(),
+  handler: async (ctx, { releaseId, expectedActiveManifestSHA256, r2Receipt }) => {
     requireLayeredContent();
     const now = Date.now();
-    const release = await ctx.db.get("layeredContentReleases", releaseId);
-    const grant = release ? await layeredGrant(ctx, release, now) : null;
-    if (!release || !grant) throw new Error("LAYER_UNAVAILABLE");
-    if (release.manifest.kind === "pack") {
-      const pointer = await findPointer(ctx, release.manifest.collectionId);
-      const base = pointer?.layeredArabicReleaseId ? await ctx.db.get("layeredContentReleases", pointer.layeredArabicReleaseId) : null;
-      if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !await layeredGrant(ctx, base, now)) {
-        throw new Error("INELIGIBLE_ARABIC_DEPENDENCY");
-      }
-      await requireAvailableObjects(ctx, base);
-    }
-    await requireAvailableObjects(ctx, release);
+    const { release, grant, r2 } = await activationCandidate(ctx, releaseId, now);
+    if (r2.length && (!r2Receipt || r2Receipt.verifiedAt > now || now - r2Receipt.verifiedAt > 60_000 ||
+      (await describeArtifact(encodeLayeredJSON(r2))).sha256 !== r2Receipt.sha256)) throw new Error("LAYER_R2_ACTIVATION_UNAVAILABLE");
     const pointer = await layerPointer(ctx, release);
     if (pointer.releaseId === releaseId) return null;
     const current = pointer.releaseId ? await ctx.db.get("layeredContentReleases", pointer.releaseId) : null;

@@ -3,12 +3,13 @@ import { v } from "convex/values";
 import { internalQuery, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { findPointer } from "./contentReleases";
-import { artifactReceipt, layerManifestValidator } from "./lib/layeredContentContract";
+import { layerManifestValidator } from "./lib/layeredContentContract";
 import { addressKey, corpusAddress, type CorpusAddress } from "./lib/layeredContentReferences";
 import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
   CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
-  layeredContentEnabled, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer,
+  layeredContentEnabled, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer, r2LayerObject,
+  storedLayerObject,
 } from "./lib/layeredRelease";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
@@ -208,9 +209,9 @@ export const getLayeredContents = query({
 
 export const authorizeLayeredArtifact = internalQuery({
   args: { arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
-  returns: v.union(v.null(), v.object({
-    ...artifactReceipt.fields, storageId: v.id("_storage"), authorizedUntil: v.number(),
-  })),
+  returns: v.union(v.null(),
+    v.object({ ...storedLayerObject.fields, authorizedUntil: v.number() }),
+    v.object({ ...r2LayerObject.fields, authorizedUntil: v.number() })),
   handler: async (ctx, { arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
     if (!SHA256.test(sha256)) return null;
     const baseObject = arabicManifestSHA256 === layerManifestSHA256;
@@ -219,10 +220,12 @@ export const authorizeLayeredArtifact = internalQuery({
     const receipt = layer && layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
     if (!access || !layer || !receipt) return null;
     const object = await findLayerObject(ctx, sha256);
-    return object && object.byteSize === receipt.byteSize ? {
-      ...receipt, storageId: object.storageId,
+    if (!object || object.byteSize !== receipt.byteSize) return null;
+    return {
+      ...receipt,
+      ...("storage" in object ? { storage: object.storage } : { storageId: object.storageId }),
       authorizedUntil: Math.min(layer.access.expiresAt, access.arabic.access.expiresAt),
-    } : null;
+    };
   },
 });
 

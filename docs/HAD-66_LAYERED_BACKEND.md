@@ -49,6 +49,46 @@ Contents state. In a connectivity failure, an installed edition can open
 while its local authorization receipt remains valid and matches the verified
 Arabic manifest digest.
 
+## Private hosted R2 storage
+
+Hosted schema 3 may use the existing private R2 bucket for immutable corpus
+objects. Convex retains catalog, access, review receipts, and passage locators.
+Its private artifact service checks the grant before requesting an object and
+verifies its size and SHA-256 before reading or slicing the bytes. Local
+staging and previously registered Convex storage objects use the same registry.
+
+Configure the selected hosted Convex deployment with
+`HADITHLY_LAYERED_CONTENT_ENABLED`, `HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY`,
+and `HADITHLY_LAYERED_R2_ENABLED` set to `true` for the acceptance window.
+Set `HADITHLY_LAYERED_R2_ACCOUNT` and `HADITHLY_LAYERED_R2_BUCKET` to the
+existing account and private bucket. Set the bucket-scoped read-only
+`HADITHLY_LAYERED_R2_ACCESS_KEY_ID` and
+`HADITHLY_LAYERED_R2_SECRET_ACCESS_KEY` in Convex's secret configuration.
+Supply the corresponding account and bucket to the staging command with a
+separate temporary upload credential in
+`HADITHLY_LAYERED_R2_UPLOAD_ACCESS_KEY_ID` and
+`HADITHLY_LAYERED_R2_UPLOAD_SECRET_ACCESS_KEY`.
+For temporary S3 credentials set the session token in
+`HADITHLY_LAYERED_R2_SESSION_TOKEN` or `HADITHLY_LAYERED_R2_UPLOAD_SESSION_TOKEN`
+respectively. Scope the credentials to the corpus object prefix.
+
+```sh
+node scripts/content/stage-layered-release.mjs --backend "$backend" \
+  --deployment "$deployment" --cloud-url "$cloud_url" \
+  --manifest "$private_manifest" --grant "$approved_account_grant"
+```
+
+The upload creates the object only if its digest-named key is absent. The
+staging action verifies the exact bytes in either case. Pass `--existing-r2`
+to register publisher artifacts already uploaded and verified in the bucket.
+Translation alignment
+receipts still upload to Convex using `--arabic-release` and `--review`.
+Call `layeredContentAdmin:activateHostedLayer` with the staged release ID and
+expected active manifest SHA-256 to activate or roll back R2-backed editions.
+The action verifies the R2 bytes again before the atomic pointer switch.
+Measure Convex transaction, outbound transfer and R2 object activity against
+the available quotas before adding editions.
+
 ## Sunnah.now migration candidates
 
 Use the seven archive files from the [HAD-41 snapshot](evidence/HAD-41/README.md#reproduce-the-audit).

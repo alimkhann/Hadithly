@@ -17,6 +17,8 @@ export const layeredGrantScope = v.object({
   audience: layeredAudience,
 });
 export const storedLayerObject = v.object({ ...artifactReceipt.fields, storageId: v.id("_storage") });
+export const r2LayerObject = v.object({ ...artifactReceipt.fields, storage: v.literal("r2") });
+export const registeredLayerObject = v.union(storedLayerObject, r2LayerObject);
 export const passageLocation = v.object({ canonicalId: v.string(), shard: v.number(), row: v.number() });
 export const layeredHeadingSummary = v.object({ headingId: v.string(), count: v.number(), first: passageLocation });
 export const layerAccess = v.object({
