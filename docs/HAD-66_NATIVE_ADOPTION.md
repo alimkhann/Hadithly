@@ -21,11 +21,13 @@ python3 scripts/run-android-ui-tests.py --serial emulator-5554 \
   --class com.hadithly.app.DevelopmentContentJourneyTest#layeredOfflineStorageOpensDirectlyAndInstallsSelectedLanguages
 ```
 
-Use a fresh fixture with `--serve-native --native-paged-catalog` and run the direct Offline Storage case alone to verify scrolling to a collection beyond the first visible page. That fixture adds a full page of small synthetic collections ahead of the large one.
+Use a fresh fixture with `--serve-native --native-paged-catalog` and run the direct Offline Storage case alone to verify scrolling to a collection beyond the first visible page. That fixture adds a full page of small synthetic collections ahead of the large one. To verify recovery, use a loopback test proxy that returns one HTTP 503 for `listLayeredCatalog` after `sample-corpus-15`, then forwards the retry. The corpus should appear and both language installs should finish.
 
 Run the existing backend verification without `--serve-native` for server-side grant, rollback, withdrawal, schema 2, and account isolation controls. An authorized machine can add `--private-samt` with a locally generated structure projection. That replay verifies that Samt cannot obtain a delivery grant. It never transfers the private source to a native UI test or GitHub.
 
 Re-stage an older isolated Arabic release before using online Contents. Staging derives counts and first-passage locations from verified rows. Installing Arabic derives the same summaries from the installed files for offline Contents.
+
+The manifest readers accept the optional Arabic `passageOrder: "source"` declaration. They use the exact shard and index order and open each Contents heading at its first passage in that order.
 
 ## Focused measurements
 

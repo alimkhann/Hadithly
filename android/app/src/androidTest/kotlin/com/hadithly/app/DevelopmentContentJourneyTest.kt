@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
@@ -103,7 +102,7 @@ class DevelopmentContentJourneyTest {
 
         val slug = "synthetic-corpus"
         val translation = "settings.offline.$slug.translation"
-        reveal(translation, maximumSwipes = 32, retryFromBottom = true)
+        reveal(translation, maximumSwipes = 32)
         compose.onNodeWithTag(translation).performScrollTo().performClick()
         compose.waitUntil(30_000) {
             app.offline.hasLayeredTranslation(slug, "en") &&
@@ -668,15 +667,10 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun reveal(tag: String, maximumSwipes: Int = 8, retryFromBottom: Boolean = false) {
+    private fun reveal(tag: String, maximumSwipes: Int = 8) {
         repeat(maximumSwipes) {
             if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
             compose.onRoot().performTouchInput { swipeUp() }
-        }
-        if (retryFromBottom) {
-            compose.onRoot().performTouchInput { swipeDown() }
-            reveal(tag, maximumSwipes = 4)
-            return
         }
         waitFor(tag)
     }

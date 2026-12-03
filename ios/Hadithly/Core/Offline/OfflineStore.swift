@@ -516,6 +516,10 @@ final class OfflineStore {
     func loadMoreLayeredCollections(after cursor: String) async {
         guard cursor == layeredCursor else { return }
         await loadLayeredCatalog(after: cursor)
+        guard cursor == layeredCursor else { return }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+        guard cursor == layeredCursor else { return }
+        await loadLayeredCatalog(after: cursor)
     }
 
     private func loadContentCatalogPage(after: String?) async {

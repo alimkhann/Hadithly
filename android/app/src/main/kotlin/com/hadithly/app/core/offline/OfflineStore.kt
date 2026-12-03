@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -575,7 +576,12 @@ class OfflineStore(
     }
 
     internal suspend fun loadMoreLayeredCollections(cursor: String) {
-        if (cursor == layeredCursor) loadLayeredCatalog(cursor)
+        if (cursor != layeredCursor) return
+        loadLayeredCatalog(cursor)
+        if (cursor == layeredCursor) {
+            delay(300)
+            if (cursor == layeredCursor) loadLayeredCatalog(cursor)
+        }
     }
 
     private suspend fun loadContentCatalogPage(after: String?) {
