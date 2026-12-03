@@ -154,17 +154,23 @@ export const withdraw = internalMutation({
   },
 });
 
-async function activeRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
-  if (!isContentReleaseSlug(collectionSlug) || !isContentReleaseVersion(contentVersion)) return null;
+async function liveRelease(ctx: QueryCtx, collectionSlug: string) {
+  if (!isContentReleaseSlug(collectionSlug)) return null;
   const pointer = await findPointer(ctx, collectionSlug);
   if (!pointer?.active || !pointer.releaseId) return null;
   const release = await ctx.db.get("contentReleases", pointer.releaseId);
-  if (!release || release.contentVersion !== contentVersion || release.collectionSlug !== collectionSlug ||
+  if (!release || release.collectionSlug !== collectionSlug ||
     release.publishedAt === undefined || release.withdrawnAt !== undefined ||
     release.expiredAt !== undefined || release.offlineAccessUntil <= Date.now()) {
     return null;
   }
   return release;
+}
+
+async function activeRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
+  if (!isContentReleaseVersion(contentVersion)) return null;
+  const release = await liveRelease(ctx, collectionSlug);
+  return release?.contentVersion === contentVersion ? release : null;
 }
 
 export async function activeAuthorizedRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
@@ -187,6 +193,19 @@ export const authorizeProtectedArtifact = internalQuery({
   args: protectedAccessArgs,
   returns: v.boolean(),
   handler: async (ctx, args) => Boolean(await protectedRelease(ctx, args)),
+});
+
+export const authorizeProtectedArtifactVersion = internalQuery({
+  args: { collectionSlug: v.string(), contentVersions: v.array(v.string()), tokenIdentifier: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { collectionSlug, contentVersions, tokenIdentifier }) => {
+    if (!protectedContentOrigin() || !tokenIdentifier || contentVersions.length < 1 || contentVersions.length > 3 ||
+      !contentVersions.every(isContentReleaseVersion)) return null;
+    const release = await liveRelease(ctx, collectionSlug);
+    if (!release || !contentVersions.includes(release.contentVersion)) return null;
+    const policy = await releasePolicy(ctx, release);
+    return policy?.audience?.tokenIdentifier === tokenIdentifier ? release.contentVersion : null;
+  },
 });
 
 export const authorizeProtectedSaved = internalQuery({

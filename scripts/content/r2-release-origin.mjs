@@ -93,9 +93,8 @@ async function readObject(request, url, object, bucket, cache, context, expiresA
   return fullResponse(stored.body, headers);
 }
 
-function releaseOrigin({ objects, expiresAt }, cache, authorize) {
-  const keys = Object.keys(objects);
-  const valid = Number.isSafeInteger(expiresAt) && keys.every(key => {
+function validObjectSet(objects, expiresAt) {
+  return Number.isSafeInteger(expiresAt) && Object.keys(objects).every(key => {
     const object = objects[key];
     return /^(index|chunk|pack)-[0-9a-f]{64}\.json$/.test(key)
       && key.endsWith(`-${object.decodedSHA256}.json`)
@@ -104,6 +103,11 @@ function releaseOrigin({ objects, expiresAt }, cache, authorize) {
       && object.gzip === !key.startsWith("pack-")
       && object.wireBytes <= (object.gzip ? 2_097_152 : 96_000_000);
   });
+}
+
+function releaseOrigin({ objects, expiresAt }, cache, authorize) {
+  const keys = Object.keys(objects);
+  const valid = validObjectSet(objects, expiresAt);
 
   return {
     async fetch(request, env, context) {
@@ -117,10 +121,9 @@ function releaseOrigin({ objects, expiresAt }, cache, authorize) {
       if (!enabled || url.search || (request.method !== "GET" && request.method !== "HEAD")) return unavailable();
       const key = url.pathname.slice(1);
       if (!Object.hasOwn(objects, key)) return unavailable();
-      if (authorize && (url.protocol !== "https:" || !await authorize(request) || Date.now() >= expiresAt)) {
-        return unavailable();
-      }
-      return readObject(request, url, objects[key], env.CONTENT, cache, context, expiresAt);
+      const object = authorize && url.protocol === "https:" ? await authorize(request, key) : undefined;
+      if (authorize && (!object || Date.now() >= expiresAt)) return unavailable();
+      return readObject(request, url, object ?? objects[key], env.CONTENT, cache, context, expiresAt);
     },
   };
 }
@@ -130,30 +133,57 @@ export function createReleaseOrigin(config, cache) {
 }
 
 export function createProtectedReleaseOrigin(config) {
-  const { controlPlane, collectionSlug, contentVersion } = config;
+  const { controlPlane, collectionSlug } = config;
   const url = new URL(controlPlane);
   if (url.origin !== controlPlane || url.protocol !== "https:" || url.port ||
     !/^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.site$/.test(url.hostname) ||
-    !/^[a-z][a-z0-9-]{1,31}$/.test(collectionSlug) || !/^od2:[0-9a-f]{64}$/.test(contentVersion)) {
+    !/^[a-z][a-z0-9-]{1,31}$/.test(collectionSlug)) {
     throw new Error("Invalid protected release configuration");
+  }
+  const releases = config.releases ?? [config];
+  const byObject = new Map();
+  const objects = Object.create(null);
+  const versions = new Set();
+  if (!Array.isArray(releases) || releases.length < 1 || releases.length > 3) {
+    throw new Error("Invalid protected release count");
+  }
+  for (const release of releases) {
+    const { contentVersion, expiresAt } = release;
+    if (!/^od2:[0-9a-f]{64}$/.test(contentVersion) || versions.has(contentVersion) ||
+      !validObjectSet(release.objects, expiresAt)) throw new Error("Invalid protected release receipt");
+    versions.add(contentVersion);
+    for (const [key, object] of Object.entries(release.objects)) {
+      objects[key] = object;
+      const members = byObject.get(key) ?? [];
+      members.push({ contentVersion, expiresAt, object });
+      byObject.set(key, members);
+    }
   }
   // Constrain the callback to the release's Convex site. A failed check must
   // stop the request before any R2 read, including conditional ones.
   const endpoint = new URL("/content/v2/access", url);
-  const body = JSON.stringify({ collectionSlug, contentVersion });
-  return releaseOrigin(config, undefined, async request => {
+  const expiresAt = Math.max(...releases.map(release => release.expiresAt));
+  return releaseOrigin({ objects, expiresAt }, undefined, async (request, key) => {
     const authorization = request.headers.get("Authorization");
     if (!authorization || authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization)) {
-      return false;
+      return null;
     }
+    const members = byObject.get(key).filter(release => release.expiresAt > Date.now());
+    if (members.length === 0) return null;
+    const scope = releases.length === 1
+      ? { contentVersion: members[0].contentVersion }
+      : { contentVersions: members.map(member => member.contentVersion) };
     try {
       const response = await fetch(endpoint, {
-        method: "POST", body, headers: { Authorization: authorization, "Content-Type": "application/json" },
+        method: "POST", body: JSON.stringify({ collectionSlug, ...scope }),
+        headers: { Authorization: authorization, "Content-Type": "application/json" },
         redirect: "manual", signal: AbortSignal.timeout(3000),
       });
-      return response.status === 204;
+      if (response.status !== 204) return null;
+      const version = releases.length === 1 ? members[0].contentVersion : response.headers.get("X-Hadithly-Content-Version");
+      return members.find(member => member.contentVersion === version && member.expiresAt > Date.now())?.object ?? null;
     } catch {
-      return false;
+      return null;
     }
   });
 }

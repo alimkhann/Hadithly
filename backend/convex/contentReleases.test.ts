@@ -302,15 +302,25 @@ describe("versioned content releases", () => {
     expect((await edgeRequest(db)).status).toBe(404);
     expect((await edgeRequest(wrong)).status).toBe(404);
     expect((await edgeRequest(owner)).status).toBe(204);
+    const edgeVersion = async (contentVersions: string[]) => owner.fetch("/content/v2/access", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collectionSlug: original.collectionSlug, contentVersions }),
+    });
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).headers
+      .get("X-Hadithly-Content-Version")).toBe(original.contentVersion);
     expect(await verify(account)).toBe(true);
     expect(await verify("different")).toBe(false);
     await db.mutation(operator.activate, { releaseId: next, expectedActiveVersion: original.contentVersion });
+    expect((await edgeVersion([original.contentVersion])).status).toBe(404);
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).headers
+      .get("X-Hadithly-Content-Version")).toBe(correction.contentVersion);
     expect(await verify(account)).toBe(false);
     expect(await verify(account, correction.contentVersion)).toBe(true);
     expect(await owner.query(delivery.getInstalledAccess, receipt)).not.toBeNull();
     await db.mutation(operator.activate, { releaseId: first, expectedActiveVersion: correction.contentVersion });
     expect(await verify(account)).toBe(true);
     await db.mutation(operator.withdraw, { releaseId: first });
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).status).toBe(404);
     expect(await verify(account)).toBe(false);
     expect((await owner.fetch(savedPath)).status).toBe(404);
     expect(await owner.query(delivery.getInstalledAccess, receipt)).toBeNull();
