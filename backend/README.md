@@ -103,13 +103,14 @@ warm smoke tests. The 168-row fixture keeps Bukhari volumes 1 and 2 and
 the referenced hadith IDs. The Cloud Development upstream override keeps
 cold misses from refilling the corpus. Run bulk seeds and uncached journeys
 locally. Keep hosted test wrappers on their explicit target when exercising
-real providers.
+real providers. For corpus acceptance, stage a bounded real-source release in
+Cloud Development and pre-release Production using the shared delivery path.
+Follow the [corpus development policy](../docs/evidence/HAD-57/README.md#development-and-release).
 
-Before retiring the cloud corpus, reconcile native fixture references against
-the proposed retained IDs, verify a complete backup with file storage, and
-check the announced maintenance window. Pause for the single-table import and
-verify its contents before resuming. Keep the upstream corpus refill blocked
-while testing hosted app reads. If recovery is needed after resuming, pause
+The December 2 cloud corpus retirement reconciled native fixture references
+against retained IDs, verified a backup with file storage, and used the
+announced maintenance window for the single-table import and readback. Keep
+the upstream corpus refill blocked while testing hosted app reads. If recovery is needed after resuming, pause
 again and reconcile the exact current corpus before restoring only that table.
 See the current [HAD-63 migration record](https://linear.app/hadithly/issue/HAD-63).
 

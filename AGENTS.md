@@ -8,13 +8,19 @@
 - Read the [code guide](docs/CODE_GUIDE.md) before changing code and the
   [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
-- Preserve signed-out reading and private progress. Private reading time,
+- Keep core corpus reading and downloads free, including for signed-out
+  readers. Optional subscriptions cover additional features. Private reading time,
   optional goals, and personal streaks are allowed. Keep progress and Saved
   private. Exclude competitive mechanics and mandatory editorial queues.
 - Use the [product boundaries](CONTEXT.md#product-boundaries). One authorized
   API serves both apps, brokers providers, and authorizes verified immutable
   offline downloads. Resolve identity from verified credentials. Keep secrets
   out of version control and output.
+- Use the [corpus development policy](docs/evidence/HAD-57/README.md#development-and-release)
+  for source ingestion, adapters, Reader, search, offline, and release work.
+  Integrate and verify real source editions locally, in Cloud Development, and
+  in pre-release Production. Apply published permissions directly and route
+  unresolved public uses to the [pre-launch review](docs/OPEN_GATES.md#corpus-rights-review).
 - An implementation request authorizes routine changes through verified merge
   and safe cleanup. Follow the [integration workflow](docs/agents/issue-tracker.md#integrate-through-main).
   Ask before significant unapproved architecture, breaking or security-sensitive

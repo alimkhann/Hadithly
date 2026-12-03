@@ -30,6 +30,10 @@ Return a ranked short list with reproduction, screenshot/trace path, user impact
 and the smallest proposed repair. If asked to implement, fix only the selected
 unit, rerun its original journey and verify the other native app's contract.
 Keep fixtures and authenticated/device evidence labeled separately.
+For corpus journeys, verify reading, installation, offline restart, update,
+withdrawal, and rollback with real editions on the targets in the
+[corpus development policy](../../../docs/evidence/HAD-57/README.md#development-and-release).
+Check that eligible corpus reading and downloads work without a subscription.
 
 Verify both apps for shared behavior. For changes isolated to one app, verify
 that app. Record the device, build and results in the issue. Keep live device

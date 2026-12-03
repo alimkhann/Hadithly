@@ -51,6 +51,18 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection and a loopback-only artifact reader. In local Debug builds, both native Offline Stores delegate schema 3 reads and installs to the layered content components. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts.
 
+The [R2 release origin](../scripts/content/r2-release-origin.mjs) streams schema
+2 pack bytes and serves checksum-addressed index and chunk objects. Convex
+owns discovery, exact manifests, Saved bindings, and release state. Use the
+origin's anonymous HTTPS routes only for permitted audiences. Keep restricted
+releases private or behind authorization that precedes cache lookup and every
+response.
+
+The [Fawaz ingestion adapter](../scripts/content/ingest_fawaz.py) uses the same
+pinned source inventory as the preview. The adapter writes shared schema 3
+artifacts outside Git. Translation inputs bind explicit matches to the exact
+Arabic and translation snapshots.
+
 ## Where to start
 
 | Journey | Owners |
