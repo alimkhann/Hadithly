@@ -391,7 +391,7 @@ actor LayeredReaderSession {
                     layer = remote?.translation
                 }
                 checkedTranslation = true
-            } catch  where isLayeredNetworkUnavailable(error) {
+            } catch where isLayeredNetworkUnavailable(error) {
                 let retained = try await installation.active(collection: base.collectionId, locale: locale)
                 layer = retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
                     ? retained?.translation : nil
