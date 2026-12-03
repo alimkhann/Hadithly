@@ -1,6 +1,6 @@
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import {
@@ -12,7 +12,11 @@ import {
   contentReleaseOrigin,
   isContentReleaseSlug,
   isContentReleaseVersion,
+  offlineReleaseGrantScope,
+  protectedContentOrigin,
+  protectedSavedURL,
   releaseHasGrant,
+  savedReferenceReceipt,
 } from "./lib/contentRelease";
 import { canonicalJson } from "./lib/offlineDumps";
 
@@ -30,12 +34,31 @@ export function findPointer(ctx: QueryCtx, collectionSlug: string) {
 
 type Release = Infer<typeof contentReleaseInput>;
 
-async function releaseLicense(ctx: QueryCtx, release: Release) {
+async function releasePolicy(ctx: QueryCtx, release: Release) {
   const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
-  if (!grant) return null;
+  if (!grant || "kind" in grant.scope) return null;
   const license = await ctx.db.get("licenseRecords", grant.licenseId);
-  return releaseHasGrant(release, grant, license) ? license : null;
+  if (!license || !releaseHasGrant(release, grant, license)) return null;
+  return { license, audience: grant.scope.audience };
 }
+
+export const issueProtectedGrant = internalMutation({
+  args: { licenseId: v.id("licenseRecords"), scope: offlineReleaseGrantScope },
+  returns: v.id("contentReleaseGrants"),
+  handler: async (ctx, { licenseId, scope }) => {
+    const license = await ctx.db.get("licenseRecords", licenseId);
+    const terms = license?.terms;
+    const { audience } = scope;
+    if (!isContentReleaseSlug(scope.collectionSlug) || !isContentReleaseVersion(scope.contentVersion) ||
+      !Number.isSafeInteger(scope.offlineAccessUntil) || scope.offlineAccessUntil <= Date.now() ||
+      !audience?.tokenIdentifier.trim() || audience.tokenIdentifier.length > 512 ||
+      terms?.kind !== "verified" || terms.verifiedAt > Date.now() || !terms.permitsDisplay ||
+      !terms.permitsOfflineDistribution || !terms.permitsRedistribution) {
+      throw new Error("INVALID_PROTECTED_CONTENT_GRANT");
+    }
+    return ctx.db.insert("contentReleaseGrants", { licenseId, scope });
+  },
+});
 
 export const prepareSavedReferenceUpload = internalMutation({
   args: {},
@@ -55,7 +78,7 @@ export const stage = internalMutation({
       if (canonicalJson(receipt) !== canonicalJson(release)) throw new Error("IMMUTABLE_CONTENT_RELEASE");
       return _id;
     }
-    if (!await releaseLicense(ctx, release)) throw new Error("CONTENT_RELEASE_GRANT_MISMATCH");
+    if (!await releasePolicy(ctx, release)) throw new Error("CONTENT_RELEASE_GRANT_MISMATCH");
     if (release.savedReferences) {
       const { storageId, byteSize, sha256 } = release.savedReferences;
       const file = await ctx.db.system.get("_storage", storageId);
@@ -73,13 +96,13 @@ export const activate = internalMutation({
   args: { releaseId: v.id("contentReleases"), expectedActiveVersion: v.union(v.string(), v.null()) },
   returns: v.null(),
   handler: async (ctx, { releaseId, expectedActiveVersion }) => {
-    const origin = contentReleaseOrigin();
     const release = await ctx.db.get("contentReleases", releaseId);
-    if (!origin || !release || release.offlineAccessUntil <= Date.now()) {
+    if (!release || release.offlineAccessUntil <= Date.now()) {
       throw new Error("CONTENT_RELEASE_UNAVAILABLE");
     }
-    const license = await releaseLicense(ctx, release);
-    if (!license || !authorizedReleaseManifest(release, license, origin) ||
+    const policy = await releasePolicy(ctx, release);
+    const origin = policy?.audience ? protectedContentOrigin() : contentReleaseOrigin();
+    if (!policy || !origin || !authorizedReleaseManifest(release, policy.license, origin) ||
       release.savedReferences && !await ctx.storage.getUrl(release.savedReferences.storageId)) {
       throw new Error("CONTENT_RELEASE_UNAVAILABLE");
     }
@@ -87,10 +110,11 @@ export const activate = internalMutation({
     if (pointer?.releaseId === releaseId) return null;
     const current = pointer?.releaseId ? await ctx.db.get("contentReleases", pointer.releaseId) : null;
     if ((current?.contentVersion ?? null) !== expectedActiveVersion) throw new Error("CONTENT_POINTER_CHANGED");
+    const selection = { releaseId, active: true, visibleTo: policy.audience?.tokenIdentifier };
     if (pointer) {
-      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId, active: true });
+      await ctx.db.patch("contentReleasePointers", pointer._id, selection);
     } else {
-      await ctx.db.insert("contentReleasePointers", { collectionSlug: release.collectionSlug, releaseId, active: true });
+      await ctx.db.insert("contentReleasePointers", { collectionSlug: release.collectionSlug, ...selection });
     }
     if (release.publishedAt === undefined) {
       await ctx.db.patch("contentReleases", releaseId, { publishedAt: Date.now() });
@@ -109,7 +133,7 @@ export const expireActive = internalMutation({
     await ctx.db.patch("contentReleases", releaseId, { expiredAt: Date.now() });
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) {
-      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false });
+      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
     }
     return null;
   },
@@ -123,44 +147,84 @@ export const withdraw = internalMutation({
     if (!release || release.withdrawnAt !== undefined) return null;
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) {
-      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false });
+      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
     }
     await ctx.db.patch("contentReleases", releaseId, { withdrawnAt: Date.now() });
     return null;
   },
 });
 
-export async function activeAuthorizedRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
+async function activeRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
   if (!isContentReleaseSlug(collectionSlug) || !isContentReleaseVersion(contentVersion)) return null;
   const pointer = await findPointer(ctx, collectionSlug);
   if (!pointer?.active || !pointer.releaseId) return null;
   const release = await ctx.db.get("contentReleases", pointer.releaseId);
   if (!release || release.contentVersion !== contentVersion || release.collectionSlug !== collectionSlug ||
     release.publishedAt === undefined || release.withdrawnAt !== undefined ||
-    release.expiredAt !== undefined || release.offlineAccessUntil <= Date.now() || !await releaseLicense(ctx, release)) {
+    release.expiredAt !== undefined || release.offlineAccessUntil <= Date.now()) {
     return null;
   }
   return release;
 }
 
-async function verifyPointer(ctx: QueryCtx, origin: string, releaseId: Id<"contentReleases">) {
-  const release = await ctx.db.get("contentReleases", releaseId);
-  if (!release) return null;
-  const license = await releaseLicense(ctx, release);
-  return license ? authorizedReleaseManifest(release, license, origin) : null;
+export async function activeAuthorizedRelease(ctx: QueryCtx, collectionSlug: string, contentVersion: string) {
+  const release = await activeRelease(ctx, collectionSlug, contentVersion);
+  const policy = release && await releasePolicy(ctx, release);
+  return policy && !policy.audience ? release : null;
 }
 
-async function readManifest(ctx: QueryCtx, collectionSlug: string, origin: string | null) {
-  if (!origin || !isContentReleaseSlug(collectionSlug)) return null;
+const protectedAccessArgs = { collectionSlug: v.string(), contentVersion: v.string(), tokenIdentifier: v.string() };
+type ProtectedAccess = { collectionSlug: string; contentVersion: string; tokenIdentifier: string };
+
+async function protectedRelease(ctx: QueryCtx, { collectionSlug, contentVersion, tokenIdentifier }: ProtectedAccess) {
+  if (!protectedContentOrigin() || !tokenIdentifier) return null;
+  const release = await activeRelease(ctx, collectionSlug, contentVersion);
+  const policy = release && await releasePolicy(ctx, release);
+  return policy && policy.audience?.tokenIdentifier === tokenIdentifier ? release : null;
+}
+
+export const authorizeProtectedArtifact = internalQuery({
+  args: protectedAccessArgs,
+  returns: v.boolean(),
+  handler: async (ctx, args) => Boolean(await protectedRelease(ctx, args)),
+});
+
+export const authorizeProtectedSaved = internalQuery({
+  args: protectedAccessArgs,
+  returns: v.union(v.null(), savedReferenceReceipt),
+  handler: async (ctx, args) => (await protectedRelease(ctx, args))?.savedReferences ?? null,
+});
+
+type Delivery = { publicOrigin: string | null; protectedOrigin: string | null; tokenIdentifier?: string };
+
+async function delivery(ctx: QueryCtx, accountRestricted?: boolean): Promise<Delivery> {
+  const protectedOrigin = accountRestricted ? protectedContentOrigin() : null;
+  return {
+    publicOrigin: contentDeliveryOrigin(),
+    protectedOrigin,
+    tokenIdentifier: protectedOrigin ? (await ctx.auth.getUserIdentity())?.tokenIdentifier : undefined,
+  };
+}
+
+async function readableManifest(ctx: QueryCtx, release: Doc<"contentReleases"> | null, access: Delivery) {
+  if (!release || release.publishedAt === undefined || release.offlineAccessUntil <= Date.now()) return null;
+  const policy = await releasePolicy(ctx, release);
+  if (!policy || policy.audience && policy.audience.tokenIdentifier !== access.tokenIdentifier) return null;
+  const origin = policy.audience ? access.protectedOrigin : access.publicOrigin;
+  return origin ? authorizedReleaseManifest(release, policy.license, origin, Boolean(policy.audience)) : null;
+}
+
+async function readManifest(ctx: QueryCtx, collectionSlug: string, access: Delivery) {
+  if ((!access.publicOrigin && !access.protectedOrigin) || !isContentReleaseSlug(collectionSlug)) return null;
   const pointer = await findPointer(ctx, collectionSlug);
-  if (!pointer?.releaseId) return null;
+  if (!pointer?.active || !pointer.releaseId) return null;
   const release = await ctx.db.get("contentReleases", pointer.releaseId);
-  if (!release) return null;
-  const license = await releaseLicense(ctx, release);
-  const manifest = license ? authorizedReleaseManifest(release, license, origin) : null;
-  if (!manifest || !release.savedReferences) return manifest;
+  const manifest = await readableManifest(ctx, release, access);
+  if (!manifest || !release?.savedReferences) return manifest;
   const { storageId, sha256, byteSize } = release.savedReferences;
-  const downloadUrl = await ctx.storage.getUrl(storageId);
+  const downloadUrl = manifest.restrictedToAccount
+    ? protectedSavedURL(release.collectionSlug, release.contentVersion)
+    : await ctx.storage.getUrl(storageId);
   return downloadUrl ? { ...manifest, savedReferences: { sha256, byteSize, downloadUrl } } : null;
 }
 
@@ -170,13 +234,16 @@ const manifestResult = v.union(v.null(), contentReleaseManifest);
 export const getManifest = internalQuery({
   args: manifestArgs,
   returns: manifestResult,
-  handler: (ctx, { collectionSlug }) => readManifest(ctx, collectionSlug, contentReleaseOrigin()),
+  handler: (ctx, { collectionSlug }) => readManifest(ctx, collectionSlug, {
+    publicOrigin: contentReleaseOrigin(), protectedOrigin: null,
+  }),
 });
 
 export const getPublishedManifest = query({
-  args: manifestArgs,
+  args: { ...manifestArgs, accountRestricted: v.optional(v.boolean()) },
   returns: manifestResult,
-  handler: (ctx, { collectionSlug }) => readManifest(ctx, collectionSlug, contentDeliveryOrigin()),
+  handler: async (ctx, { collectionSlug, accountRestricted }) =>
+    readManifest(ctx, collectionSlug, await delivery(ctx, accountRestricted)),
 });
 
 const catalogItem = v.object({
@@ -187,12 +254,23 @@ const catalogItem = v.object({
 const catalogArgs = { after: v.optional(v.string()) };
 const catalogResult = v.object({ items: v.array(catalogItem), next: v.union(v.string(), v.null()) });
 
-async function readCatalog(ctx: QueryCtx, after: string | undefined, origin: string | null) {
-  if (!origin || after !== undefined && !isContentReleaseSlug(after)) return { items: [], next: null };
-  const rows = await ctx.db.query("contentReleasePointers")
-    .withIndex("by_active_collection", q => q.eq("active", true).gt("collectionSlug", after ?? "")).take(17);
-  const candidates = await Promise.all(rows.slice(0, 16).map(row =>
-    row.releaseId ? verifyPointer(ctx, origin, row.releaseId) : null,
+async function readCatalog(ctx: QueryCtx, after: string | undefined, access: Delivery) {
+  if ((!access.publicOrigin && !access.protectedOrigin) || after !== undefined && !isContentReleaseSlug(after)) {
+    return { items: [], next: null };
+  }
+  const pageForAudience = (visibleTo?: string) => ctx.db.query("contentReleasePointers")
+    .withIndex("by_audience_collection", q =>
+      q.eq("active", true).eq("visibleTo", visibleTo).gt("collectionSlug", after ?? ""),
+    ).take(17);
+  const [publicRows, accountRows] = await Promise.all([
+    access.publicOrigin ? pageForAudience() : [],
+    access.protectedOrigin && access.tokenIdentifier ? pageForAudience(access.tokenIdentifier) : [],
+  ]);
+  const rows = [...publicRows, ...accountRows].sort((first, second) =>
+    first.collectionSlug < second.collectionSlug ? -1 : 1,
+  ).slice(0, 17);
+  const candidates = await Promise.all(rows.slice(0, 16).map(async row =>
+    row.releaseId ? readableManifest(ctx, await ctx.db.get("contentReleases", row.releaseId), access) : null,
   ));
   const items = candidates.flatMap(release => release ? [{
     collectionSlug: release.collectionSlug, collectionName: release.collectionName,
@@ -206,28 +284,28 @@ async function readCatalog(ctx: QueryCtx, after: string | undefined, origin: str
 export const listCatalog = internalQuery({
   args: catalogArgs,
   returns: catalogResult,
-  handler: (ctx, { after }) => readCatalog(ctx, after, contentReleaseOrigin()),
+  handler: (ctx, { after }) => readCatalog(ctx, after, { publicOrigin: contentReleaseOrigin(), protectedOrigin: null }),
 });
 
 export const listPublishedCatalog = query({
-  args: catalogArgs,
+  args: { ...catalogArgs, accountRestricted: v.optional(v.boolean()) },
   returns: catalogResult,
-  handler: (ctx, { after }) => readCatalog(ctx, after, contentDeliveryOrigin()),
+  handler: async (ctx, { after, accountRestricted }) => readCatalog(ctx, after, await delivery(ctx, accountRestricted)),
 });
 
 export const getInstalledAccess = query({
-  args: { collectionSlug: v.string(), contentVersion: v.string() },
+  args: { collectionSlug: v.string(), contentVersion: v.string(), accountRestricted: v.optional(v.boolean()) },
   returns: v.union(v.null(), v.object({
     indexSHA256: v.string(),
     packSHA256: v.string(),
     offlineAccessUntil: v.number(),
   })),
-  handler: async (ctx, { collectionSlug, contentVersion }) => {
-    if (!contentDeliveryOrigin() || !isContentReleaseSlug(collectionSlug) ||
+  handler: async (ctx, { collectionSlug, contentVersion, accountRestricted }) => {
+    const access = await delivery(ctx, accountRestricted);
+    if ((!access.publicOrigin && !access.protectedOrigin) || !isContentReleaseSlug(collectionSlug) ||
       !isContentReleaseVersion(contentVersion)) return null;
     const release = await findRelease(ctx, collectionSlug, contentVersion);
-    if (!release || release.publishedAt === undefined || release.withdrawnAt !== undefined ||
-      release.expiredAt !== undefined || !await releaseLicense(ctx, release)) return null;
+    if (!release || !await readableManifest(ctx, release, access)) return null;
     return {
       indexSHA256: release.index.sha256,
       packSHA256: release.pack.sha256,

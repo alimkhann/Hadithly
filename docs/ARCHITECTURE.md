@@ -54,6 +54,14 @@ origin's anonymous HTTPS routes only for permitted audiences. Keep restricted
 releases private or behind authorization that precedes cache lookup and every
 response.
 
+Account-restricted schema 2 releases use a verified Convex account grant.
+The Worker checks the live release before every artifact response and bypasses
+shared caches. Convex serves deployment-local Saved maps through an authenticated
+route that rechecks the same active release. Existing guest delivery uses its
+separate origin configuration. A collection has one active schema 2 pointer.
+Use an isolated deployment to accept restricted versions of guest-visible
+collections.
+
 The [Fawaz ingestion adapter](../scripts/content/ingest_fawaz.py) uses the same
 pinned source inventory as the preview. The adapter writes shared schema 3
 artifacts outside Git. Translation inputs bind explicit matches to the exact

@@ -93,9 +93,7 @@ async function readObject(request, url, object, bucket, cache, context, expiresA
   return fullResponse(stored.body, headers);
 }
 
-export function createReleaseOrigin({ objects, expiresAt }, cache) {
-  // Use this origin only for objects whose permission allows anonymous HTTPS.
-  // Restricted releases need per-request authorization before reaching any cache.
+function releaseOrigin({ objects, expiresAt }, cache, authorize) {
   const keys = Object.keys(objects);
   const valid = Number.isSafeInteger(expiresAt) && keys.every(key => {
     const object = objects[key];
@@ -112,12 +110,50 @@ export function createReleaseOrigin({ objects, expiresAt }, cache) {
       const url = new URL(request.url);
       const enabled = valid && keys.length > 0 && Date.now() < expiresAt;
       if (url.pathname === "/health" && request.method === "GET" && !url.search) {
-        return Response.json({ status: "ok", servingContent: enabled }, { headers: { "Cache-Control": "no-store" } });
+        return Response.json({ status: "ok", servingContent: enabled && !authorize }, {
+          headers: { "Cache-Control": "no-store" },
+        });
       }
       if (!enabled || url.search || (request.method !== "GET" && request.method !== "HEAD")) return unavailable();
       const key = url.pathname.slice(1);
       if (!Object.hasOwn(objects, key)) return unavailable();
+      if (authorize && (url.protocol !== "https:" || !await authorize(request) || Date.now() >= expiresAt)) {
+        return unavailable();
+      }
       return readObject(request, url, objects[key], env.CONTENT, cache, context, expiresAt);
     },
   };
+}
+
+export function createReleaseOrigin(config, cache) {
+  return releaseOrigin(config, cache);
+}
+
+export function createProtectedReleaseOrigin(config) {
+  const { controlPlane, collectionSlug, contentVersion } = config;
+  const url = new URL(controlPlane);
+  if (url.origin !== controlPlane || url.protocol !== "https:" || url.port ||
+    !/^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.site$/.test(url.hostname) ||
+    !/^[a-z][a-z0-9-]{1,31}$/.test(collectionSlug) || !/^od2:[0-9a-f]{64}$/.test(contentVersion)) {
+    throw new Error("Invalid protected release configuration");
+  }
+  // Constrain the callback to the release's Convex site. A failed check must
+  // stop the request before any R2 read, including conditional ones.
+  const endpoint = new URL("/content/v2/access", url);
+  const body = JSON.stringify({ collectionSlug, contentVersion });
+  return releaseOrigin(config, undefined, async request => {
+    const authorization = request.headers.get("Authorization");
+    if (!authorization || authorization.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(authorization)) {
+      return false;
+    }
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST", body, headers: { Authorization: authorization, "Content-Type": "application/json" },
+        redirect: "manual", signal: AbortSignal.timeout(3000),
+      });
+      return response.status === 204;
+    } catch {
+      return false;
+    }
+  });
 }

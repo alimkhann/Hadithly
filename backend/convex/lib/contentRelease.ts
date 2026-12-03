@@ -4,7 +4,7 @@ import { licenseRecordDescriptorValidator } from "./contentLicense";
 import { canonicalJson } from "./offlineDumps";
 
 const objectReceipt = v.object({ sha256: v.string(), byteSize: v.number() });
-const savedReferenceReceipt = v.object({
+export const savedReferenceReceipt = v.object({
   storageId: v.id("_storage"),
   sha256: v.string(),
   byteSize: v.number(),
@@ -25,7 +25,19 @@ export const offlineReleaseGrantScope = v.object({
   packSHA256: v.string(),
   offlineAccessUntil: v.number(),
   editions: v.array(editionScope),
+  audience: v.optional(v.object({ kind: v.literal("account"), tokenIdentifier: v.string() })),
 });
+
+export const protectedSavedPath = "/content/v2/saved";
+
+export function protectedSavedURL(collectionSlug: string, contentVersion: string): string | null {
+  const site = process.env.CONVEX_SITE_URL;
+  if (!site || !/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.site$/.test(site)) return null;
+  const url = new URL(protectedSavedPath, site);
+  url.searchParams.set("collectionSlug", collectionSlug);
+  url.searchParams.set("contentVersion", contentVersion);
+  return url.href;
+}
 
 export const contentReleaseFields = {
   collectionSlug: v.string(),
@@ -65,6 +77,7 @@ export const contentReleaseManifest = v.object({
   editions: v.array(editionScope),
   locales: v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() })),
   compatiblePacks: v.array(v.string()),
+  restrictedToAccount: v.optional(v.literal(true)),
   license: licenseRecordDescriptorValidator,
 });
 type ContentReleaseManifest = Infer<typeof contentReleaseManifest>;
@@ -117,6 +130,17 @@ export function contentDeliveryOrigin(): string | null {
   return process.env.HADITHLY_CONTENT_DELIVERY_ENABLED === "true" ? contentReleaseOrigin() : null;
 }
 
+export function protectedContentOrigin(): string | null {
+  if (process.env.HADITHLY_PROTECTED_CONTENT_ENABLED !== "true") return null;
+  const configured = process.env.HADITHLY_PROTECTED_CONTENT_ORIGIN;
+  try {
+    const url = new URL(configured ?? "");
+    return url.protocol === "https:" && url.origin === configured ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 function editionScopes(editions: ContentReleaseInput["editions"]) {
   return [...editions].sort((a, b) => a.locale.localeCompare(b.locale, "en"));
 }
@@ -139,6 +163,7 @@ export function authorizedReleaseManifest(
   release: Doc<"contentReleases">,
   license: Doc<"licenseRecords">,
   origin: string,
+  restrictedToAccount = false,
 ): ContentReleaseManifest | null {
   if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
   return {
@@ -158,6 +183,7 @@ export function authorizedReleaseManifest(
     editions: release.editions,
     locales: release.editions.map(({ locale, version, count }) => ({ locale, version, count })),
     compatiblePacks: [],
+    ...(restrictedToAccount ? { restrictedToAccount: true as const } : {}),
     license: { sourceKey: license.sourceKey, sourceName: license.sourceName, sourceUrl: license.sourceUrl, terms: license.terms },
   };
 }
