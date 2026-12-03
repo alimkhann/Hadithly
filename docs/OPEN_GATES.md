@@ -24,5 +24,5 @@ conditions. Apply published permission directly where it covers the use.
 Reuse the recorded decision while those terms and the intended use still apply.
 Honor explicit redistribution and commercial restrictions for free content.
 Before launch, resolve any remaining public use needed for the release or
-exclude that use from public delivery. Continue covered integration and
+exclude that use from public delivery. Continue integration and
 acceptance under the [corpus development policy](evidence/HAD-57/README.md#development-and-release).
