@@ -131,7 +131,7 @@ export function layerManifestReceipt(manifest: LayerManifest): Promise<ArtifactR
 }
 
 export async function arabicContentSHA256(manifest: ArabicManifest): Promise<string> {
-  const { collectionId, edition, outline, shards } = manifest;
+  const { collectionId, edition, outline, passageOrder, shards } = manifest;
   return (
     await describeArtifact(
       encodeLayeredJSON({
@@ -139,6 +139,7 @@ export async function arabicContentSHA256(manifest: ArabicManifest): Promise<str
         collectionId,
         edition,
         outline,
+        ...(passageOrder === undefined ? {} : { passageOrder }),
         shards,
       }),
     )
@@ -249,6 +250,7 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
         volume.books.set(heading.id, volume.books.size);
         volume.chapters.set(heading.id, new Map());
       } else if (heading.kind === "chapter") {
+        requireValid(manifest.passageOrder !== "source", "source order chapter");
         requireValid(bookId === heading.bookId, "chapter book membership");
         const chapters = volume.chapters.get(heading.bookId)!;
         chapters.set(heading.id, chapters.size + 1);
@@ -279,6 +281,7 @@ export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Pro
   const outline = await readOutline(manifest, read);
   const canonical = new Set<string>();
   const source = new Set<string>();
+  const followsSourceOrder = manifest.passageOrder === "source";
   const indexes = new Map<string, { order: number; volumeId: string; ids: Map<string, number> }>();
   let previousVolume = -1;
   let previousBook = -1;
@@ -295,7 +298,8 @@ export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Pro
       requireValid(book !== undefined && chapter !== undefined, "passage book or chapter membership");
       const sameBook = volume.order === previousVolume && book === previousBook;
       requireValid(
-        volume.order > previousVolume || (volume.order === previousVolume && book >= previousBook),
+        volume.order > previousVolume ||
+          (volume.order === previousVolume && (followsSourceOrder || book >= previousBook)),
         "passage book order",
       );
       if (!sameBook) previousChapter = -1;

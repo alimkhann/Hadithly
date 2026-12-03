@@ -59,6 +59,7 @@ export const layerManifestValidator = v.union(
   v.object({
     ...manifestFields,
     kind: v.literal("base"),
+    passageOrder: v.optional(v.literal("source")),
     outline: v.array(outlineShard),
     shards: v.array(arabicShard),
   }),
