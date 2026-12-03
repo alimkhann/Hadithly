@@ -63,7 +63,7 @@ http.route({ path: "/content/v2/access", method: "POST", handler: httpAction(asy
   const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || request.headers.get("Content-Type") !== "application/json") return reply(404);
-  const body = await boundedText(request, 256);
+  const body = await boundedText(request, 320);
   if (body === null) return reply(404);
   let value: unknown;
   try {
@@ -71,9 +71,19 @@ http.route({ path: "/content/v2/access", method: "POST", handler: httpAction(asy
   } catch {
     return reply(404);
   }
-  if (!record(value) || typeof value.collectionSlug !== "string" || typeof value.contentVersion !== "string") {
-    return reply(404);
+  if (!record(value) || typeof value.collectionSlug !== "string") return reply(404);
+  if (Array.isArray(value.contentVersions) && value.contentVersion === undefined &&
+      value.contentVersions.length <= 3 && value.contentVersions.every(version => typeof version === "string")) {
+    const version = await ctx.runQuery(internal.contentReleases.authorizeProtectedArtifactVersion, {
+      collectionSlug: value.collectionSlug,
+      contentVersions: value.contentVersions,
+      tokenIdentifier: identity.tokenIdentifier,
+    });
+    return version ? new Response(null, { status: 204, headers: {
+      "Cache-Control": "no-store", "X-Hadithly-Content-Version": version,
+    } }) : reply(404);
   }
+  if (typeof value.contentVersion !== "string" || value.contentVersions !== undefined) return reply(404);
   const allowed = await ctx.runQuery(internal.contentReleases.authorizeProtectedArtifact, {
     collectionSlug: value.collectionSlug,
     contentVersion: value.contentVersion,
