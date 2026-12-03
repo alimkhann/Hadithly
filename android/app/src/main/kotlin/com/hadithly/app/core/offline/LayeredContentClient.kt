@@ -1,9 +1,9 @@
 package com.hadithly.app.core.offline
 
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
-import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -24,7 +24,7 @@ import okhttp3.Response
 
 internal fun isLayeredNetworkUnavailable(error: Throwable?): Boolean =
     error is ConnectException || error is NoRouteToHostException ||
-        error is SocketTimeoutException || error is UnknownHostException
+        error is InterruptedIOException || error is UnknownHostException
 
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
@@ -198,7 +198,7 @@ internal class LayeredContentClient private constructor(
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
                         response.use {
-                            if (it.code == 401 || it.code == 403) throw AccessRejected()
+                            if (it.code == 403) throw AccessRejected()
                             if (!it.isSuccessful) {
                                 throw IOException(
                                     "Layered delivery failed (HTTP ${it.code})"

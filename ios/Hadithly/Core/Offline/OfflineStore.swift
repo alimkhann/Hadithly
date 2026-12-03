@@ -450,7 +450,10 @@ final class OfflineStore {
                     collection: slug, locale: locale, check: layeredClient.check
                 )
             } catch  where isLayeredNetworkUnavailable(error) {
-                authorized = installed
+                guard let retained = try await layeredInstallation.active(collection: slug, locale: locale),
+                    retained.arabic.access.manifestSHA256 == installed.arabic.access.manifestSHA256
+                else { return nil }
+                authorized = retained
                 usingOfflineReceipt = true
             }
         } else {

@@ -488,7 +488,7 @@ struct LayeredContentClient: Sendable {
         let access: LayeredInstalledAccess?
         do {
             access = try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
-        } catch OfflineDownloadError.httpStatus(let status) where status == 401 || status == 403 {
+        } catch OfflineDownloadError.httpStatus(403) {
             try await requireCurrentAccount()
             return nil
         }

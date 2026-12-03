@@ -392,7 +392,9 @@ actor LayeredReaderSession {
                 }
                 checkedTranslation = true
             } catch  where isLayeredNetworkUnavailable(error) {
-                layer = installed?.arabicContentSHA256 == selection.arabicContentSHA256 ? installed?.translation : nil
+                let retained = try await installation.active(collection: base.collectionId, locale: locale)
+                layer = retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
+                    ? retained?.translation : nil
                 checkedTranslation = true
             }
             translationLocale = locale

@@ -10,6 +10,8 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.runBlocking
@@ -24,11 +26,17 @@ class LayeredNativeJourneyTest {
     @Test
     fun onlineAuthorizationDenialIsNotAnOfflineTransportFailure() = runBlocking {
         val status = AtomicInteger(403)
+        val releaseStalledResponse = CountDownLatch(1)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/query") { exchange ->
-            exchange.requestBody.close()
-            exchange.sendResponseHeaders(status.get(), -1)
-            exchange.close()
+            try {
+                exchange.requestBody.close()
+                val code = status.get()
+                if (code == 200) releaseStalledResponse.await(10, TimeUnit.SECONDS)
+                exchange.sendResponseHeaders(code, -1)
+            } finally {
+                exchange.close()
+            }
         }
         server.start()
 
@@ -38,12 +46,18 @@ class LayeredNativeJourneyTest {
         try {
             assertNull(client.check(digest, null))
             status.set(401)
-            assertNull(client.check(digest, null))
+            val rejectedCredential = runCatching { client.check(digest, null) }.exceptionOrNull()
+            assertTrue(rejectedCredential is IOException)
+            assertFalse(isLayeredNetworkUnavailable(rejectedCredential))
             status.set(500)
             val onlineFailure = runCatching { client.check(digest, null) }.exceptionOrNull()
             assertTrue(onlineFailure is IOException)
             assertFalse(isLayeredNetworkUnavailable(onlineFailure))
+            status.set(200)
+            val timeoutFailure = runCatching { client.check(digest, null) }.exceptionOrNull()
+            assertTrue(isLayeredNetworkUnavailable(timeoutFailure))
         } finally {
+            releaseStalledResponse.countDown()
             server.stop(0)
         }
         val offlineFailure = runCatching { client.check(digest, null) }.exceptionOrNull()

@@ -487,8 +487,11 @@ class OfflineStore(
                 installation.reauthorize(slug, locale, check = client::check)
             } catch (error: java.io.IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
+                val retained = installation.active(slug, locale)?.takeIf {
+                    it.arabic.access.manifestSHA256 == installed.arabic.access.manifestSHA256
+                } ?: return null
                 usingOfflineReceipt = true
-                installed
+                retained
             }
         } else {
             null
