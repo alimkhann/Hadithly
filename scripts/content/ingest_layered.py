@@ -87,7 +87,9 @@ def outline_chunks(headings):
 def pass_rows(rows, seen, *, arabic):
     canonical_ids, source_ids = seen
     required = PASSAGE_FIELDS | {"bookId", "grades"} if arabic else PASSAGE_FIELDS
-    permitted = required | {"chapterId"} if arabic else required
+    permitted = required | {"publisherDetails"}
+    if arabic:
+        permitted.add("chapterId")
     for row in rows:
         require(required <= row.keys() <= permitted, "Unexpected or missing passage fields")
         canonical_id, source_id = row["canonicalId"], row["sourceRecordId"]

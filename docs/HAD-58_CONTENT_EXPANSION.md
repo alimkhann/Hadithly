@@ -105,6 +105,28 @@ installed pack when the active file fails verification. Set the local manifest
 to `withdrawn` to simulate confirmed withdrawal. The compatibility fixture can read with its last verified
 grant while disconnected. Published releases enforce the deadline described below.
 
+## Build all usable schema 3 editions
+
+Use the SQLite ZIPs from the [HAD-41 source inventory](evidence/HAD-41/coverage.json).
+The command checks the recorded archive digests and writes to a new private
+directory. Use `--locale ja` to build a narrower candidate with the same Arabic base.
+
+```sh
+python3 scripts/content/ingest_hadeethenc_layered.py "$raw" "$out"
+```
+
+The December 3 local replay verified 65,938 passages across Arabic and
+70 translations. All 71 exact pack digests matched through the shared
+schema 3 registry and all 71 layers were withdrawn. The schema 3 candidate
+reuses the schema 2 canonical IDs and keeps full publisher details on each
+accepted passage. Arabic source categories determine the Contents order.
+The inventory identifies quarantined or absent entries. Punjabi remains on hold
+because its current SQLite and pinned CSV editions differ.
+
+Hosted schema 3 and native publisher-detail rendering still require acceptance.
+Use the existing HadeethEnc terms and the [pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
+for the exact scope of a proposed release.
+
 ## Stage and switch catalog releases
 
 Staging also emits `release.json` with the pack and index receipts and the
