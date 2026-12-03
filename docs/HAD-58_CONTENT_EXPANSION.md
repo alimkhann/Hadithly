@@ -23,7 +23,8 @@ The Reader displays HadeethEnc.com and the selected edition's version. The
 collection keeps the three pilot positions and UUIDs and appends the other
 source IDs. It is the curated HadeethEnc encyclopedia.
 
-Use the pinned artifacts for permitted local integration. The publisher's
+Follow the [corpus development policy](evidence/HAD-57/README.md#development-and-release)
+with the pinned artifacts. The publisher's
 developer terms allow attributed app use, offline storage, commercial
 projects, and format changes that preserve the original text and metadata.
 Use those terms directly where they cover the operation. Keep the full text
@@ -31,8 +32,8 @@ of accepted passages, source metadata, and edition credits. Label selections
 accurately, send corrections upstream, and ingest verified publisher updates.
 The download terms also forbid deleting content. The exact question for the
 hosted bundle is whether that condition permits omitting whole entries that
-failed validation or alignment. Record it in the existing rights review and
-continue permitted local work. Core reading and downloading stay free.
+failed validation or alignment. Use the existing pre-launch record for that
+public use. Core reading and downloading stay free.
 [Publisher download terms](https://hadeethenc.com/en) · [Pinned developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md) · [Pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
 
 ## Reproduce the local catalog
@@ -310,5 +311,5 @@ Use identity encoding for resumable packs and preserve gzip and decoded SHA-256
 for indexes and chunks. If permission requires controlled delivery, validate
 the exact release entitlement at the edge before consulting the shared cache.
 Confirm effective cache lifetime, per-host purge, monitoring and rollback
-before activation. Production deployment, publisher uploads and device
-acceptance require their own approval. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
+before activation. Verify the publisher release in Cloud Development and
+pre-release Production through the HAD-63 plan. [HAD-63](https://linear.app/hadithly/issue/HAD-63)

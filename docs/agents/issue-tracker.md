@@ -17,8 +17,8 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
    unblocked **Todo** in order of Urgent, High, Medium, Low, and no priority.
    Break ties by oldest creation time, then lowest HAD issue number. An issue
    that needs an unavailable device, permission, or owner decision is actionable
-   only for work that can proceed independently. Continue permitted local corpus
-   work while hosted release questions are open.
+   only for work that can proceed independently. Continue covered corpus work
+   under the [corpus development policy](../evidence/HAD-57/README.md#development-and-release).
 3. Read the issue, its evidence, and the relevant code. Check for an existing
    writer before claiming it **In Progress**. Set one outcome, acceptance
    checks, and a stop point. Name the exact platform and journey.
@@ -36,11 +36,9 @@ Use Linear's HAD team for roadmap, decisions, issue status, and dependencies. Wo
   **Done** after verified integration and issue acceptance.
   Keep any separate production, store, device, or language gates open on a named
   issue. Keep private evidence in Linear or in the owner's local artifact folder.
-- Use the [pre-launch corpus rights review](../OPEN_GATES.md#corpus-rights-review).
-  Record the dated published terms or exact owner-confirmed grant, covered
-  editions and uses, and attribution before enabling delivery. Close the
-  rights task once those receipts establish its scope. Keep any correspondence
-  private and link the existing record when work resumes.
+- Link unresolved public corpus uses to the
+  [pre-launch rights review](../OPEN_GATES.md#corpus-rights-review).
+  Reuse the existing evidence and keep correspondence private.
 - Before opening a follow-up, search HAD for the same symptom or outcome.
   Update the existing issue when it fits. Record a new idea in **Backlog**.
   Use a blocker relationship for a real dependency. Use **Duplicate** for a
@@ -103,7 +101,9 @@ changes. Use independent review when requested or when the risk warrants it.
 Ask only when the work needs a significant architectural decision, breaking
 change, security-sensitive change, destructive operation or spending outside
 the owner's authorization. Record the approved scope in Linear. Obtain
-separate approval before a production deployment or migration.
+separate approval before a production deployment or migration. Routine private
+corpus staging and acceptance within an authorized target and the published
+terms use the [corpus development policy](../evidence/HAD-57/README.md#development-and-release).
 
 Use [the product-slice skill](../../.agents/skills/hadithly-product-slice/SKILL.md)
 for unclear or broad work. Use [the code guide](../CODE_GUIDE.md) for commands and
