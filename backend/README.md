@@ -107,10 +107,10 @@ real providers. For corpus acceptance, stage a bounded real-source release in
 Cloud Development and pre-release Production using the shared delivery path.
 Follow the [corpus development policy](../docs/evidence/HAD-57/README.md#development-and-release).
 
-For the December 2 cloud corpus retirement, the migration procedure reconciled native
-fixture references against retained IDs, verified a backup with file storage,
-and used the announced maintenance window for the single-table import and readback. Keep the upstream corpus refill blocked
-while testing hosted app reads. If recovery is needed after resuming, pause
+The December 2 cloud corpus retirement reconciled native fixture references
+against retained IDs, verified a backup with file storage, and used the
+announced maintenance window for the single-table import and readback. Keep
+the upstream corpus refill blocked while testing hosted app reads. If recovery is needed after resuming, pause
 again and reconcile the exact current corpus before restoring only that table.
 See the current [HAD-63 migration record](https://linear.app/hadithly/issue/HAD-63).
 
