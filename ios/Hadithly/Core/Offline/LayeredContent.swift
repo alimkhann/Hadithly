@@ -217,6 +217,38 @@ struct LayeredHeading: Codable, Equatable, Sendable {
     let bookId: String?
 }
 
+struct LayeredPublisherDetails: Decodable, Equatable, Sendable {
+    struct Category: Decodable, Equatable, Sendable {
+        let id: Int
+        let title: String
+        let parentId: Int?
+        let order: Int?
+    }
+
+    let title: String
+    let explanation: String
+    let gradeLabel: String
+    let attribution: String
+    let hints: String?
+    let wordMeanings: String?
+    let reference: String?
+    let sourceUrl: String?
+    let sourceOrder: Int?
+    let arabicRevision: Int?
+    let normalizedTitle: String?
+    let normalizedText: String?
+    let normalizedExplanation: String?
+    let sourceCurrentFlag: Int?
+    let categories: [Category]
+
+    var sourceLines: [String] {
+        [gradeLabel, attribution, reference, explanation, hints, wordMeanings].compactMap { value in
+            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return value
+        }
+    }
+}
+
 struct LayeredPassage: Decodable, Sendable {
     struct PrintedNumber: Decodable, Sendable {
         let scheme: String
@@ -237,6 +269,7 @@ struct LayeredPassage: Decodable, Sendable {
     let bookId: String?
     let chapterId: String?
     let grades: [Grade]?
+    let publisherDetails: LayeredPublisherDetails?
 }
 
 enum LayeredContent {

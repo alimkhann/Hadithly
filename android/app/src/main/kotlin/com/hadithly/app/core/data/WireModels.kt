@@ -51,7 +51,8 @@ data class ReaderHadith(
     val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null,
     val layeredArabicIndexSHA256: String? = null,
     val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
-    val layeredLegacyAnchor: ReadingPositionAnchor? = null
+    val layeredLegacyAnchor: ReadingPositionAnchor? = null,
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String
@@ -158,6 +159,7 @@ data class ReaderTranslation(
     val citations: List<ReaderCitation> = emptyList(),
     val sourceReferenceUrl: String? = null,
     val cached: Boolean = false,
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
 )
 
 @Serializable

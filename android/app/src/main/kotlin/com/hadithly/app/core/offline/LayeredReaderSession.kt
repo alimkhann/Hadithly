@@ -488,7 +488,8 @@ internal class LayeredReaderSession(
                         source = "official",
                         sourceLabel = attribution,
                         sourceReferenceUrl = edition.sourceUrl,
-                        cached = true
+                        cached = true,
+                        layeredPublisherDetails = passage.publisherDetails
                     )
                 }
                 null
@@ -629,7 +630,8 @@ internal class LayeredReaderSession(
             authenticity = claim,
             layeredArabicIndexSHA256 = indexDigest,
             layeredArabicEdition = edition,
-            layeredLegacyAnchor = target?.legacyAnchor
+            layeredLegacyAnchor = target?.legacyAnchor,
+            layeredPublisherDetails = passage.publisherDetails
         )
     }
 }

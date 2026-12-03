@@ -29,7 +29,9 @@ final class LayeredContentTests: XCTestCase {
             .replacingOccurrences(of: "edition-a", with: "edition-b")
         let unnumbered = """
             {"canonicalId":"passage-c","sourceRecordId":"edition-c","text":"نص", "bookId":"book-1",
-            "grades":[],"printedNumbers":[]}
+            "grades":[],"printedNumbers":[],
+            "publisherDetails":{"title":"العنوان","explanation":"شرح","gradeLabel":"صحيح",
+            "attribution":"الناشر","sourceOrder":3,"categories":[{"id":4,"title":"باب","parentId":2}]}}
             """
         let pack = Data("[\(repeated),\(duplicate),\(unnumbered)]".utf8)
         let index = try indexData([repeated, duplicate, unnumbered])
@@ -45,6 +47,9 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertEqual(passages.map(\.canonicalId), ["passage-a", "passage-b", "passage-c"])
         XCTAssertEqual(passages.flatMap(\.printedNumbers).map(\.label), ["7", "7"])
         XCTAssertTrue(passages.allSatisfy { $0.grades?.isEmpty == true })
+        XCTAssertNil(passages[0].publisherDetails)
+        XCTAssertEqual(passages[2].publisherDetails?.sourceLines, ["صحيح", "الناشر", "شرح"])
+        XCTAssertEqual(passages[2].publisherDetails?.categories.first?.parentId, 2)
         XCTAssertThrowsError(try LayeredContent.index(index.dropLast(), shard: shard))
 
         var corrupt = pack

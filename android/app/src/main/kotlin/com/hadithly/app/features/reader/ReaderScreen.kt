@@ -3392,11 +3392,27 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
                 color = colors.interactive,
             )
         }
+        hadith.layeredPublisherDetails?.let { LayeredPublisherSourceDetails(it) }
         translation?.let {
             HorizontalDivider(color = colors.divider, modifier = Modifier.padding(vertical = 12.dp))
             Text(nativeText("Translation sources"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             TranslationSourceDetails(it, showsTranslation = false)
+            it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
         }
+    }
+}
+
+@Composable
+private fun LayeredPublisherSourceDetails(details: com.hadithly.app.core.offline.LayeredPublisherDetails) {
+    val colors = LocalHadithlyColors.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("reader.publisherDetails")
+    ) {
+        if (details.title.isNotBlank()) {
+            Text(details.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+        }
+        details.sourceLines.forEach { line -> Text(line, fontSize = 14.sp, color = colors.textPrimary) }
     }
 }
 

@@ -469,7 +469,8 @@ actor LayeredReaderSession {
                 translation: passage.text,
                 confidence: nil, riskFlags: [], glossaryNotes: [], source: "official",
                 sourceLabel: "\(edition.publisher) \(edition.editionId) · \(edition.revision)", aiModel: nil,
-                groundingUsed: false, citations: [], sourceReferenceUrl: edition.sourceUrl, cached: true
+                groundingUsed: false, citations: [], sourceReferenceUrl: edition.sourceUrl, cached: true,
+                layeredPublisherDetails: passage.publisherDetails
             )
         }
         return nil
@@ -538,7 +539,7 @@ actor LayeredReaderSession {
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
-            layeredLegacyAnchor: target?.legacyAnchor
+            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails
         )
     }
 }

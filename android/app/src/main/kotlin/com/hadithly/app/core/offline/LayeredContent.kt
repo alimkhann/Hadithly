@@ -267,6 +267,37 @@ internal data class LayeredHeading(
 }
 
 @Serializable
+data class LayeredPublisherDetails(
+    val title: String,
+    val explanation: String,
+    val gradeLabel: String,
+    val attribution: String,
+    val hints: String? = null,
+    val wordMeanings: String? = null,
+    val reference: String? = null,
+    val sourceUrl: String? = null,
+    val sourceOrder: Int? = null,
+    val arabicRevision: Int? = null,
+    val normalizedTitle: String? = null,
+    val normalizedText: String? = null,
+    val normalizedExplanation: String? = null,
+    val sourceCurrentFlag: Int? = null,
+    val categories: List<Category>
+) {
+    @Serializable
+    data class Category(
+        val id: Int,
+        val title: String,
+        val parentId: Int? = null,
+        val order: Int? = null
+    )
+
+    val sourceLines: List<String>
+        get() = listOfNotNull(gradeLabel, attribution, reference, explanation, hints, wordMeanings)
+            .filter { it.isNotBlank() }
+}
+
+@Serializable
 internal data class LayeredPassage(
     val canonicalId: String,
     val sourceRecordId: String,
@@ -274,7 +305,8 @@ internal data class LayeredPassage(
     val printedNumbers: List<PrintedNumber>,
     val bookId: String? = null,
     val chapterId: String? = null,
-    val grades: List<Grade>? = null
+    val grades: List<Grade>? = null,
+    val publisherDetails: LayeredPublisherDetails? = null
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)

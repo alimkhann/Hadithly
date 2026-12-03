@@ -22,7 +22,9 @@ class LayeredContentTest {
         val duplicate = repeated.replace("passage-a", "passage-b").replace("edition-a", "edition-b")
         val unnumbered = """
             {"canonicalId":"passage-c","sourceRecordId":"edition-c","text":"نص",
-              "bookId":"book-1","grades":[],"printedNumbers":[]}
+              "bookId":"book-1","grades":[],"printedNumbers":[],
+              "publisherDetails":{"title":"العنوان","explanation":"شرح","gradeLabel":"صحيح",
+              "attribution":"الناشر","sourceOrder":3,"categories":[{"id":4,"title":"باب","parentId":2}]}}
         """.trimIndent()
         val rows = listOf(repeated, duplicate, unnumbered)
         val pack = rows.joinToString(",", "[", "]").encodeToByteArray()
@@ -42,6 +44,9 @@ class LayeredContentTest {
         assertEquals(listOf("passage-a", "passage-b", "passage-c"), passages.map { it.canonicalId })
         assertEquals(listOf("7", "7"), passages.flatMap { it.printedNumbers }.map { it.label })
         assertTrue(passages.all { it.grades?.isEmpty() == true })
+        assertEquals(null, passages[0].publisherDetails)
+        assertEquals(listOf("صحيح", "الناشر", "شرح"), passages[2].publisherDetails?.sourceLines)
+        assertEquals(2, passages[2].publisherDetails?.categories?.first()?.parentId)
         assertThrows(IllegalArgumentException::class.java) {
             LayeredContent.index(index.copyOf(index.size - 1), shard)
         }
