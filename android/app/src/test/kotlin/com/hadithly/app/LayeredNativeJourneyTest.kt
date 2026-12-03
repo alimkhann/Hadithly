@@ -2,6 +2,7 @@ package com.hadithly.app
 
 import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
+import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
 import java.io.IOException
 import java.nio.file.Files
@@ -76,6 +77,10 @@ class LayeredNativeJourneyTest {
             val canonical = session.location(mapOf("canonicalId" to target.canonicalId))
             assertEquals(target.savedHadithId, canonical?.savedHadithId)
             assertEquals(target.legacyAnchor, canonical?.legacyAnchor)
+            val ordinary = session.page("volume-2", 0).items.single()
+            assertEquals(target.savedHadithId, ordinary._id)
+            assertEquals(target.legacyAnchor, ordinary.layeredLegacyAnchor)
+            assertNull(start.items.single().layeredLegacyAnchor)
 
             assertNull(client.selection(slug, "en", "0".repeat(64)))
             val lowSpace =
@@ -151,6 +156,8 @@ class LayeredNativeJourneyTest {
                 measureTimeMillis { local.page("volume-1", page) }
             }.sorted()
             val contents = local.contents("volume-2")
+            val offlineOrdinary = local.page("volume-2", 0).items.single()
+            assertEquals(target.legacyAnchor, offlineOrdinary.layeredLegacyAnchor)
             assertEquals(onlineContents.map { it.hadithCount }, contents.map { it.hadithCount })
             assertEquals(
                 listOf("Source book", "Empty chapter", "Chapter with records"),
@@ -180,6 +187,23 @@ class LayeredNativeJourneyTest {
                     "russianRequests=32 " +
                     "russianInstallMs=$russianInstallTime retainedBytes=$retained"
             )
+            val originalPack = checkNotNull(english.translation)
+            val correctedAccess = originalPack.access.copy(manifestSHA256 = "1".repeat(64))
+            val corrected = english.copy(translation = originalPack.copy(access = correctedAccess))
+            reopened.install(corrected, "en", { _, _, _ ->
+                error("The test correction reuses its unchanged artifacts")
+            }, { _, _ ->
+                LayeredInstalledAccess(english.arabic.access, correctedAccess)
+            })
+            val filtered = reopened.reauthorize(slug, "ru") { _, _ ->
+                LayeredInstalledAccess(english.arabic.access, null)
+            }
+            assertTrue(filtered != null)
+            assertNull(filtered?.translation)
+            assertTrue(reopened.rollback(slug, "en", client::check))
+            val afterRollback = reopened.active(slug, "ru")
+            assertTrue(afterRollback != null)
+            assertNull(afterRollback?.translation)
             val denied = reopened.reauthorize(slug, "ru") { _, _ -> null }
             assertNull(denied)
             assertNull(reopened.active(slug, "en"))

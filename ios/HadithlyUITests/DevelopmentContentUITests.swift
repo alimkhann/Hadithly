@@ -322,7 +322,7 @@ final class LayeredCorpusUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-onboarding.completed", "YES", "-AppleLanguages", "(en)",
-            "-reader.preferences.v1", "{}", "-user.preferredLanguage", "en",
+            "-reader.preferences.v1", #"{"readingDirection":"ltr"}"#, "-user.preferredLanguage", "en",
         ]
         app.launch()
         defer { app.terminate() }
@@ -334,11 +334,18 @@ final class LayeredCorpusUITests: XCTestCase {
         for _ in 0..<8 where !collection.isHittable { app.swipeUp() }
         let began = ProcessInfo.processInfo.systemUptime
         collection.tap()
-        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        let arabic = syntheticPassage(1, in: app)
         XCTAssertTrue(arabic.waitForExistence(timeout: 18))
         print("HAD66_UI ios coldReaderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
+        let turns = (2...11).map { passage in
+            let start = ProcessInfo.processInfo.systemUptime
+            app.swipeLeft()
+            XCTAssertTrue(syntheticPassage(passage, in: app).waitForExistence(timeout: 12))
+            return Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }.sorted()
+        print("HAD66_UI ios renderedTurnP50Ms=\(turns[4]) renderedTurnP95Ms=\(turns[9])")
         let menu = app.buttons["reader.menu"]
-        if !menu.isHittable { arabic.tap() }
+        if !menu.isHittable { syntheticPassage(11, in: app).tap() }
         XCTAssertTrue(menu.waitForExistence(timeout: 8))
         menu.tap()
         let contents = app.buttons["reader.menu.contents"]
@@ -351,11 +358,19 @@ final class LayeredCorpusUITests: XCTestCase {
         field.tap()
         field.typeText("7")
         app.buttons["reader.contents.jumpGo"].tap()
+        XCTAssertTrue(syntheticPassage(3640, in: app).waitForExistence(timeout: 12))
         let label = app.buttons["reader.hadithLabel"].firstMatch
         XCTAssertTrue(label.waitForExistence(timeout: 12))
         label.tap()
         let edition = app.staticTexts["reader.arabicEdition"]
         XCTAssertTrue(edition.waitForExistence(timeout: 8))
         XCTAssertTrue(edition.label.contains("ar-1"))
+    }
+
+    private func syntheticPassage(_ number: Int, in app: XCUIApplication) -> XCUIElement {
+        let token = (UInt64(number) * 0x9e37_79b1) & 0xffff_ffff
+        return app.staticTexts.matching(identifier: "reader.arabic").matching(
+            NSPredicate(format: "label CONTAINS %@", String(token))
+        ).firstMatch
     }
 }

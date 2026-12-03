@@ -93,9 +93,11 @@ fun LibraryScreen(
         loading,
         showsGrid,
         onShowsGridChange,
-        curated,
-        app.offline::loadMoreContentCollections,
-        onOpenCollection
+        curatedCollections = curated,
+        onCollectionShown = app.offline::loadMoreContentCollections,
+        layeredCursor = app.offline.layeredCursor,
+        onLayeredContinuation = app.offline::loadMoreLayeredCollections,
+        onOpenCollection = onOpenCollection
     )
 }
 
@@ -114,6 +116,8 @@ internal fun LibraryContent(
     onShowsGridChange: (Boolean) -> Unit,
     curatedCollections: List<Pair<String, String>> = emptyList(),
     onCollectionShown: suspend (String) -> Unit = {},
+    layeredCursor: String? = null,
+    onLayeredContinuation: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
     val collections = (Collections.all + curatedCollections).distinctBy { it.first }
@@ -187,6 +191,11 @@ internal fun LibraryContent(
                         collection.first
                     }) { index, (slug, name) ->
                         LaunchedEffect(slug) { onCollectionShown(slug) }
+                        if (index == collections.lastIndex) {
+                            LaunchedEffect(layeredCursor) {
+                                layeredCursor?.let { onLayeredContinuation(it) }
+                            }
+                        }
                         GridCollection(
                             position = index + 1,
                             name = name,
@@ -214,6 +223,11 @@ internal fun LibraryContent(
                     collection.first
                 }) { index, (slug, name) ->
                     LaunchedEffect(slug) { onCollectionShown(slug) }
+                    if (index == collections.lastIndex) {
+                        LaunchedEffect(layeredCursor) {
+                            layeredCursor?.let { onLayeredContinuation(it) }
+                        }
+                    }
                     ListCollection(
                         position = index + 1,
                         name = name,

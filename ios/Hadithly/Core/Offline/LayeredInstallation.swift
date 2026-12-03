@@ -152,35 +152,41 @@ actor LayeredInstallation {
         let translation = locale.flatMap { pinned.translations[$0] }
         let access = try await check(base.access.manifestSHA256, translation?.access.manifestSHA256)
         try Task.checkCancellation()
-        guard let current = try read(collection), let active = current.active,
-            active.arabic.access.manifestSHA256 == base.access.manifestSHA256
-        else { return nil }
-        guard let access, access.arabic.manifestSHA256 == base.access.manifestSHA256,
-            access.arabic.allowsReading(at: now())
-        else {
-            if let previous = current.previous {
-                try write(Releases(active: nil, previous: previous), collection: collection)
-            } else {
-                try FileManager.default.removeItem(at: recordURL(collection))
+        guard let current = try read(collection) else { return nil }
+        let checkedAt = now()
+
+        func renewed(_ edition: Edition?) -> Edition? {
+            guard let edition, edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
+            else { return edition }
+            guard let access, access.arabic.manifestSHA256 == base.access.manifestSHA256,
+                access.arabic.allowsReading(at: checkedAt)
+            else { return nil }
+            var translations = edition.translations
+            if let locale, let translation,
+                translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256
+            {
+                translations[locale] = access.translation.flatMap { refreshed in
+                    guard refreshed.manifestSHA256 == translation.access.manifestSHA256,
+                        refreshed.allowsReading(at: checkedAt)
+                    else { return nil }
+                    return AuthorizedLayer(manifest: translation.manifest, access: refreshed)
+                }
             }
-            return nil
+            return Edition(
+                arabic: AuthorizedLayer(manifest: edition.arabic.manifest, access: access.arabic),
+                arabicContentSHA256: edition.arabicContentSHA256, translations: translations
+            )
         }
 
-        var renewed = Edition(
-            arabic: AuthorizedLayer(manifest: base.manifest, access: access.arabic),
-            arabicContentSHA256: active.arabicContentSHA256, translations: active.translations
-        )
-        if let locale, let translation,
-            active.translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256
-        {
-            renewed.translations[locale] = access.translation.flatMap { refreshed in
-                guard refreshed.manifestSHA256 == translation.access.manifestSHA256, refreshed.allowsReading(at: now())
-                else { return nil }
-                return AuthorizedLayer(manifest: translation.manifest, access: refreshed)
-            }
+        let active = renewed(current.active)
+        let previous = renewed(current.previous)
+        if active == nil && previous == nil {
+            try FileManager.default.removeItem(at: recordURL(collection))
+        } else {
+            try write(Releases(active: active, previous: previous), collection: collection)
         }
-        try write(Releases(active: renewed, previous: current.previous), collection: collection)
-        return renewed.selection(locale: locale, now: now())
+        guard active?.arabic.access.manifestSHA256 == base.access.manifestSHA256 else { return nil }
+        return active?.selection(locale: locale, now: checkedAt)
     }
 
     func rollback(collection: String, locale: String?, check: Check) async throws -> Bool {
@@ -194,11 +200,15 @@ actor LayeredInstallation {
         let manifests = [selection.arabic.manifest] + (selection.translation.map { [$0.manifest] } ?? [])
         guard try missingBytes(manifests) == 0,
             let access = try await check(
-                selection.arabic.access.manifestSHA256, selection.translation?.access.manifestSHA256),
-            let restored = confirmed(selection, access: access, current: previous)
+                selection.arabic.access.manifestSHA256, selection.translation?.access.manifestSHA256)
         else { return false }
         try Task.checkCancellation()
         let latest = try read(collection)
+        guard let prior = latest?.previous?.selection(locale: locale, now: now()),
+            prior.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            prior.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256,
+            let restored = confirmed(prior, access: access, current: latest?.previous)
+        else { return false }
         try write(Releases(active: restored, previous: latest?.active), collection: collection)
         return true
     }
@@ -276,18 +286,31 @@ actor LayeredInstallation {
     }
 
     func savedAlias(_ anchor: ReadingPositionAnchor, arabic: LayeredAccess) -> LayeredPassageLocation? {
-        guard arabic.allowsReading(at: now()), let path = aliasURL(anchor, arabic: arabic),
-            let file = try? FileHandle(forReadingFrom: path)
-        else { return nil }
-        defer { try? file.close() }
-        guard let data = try? file.read(upToCount: 4097), data.count <= 4096,
-            let saved = try? JSONDecoder().decode(LayeredPassageLocation.self, from: data),
-            saved.legacyAnchor == anchor, saved.savedHadithId != nil
+        guard let path = aliasURL(anchor, arabic: arabic),
+            let saved = readAlias(at: path, arabic: arabic), saved.legacyAnchor == anchor
         else { return nil }
         return saved
     }
 
-    func saveAlias(_ location: LayeredPassageLocation, arabic: LayeredAccess) {
+    func savedCanonicalAlias(_ id: String, arabic: LayeredAccess) -> LayeredPassageLocation? {
+        guard let path = canonicalAliasURL(id, arabic: arabic),
+            let saved = readAlias(at: path, arabic: arabic), saved.canonicalId == id
+        else { return nil }
+        return saved
+    }
+
+    private func readAlias(at path: URL, arabic: LayeredAccess) -> LayeredPassageLocation? {
+        guard arabic.allowsReading(at: now()), let file = try? FileHandle(forReadingFrom: path)
+        else { return nil }
+        defer { try? file.close() }
+        guard let data = try? file.read(upToCount: 4097), data.count <= 4096,
+            let saved = try? JSONDecoder().decode(LayeredPassageLocation.self, from: data),
+            saved.legacyAnchor != nil, saved.savedHadithId != nil
+        else { return nil }
+        return saved
+    }
+
+    func saveAlias(_ location: LayeredPassageLocation, arabic: LayeredAccess, canonical: Bool = false) {
         guard let anchor = location.legacyAnchor, location.savedHadithId != nil,
             arabic.allowsReading(at: now()), let path = aliasURL(anchor, arabic: arabic),
             let data = try? JSONEncoder().encode(location)
@@ -299,6 +322,14 @@ actor LayeredInstallation {
             let aliases = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             if aliases.count < 256 || FileManager.default.fileExists(atPath: path.path) {
                 try data.write(to: path, options: [.atomic, .completeFileProtection])
+            }
+            if canonical, let path = canonicalAliasURL(location.canonicalId, arabic: arabic) {
+                let folder = path.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let aliases = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                if aliases.count < 256 || FileManager.default.fileExists(atPath: path.path) {
+                    try data.write(to: path, options: [.atomic, .completeFileProtection])
+                }
             }
         } catch {
             // The verified alias still applies to the active Reader.
@@ -312,6 +343,13 @@ actor LayeredInstallation {
         return root.appendingPathComponent("aliases", isDirectory: true)
             .appendingPathComponent(arabic.manifestSHA256, isDirectory: true)
             .appendingPathComponent(LayeredContent.digest(bytes))
+    }
+
+    private func canonicalAliasURL(_ id: String, arabic: LayeredAccess) -> URL? {
+        guard LayeredContent.isDigest(arabic.manifestSHA256), LayeredContent.isID(id) else { return nil }
+        return root.appendingPathComponent("canonical-aliases", isDirectory: true)
+            .appendingPathComponent(arabic.manifestSHA256, isDirectory: true)
+            .appendingPathComponent(id)
     }
 
     func object(_ receipt: LayeredArtifact) throws -> Data {

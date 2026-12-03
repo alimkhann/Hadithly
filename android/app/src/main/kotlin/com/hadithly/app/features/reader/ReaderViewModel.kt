@@ -35,6 +35,7 @@ import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.LayeredPassageLocation
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import kotlinx.coroutines.CancellationException
@@ -116,7 +117,7 @@ class ReaderViewModel(
     private val isDevelopmentContent = collectionSlug == DevelopmentContent.SLUG ||
         offlineStore.isPublishedCollection(collectionSlug)
     private var developmentManifest: OfflineManifest? = null
-    private val isLayeredCandidate = offlineStore.isLayeredCollection(collectionSlug)
+    private val isLayeredCandidate: Boolean get() = offlineStore.isLayeredCollection(collectionSlug)
     private var layeredSession: LayeredReaderSession? = null
     private var firstLayeredTarget: LayeredPassageLocation? = null
     val isLayeredReading: Boolean get() = layeredSession != null
@@ -963,11 +964,16 @@ class ReaderViewModel(
     }
 
     private suspend fun openLayeredOutline(): CollectionOutlineResult? {
-        if (!isLayeredCandidate) return null
-        val candidate =
-            offlineStore.openLayeredReader(collectionSlug, _state.value.language) ?: return null
         val anchor = openPosition?.anchor
         val number = anchor?.providerHadithId ?: openHadithNumber
+        val known = isLayeredCandidate
+        if (!known && number == null) return null
+        val candidate = try {
+            offlineStore.openLayeredReader(collectionSlug, _state.value.language)
+        } catch (error: java.io.IOException) {
+            if (!known) return null
+            throw error
+        } ?: return null
         if (number != null) {
             val address = if (anchor?.provider == "layered") {
                 mapOf("canonicalId" to number)
@@ -975,7 +981,7 @@ class ReaderViewModel(
                 mapOf(
                     "kind" to "legacy",
                     "provider" to (anchor?.provider ?: "sunnah_now"),
-                    "collectionSlug" to collectionSlug,
+                    "collectionSlug" to (anchor?.collectionSlug ?: collectionSlug),
                     "providerHadithId" to number
                 )
             }

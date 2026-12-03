@@ -81,6 +81,11 @@ struct LibraryView: View {
                                             await environment.offline.loadMoreContentCollections(after: collection.slug)
                                         }
                                     }
+                                    .task(id: nextLayeredPage(after: index)) {
+                                        if let cursor = nextLayeredPage(after: index) {
+                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
+                                        }
+                                    }
                             }
                         }
                     case .list:
@@ -90,6 +95,11 @@ struct LibraryView: View {
                                     .task {
                                         if !AppMode.isPrivatePreview {
                                             await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        }
+                                    }
+                                    .task(id: nextLayeredPage(after: index)) {
+                                        if let cursor = nextLayeredPage(after: index) {
+                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
                                         }
                                     }
                             }
@@ -125,6 +135,11 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
+    }
+
+    private func nextLayeredPage(after index: Int) -> String? {
+        guard !AppMode.isPrivatePreview, index == collections.count - 1 else { return nil }
+        return environment.offline.layeredCursor
     }
 
     private var layoutToggle: some View {

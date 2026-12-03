@@ -415,6 +415,13 @@ struct LayeredContentClient: Sendable {
         return try await query("locateLayeredPassage", arguments: arguments, limit: 4096)
     }
 
+    func legacyAnchors(arabicDigest: String, ids: [String]) async throws -> [LayeredPassageLocation] {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        arguments["canonicalIds"] = ids
+        return try await query("getLayeredLegacyAnchors", arguments: arguments, limit: 32 * 1024)
+    }
+
     func contents(arabicDigest: String, outlineShard: Int) async throws -> [LayeredHeadingSummary]? {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest

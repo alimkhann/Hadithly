@@ -114,6 +114,10 @@ extension LayeredContentTests {
         let canonical = try await session.location(target: ["canonicalId": target.canonicalId])
         XCTAssertEqual(canonical?.savedHadithId, target.savedHadithId)
         XCTAssertEqual(canonical?.legacyAnchor, target.legacyAnchor)
+        let ordinary = try await session.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(ordinary?._id, target.savedHadithId)
+        XCTAssertEqual(ordinary?.layeredLegacyAnchor, target.legacyAnchor)
+        XCTAssertNil(firstHadith.layeredLegacyAnchor)
 
         let incompatible = try await client.selection(
             collection: slug, locale: "en", expectedArabicDigest: String(repeating: "0", count: 64))
@@ -196,6 +200,8 @@ extension LayeredContentTests {
         let located = try await local.location(target: ["canonicalId": target.canonicalId])
         let offlineExact = try await local.page(volume: "volume-2", index: 0, target: XCTUnwrap(located))
         XCTAssertEqual(offlineExact.items.first?.canonicalId, target.canonicalId)
+        let offlineOrdinary = try await local.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(offlineOrdinary?.layeredLegacyAnchor, target.legacyAnchor)
         let russianPassage = try await local.page(volume: "volume-1", index: 16)
         let russianTranslation = try await local.translation(for: XCTUnwrap(russianPassage.items.first), locale: "ru")
         XCTAssertTrue(try XCTUnwrap(russianTranslation?.translation).hasPrefix("Synthetic ru"))
@@ -211,6 +217,32 @@ extension LayeredContentTests {
                 + "turnP50Ms=\(turns[4]) turnP95Ms=\(turns[9]) englishBytes=\(firstMeasurement.bytes) englishRequests=66 "
                 + "englishInstallMs=\(englishTime) russianBytes=\(secondMeasurement.bytes) russianRequests=32 "
                 + "russianInstallMs=\(russianTime) retainedBytes=\(retainedBytes)")
+        let originalPack = try XCTUnwrap(english.translation)
+        let correctedAccess = LayeredAccess(
+            manifestSHA256: String(repeating: "1", count: 64), expiresAt: originalPack.access.expiresAt)
+        let corrected = LayeredSelection(
+            arabic: english.arabic, arabicContentSHA256: english.arabicContentSHA256,
+            translation: AuthorizedLayer(manifest: originalPack.manifest, access: correctedAccess),
+            artifactPath: english.artifactPath)
+        try await reopened.install(
+            corrected, locale: "en",
+            fetch: { _, _, _ in
+                XCTFail("The test correction reuses its unchanged artifacts")
+                throw LayeredContentError.invalidArtifact
+            },
+            check: { _, _ in
+                LayeredInstalledAccess(arabic: english.arabic.access, translation: correctedAccess)
+            })
+        let filtered = try await reopened.reauthorize(collection: slug, locale: "ru") { _, _ in
+            LayeredInstalledAccess(arabic: english.arabic.access, translation: nil)
+        }
+        XCTAssertNotNil(filtered)
+        XCTAssertNil(filtered?.translation)
+        let rolledBack = try await reopened.rollback(collection: slug, locale: "en", check: client.check)
+        XCTAssertTrue(rolledBack)
+        let afterRollback = try await reopened.active(collection: slug, locale: "ru")
+        XCTAssertNotNil(afterRollback)
+        XCTAssertNil(afterRollback?.translation)
         let denied = try await reopened.reauthorize(collection: slug, locale: "ru") { _, _ in nil }
         XCTAssertNil(denied)
         let deniedArabic = try await reopened.active(collection: slug, locale: "en")

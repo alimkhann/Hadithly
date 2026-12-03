@@ -57,7 +57,7 @@ final class OfflineStore {
     private let layeredInstallation: LayeredInstallation?
     private let layeredCatalogURL: URL?
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
-    private var layeredCursor: String?
+    private(set) var layeredCursor: String?
     private var loadingLayeredCatalog = false
     private var layeredRuns: [String: Task<Void, Never>] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
@@ -498,9 +498,11 @@ final class OfflineStore {
         if let catalogCursor, slug == publishedCollections.last?.collectionSlug {
             await loadContentCatalogPage(after: catalogCursor)
         }
-        if let layeredCursor, slug == layeredCatalog.last?.collectionId {
-            await loadLayeredCatalog(after: layeredCursor)
-        }
+    }
+
+    func loadMoreLayeredCollections(after cursor: String) async {
+        guard cursor == layeredCursor else { return }
+        await loadLayeredCatalog(after: cursor)
     }
 
     private func loadContentCatalogPage(after: String?) async {

@@ -81,7 +81,8 @@ class OfflineStore(
             LayeredContent.json.decodeFromString<List<LayeredCatalogPage.Item>>(it.readText())
         }.getOrNull()
     }.orEmpty()
-    private var layeredCursor: String? = null
+    var layeredCursor: String? = null
+        private set
     private var loadingLayeredCatalog = false
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
     private val layeredRollback = mutableSetOf<String>()
@@ -360,7 +361,6 @@ class OfflineStore(
             }
             layeredCursor = cursor
             layeredCatalog = visible
-            changed()
             val file = layeredCatalogFile ?: return
             withContext(Dispatchers.IO) {
                 val bytes = LayeredContent.json.encodeToString(visible).encodeToByteArray()
@@ -382,6 +382,7 @@ class OfflineStore(
             // Preserve cached discovery when the local control plane cannot be reached.
         } finally {
             loadingLayeredCatalog = false
+            changed()
         }
     }
 
@@ -548,10 +549,10 @@ class OfflineStore(
         if (publishedNext != null && slug == publishedCollections.lastOrNull()?.collectionSlug) {
             loadContentCatalogPage(publishedNext)
         }
-        val layeredNext = layeredCursor
-        if (layeredNext != null && slug == layeredCatalog.lastOrNull()?.collectionId) {
-            loadLayeredCatalog(layeredNext)
-        }
+    }
+
+    internal suspend fun loadMoreLayeredCollections(cursor: String) {
+        if (cursor == layeredCursor) loadLayeredCatalog(cursor)
     }
 
     private suspend fun loadContentCatalogPage(after: String?) {

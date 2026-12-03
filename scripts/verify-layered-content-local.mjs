@@ -481,6 +481,11 @@ async function verify() {
       schemaVersion: 3, arabicManifestSHA256: ar.sha256, target: { canonicalId },
     });
     assert.equal(canonicalLocation.legacyAnchor.providerHadithId, address.providerHadithId);
+    const nearby = await query(guest, "getLayeredLegacyAnchors", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+      canonicalIds: volumes[1].passages.slice(0, 32).map(passage => passage.canonicalId),
+    });
+    assert.deepEqual(nearby, [canonicalLocation]);
     await writeFile(destination, JSON.stringify({ cloud, site, collectionId: args.collectionId, canonicalId,
       nativePortPair: [config.ports.cloud, config.ports.site] }) + "\n", { mode: 0o600, flag: "wx" });
     process.stdout.write("Isolated synthetic native backend ready. Stop with SIGINT or SIGTERM.\n");
@@ -669,6 +674,10 @@ async function verify() {
   assert.equal(resolved.savedHadithId, hadithId);
   assert.equal(resolved.volumeId, "volume-2");
   assert.equal((await locate(editionAddress)).canonicalId, canonicalId);
+  const ordinaryAliasArgs = { schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+    canonicalIds: volumes[1].passages.slice(0, 32).map(passage => passage.canonicalId) };
+  const ordinaryAliases = await query(guest, "getLayeredLegacyAnchors", ordinaryAliasArgs);
+  assert.deepEqual(ordinaryAliases, [resolved]);
   await admin("recordLayerCrosswalk", { decision: {
     relation: "exact", from: [unresolvedAddress], to: [editionAddress], reviewRef: "synthetic-compare-only",
   } });
@@ -743,6 +752,7 @@ async function verify() {
     passageCount: arabic.manifest.passageCount, translations: { en: english.manifest.passageCount, ru: russian.manifest.passageCount },
     englishInstall, russianSwitch, storageAtFirstInstall, documentSizes, sqliteBtreeGrowthBytes,
     contentsSummary: { requests: 1, responseBytes: json(contentsSummary).length, passagePacksRequested: 0 },
+    ordinaryAliasWindow: { requests: 1, passagesChecked: 32, responseBytes: json(ordinaryAliases).length },
     writeAmplification: {
       retainedDocumentBytes, physicalIndexGrowthBytes,
       databaseIoWrittenBytes: measuredWrites.reduce((total, value) => total + value.databaseIoWriteBytes, 0),

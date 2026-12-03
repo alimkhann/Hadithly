@@ -7,6 +7,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
@@ -34,6 +37,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
@@ -59,19 +63,37 @@ class DevelopmentContentJourneyTest {
         )
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
+        compose.runOnIdle { app.preferences.setReadingDirection(ReadingDirection.LTR) }
         compose.onNodeWithTag("tabs.library").performClick()
         var began = 0L
         openLibraryCollection(app, "synthetic-corpus", 0) { began = SystemClock.elapsedRealtime() }
-        waitFor("reader.arabic")
+        waitForSyntheticPassage(1)
         Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
+        val turns = (2..11).map { passage ->
+            val start = SystemClock.elapsedRealtime()
+            compose.onNodeWithTag("reader.pageViewport").performTouchInput { swipeLeft() }
+            waitForSyntheticPassage(passage)
+            SystemClock.elapsedRealtime() - start
+        }.sorted()
+        Log.i("HAD66_UI", "android renderedTurnP50Ms=${turns[4]} renderedTurnP95Ms=${turns[9]}")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.contents").performClick()
         waitFor("reader.contents.jump")
         compose.onNodeWithTag("reader.contents.jump").performTextReplacement("7")
         compose.onNodeWithTag("reader.contents.go").performClick()
+        waitForSyntheticPassage(3640)
         waitFor("reader.hadithLabel")
         compose.onNodeWithTag("reader.hadithLabel").performClick()
         waitFor("reader.arabicEdition")
+    }
+
+    private fun waitForSyntheticPassage(number: Int) {
+        val token = (number * 0x9e3779b1L) and 0xffffffffL
+        val rendered = hasTestTag("reader.arabic") and hasText(token.toString(), substring = true)
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(rendered, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+                compose.onNode(rendered, useUnmergedTree = true).isDisplayed()
+        }
     }
 
     @Test fun coldReaderAndLanguageSwitch() {

@@ -163,43 +163,51 @@ internal class LayeredInstallation(
         ensureActive()
         recordWrites.withLock {
             val current = read(collection) ?: return@withLock null
-            val active = current.active ?: return@withLock null
-            if (active.arabic.access.manifestSHA256 !=
-                base.access.manifestSHA256
-            ) {
-                return@withLock null
-            }
-            if (access == null || access.arabic.manifestSHA256 != base.access.manifestSHA256 ||
-                !access.arabic.allowsReading(now())
-            ) {
-                if (current.previous != null) {
-                    write(Releases(null, current.previous), collection)
-                } else {
-                    Files.deleteIfExists(recordFile(collection).toPath())
+            val checkedAt = now()
+
+            fun renewed(edition: Edition?): Edition? {
+                if (edition == null ||
+                    edition.arabic.access.manifestSHA256 != base.access.manifestSHA256
+                ) {
+                    return edition
                 }
-                return@withLock null
+                if (access == null || access.arabic.manifestSHA256 != base.access.manifestSHA256 ||
+                    !access.arabic.allowsReading(checkedAt)
+                ) {
+                    return null
+                }
+                val translations = edition.translations.toMutableMap()
+                if (locale != null && translation != null &&
+                    translations[locale]?.access?.manifestSHA256 ==
+                    translation.access.manifestSHA256
+                ) {
+                    val refreshed = access.translation?.takeIf {
+                        it.manifestSHA256 == translation.access.manifestSHA256 &&
+                            it.allowsReading(checkedAt)
+                    }
+                    if (refreshed == null) {
+                        translations.remove(locale)
+                    } else {
+                        translations[locale] = translation.copy(access = refreshed)
+                    }
+                }
+                return edition.copy(
+                    arabic = edition.arabic.copy(access = access.arabic),
+                    translations = translations
+                )
             }
 
-            val translations = active.translations.toMutableMap()
-            if (locale != null && translation != null &&
-                translations[locale]?.access?.manifestSHA256 == translation.access.manifestSHA256
+            val active = renewed(current.active)
+            val previous = renewed(current.previous)
+            if (active == null &&
+                previous == null
             ) {
-                val refreshed = access.translation?.takeIf {
-                    it.manifestSHA256 == translation.access.manifestSHA256 &&
-                        it.allowsReading(now())
-                }
-                if (refreshed == null) {
-                    translations.remove(locale)
-                } else {
-                    translations[locale] = translation.copy(access = refreshed)
-                }
+                Files.deleteIfExists(recordFile(collection).toPath())
+            } else {
+                write(Releases(active, previous), collection)
             }
-            val renewed = active.copy(
-                arabic = base.copy(access = access.arabic),
-                translations = translations
-            )
-            write(Releases(renewed, current.previous), collection)
-            renewed.selection(locale, now())
+            active?.takeIf { it.arabic.access.manifestSHA256 == base.access.manifestSHA256 }
+                ?.selection(locale, checkedAt)
         }
     }
 
@@ -218,13 +226,23 @@ internal class LayeredInstallation(
                     selection.arabic.access.manifestSHA256,
                     selection.translation?.access?.manifestSHA256
                 ) ?: return@withContext false
-                val restored = confirmed(selection, access, previous) ?: return@withContext false
                 ensureActive()
                 recordWrites.withLock {
-                    val latest = read(collection)
-                    write(Releases(restored, latest?.active), collection)
+                    val latest = read(collection) ?: return@withLock false
+                    val prior = latest.previous?.selection(locale, now()) ?: return@withLock false
+                    val sameArabic =
+                        prior.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
+                    if (!sameArabic ||
+                        prior.translation?.access?.manifestSHA256 !=
+                        selection.translation?.access?.manifestSHA256
+                    ) {
+                        return@withLock false
+                    }
+                    val restored =
+                        confirmed(prior, access, latest.previous) ?: return@withLock false
+                    write(Releases(restored, latest.active), collection)
+                    true
                 }
-                true
             } finally {
                 changes.unlock()
             }
@@ -311,39 +329,59 @@ internal class LayeredInstallation(
         anchor: ReadingPositionAnchor,
         arabic: LayeredAccess
     ): LayeredPassageLocation? = withContext(Dispatchers.IO) {
-        if (!arabic.allowsReading(now())) return@withContext null
         val file = aliasFile(anchor, arabic) ?: return@withContext null
-        if (file.length() !in 1L..4096L) return@withContext null
-        runCatching {
-            LayeredContent.json.decodeFromString<LayeredPassageLocation>(file.readText())
-        }.getOrNull()
-            ?.takeIf { it.legacyAnchor == anchor && it.savedHadithId != null }
+        readAlias(file, arabic)?.takeIf { it.legacyAnchor == anchor }
     }
 
-    suspend fun saveAlias(location: LayeredPassageLocation, arabic: LayeredAccess) =
+    suspend fun savedCanonicalAlias(id: String, arabic: LayeredAccess): LayeredPassageLocation? =
         withContext(Dispatchers.IO) {
-            val anchor = location.legacyAnchor ?: return@withContext
-            val file = aliasFile(anchor, arabic) ?: return@withContext
-            if (location.savedHadithId == null || !arabic.allowsReading(now())) return@withContext
-            val folder = file.parentFile ?: return@withContext
-            if (!folder.mkdirs() && !folder.isDirectory) return@withContext
-            try {
-                val aliases = folder.list() ?: return@withContext
-                if (aliases.size < 256 || file.exists()) {
-                    atomicWrite(
-                        file,
-                        LayeredContent.json.encodeToString(location).encodeToByteArray()
-                    )
-                }
-            } catch (_: IOException) {
-                // The verified alias still applies to the active Reader.
-            }
+            val file = canonicalAliasFile(id, arabic) ?: return@withContext null
+            readAlias(file, arabic)?.takeIf { it.canonicalId == id }
         }
+
+    private fun readAlias(file: File, arabic: LayeredAccess): LayeredPassageLocation? {
+        if (!arabic.allowsReading(now())) return null
+        return runCatching {
+            val bytes = readBounded(file, 4096) ?: return null
+            LayeredContent.json.decodeFromString<LayeredPassageLocation>(bytes.decodeToString())
+        }.getOrNull()?.takeIf { it.legacyAnchor != null && it.savedHadithId != null }
+    }
+
+    suspend fun saveAlias(
+        location: LayeredPassageLocation,
+        arabic: LayeredAccess,
+        canonical: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        val anchor = location.legacyAnchor ?: return@withContext
+        val file = aliasFile(anchor, arabic) ?: return@withContext
+        if (location.savedHadithId == null || !arabic.allowsReading(now())) return@withContext
+        try {
+            val bytes = LayeredContent.json.encodeToString(location).encodeToByteArray()
+            writeAlias(file, bytes)
+            if (canonical) {
+                canonicalAliasFile(location.canonicalId, arabic)?.let { writeAlias(it, bytes) }
+            }
+        } catch (_: IOException) {
+            // The verified alias still applies to the active Reader.
+        }
+    }
+
+    private fun writeAlias(file: File, bytes: ByteArray) {
+        val folder = file.parentFile ?: return
+        if (!folder.mkdirs() && !folder.isDirectory) return
+        val aliases = folder.list() ?: return
+        if (aliases.size < 256 || file.exists()) atomicWrite(file, bytes)
+    }
 
     private fun aliasFile(anchor: ReadingPositionAnchor, arabic: LayeredAccess): File? {
         if (!LayeredContent.isDigest(arabic.manifestSHA256)) return null
         val key = LayeredContent.json.encodeToString(anchor).encodeToByteArray()
         return File(File(File(root, "aliases"), arabic.manifestSHA256), LayeredContent.digest(key))
+    }
+
+    private fun canonicalAliasFile(id: String, arabic: LayeredAccess): File? {
+        if (!LayeredContent.isDigest(arabic.manifestSHA256) || !LayeredContent.isId(id)) return null
+        return File(File(File(root, "canonical-aliases"), arabic.manifestSHA256), id)
     }
 
     suspend fun readObject(receipt: LayeredArtifact): ByteArray = withContext(Dispatchers.IO) {

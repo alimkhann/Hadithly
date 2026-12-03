@@ -62,6 +62,21 @@ internal class LayeredContentClient private constructor(
             put("target", buildJsonObject { target.forEach { (key, value) -> put(key, value) } })
         }
 
+    suspend fun legacyAnchors(
+        arabicDigest: String,
+        ids: List<String>
+    ): List<LayeredPassageLocation> = query("getLayeredLegacyAnchors", 32 * 1024) {
+        put("arabicManifestSHA256", arabicDigest)
+        put(
+            "canonicalIds",
+            kotlinx.serialization.json.JsonArray(
+                ids.map {
+                    kotlinx.serialization.json.JsonPrimitive(it)
+                }
+            )
+        )
+    }
+
     suspend fun contents(arabicDigest: String, outlineShard: Int): List<LayeredHeadingSummary>? =
         query("getLayeredContents", 128 * 1024) {
             put("arabicManifestSHA256", arabicDigest)

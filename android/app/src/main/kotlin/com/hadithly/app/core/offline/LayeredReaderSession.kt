@@ -29,16 +29,23 @@ internal class LayeredReaderSession(
         val index: List<LayeredIndexEntry>,
         val bytes: ByteArray
     )
+    private sealed interface ReviewWindow {
+        data class Verified(val locations: Map<String, LayeredPassageLocation>) : ReviewWindow
+        data object Offline : ReviewWindow
+    }
 
     private val shards = selection.arabic.manifest.shards
     private val indexesByVolume = shards.indices.groupBy { shards[it].volumeId }
     private val mutex = Mutex()
-    private var headings = emptyMap<String, List<LayeredHeading>>()
+    private data class VolumeHeadings(val rows: List<LayeredHeading>, val complete: Boolean)
+    private val headings = linkedMapOf<String, VolumeHeadings>()
+    private var volumes = emptyList<OutlineVolume>()
     private val chapterLists = mutableMapOf<String, List<OutlineChapter>>()
     private val headingLandings = mutableMapOf<String, LayeredPassageLocation>()
     private val arabicShards = linkedMapOf<String, CachedShard>()
     private var translatedShard: CachedShard? = null
     private val translationIndexes = mutableMapOf<String, List<LayeredIndexEntry>>()
+    private val reviewedWindows = mutableMapOf<String, ReviewWindow>()
     private var translationLocale = selection.translation?.manifest?.locale
     private var translationLayer = selection.translation
     private var checkedTranslation = selection.translation != null
@@ -88,6 +95,7 @@ internal class LayeredReaderSession(
                 arabicRevoked = true
                 arabicShards.clear()
                 translatedShard = null
+                reviewedWindows.clear()
                 AccessState.ARABIC_UNAVAILABLE
             } else if (pack != null && (
                     result.translation?.manifestSHA256 != pack ||
@@ -132,56 +140,58 @@ internal class LayeredReaderSession(
     suspend fun outline(): CollectionOutlineResult = withContext(Dispatchers.IO) {
         mutex.withLock {
             requireArabicAccess()
-            if (headings.isEmpty()) {
-                val collected = linkedMapOf<String, MutableList<LayeredHeading>>()
-                val definitions = mutableMapOf<String, LayeredHeading>()
-                var currentVolume: String? = null
-                var currentBook: String? = null
-                val ids = mutableSetOf<String>()
-                for (shard in selection.arabic.manifest.outline.orEmpty()) {
-                    val bytes = artifact(shard.`object`, selection.arabic.access)
-                    for (heading in LayeredContent.headings(bytes, shard)) {
-                        when (heading.kind) {
-                            LayeredHeading.Kind.VOLUME -> {
-                                require(heading.id == shard.volumeId && heading.id !in collected)
-                                collected[heading.id] = mutableListOf()
-                                currentVolume = heading.id
-                                currentBook = null
-                                ids.clear()
-                            }
-                            LayeredHeading.Kind.BOOK -> currentBook = heading.id
-                            LayeredHeading.Kind.CHAPTER -> require(heading.bookId == currentBook)
-                        }
-                        val earlier = definitions.put(heading.id, heading)
-                        require(
-                            currentVolume == shard.volumeId && ids.add(heading.id) &&
-                                (earlier == null || earlier == heading)
-                        )
-                        collected.getValue(shard.volumeId).add(heading)
-                    }
-                }
-                require(collected.keys.containsAll(indexesByVolume.keys))
-                headings = collected
-            }
-            CollectionOutlineResult(
-                volumes = headings.map { (volume, sections) ->
+            if (volumes.isEmpty()) {
+                val ids = selection.arabic.manifest.outline.orEmpty().map { it.volumeId }.distinct()
+                require(ids.containsAll(indexesByVolume.keys))
+                volumes = ids.map { volume ->
+                    val sections = volumeHeadings(volume, expand = false)
+                    val count = indexesByVolume[volume].orEmpty().sumOf { shards[it].count }
                     OutlineVolume(
                         volumeId = volume,
                         title = sections.first().title,
-                        hadithCount = indexesByVolume[volume].orEmpty().sumOf {
-                            shards[it].count
-                        }.toDouble()
+                        hadithCount = count.toDouble()
                     )
                 }
-            )
+                requireArabicAccess()
+            }
+            CollectionOutlineResult(volumes = volumes)
         }
+    }
+
+    private suspend fun volumeHeadings(volume: String, expand: Boolean): List<LayeredHeading> {
+        val cached = headings[volume]
+        if (cached != null && (cached.complete || !expand)) return cached.rows
+        val outline = selection.arabic.manifest.outline.orEmpty().filter { it.volumeId == volume }
+        require(outline.isNotEmpty())
+        val requested = if (expand) outline.size else 1
+        val rows = mutableListOf<LayeredHeading>()
+        val ids = mutableSetOf<String>()
+        var currentBook: String? = null
+        for ((index, shard) in outline.take(requested).withIndex()) {
+            val decoded = cached?.rows?.takeIf { index == 0 }
+                ?: LayeredContent.headings(artifact(shard.`object`, selection.arabic.access), shard)
+            for (heading in decoded) {
+                val isVolume = heading.kind == LayeredHeading.Kind.VOLUME
+                require(ids.add(heading.id) && isVolume == rows.isEmpty())
+                when (heading.kind) {
+                    LayeredHeading.Kind.VOLUME -> require(heading.id == volume)
+                    LayeredHeading.Kind.BOOK -> currentBook = heading.id
+                    LayeredHeading.Kind.CHAPTER -> require(heading.bookId == currentBook)
+                }
+                rows.add(heading)
+            }
+        }
+        requireArabicAccess()
+        if (cached == null && headings.size >= 4) headings.remove(headings.keys.first())
+        headings[volume] = VolumeHeadings(rows, requested == outline.size)
+        return rows
     }
 
     suspend fun contents(volume: String): List<OutlineChapter> = withContext(Dispatchers.IO) {
         val sections = mutex.withLock {
             requireArabicAccess()
             chapterLists[volume]?.let { return@withContext it }
-            headings.getValue(volume)
+            volumeHeadings(volume, expand = true)
         }
         val ids = sections.filter {
             it.kind != LayeredHeading.Kind.VOLUME
@@ -253,6 +263,9 @@ internal class LayeredReaderSession(
             throw cancelled
         } catch (_: IOException) {
             legacy?.let { installation.savedAlias(it, selection.arabic.access) }
+                ?: target["canonicalId"]?.let {
+                    installation.savedCanonicalAlias(it, selection.arabic.access)
+                }
                 ?: local
         } ?: return null
         requireArabicAccess()
@@ -266,7 +279,9 @@ internal class LayeredReaderSession(
         if (position.savedHadithId == null) return position
         return position.copy(legacyAnchor = position.legacyAnchor ?: legacy).also {
             require(legacy == null || it.legacyAnchor == legacy)
-            if (it.legacyAnchor != null) installation.saveAlias(it, selection.arabic.access)
+            if (it.legacyAnchor != null) {
+                installation.saveAlias(it, selection.arabic.access, canonical = legacy == null)
+            }
         }
     }
 
@@ -298,10 +313,22 @@ internal class LayeredReaderSession(
                         row == loaded.index.lastIndex,
                         true
                     )
+                    val headingId = passage.chapterId ?: passage.bookId
+                    val firstHeadings = volumeHeadings(volume, expand = false)
+                    val sections = if (firstHeadings.any { it.id == headingId }) {
+                        firstHeadings
+                    } else {
+                        volumeHeadings(volume, expand = true)
+                    }
+                    val chapter = sections.firstOrNull { it.id == headingId }?.title
+                    val identity = target?.takeIf { it.savedHadithId != null }
+                        ?: reviewedIdentity(loaded, shardIndex, row, volume)
                     val number = start + row + 1
                     requireArabicAccess()
                     return@withLock ReaderPageResult(
-                        items = listOf(hadith(passage, volume, shard.index.sha256, target)),
+                        items = listOf(
+                            hadith(passage, volume, chapter, shard.index.sha256, identity)
+                        ),
                         page = number.toDouble(),
                         pageSize = 1.0,
                         totalPages = count.toDouble(),
@@ -315,6 +342,52 @@ internal class LayeredReaderSession(
                 start += shard.count
             }
             throw IOException("Layered page unavailable")
+        }
+    }
+
+    private suspend fun reviewedIdentity(
+        loaded: CachedShard,
+        shard: Int,
+        row: Int,
+        volume: String
+    ): LayeredPassageLocation? {
+        val count = 32
+        val start = row / count * count
+        val key = "${loaded.digest}:$start"
+        val access = selection.arabic.access
+        val window = reviewedWindows[key] ?: run {
+            val identity = try {
+                val end = minOf(start + count, loaded.index.size)
+                val ids = loaded.index.subList(start, end).map { it.canonicalId }
+                val locations = client.legacyAnchors(access.manifestSHA256, ids)
+                val verified = mutableMapOf<String, LayeredPassageLocation>()
+                for (location in locations) {
+                    require(
+                        location.row in start until end && location.shard == shard &&
+                            location.volumeId == volume && location.indexSHA256 == loaded.digest &&
+                            loaded.index[location.row].canonicalId == location.canonicalId &&
+                            location.legacyAnchor != null && location.savedHadithId != null
+                    )
+                    verified[location.canonicalId] = location
+                    installation.saveAlias(location, access, canonical = true)
+                }
+                ReviewWindow.Verified(verified)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ReviewWindow.Offline
+            }
+            if (reviewedWindows.size >= 8) reviewedWindows.clear()
+            reviewedWindows[key] = identity
+            identity
+        }
+        val canonicalId = loaded.index[row].canonicalId
+        return when (window) {
+            is ReviewWindow.Verified -> window.locations[canonicalId]
+            ReviewWindow.Offline -> installation.savedCanonicalAlias(canonicalId, access)?.takeIf {
+                it.shard == shard && it.row == row && it.indexSHA256 == loaded.digest &&
+                    it.volumeId == volume
+            }
         }
     }
 
@@ -453,6 +526,7 @@ internal class LayeredReaderSession(
     private fun hadith(
         passage: LayeredPassage,
         volume: String,
+        chapter: String?,
         indexDigest: String,
         target: LayeredPassageLocation?
     ): ReaderHadith {
@@ -481,9 +555,6 @@ internal class LayeredReaderSession(
             grade?.sourceUrl ?: edition.sourceUrl,
             verificationMethod = if (grade == null) "unavailable" else "publisher"
         )
-        val section = headings[volume]?.firstOrNull {
-            it.id == (passage.chapterId ?: passage.bookId)
-        }
         val labels = passage.printedNumbers.joinToString(" / ") { it.label }
         val display =
             if (labels.isEmpty()) base.collectionName else "${base.collectionName} · $labels"
@@ -498,7 +569,7 @@ internal class LayeredReaderSession(
             arabicText = passage.text,
             referenceDisplay = display,
             collectionName = base.collectionName,
-            chapterName = section?.title,
+            chapterName = chapter,
             authenticity = claim,
             layeredArabicIndexSHA256 = indexDigest,
             layeredArabicEdition = edition,

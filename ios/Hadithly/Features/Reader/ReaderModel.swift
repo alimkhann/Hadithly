@@ -736,14 +736,21 @@ final class ReaderModel {
         recentPositionToken -= 1
         let layout = readingLayout(page.paginationVersion ?? 1)
         if recentLayout?.layout != layout { recentLayout = (layout, layout.signature) }
-        let routeAnchor = anchor.layeredLegacyAnchor ?? (anchor.provider == "layered" ? nil : ReadingPositionAnchor(
-            provider: anchor.provider, collectionSlug: anchor.collectionSlug, providerHadithId: anchor.providerHadithId
-        ))
+        let routeAnchor =
+            anchor.layeredLegacyAnchor
+            ?? (anchor.provider == "layered"
+                ? nil
+                : ReadingPositionAnchor(
+                    provider: anchor.provider, collectionSlug: anchor.collectionSlug,
+                    providerHadithId: anchor.providerHadithId
+                ))
         let position = routeAnchor.map {
             ReadingPosition(
-                anchor: $0, contentVersion: page.contentVersion ?? "legacy", volumeId: volume, chapterId: anchor.chapterId,
+                anchor: $0, contentVersion: page.contentVersion ?? "legacy", volumeId: volume,
+                chapterId: anchor.chapterId,
                 pageKey: page.pageKey ?? "legacy", displayPageIndex: Double(max(1, page.page)),
-                rawPageOffset: 0, normalizedOffset: normalizedOffset, layoutSignature: recentLayout!.signature, updatedAt: 0
+                rawPageOffset: 0, normalizedOffset: normalizedOffset, layoutSignature: recentLayout!.signature,
+                updatedAt: 0
             )
         }
         recentPositions.removeAll { $0.volumeId == volume && $0.pageIndex == pageIndex }
@@ -913,10 +920,17 @@ final class ReaderModel {
     }
 
     private func openLayeredOutline() async throws -> CollectionOutlineResult? {
-        guard let offlineStore, offlineStore.isLayeredCollection(collectionSlug),
-            let candidate = try await offlineStore.openLayeredReader(collectionSlug, locale: language)
-        else { return nil }
+        guard let offlineStore else { return nil }
         let position = openPosition?.anchor
+        let known = offlineStore.isLayeredCollection(collectionSlug)
+        guard known || position != nil || openHadithNumber != nil else { return nil }
+        let session: LayeredReaderSession?
+        do {
+            session = try await offlineStore.openLayeredReader(collectionSlug, locale: language)
+        } catch is URLError where !known {
+            return nil
+        }
+        guard let candidate = session else { return nil }
         if let number = position?.providerHadithId ?? openHadithNumber {
             let address: [String: String]
             if position?.provider == "layered" {
@@ -924,7 +938,7 @@ final class ReaderModel {
             } else {
                 address = [
                     "kind": "legacy", "provider": position?.provider ?? "sunnah_now",
-                    "collectionSlug": collectionSlug, "providerHadithId": number,
+                    "collectionSlug": position?.collectionSlug ?? collectionSlug, "providerHadithId": number,
                 ]
             }
             guard let target = try? await candidate.location(target: address) else { return nil }
@@ -2585,11 +2599,12 @@ final class ReaderModel {
         let layout = readingLayout(page.paginationVersion ?? 1)
         let updatedAt = capturedAt ?? nextPositionUpdatedAt()
         let position = ReadingPosition(
-            anchor: anchor.layeredLegacyAnchor ?? .init(
-                provider: anchor.provider,
-                collectionSlug: anchor.collectionSlug,
-                providerHadithId: anchor.providerHadithId
-            ),
+            anchor: anchor.layeredLegacyAnchor
+                ?? .init(
+                    provider: anchor.provider,
+                    collectionSlug: anchor.collectionSlug,
+                    providerHadithId: anchor.providerHadithId
+                ),
             contentVersion: page.contentVersion ?? "legacy",
             volumeId: anchor.volumeId ?? selectedVolumeId ?? "unknown",
             chapterId: anchor.chapterId,

@@ -304,6 +304,12 @@ test("uses a reviewed exact alias for legacy Saved IDs without converting crossw
   expect(await locate({ canonicalId: passage.canonicalId })).toMatchObject({ savedHadithId, legacyAnchor: {
     provider: address.provider, collectionSlug: address.collectionSlug, providerHadithId: address.providerHadithId,
   } });
+  const ordinary = (canonicalIds: string[]) => t.query(reader.getLayeredLegacyAnchors, {
+    ...wire, arabicManifestSHA256: base.sha256, canonicalIds,
+  });
+  expect(await ordinary([passage.canonicalId, f.volumes[1].passages[1].canonicalId]))
+    .toEqual([await locate({ canonicalId: passage.canonicalId })]);
+  expect(await ordinary(Array(33).fill(passage.canonicalId))).toEqual([]);
   await expect(t.mutation(admin.recordLayerAlias, { arabicManifestSHA256: base.sha256, address,
     canonicalId: f.volumes[1].passages[1].canonicalId, reviewRef: "different" })).rejects.toThrow("IMMUTABLE_LAYER_ALIAS");
 });
