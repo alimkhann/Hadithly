@@ -79,24 +79,47 @@ actor LayeredInstallation {
         let current = try read(collection)
         let base = selection.arabic
         let missingArabic = try missingBytes([base.manifest])
-        let needsArabic = missingArabic > 0 || current?.active?.arabicContentSHA256 != selection.arabicContentSHA256
+        let outline = base.manifest.outline ?? []
+        let digest = selection.arabicContentSHA256
+        let needsArabic =
+            missingArabic > 0 || current?.active?.arabicContentSHA256 != digest
+            || outline.indices.contains { contents(digest: digest, index: $0) == nil }
         let need = missingArabic + (try missingBytes(selection.translation.map { [$0.manifest] } ?? []))
         if let available = availableBytes(root), available < need + 8 * 1024 * 1024 {
             throw Failure.insufficientSpace
         }
 
         if needsArabic {
-            for shard in base.manifest.outline ?? [] {
+            var headings: [[LayeredHeading]] = []
+            var summaries: [String: [String: LayeredHeadingSummary]] = [:]
+            for shard in outline {
                 let bytes = try await ensureObject(shard.object, base: base.access, layer: base.access, fetch: fetch)
-                _ = try LayeredContent.headings(bytes, shard: shard)
+                headings.append(try LayeredContent.headings(bytes, shard: shard))
             }
-            for shard in base.manifest.shards {
-                try await verifyShard(shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch)
+            for (index, shard) in base.manifest.shards.enumerated() {
+                let rows = try await verifyShard(
+                    shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch)
+                for (row, passage) in rows.enumerated() {
+                    let position = LayeredHeadingSummary.Position(
+                        canonicalId: passage.canonicalId, shard: index, row: row)
+                    for id in [passage.bookId, passage.chapterId].compactMap({ $0 }) {
+                        let summary = LayeredHeadingSummary(headingId: id, count: 0, first: position)
+                        summaries[shard.volumeId, default: [:]][id, default: summary].count += 1
+                    }
+                }
+            }
+            for (index, shard) in outline.enumerated() {
+                let counts = summaries[shard.volumeId, default: [:]]
+                let records = headings[index].compactMap { counts[$0.id] }
+                let bytes = try JSONEncoder().encode(records)
+                try bytes.write(
+                    to: objects.appendingPathComponent(contentsName(digest: digest, index: index)),
+                    options: [.atomic, .completeFileProtection])
             }
         }
         if let translation = selection.translation {
             for shard in translation.manifest.shards {
-                try await verifyShard(
+                _ = try await verifyShard(
                     shard, base: base.access, layer: translation.access, isArabic: false, fetch: fetch)
             }
         }
@@ -148,7 +171,8 @@ actor LayeredInstallation {
             arabicContentSHA256: active.arabicContentSHA256, translations: active.translations
         )
         if let locale, let translation,
-            active.translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256 {
+            active.translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256
+        {
             renewed.translations[locale] = access.translation.flatMap { refreshed in
                 guard refreshed.manifestSHA256 == translation.access.manifestSHA256, refreshed.allowsReading(at: now())
                 else { return nil }
@@ -208,11 +232,15 @@ actor LayeredInstallation {
     private func digests(_ edition: Edition?) -> Set<String> {
         guard let edition else { return [] }
         let manifests = [edition.arabic.manifest] + edition.translations.values.map(\.manifest)
+        let summaries = (edition.arabic.manifest.outline ?? []).indices.map {
+            contentsName(digest: edition.arabicContentSHA256, index: $0)
+        }
         return Set(
-            manifests.flatMap { manifest in
-                manifest.shards.flatMap { [$0.index.sha256, $0.pack.sha256] }
-                    + (manifest.outline?.map(\.object.sha256) ?? [])
-            })
+            summaries
+                + manifests.flatMap { manifest in
+                    manifest.shards.flatMap { [$0.index.sha256, $0.pack.sha256] }
+                        + (manifest.outline?.map(\.object.sha256) ?? [])
+                })
     }
 
     private func pruneObjects(removing: Set<String>) throws {
@@ -229,7 +257,9 @@ actor LayeredInstallation {
             at: objects, includingPropertiesForKeys: [.contentModificationDateKey]
         )
         for object in stored
-        where LayeredContent.isDigest(object.lastPathComponent) && !retained.contains(object.lastPathComponent) {
+        where (LayeredContent.isDigest(object.lastPathComponent) || object.lastPathComponent.hasPrefix("contents-"))
+            && !retained.contains(object.lastPathComponent)
+        {
             let modified = try object.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             let discarded = removing.contains(object.lastPathComponent)
             if discarded || modified.map({ $0 < cutoff }) == true {
@@ -289,6 +319,21 @@ actor LayeredInstallation {
         return result
     }
 
+    func contents(digest: String, index: Int) -> [LayeredHeadingSummary]? {
+        let path = objects.appendingPathComponent(contentsName(digest: digest, index: index))
+        guard LayeredContent.isDigest(digest), (0..<256).contains(index),
+            let file = try? FileHandle(forReadingFrom: path)
+        else { return nil }
+        defer { try? file.close() }
+        let limit = 128 * 1024
+        guard let bytes = try? file.read(upToCount: limit + 1), bytes.count <= limit else { return nil }
+        return try? JSONDecoder().decode([LayeredHeadingSummary].self, from: bytes)
+    }
+
+    private func contentsName(digest: String, index: Int) -> String {
+        "contents-\(digest)-\(index)"
+    }
+
     private func confirmed(
         _ selection: LayeredSelection, access: LayeredInstalledAccess, current: Edition?
     ) -> Edition? {
@@ -312,12 +357,12 @@ actor LayeredInstallation {
 
     private func verifyShard(
         _ shard: LayeredManifest.PassageShard, base: LayeredAccess, layer: LayeredAccess, isArabic: Bool, fetch: Fetch
-    ) async throws {
+    ) async throws -> [LayeredPassage] {
         let index = try await ensureObject(shard.index, base: base, layer: layer, fetch: fetch)
         let entries = try LayeredContent.index(index, shard: shard)
         let pack = try await ensureObject(shard.pack, base: base, layer: layer, fetch: fetch)
-        for (position, entry) in entries.enumerated() {
-            _ = try LayeredContent.passage(
+        return try entries.enumerated().map { position, entry in
+            try LayeredContent.passage(
                 pack, entry: entry, endOfPack: position == entries.count - 1, isArabic: isArabic)
         }
     }

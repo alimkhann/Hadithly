@@ -178,36 +178,45 @@ internal class LayeredReaderSession(
     }
 
     suspend fun contents(volume: String): List<OutlineChapter> = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            chapterLists[volume]?.let { return@withLock it }
+        val sections = mutex.withLock {
             requireArabicAccess()
-            val sections = headings.getValue(volume)
-            val counts = mutableMapOf<String, Int>()
-            val first = mutableMapOf<String, LayeredPassageLocation>()
-            for (shardIndex in indexesByVolume[volume].orEmpty()) {
-                val shard = shards[shardIndex]
-                val loaded = loadShard(shard, selection.arabic.access, arabic = true)
-                loaded.index.forEachIndexed { row, entry ->
-                    val passage = LayeredContent.passage(
-                        loaded.bytes,
-                        entry,
-                        row == loaded.index.lastIndex,
-                        true
-                    )
-                    for (id in listOfNotNull(passage.bookId, passage.chapterId)) {
-                        counts[id] = counts.getOrDefault(id, 0) + 1
-                        if (id !in first) {
-                            first[id] = LayeredPassageLocation(
-                                passage.canonicalId,
-                                shardIndex,
-                                row,
-                                shard.index.sha256,
-                                volume
-                            )
-                        }
-                    }
-                }
+            chapterLists[volume]?.let { return@withContext it }
+            headings.getValue(volume)
+        }
+        val ids = sections.filter {
+            it.kind != LayeredHeading.Kind.VOLUME
+        }.mapTo(mutableSetOf()) { it.id }
+        val volumeCount = indexesByVolume[volume].orEmpty().sumOf { shards[it].count }
+        val counts = mutableMapOf<String, Int>()
+        val first = mutableMapOf<String, LayeredPassageLocation>()
+        val outline = selection.arabic.manifest.outline.orEmpty()
+        for ((index, outlineShard) in outline.withIndex()) {
+            if (outlineShard.volumeId != volume) continue
+            val summaries = installation.contents(selection.arabicContentSHA256, index)
+                ?: client.contents(selection.arabic.access.manifestSHA256, index)
+                ?: throw IOException("Missing layered Contents shard")
+            require(summaries.size <= outlineShard.count)
+            for (summary in summaries) {
+                val position = summary.first
+                require(
+                    summary.headingId in ids && summary.headingId !in counts &&
+                        summary.count in 1..volumeCount && position.shard in shards.indices &&
+                        LayeredContent.isId(position.canonicalId)
+                )
+                val shard = shards[position.shard]
+                require(shard.volumeId == volume && position.row in 0 until shard.count)
+                counts[summary.headingId] = summary.count
+                first[summary.headingId] = LayeredPassageLocation(
+                    position.canonicalId,
+                    position.shard,
+                    position.row,
+                    shard.index.sha256,
+                    volume
+                )
             }
+        }
+        mutex.withLock {
+            requireArabicAccess()
             val chapters = sections.filter {
                 it.kind != LayeredHeading.Kind.VOLUME
             }.map { heading ->
@@ -230,7 +239,6 @@ internal class LayeredReaderSession(
     suspend fun location(target: Map<String, String>): LayeredPassageLocation? {
         requireArabicAccess()
         val local = mutex.withLock { target["canonicalId"]?.let(headingLandings::get) }
-        if (local != null) return local
         val legacy = if (target["kind"] == "legacy") {
             val provider = target["provider"] ?: return null
             val slug = target["collectionSlug"] ?: return null
@@ -245,7 +253,9 @@ internal class LayeredReaderSession(
             throw cancelled
         } catch (_: IOException) {
             legacy?.let { installation.savedAlias(it, selection.arabic.access) }
+                ?: local
         } ?: return null
+        requireArabicAccess()
         val shard =
             shards.getOrNull(position.shard)
                 ?: throw IOException("Invalid layered passage location")
@@ -253,13 +263,10 @@ internal class LayeredReaderSession(
             shard.index.sha256 == position.indexSHA256 && shard.volumeId == position.volumeId &&
                 position.row in 0 until shard.count && LayeredContent.isId(position.canonicalId)
         )
-        if (legacy == null || position.savedHadithId == null ||
-            position.legacyAnchor != null
-        ) {
-            return position
-        }
-        return position.copy(legacyAnchor = legacy).also {
-            installation.saveAlias(it, selection.arabic.access)
+        if (position.savedHadithId == null) return position
+        return position.copy(legacyAnchor = position.legacyAnchor ?: legacy).also {
+            require(legacy == null || it.legacyAnchor == legacy)
+            if (it.legacyAnchor != null) installation.saveAlias(it, selection.arabic.access)
         }
     }
 
@@ -341,17 +348,15 @@ internal class LayeredReaderSession(
                         false
                     )
                     requireArabicAccess()
-                    if (!layer.access.allowsReading(
-                            System.currentTimeMillis()
-                        )
-                    ) {
+                    if (!layer.access.allowsReading(System.currentTimeMillis())) {
                         return@withLock null
                     }
                     val edition = layer.manifest.edition
-                    val identifier = "${edition.editionId}:${edition.revision}:${passage.sourceRecordId}"
-                    val attribution = "${edition.publisher} ${edition.editionId} · ${edition.revision}"
+                    val editionRevision = "${edition.editionId}:${edition.revision}"
+                    val attribution =
+                        "${edition.publisher} ${edition.editionId} · ${edition.revision}"
                     return@withLock ReaderTranslation(
-                        translationId = identifier,
+                        translationId = "$editionRevision:${passage.sourceRecordId}",
                         translation = passage.text,
                         source = "official",
                         sourceLabel = attribution,
@@ -480,7 +485,8 @@ internal class LayeredReaderSession(
             it.id == (passage.chapterId ?: passage.bookId)
         }
         val labels = passage.printedNumbers.joinToString(" / ") { it.label }
-        val display = if (labels.isEmpty()) base.collectionName else "${base.collectionName} · $labels"
+        val display =
+            if (labels.isEmpty()) base.collectionName else "${base.collectionName} · $labels"
         return ReaderHadith(
             _id = target?.savedHadithId ?: "${base.collectionId}:${passage.canonicalId}",
             provider = "layered",

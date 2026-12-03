@@ -346,6 +346,18 @@ struct LayeredPassageLocation: Codable, Sendable {
     var legacyAnchor: ReadingPositionAnchor? = nil
 }
 
+struct LayeredHeadingSummary: Codable, Sendable {
+    struct Position: Codable, Sendable {
+        let canonicalId: String
+        let shard: Int
+        let row: Int
+    }
+
+    let headingId: String
+    var count: Int
+    let first: Position
+}
+
 /// The first native rollout uses public grants from the isolated local control plane.
 struct LayeredContentClient: Sendable {
     private let apiOrigin: URL
@@ -401,6 +413,13 @@ struct LayeredContentClient: Sendable {
         arguments["arabicManifestSHA256"] = arabicDigest
         arguments["target"] = target
         return try await query("locateLayeredPassage", arguments: arguments, limit: 4096)
+    }
+
+    func contents(arabicDigest: String, outlineShard: Int) async throws -> [LayeredHeadingSummary]? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        arguments["outlineShard"] = outlineShard
+        return try await query("getLayeredContents", arguments: arguments, limit: 128 * 1024)
     }
 
     func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {

@@ -211,16 +211,20 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
       order: number;
       books: Map<string, number>;
       chapters: Map<string, Map<string, number>>;
+      summaries: Map<string, HeadingSummary>;
     }
   >();
   const identities = new Map<string, string>();
   let ids = new Set<string>();
   let volumeId: string | undefined;
   let bookId: string | undefined;
+  const outlineShards: HeadingSummary[][] = [];
   for (const shard of manifest.outline) {
     const headings = await readVerifiedJSON(shard.object, read);
     assertWireShape(headings, outlineRows, "outline");
     requireValid(headings.length === shard.count, "outline count");
+    const summaries: HeadingSummary[] = [];
+    outlineShards.push(summaries);
     for (const heading of headings) {
       requireValid(STABLE_ID.test(heading.id) && nonblank(heading.title, 512), "heading");
       if (heading.kind === "volume") {
@@ -232,6 +236,7 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
           order: volumes.size,
           books: new Map(),
           chapters: new Map(),
+          summaries: new Map(),
         });
       }
       const previous = identities.get(heading.id);
@@ -244,6 +249,11 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
       identities.set(heading.id, definition);
       const volume = volumes.get(shard.volumeId);
       requireValid(volume && volumeId === shard.volumeId, "outline volume membership");
+      if (heading.kind !== "volume") {
+        const summary = { headingId: heading.id, count: 0 };
+        summaries.push(summary);
+        volume.summaries.set(heading.id, summary);
+      }
       if (heading.kind === "book") {
         bookId = heading.id;
         volume.books.set(heading.id, volume.books.size);
@@ -255,7 +265,7 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
       }
     }
   }
-  return volumes;
+  return { volumes, outlineShards };
 }
 
 function registerPassage(row: Passage, canonical: Set<string>, source: Set<string>) {
@@ -267,24 +277,31 @@ function registerPassage(row: Passage, canonical: Set<string>, source: Set<strin
   source.add(row.sourceRecordId);
 }
 
+type HeadingSummary = {
+  headingId: string;
+  count: number;
+  first?: { canonicalId: string; shard: number; row: number };
+};
+
 type VerifiedArabic = {
   collectionId: string;
   contentSHA256: string;
   indexes: ReadonlyMap<string, { order: number; volumeId: string; ids: ReadonlyMap<string, number> }>;
+  outlineSummaries: Required<HeadingSummary>[][];
 };
 
 export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Promise<VerifiedArabic> {
   const manifest = validateLayerManifest(value);
   requireValid(manifest.kind === "base", "Arabic manifest kind");
-  const outline = await readOutline(manifest, read);
+  const { volumes, outlineShards } = await readOutline(manifest, read);
   const canonical = new Set<string>();
   const source = new Set<string>();
   const indexes = new Map<string, { order: number; volumeId: string; ids: Map<string, number> }>();
   let previousVolume = -1;
   let previousBook = -1;
   let previousChapter = -1;
-  for (const shard of manifest.shards) {
-    const volume = outline.get(shard.volumeId);
+  for (const [shardNumber, shard] of manifest.shards.entries()) {
+    const volume = volumes.get(shard.volumeId);
     requireValid(volume, "passage volume membership");
     const passages = await readPassages(arabicRows, shard, read);
     const ids = new Map<string, number>();
@@ -315,6 +332,13 @@ export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Pro
       );
       registerPassage(row, canonical, source);
       ids.set(row.canonicalId, index);
+      for (const id of [row.bookId, row.chapterId]) {
+        const summary = id === undefined ? undefined : volume.summaries.get(id);
+        if (summary) {
+          summary.count++;
+          summary.first ??= { canonicalId: row.canonicalId, shard: shardNumber, row: index };
+        }
+      }
     }
     indexes.set(shard.index.sha256, {
       ids,
@@ -326,6 +350,8 @@ export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Pro
     collectionId: manifest.collectionId,
     contentSHA256: await arabicContentSHA256(manifest),
     indexes,
+    outlineSummaries: outlineShards.map(summaries => summaries.flatMap(({ headingId, count, first }) =>
+      first ? [{ headingId, count, first }] : [])),
   };
 }
 

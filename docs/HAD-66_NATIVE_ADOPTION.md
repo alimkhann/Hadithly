@@ -15,9 +15,11 @@ Keep the connection receipt outside all Git worktrees. Point the native Debug fi
 
 Run the existing backend verification without `--serve-native` for server-side grant, rollback, withdrawal, schema 2, and account isolation controls. An authorized machine can add `--private-samt` with a locally generated structure projection. That replay verifies that Samt cannot obtain a delivery grant. It never transfers the private source to a native UI test or GitHub.
 
+Re-stage an older isolated Arabic release before using online Contents. Staging derives counts and first-passage locations from verified rows. Installing Arabic derives the same summaries from the installed files for offline Contents.
+
 ## Focused measurements
 
-The native data-path tests used the same isolated Convex fixture. The iOS test ran in the iPhone 18 Pro simulator. The Android test ran in the JVM on the Mac. These data-path timings exclude on-screen rendering and animation.
+The first native data-path runs used the same isolated Convex fixture. The iOS test ran in the iPhone 18 Pro simulator. The Android test ran in the JVM on the Mac. These data-path timings predate the compact Contents summaries and exclude on-screen rendering and animation.
 
 | Check | iOS | Android |
 | --- | ---: | ---: |
@@ -28,7 +30,7 @@ The native data-path tests used the same isolated Convex fixture. The iOS test r
 | Russian with Arabic installed | 217,809 bytes in 32 requests | 217,809 bytes in 32 requests |
 | Retained files after both locales | 8,392,085 bytes | 8,392,079 bytes |
 
-An isolated selected-manifest transaction read eight Convex documents. The iOS rendered Library-to-first-Arabic interaction measured 2,469 ms once in its focused UI run. The readings above do not establish a rendered page-turn or process-memory budget.
+The current local backend replay transferred 8,155,921 bytes in 66 English artifact requests and 217,809 bytes in 32 Russian artifact requests after English. A selected-manifest transaction read eight Convex documents. The volume 2 Contents summary used one query, returned 216 bytes of JSON and fetched zero passage packs. The earlier iOS Library-to-first-Arabic interaction measured 2,469 ms once. Rendered page-turn and process-memory measurements remain pending.
 
 ## 5D.4 acceptance
 

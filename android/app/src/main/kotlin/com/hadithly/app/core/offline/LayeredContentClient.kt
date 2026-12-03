@@ -62,6 +62,12 @@ internal class LayeredContentClient private constructor(
             put("target", buildJsonObject { target.forEach { (key, value) -> put(key, value) } })
         }
 
+    suspend fun contents(arabicDigest: String, outlineShard: Int): List<LayeredHeadingSummary>? =
+        query("getLayeredContents", 128 * 1024) {
+            put("arabicManifestSHA256", arabicDigest)
+            put("outlineShard", outlineShard)
+        }
+
     suspend fun artifact(
         receipt: LayeredArtifact,
         arabic: LayeredAccess,

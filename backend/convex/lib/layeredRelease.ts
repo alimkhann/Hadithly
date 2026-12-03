@@ -17,6 +17,7 @@ export const layeredGrantScope = v.object({
 });
 export const storedLayerObject = v.object({ ...artifactReceipt.fields, storageId: v.id("_storage") });
 export const passageLocation = v.object({ canonicalId: v.string(), shard: v.number(), row: v.number() });
+export const layeredHeadingSummary = v.object({ headingId: v.string(), count: v.number(), first: passageLocation });
 export const layerAccess = v.object({ manifestSHA256: v.string(), expiresAt: v.number() });
 export const layeredReleaseFields = {
   manifest: layerManifestValidator,

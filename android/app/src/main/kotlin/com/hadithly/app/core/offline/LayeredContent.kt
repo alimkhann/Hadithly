@@ -424,3 +424,13 @@ internal data class LayeredPassageLocation(
     val savedHadithId: String? = null,
     val legacyAnchor: ReadingPositionAnchor? = null
 )
+
+@Serializable
+internal data class LayeredHeadingSummary(
+    val headingId: String,
+    var count: Int,
+    val first: Position
+) {
+    @Serializable
+    data class Position(val canonicalId: String, val shard: Int, val row: Int)
+}

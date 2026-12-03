@@ -6,7 +6,7 @@ import { artifactReceipt, layerManifestValidator } from "./lib/layeredContentCon
 import { addressKey, corpusAddress, type CorpusAddress } from "./lib/layeredContentReferences";
 import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
-  CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layerObjects,
+  CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
   layeredContentEnabled, locatorBucket, passageLocation, readableLayer,
 } from "./lib/layeredRelease";
 
@@ -28,6 +28,11 @@ export function findLayerObject(ctx: QueryCtx, digest: string) {
 export function findLocationBucket(ctx: QueryCtx, locatorSHA256: string, bucket: number) {
   return ctx.db.query("layeredContentLocations").withIndex("by_locator_bucket", q =>
     q.eq("locatorSHA256", locatorSHA256).eq("bucket", bucket)).unique();
+}
+
+export function findLayeredOutline(ctx: QueryCtx, arabicContentSHA256: string, outlineShard: number) {
+  return ctx.db.query("layeredContentOutline").withIndex("by_arabic_outline", q =>
+    q.eq("arabicContentSHA256", arabicContentSHA256).eq("outlineShard", outlineShard)).unique();
 }
 
 export async function findPassage(ctx: QueryCtx, release: Doc<"layeredContentReleases">, canonicalId: string) {
@@ -179,6 +184,19 @@ export const getLayeredInstalledAccess = query({
   },
 });
 
+export const getLayeredContents = query({
+  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), outlineShard: v.number() },
+  returns: v.union(v.null(), v.array(layeredHeadingSummary)),
+  handler: async (ctx, { arabicManifestSHA256, outlineShard }) => {
+    if (!Number.isSafeInteger(outlineShard) || outlineShard < 0) return null;
+    const selection = await readInstalledLayers(ctx, arabicManifestSHA256);
+    if (!selection) return null;
+    const { manifest, arabicContentSHA256 } = selection.arabic.release;
+    if (manifest.kind !== "base" || !manifest.outline[outlineShard]) return null;
+    return (await findLayeredOutline(ctx, arabicContentSHA256, outlineShard))?.headings ?? null;
+  },
+});
+
 export const authorizeLayeredArtifact = internalQuery({
   args: { arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
   returns: v.union(v.null(), v.object({
@@ -205,6 +223,9 @@ export const locateLayeredPassage = query({
   returns: v.union(v.null(), v.object({
     ...passageLocation.fields, indexSHA256: v.string(), volumeId: v.string(),
     savedHadithId: v.union(v.id("hadiths"), v.null()),
+    legacyAnchor: v.union(v.null(), v.object({
+      provider: v.string(), collectionSlug: v.string(), providerHadithId: v.string(),
+    })),
   })),
   handler: async (ctx, { arabicManifestSHA256, target }) => {
     const installed = await readInstalledLayers(ctx, arabicManifestSHA256);
@@ -227,6 +248,10 @@ export const locateLayeredPassage = query({
     const saved = legacy ? await findLegacyHadith(ctx, legacy) : null;
     const shard = release.manifest.shards[location.shard];
     if (!shard) return null;
-    return { ...location, indexSHA256: shard.index.sha256, volumeId: shard.volumeId, savedHadithId: saved?._id ?? null };
+    const legacyAnchor = legacy && saved ? {
+      provider: legacy.provider, collectionSlug: legacy.collectionSlug, providerHadithId: legacy.providerHadithId,
+    } : null;
+    return { ...location, indexSHA256: shard.index.sha256, volumeId: shard.volumeId,
+      savedHadithId: saved?._id ?? null, legacyAnchor };
   },
 });

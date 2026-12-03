@@ -108,17 +108,26 @@ extension LayeredContentTests {
         XCTAssertNotNil(target.savedHadithId)
         let linked = try await session.page(volume: "volume-2", index: 0, target: target)
         XCTAssertEqual(linked.items.first?.canonicalId, target.canonicalId)
+        let onlineContents = try await session.contents(volume: "volume-2")
+        XCTAssertEqual(onlineContents.map(\.hadithCount), [3_638, 0, 3_638])
+        XCTAssertEqual(onlineContents.last?.firstProviderHadithId, target.canonicalId)
+        let canonical = try await session.location(target: ["canonicalId": target.canonicalId])
+        XCTAssertEqual(canonical?.savedHadithId, target.savedHadithId)
+        XCTAssertEqual(canonical?.legacyAnchor, target.legacyAnchor)
 
         let incompatible = try await client.selection(
             collection: slug, locale: "en", expectedArabicDigest: String(repeating: "0", count: 64))
         XCTAssertNil(incompatible)
-        let lowSpace = LayeredInstallation(root: root.appendingPathComponent("low-space"),
+        let lowSpace = LayeredInstallation(
+            root: root.appendingPathComponent("low-space"),
             appVersion: "0.1.0", availableBytes: { _ in 1 })
         do {
-            try await lowSpace.install(english, locale: "en", fetch: { _, _, _ in
-                XCTFail("Low-space install requested an artifact")
-                throw LayeredContentError.invalidArtifact
-            }, check: client.check)
+            try await lowSpace.install(
+                english, locale: "en",
+                fetch: { _, _, _ in
+                    XCTFail("Low-space install requested an artifact")
+                    throw LayeredContentError.invalidArtifact
+                }, check: client.check)
             XCTFail("Low-space install activated")
         } catch LayeredInstallation.Failure.insufficientSpace {}
         let lowSpaceActive = try await lowSpace.active(collection: slug, locale: "en")
@@ -181,6 +190,7 @@ extension LayeredContentTests {
         turns.sort()
         let contents = try await local.contents(volume: "volume-2")
         XCTAssertEqual(contents.map(\.title), ["Source book", "Empty chapter", "Chapter with records"])
+        XCTAssertEqual(contents.map(\.hadithCount), onlineContents.map(\.hadithCount))
         XCTAssertEqual(contents[1].hadithCount, 0)
         XCTAssertEqual(contents.last?.firstProviderHadithId, target.canonicalId)
         let located = try await local.location(target: ["canonicalId": target.canonicalId])

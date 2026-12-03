@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import { convexTest } from "convex-test";
+import { makeFunctionReference } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -86,6 +87,26 @@ async function fixture(t: Deployment, count = 20) {
 function asset(arabic: string, edition: string, object: string) {
   return `/content/layered/${arabic}/${edition}/${object}`;
 }
+
+test("serves heading counts and exact landings one authorized outline shard at a time", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const stage = await f.stage(f.base, { account: owner.tokenIdentifier });
+  await f.publish(stage.id);
+  const contents = makeFunctionReference<"query">("layeredContent:getLayeredContents");
+  const args = { ...wire, arabicManifestSHA256: stage.sha256, outlineShard: 1 };
+  const ownerView = t.withIdentity(owner);
+  expect(await t.query(contents, args)).toBeNull();
+  expect(await t.withIdentity(other).query(contents, args)).toBeNull();
+  const first = { canonicalId: f.volumes[1].passages[0].canonicalId, shard: 1, row: 0 };
+  expect(await ownerView.query(contents, args)).toEqual([
+    { headingId: "volume-2-book", count: 10, first },
+    { headingId: "volume-2-book-contents", count: 10, first },
+  ]);
+  expect(await ownerView.query(contents, { ...args, outlineShard: 2 })).toBeNull();
+  await t.mutation(admin.withdrawLayer, { releaseId: stage.id });
+  expect(await ownerView.query(contents, args)).toBeNull();
+});
 
 test("publishes an exact Arabic revision and serves only the authorized selected language", async () => {
   const t = deployment();
@@ -271,7 +292,7 @@ test("uses a reviewed exact alias for legacy Saved IDs without converting crossw
   } });
   expect(await locate(address)).toBeNull();
   expect(await locate({ canonicalId: passage.canonicalId })).toMatchObject({
-    volumeId: "volume-2", row: 0, savedHadithId: null,
+    volumeId: "volume-2", row: 0, savedHadithId: null, legacyAnchor: null,
   });
   await t.mutation(admin.recordLayerAlias, { arabicManifestSHA256: base.sha256, address,
     canonicalId: passage.canonicalId, reviewRef: "separate-fixture-exact-review" });
@@ -280,7 +301,9 @@ test("uses a reviewed exact alias for legacy Saved IDs without converting crossw
     address: { kind: "edition", collectionId: f.base.collectionId, editionId: f.base.edition.editionId,
       snapshotSHA256: f.base.edition.snapshotSHA256, sourceRecordId: passage.sourceRecordId },
     canonicalId: passage.canonicalId, reviewRef: "edition-exact" });
-  expect(await locate({ canonicalId: passage.canonicalId })).toMatchObject({ savedHadithId });
+  expect(await locate({ canonicalId: passage.canonicalId })).toMatchObject({ savedHadithId, legacyAnchor: {
+    provider: address.provider, collectionSlug: address.collectionSlug, providerHadithId: address.providerHadithId,
+  } });
   await expect(t.mutation(admin.recordLayerAlias, { arabicManifestSHA256: base.sha256, address,
     canonicalId: f.volumes[1].passages[1].canonicalId, reviewRef: "different" })).rejects.toThrow("IMMUTABLE_LAYER_ALIAS");
 });

@@ -431,6 +431,18 @@ async function verify() {
   await activate(ru);
   await delay(150, undefined, { signal: abort.signal });
   const stageEnd = Date.now() / 1000;
+  step = "verify bounded native Contents summary";
+  const volume = volumes[1];
+  const outlineShard = ar.manifest.outline.findIndex(shard => shard.volumeId === volume.id);
+  const firstPassage = { canonicalId: volume.passages[0].canonicalId,
+    shard: ar.manifest.shards.findIndex(shard => shard.volumeId === volume.id), row: 0 };
+  const contentsSummary = await query(guest, "getLayeredContents", {
+    schemaVersion: 3, arabicManifestSHA256: ar.sha256, outlineShard,
+  });
+  assert.deepEqual(contentsSummary, [
+    { headingId: volume.outline[1].id, count: volume.passages.length, first: firstPassage },
+    { headingId: volume.outline[3].id, count: volume.passages.length, first: firstPassage },
+  ]);
   const storageAtFirstInstall = { ...uploadStats };
   const documentSizes = await internal("layeredFixture", "sizes");
   const after = await inspectSQLite(state);
@@ -465,6 +477,10 @@ async function verify() {
     const body = await reply.json();
     assert.equal(body.status, "success");
     assert.equal(body.value.translation.access.manifestSHA256, en.sha256);
+    const canonicalLocation = await query(guest, "locateLayeredPassage", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256, target: { canonicalId },
+    });
+    assert.equal(canonicalLocation.legacyAnchor.providerHadithId, address.providerHadithId);
     await writeFile(destination, JSON.stringify({ cloud, site, collectionId: args.collectionId, canonicalId,
       nativePortPair: [config.ports.cloud, config.ports.site] }) + "\n", { mode: 0o600, flag: "wx" });
     process.stdout.write("Isolated synthetic native backend ready. Stop with SIGINT or SIGTERM.\n");
@@ -726,6 +742,7 @@ async function verify() {
     capturedAtUtc: new Date().toISOString(),
     passageCount: arabic.manifest.passageCount, translations: { en: english.manifest.passageCount, ru: russian.manifest.passageCount },
     englishInstall, russianSwitch, storageAtFirstInstall, documentSizes, sqliteBtreeGrowthBytes,
+    contentsSummary: { requests: 1, responseBytes: json(contentsSummary).length, passagePacksRequested: 0 },
     writeAmplification: {
       retainedDocumentBytes, physicalIndexGrowthBytes,
       databaseIoWrittenBytes: measuredWrites.reduce((total, value) => total + value.databaseIoWriteBytes, 0),

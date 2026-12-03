@@ -70,9 +70,16 @@ class LayeredNativeJourneyTest {
                 target.canonicalId,
                 session.page("volume-2", 0, target).items.single().canonicalId
             )
+            val onlineContents = session.contents("volume-2")
+            assertEquals(listOf(3638.0, 0.0, 3638.0), onlineContents.map { it.hadithCount })
+            assertEquals(target.canonicalId, onlineContents.last().firstProviderHadithId)
+            val canonical = session.location(mapOf("canonicalId" to target.canonicalId))
+            assertEquals(target.savedHadithId, canonical?.savedHadithId)
+            assertEquals(target.legacyAnchor, canonical?.legacyAnchor)
 
             assertNull(client.selection(slug, "en", "0".repeat(64)))
-            val lowSpace = LayeredInstallation(root.resolve("low-space"), "0.1.0", availableBytes = { 1 })
+            val lowSpace =
+                LayeredInstallation(root.resolve("low-space"), "0.1.0", availableBytes = { 1 })
             val lowSpaceError = runCatching {
                 lowSpace.install(english, "en", { _, _, _ ->
                     error("Low-space install requested an artifact")
@@ -114,7 +121,10 @@ class LayeredNativeJourneyTest {
                 installation.install(russian, "ru", { _, _, _ -> byteArrayOf(0) }, client::check)
             }
             assertTrue(corrupt.exceptionOrNull() is IllegalArgumentException)
-            assertEquals(english.translation?.access, installation.active(slug, "en")?.translation?.access)
+            assertEquals(
+                english.translation?.access,
+                installation.active(slug, "en")?.translation?.access
+            )
 
             downloaded.clear()
             downloadedBytes = 0
@@ -141,6 +151,7 @@ class LayeredNativeJourneyTest {
                 measureTimeMillis { local.page("volume-1", page) }
             }.sorted()
             val contents = local.contents("volume-2")
+            assertEquals(onlineContents.map { it.hadithCount }, contents.map { it.hadithCount })
             assertEquals(
                 listOf("Source book", "Empty chapter", "Chapter with records"),
                 contents.map {

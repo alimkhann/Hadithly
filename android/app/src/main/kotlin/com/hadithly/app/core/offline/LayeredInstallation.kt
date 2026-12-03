@@ -79,8 +79,10 @@ internal class LayeredInstallation(
             val current = read(collection)
             val base = selection.arabic
             val missingArabic = missingBytes(listOf(base.manifest))
-            val needsArabic = missingArabic > 0 || current?.active?.arabicContentSHA256 !=
-                selection.arabicContentSHA256
+            val outline = base.manifest.outline.orEmpty()
+            val digest = selection.arabicContentSHA256
+            val needsArabic = missingArabic > 0 || current?.active?.arabicContentSHA256 != digest ||
+                outline.indices.any { readContents(digest, it) == null }
             val need = missingArabic + missingBytes(listOfNotNull(selection.translation?.manifest))
             val available = availableBytes(root)
             if (available != null && available < need + 8 * 1024 * 1024) {
@@ -88,18 +90,26 @@ internal class LayeredInstallation(
             }
 
             if (needsArabic) {
-                for (shard in base.manifest.outline.orEmpty()) {
+                val headings = outline.map { shard ->
                     val bytes = ensureObject(shard.`object`, base.access, base.access, fetch)
                     LayeredContent.headings(bytes, shard)
                 }
-                for (shard in base.manifest.shards) {
-                    verifyShard(
-                        shard,
-                        base.access,
-                        base.access,
-                        true,
-                        fetch
-                    )
+                val summaries = mutableMapOf<String, MutableMap<String, LayeredHeadingSummary>>()
+                for ((index, shard) in base.manifest.shards.withIndex()) {
+                    val rows = verifyShard(shard, base.access, base.access, true, fetch)
+                    val counts = summaries.getOrPut(shard.volumeId) { mutableMapOf() }
+                    for ((row, passage) in rows.withIndex()) {
+                        val first = LayeredHeadingSummary.Position(passage.canonicalId, index, row)
+                        for (id in listOfNotNull(passage.bookId, passage.chapterId)) {
+                            counts.getOrPut(id) { LayeredHeadingSummary(id, 0, first) }.count++
+                        }
+                    }
+                }
+                for ((index, shard) in outline.withIndex()) {
+                    val counts = summaries[shard.volumeId].orEmpty()
+                    val records = headings[index].mapNotNull { counts[it.id] }
+                    val bytes = LayeredContent.json.encodeToString(records).encodeToByteArray()
+                    atomicWrite(File(objects, contentsName(digest, index)), bytes)
                 }
             }
             selection.translation?.let { translation ->
@@ -143,19 +153,30 @@ internal class LayeredInstallation(
     ): LayeredSelection? = withContext(Dispatchers.IO) {
         val pinned = read(collection)?.active ?: return@withContext null
         val base = pinned.arabic
-        if (expectedArabic != null && expectedArabic != base.access.manifestSHA256) return@withContext null
+        if (expectedArabic != null &&
+            expectedArabic != base.access.manifestSHA256
+        ) {
+            return@withContext null
+        }
         val translation = pinned.translations[locale]
         val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
         ensureActive()
         recordWrites.withLock {
             val current = read(collection) ?: return@withLock null
             val active = current.active ?: return@withLock null
-            if (active.arabic.access.manifestSHA256 != base.access.manifestSHA256) return@withLock null
+            if (active.arabic.access.manifestSHA256 !=
+                base.access.manifestSHA256
+            ) {
+                return@withLock null
+            }
             if (access == null || access.arabic.manifestSHA256 != base.access.manifestSHA256 ||
                 !access.arabic.allowsReading(now())
             ) {
-                if (current.previous != null) write(Releases(null, current.previous), collection)
-                else Files.deleteIfExists(recordFile(collection).toPath())
+                if (current.previous != null) {
+                    write(Releases(null, current.previous), collection)
+                } else {
+                    Files.deleteIfExists(recordFile(collection).toPath())
+                }
                 return@withLock null
             }
 
@@ -164,12 +185,19 @@ internal class LayeredInstallation(
                 translations[locale]?.access?.manifestSHA256 == translation.access.manifestSHA256
             ) {
                 val refreshed = access.translation?.takeIf {
-                    it.manifestSHA256 == translation.access.manifestSHA256 && it.allowsReading(now())
+                    it.manifestSHA256 == translation.access.manifestSHA256 &&
+                        it.allowsReading(now())
                 }
-                if (refreshed == null) translations.remove(locale)
-                else translations[locale] = translation.copy(access = refreshed)
+                if (refreshed == null) {
+                    translations.remove(locale)
+                } else {
+                    translations[locale] = translation.copy(access = refreshed)
+                }
             }
-            val renewed = active.copy(arabic = base.copy(access = access.arabic), translations = translations)
+            val renewed = active.copy(
+                arabic = base.copy(access = access.arabic),
+                translations = translations
+            )
             write(Releases(renewed, current.previous), collection)
             renewed.selection(locale, now())
         }
@@ -183,7 +211,8 @@ internal class LayeredInstallation(
                 val previous = saved.previous ?: return@withContext false
                 val selection = previous.selection(locale, now()) ?: return@withContext false
                 selection.validate(collection, locale, appVersion, now())
-                val manifests = listOfNotNull(selection.arabic.manifest, selection.translation?.manifest)
+                val manifests =
+                    listOfNotNull(selection.arabic.manifest, selection.translation?.manifest)
                 if (missingBytes(manifests) != 0L) return@withContext false
                 val access = check(
                     selection.arabic.access.manifestSHA256,
@@ -235,7 +264,10 @@ internal class LayeredInstallation(
         if (edition == null) return emptySet()
         val manifests =
             listOf(edition.arabic.manifest) + edition.translations.values.map { it.manifest }
-        return manifests.flatMapTo(mutableSetOf()) { manifest ->
+        val summaries = edition.arabic.manifest.outline.orEmpty().indices.mapTo(mutableSetOf()) {
+            contentsName(edition.arabicContentSHA256, it)
+        }
+        return manifests.flatMapTo(summaries) { manifest ->
             manifest.shards.flatMap { listOf(it.index.sha256, it.pack.sha256) } +
                 manifest.outline.orEmpty().map { it.`object`.sha256 }
         }
@@ -253,7 +285,8 @@ internal class LayeredInstallation(
         }
         val cutoff = now() - 24 * 60 * 60 * 1000
         for (file in objects.listFiles().orEmpty()) {
-            if (LayeredContent.isDigest(file.name) && file.name !in retained &&
+            if ((LayeredContent.isDigest(file.name) || file.name.startsWith("contents-")) &&
+                file.name !in retained &&
                 (file.name in removing || file.lastModified() in 1 until cutoff)
             ) {
                 Files.deleteIfExists(file.toPath())
@@ -317,6 +350,24 @@ internal class LayeredInstallation(
         stored(receipt) ?: throw IOException("Missing or corrupt layered object")
     }
 
+    suspend fun contents(digest: String, index: Int): List<LayeredHeadingSummary>? =
+        withContext(Dispatchers.IO) {
+            readContents(digest, index)
+        }
+
+    private fun readContents(digest: String, index: Int): List<LayeredHeadingSummary>? {
+        if (!LayeredContent.isDigest(digest) || index !in 0 until 256) return null
+        val file = File(objects, contentsName(digest, index))
+        return runCatching {
+            val bytes = readBounded(file, 128 * 1024) ?: return null
+            LayeredContent.json.decodeFromString<List<LayeredHeadingSummary>>(
+                bytes.decodeToString()
+            )
+        }.getOrNull()
+    }
+
+    private fun contentsName(digest: String, index: Int): String = "contents-$digest-$index"
+
     private fun confirmed(
         selection: LayeredSelection,
         access: LayeredInstalledAccess,
@@ -353,11 +404,11 @@ internal class LayeredInstallation(
         layer: LayeredAccess,
         arabic: Boolean,
         fetch: FetchLayeredArtifact
-    ) {
+    ): List<LayeredPassage> {
         val index = ensureObject(shard.index, base, layer, fetch)
         val entries = LayeredContent.index(index, shard)
         val pack = ensureObject(shard.pack, base, layer, fetch)
-        entries.forEachIndexed { position, entry ->
+        return entries.mapIndexed { position, entry ->
             LayeredContent.passage(
                 pack,
                 entry,
