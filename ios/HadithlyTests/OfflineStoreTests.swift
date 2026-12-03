@@ -14,8 +14,10 @@ final class OfflineStoreTests: XCTestCase {
         let version = "od2:\(hash)"
         let origin = "https://content-dev.hadithly.app"
         let control = try XCTUnwrap(URL(string: "https://test.eu-west-1.convex.cloud"))
-        let saved = "https://test.eu-west-1.convex.site/content/v2/saved?collectionSlug=\(slug)&contentVersion=od2%3A\(hash)"
-        let license = Self.license.replacingOccurrences(of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let saved =
+            "https://test.eu-west-1.convex.site/content/v2/saved?collectionSlug=\(slug)&contentVersion=od2%3A\(hash)"
+        let license = Self.license.replacingOccurrences(
+            of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
         let wire = """
             {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
             "contentVersion":"\(version)","byteSize":500,"sha256":"\(hash)","minAppVersion":"0.1.0",
@@ -30,18 +32,23 @@ final class OfflineStoreTests: XCTestCase {
         let restored = try JSONDecoder().decode(OfflineManifest.self, from: JSONEncoder().encode(manifest))
         XCTAssertEqual(restored.protectedAccountSubject, "owner")
         XCTAssertTrue(ProtectedContentOrigin.permitsSaved(saved, deployment: control, slug: slug, version: version))
-        XCTAssertFalse(ProtectedContentOrigin.permitsSaved(saved + "&extra=1", deployment: control, slug: slug, version: version))
-        XCTAssertFalse(ProtectedContentOrigin.permitsSaved(saved.replacingOccurrences(of: "test.", with: "other."),
-                                                          deployment: control, slug: slug, version: version))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsSaved(saved + "&extra=1", deployment: control, slug: slug, version: version))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsSaved(
+                saved.replacingOccurrences(of: "test.", with: "other."),
+                deployment: control, slug: slug, version: version))
         XCTAssertTrue(ProtectedContentOrigin.permitsObject(manifest.downloadUrl ?? "", kind: "pack", digest: hash))
-        XCTAssertFalse(ProtectedContentOrigin.permitsObject("https://other.invalid/pack-\(hash).json", kind: "pack", digest: hash))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsObject("https://other.invalid/pack-\(hash).json", kind: "pack", digest: hash))
         var subject: String? = "owner"
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let differentVersion = "od2:" + String(repeating: "b", count: 64)
         let record = OfflineCollectionRecord(
             activeBase: differentVersion, activeBaseGeneratedAt: nil, activePacks: [:],
-            stagedBase: nil, stagedPacks: [:], download: OfflineDownloadRecord(
+            stagedBase: nil, stagedPacks: [:],
+            download: OfflineDownloadRecord(
                 kind: "base", contentVersion: version, locale: nil, state: .paused, reason: nil,
                 updatedAt: 1, protectedAccountSubject: "owner"))
         var registry = OfflineRegistry.empty()
@@ -51,7 +58,8 @@ final class OfflineStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: wrongDirectory, withIntermediateDirectories: true)
         try JSONEncoder().encode(registry).write(to: root.appendingPathComponent("registry.json"))
         try JSONEncoder().encode(restored).write(to: wrongDirectory.appendingPathComponent("manifest.json"))
-        let item = PublishedContentCollection(collectionSlug: slug, collectionName: "Protected", contentVersion: version,
+        let item = PublishedContentCollection(
+            collectionSlug: slug, collectionName: "Protected", contentVersion: version,
             passageCount: 1, byteSize: 500, offlineAccessUntil: 4_000_000_000_000,
             locales: [], protectedAccountSubject: "owner")
         let provider = PublishedContentProvider(
@@ -69,8 +77,9 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertTrue(store.curatedCollections.isEmpty)
         store.retry(slug: slug)
         XCTAssertEqual(store.registry.record(for: slug).download?.state, .paused)
-        XCTAssertEqual(store.enqueue(slug: slug, kind: "base", locale: nil),
-                       .blocked(reason: "No offline file is published for this collection yet."))
+        XCTAssertEqual(
+            store.enqueue(slug: slug, kind: "base", locale: nil),
+            .blocked(reason: "No offline file is published for this collection yet."))
         subject = "other"
         await store.refreshContentCatalog()
         XCTAssertFalse(store.allowsPublishedAccount(restored))
@@ -97,7 +106,8 @@ final class OfflineStoreTests: XCTestCase {
                     notifyFirst.yield(())
                     for await _ in allowFirst { break }
                 }
-                let item = PublishedContentCollection(collectionSlug: owner, collectionName: owner,
+                let item = PublishedContentCollection(
+                    collectionSlug: owner, collectionName: owner,
                     contentVersion: "od2:" + String(repeating: "a", count: 64), passageCount: 1,
                     byteSize: 500, offlineAccessUntil: 4_000_000_000_000, locales: [], protectedAccountSubject: owner)
                 return PublishedContentCatalog(items: [item], next: nil)

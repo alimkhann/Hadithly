@@ -326,13 +326,30 @@ object OfflineDumps {
             manifest.license.terms.permitsRedistribution == true &&
             origin != null
         if (!valid) throw OfflineDumpException("bad_reference", "development content manifest")
-        require((manifest.restrictedToAccount == true) == (manifest.protectedAccountSubject?.isNotEmpty() == true))
-        require(manifest.restrictedToAccount != true || (manifest.offlineAccessUntil != null && index != null))
+        require(
+            (manifest.restrictedToAccount == true) ==
+                (manifest.protectedAccountSubject?.isNotEmpty() == true)
+        )
+        require(
+            manifest.restrictedToAccount != true ||
+                (manifest.offlineAccessUntil != null && index != null)
+        )
         if (index == null) {
             require(manifest.savedReferences == null && manifest.chunks.size in 1..128)
         } else {
             val saved = manifest.savedReferences
-            require((if (manifest.restrictedToAccount == true) saved?.hasValidReceipt else saved?.isValid) != false)
+            require(
+                (
+                    if (manifest.restrictedToAccount ==
+                        true
+                    ) {
+                        saved?.hasValidReceipt
+                    } else {
+                        saved?.isValid
+                    }
+                    ) !=
+                    false
+            )
             require(index.count in 1.0..4096.0 && index.count % 1.0 == 0.0)
             require(index.byteSize in 1.0..2_097_152.0 && index.byteSize % 1.0 == 0.0)
             require(sha256Hex.matches(index.sha256))

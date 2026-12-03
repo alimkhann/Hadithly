@@ -183,7 +183,12 @@ class HadithlyApplication : Application() {
                             "contentReleases:listPublishedCatalog",
                             buildMap {
                                 if (after != null) put("after", after)
-                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                                    put(
+                                        "accountRestricted",
+                                        true
+                                    )
+                                }
                             }
                         ).first()
                     }
@@ -194,7 +199,12 @@ class HadithlyApplication : Application() {
                             "contentReleases:getPublishedManifest",
                             buildMap {
                                 put("collectionSlug", slug)
-                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                                    put(
+                                        "accountRestricted",
+                                        true
+                                    )
+                                }
                             }
                         ).first()
                     }
@@ -221,14 +231,22 @@ class HadithlyApplication : Application() {
                         arguments
                     ).first()
                 },
-                accountSubject = { currentLibrarySession()?.subject.takeIf { BuildConfig.PROTECTED_CORPUS_ENABLED } },
+                accountSubject = {
+                    currentLibrarySession()?.subject.takeIf { BuildConfig.PROTECTED_CORPUS_ENABLED }
+                },
                 accountToken = { subject ->
                     val session = currentLibrarySession()
                     if (!BuildConfig.PROTECTED_CORPUS_ENABLED || session?.subject != subject) {
                         null
                     } else {
                         val result = Clerk.auth.getToken()
-                        if (currentLibrarySession() == session && result is ClerkResult.Success) result.value else null
+                        if (currentLibrarySession() == session &&
+                            result is ClerkResult.Success
+                        ) {
+                            result.value
+                        } else {
+                            null
+                        }
                     }
                 }
             ),

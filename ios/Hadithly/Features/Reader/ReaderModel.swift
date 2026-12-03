@@ -921,7 +921,8 @@ final class ReaderModel {
 
     func recheckPublishedAccount() {
         guard let manifest = developmentManifest, manifest.restrictedToAccount == true,
-            offlineStore?.allowsPublishedAccount(manifest) != true else { return }
+            offlineStore?.allowsPublishedAccount(manifest) != true
+        else { return }
         closeCuratedReading()
     }
 

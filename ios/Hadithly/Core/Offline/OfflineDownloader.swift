@@ -48,7 +48,8 @@ struct URLSessionOfflineTransport: OfflineDownloadTransport {
             request, destination: .file(file, size: byteSize, offset: offset, etag: etag), progress: progress)
     }
 
-    static func fetchBoundedArtifact(from url: URL, decodedSize: Int, authorization: String? = nil) async throws -> Data {
+    static func fetchBoundedArtifact(from url: URL, decodedSize: Int, authorization: String? = nil) async throws -> Data
+    {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         request.setValue(authorization, forHTTPHeaderField: "Authorization")
         return try await fetchBounded(request, limit: decodedSize, exactLength: true)

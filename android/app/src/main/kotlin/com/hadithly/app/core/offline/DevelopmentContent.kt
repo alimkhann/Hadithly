@@ -100,7 +100,8 @@ data class DevelopmentSavedReferences(
         get() = hasValidReceipt && (isLegacyLoopback || storageUrl() != null)
 
     val hasValidReceipt: Boolean
-        get() = byteSize in 1.0..300_000.0 && byteSize % 1.0 == 0.0 && DevelopmentContent.digest.matches(sha256)
+        get() = byteSize in 1.0..300_000.0 && byteSize % 1.0 == 0.0 &&
+            DevelopmentContent.digest.matches(sha256)
 
     fun isAllowedOn(controlPlane: String?): Boolean {
         if (isLegacyLoopback) return controlPlane?.let(DevelopmentContent::isLocalBackend) == true
@@ -145,15 +146,19 @@ data class PublishedContentProvider(
 )
 
 internal object ProtectedContentOrigin {
-    private const val worker = "https://content-dev.hadithly.app"
+    private const val WORKER = "https://content-dev.hadithly.app"
 
     fun permitsObject(url: String, kind: String, digest: String): Boolean =
-        DevelopmentContent.objectOrigin(url, kind, digest) == worker
+        DevelopmentContent.objectOrigin(url, kind, digest) == WORKER
 
     fun permitsSaved(value: String, deployment: String?, slug: String, version: String): Boolean {
         val cloud = deployment?.let { runCatching { java.net.URI(it) }.getOrNull() } ?: return false
         val host = cloud.host ?: return false
-        if (cloud.scheme != "https" || cloud.port != -1 || !host.endsWith(".convex.cloud")) return false
+        if (cloud.scheme != "https" || cloud.port != -1 ||
+            !host.endsWith(".convex.cloud")
+        ) {
+            return false
+        }
         val saved = runCatching { java.net.URI(value) }.getOrNull() ?: return false
         return saved.scheme == "https" && saved.port == -1 && saved.rawUserInfo == null &&
             saved.host == host.removeSuffix(".cloud") + ".site" && saved.rawFragment == null &&

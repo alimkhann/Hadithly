@@ -325,7 +325,8 @@ class OfflineStore(
     private val developmentManifestFile: File get() = File(root, "development-content.json")
 
     private val publishedCatalogFile: File get() = File(root, "published-catalog.json")
-    private val publishedAccountSubject: String? get() = publishedContentProvider?.accountSubject?.invoke()
+    private val publishedAccountSubject: String?
+        get() = publishedContentProvider?.accountSubject?.invoke()
 
     internal fun allowsPublishedAccount(manifest: OfflineManifest): Boolean =
         if (manifest.restrictedToAccount == true) {
@@ -341,14 +342,19 @@ class OfflineStore(
         }.keys
         (foreignManifests + foreignDownloads).forEach(::pause)
         publishedCollections = publishedCollections.filter {
-            it.protectedAccountSubject == null || it.protectedAccountSubject == publishedAccountSubject
+            it.protectedAccountSubject == null ||
+                it.protectedAccountSubject == publishedAccountSubject
         }
         changed()
     }
 
     fun curatedCollections(): List<Pair<String, String>> {
         val active = publishedCollections.filter {
-            it.isAvailable && (it.protectedAccountSubject == null || it.protectedAccountSubject == publishedAccountSubject)
+            it.isAvailable &&
+                (
+                    it.protectedAccountSubject == null ||
+                        it.protectedAccountSubject == publishedAccountSubject
+                    )
         }
         val legacy = developmentManifest?.takeUnless { isPublishedCollection(it.collectionSlug) }
         val layered = layeredCatalog.filter { it.offlineAccessUntil > System.currentTimeMillis() }
@@ -662,7 +668,11 @@ class OfflineStore(
         try {
             val requestedAccount = publishedAccountSubject
             val response = withTimeout(3_000) { provider.manifest(slug) }
-            if (publishedRefreshGenerations[slug] != generation || publishedAccountSubject != requestedAccount) return
+            if (publishedRefreshGenerations[slug] != generation ||
+                publishedAccountSubject != requestedAccount
+            ) {
+                return
+            }
             val path = publishedManifestFile(slug)
             if (response == null) {
                 if (isPublishedCollection(slug)) {
@@ -688,7 +698,8 @@ class OfflineStore(
             }
             if (publishedRefreshGenerations[slug] != generation) return
             val known = cached?.chunks.orEmpty().associateBy { it.number }
-            if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest) || !manifest.chunks.all { entry ->
+            if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest) ||
+                !manifest.chunks.all { entry ->
                     val prior = known[entry.number] ?: return@all true
                     prior.canonicalId == entry.canonicalId &&
                         (prior.savedHadithId == null || prior.savedHadithId == entry.savedHadithId)
@@ -733,7 +744,8 @@ class OfflineStore(
 
     private fun hasPublishedAccess(manifest: OfflineManifest): Boolean {
         val file = denialFile(manifest)
-        return allowsPublishedAccount(manifest) && manifest.isWithinOfflineAccessWindow() && file.path !in deniedVersions &&
+        return allowsPublishedAccount(manifest) && manifest.isWithinOfflineAccessWindow() &&
+            file.path !in deniedVersions &&
             !file.exists()
     }
 
@@ -758,7 +770,11 @@ class OfflineStore(
 
     private suspend fun refreshInstalledAccess(manifest: OfflineManifest): Boolean {
         val provider = publishedContentProvider ?: return false
-        if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest)) return false
+        if (!manifest.isWithinOfflineAccessWindow() ||
+            !allowsPublishedAccount(manifest)
+        ) {
+            return false
+        }
         try {
             val access = withTimeout(3_000) {
                 withContext(Dispatchers.IO) {
@@ -1011,7 +1027,8 @@ class OfflineStore(
         }
         val bytes = withContext(Dispatchers.IO) {
             val authorization = protectedAuthorization(
-                manifest, ProtectedContentOrigin.permitsObject(chunk.downloadUrl, "chunk", chunk.sha256)
+                manifest,
+                ProtectedContentOrigin.permitsObject(chunk.downloadUrl, "chunk", chunk.sha256)
             )
             fetchDevelopmentObject(chunk.downloadUrl, chunk.byteSize.toInt(), authorization)
         }
@@ -1075,7 +1092,8 @@ class OfflineStore(
                 DevelopmentContent.objectOrigin(manifest.downloadUrl, "pack", manifest.sha256)
             )
         val authorization = protectedAuthorization(
-            manifest, ProtectedContentOrigin.permitsObject(index.downloadUrl, "index", index.sha256)
+            manifest,
+            ProtectedContentOrigin.permitsObject(index.downloadUrl, "index", index.sha256)
         )
         val bytes = fetchDevelopmentObject(index.downloadUrl, index.byteSize.toInt(), authorization)
         require(OfflineDumps.sha256Hex(bytes) == index.sha256)
@@ -1102,14 +1120,25 @@ class OfflineStore(
         manifest: OfflineManifest
     ): List<String> {
         val authorization = if (manifest.restrictedToAccount == true) {
-            protectedAuthorization(manifest, ProtectedContentOrigin.permitsSaved(
-                descriptor.downloadUrl, contentControlPlane, manifest.collectionSlug, manifest.contentVersion
-            ))
+            protectedAuthorization(
+                manifest,
+                ProtectedContentOrigin.permitsSaved(
+                    descriptor.downloadUrl,
+                    contentControlPlane,
+                    manifest.collectionSlug,
+                    manifest.contentVersion
+                )
+            )
         } else {
             require(descriptor.isAllowedOn(contentControlPlane))
             null
         }
-        val bytes = fetchDevelopmentObject(descriptor.downloadUrl, descriptor.byteSize.toInt(), authorization)
+        val bytes =
+            fetchDevelopmentObject(
+                descriptor.downloadUrl,
+                descriptor.byteSize.toInt(),
+                authorization
+            )
         require(OfflineDumps.sha256Hex(bytes) == descriptor.sha256)
         val payload = json.decodeFromString<DevelopmentSavedReferences.Payload>(
             bytes.decodeToString()
@@ -1123,7 +1152,10 @@ class OfflineStore(
         return ids
     }
 
-    private suspend fun protectedAuthorization(manifest: OfflineManifest, permitted: Boolean): String? {
+    private suspend fun protectedAuthorization(
+        manifest: OfflineManifest,
+        permitted: Boolean
+    ): String? {
         if (manifest.restrictedToAccount != true) return null
         require(permitted && allowsPublishedAccount(manifest))
         val subject = requireNotNull(manifest.protectedAccountSubject)
@@ -1132,7 +1164,11 @@ class OfflineStore(
         return "Bearer $token"
     }
 
-    private fun fetchDevelopmentObject(value: String, size: Int, authorization: String? = null): ByteArray {
+    private fun fetchDevelopmentObject(
+        value: String,
+        size: Int,
+        authorization: String? = null
+    ): ByteArray {
         val connection = java.net.URI(value).toURL().openConnection() as java.net.HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -1411,18 +1447,26 @@ class OfflineStore(
         val record = recordFor(slug)
         record.download?.let { download ->
             if (download.protectedAccountSubject?.let { it != publishedAccountSubject } == true) {
-                return OfflineEnqueueResult.Blocked("No offline file is published for this collection yet.")
+                return OfflineEnqueueResult.Blocked(
+                    "No offline file is published for this collection yet."
+                )
             }
             return OfflineEnqueueResult.Started
         }
         val manifest = if (kind == "pack") {
-            if (locale == null) return OfflineEnqueueResult.Blocked("Pick a translation language first.")
+            if (locale ==
+                null
+            ) {
+                return OfflineEnqueueResult.Blocked("Pick a translation language first.")
+            }
             packManifest(slug, locale)
         } else {
             bases[slug]
         }
         if (manifest == null || !allowsPublishedAccount(manifest)) {
-            return OfflineEnqueueResult.Blocked("No offline file is published for this collection yet.")
+            return OfflineEnqueueResult.Blocked(
+                "No offline file is published for this collection yet."
+            )
         }
         val activeVersion = if (kind == "pack") record.activePacks[locale] else record.activeBase
         if (activeVersion == manifest.contentVersion) return OfflineEnqueueResult.AlreadyActive
@@ -1446,12 +1490,14 @@ class OfflineStore(
                     locale = locale,
                     state = OfflineDownloadState.QUEUED.wire,
                     updatedAt = System.currentTimeMillis().toDouble(),
-                    protectedAccountSubject = manifest.protectedAccountSubject,
-                ),
+                    protectedAccountSubject = manifest.protectedAccountSubject
+                )
             )
         }
         startRun(slug)
-        analytics?.record(com.hadithly.app.core.analytics.AnalyticsMetric.offlineActivationResultStarted)
+        analytics?.record(
+            com.hadithly.app.core.analytics.AnalyticsMetric.offlineActivationResultStarted
+        )
         return OfflineEnqueueResult.Started
     }
 
@@ -1463,7 +1509,9 @@ class OfflineStore(
             if (state == OfflineDownloadState.DOWNLOADING || state == OfflineDownloadState.QUEUED ||
                 state == OfflineDownloadState.VERIFYING
             ) {
-                record.copy(download = record.download?.copy(state = OfflineDownloadState.PAUSED.wire))
+                record.copy(
+                    download = record.download?.copy(state = OfflineDownloadState.PAUSED.wire)
+                )
             } else {
                 record
             }
@@ -1748,12 +1796,24 @@ class OfflineStore(
                 }
             }
             val authorization = protectedAuthorization(
-                manifest, ProtectedContentOrigin.permitsObject(manifest.downloadUrl, "pack", manifest.sha256)
+                manifest,
+                ProtectedContentOrigin.permitsObject(manifest.downloadUrl, "pack", manifest.sha256)
             )
             if (authorization == null) {
-                transport.downloadToFile(manifest.downloadUrl, tmp, manifest.byteSize.toLong(), progress)
+                transport.downloadToFile(
+                    manifest.downloadUrl,
+                    tmp,
+                    manifest.byteSize.toLong(),
+                    progress
+                )
             } else {
-                HttpOfflineTransport().downloadToFile(manifest.downloadUrl, tmp, manifest.byteSize.toLong(), authorization, progress)
+                HttpOfflineTransport().downloadToFile(
+                    manifest.downloadUrl,
+                    tmp,
+                    manifest.byteSize.toLong(),
+                    authorization,
+                    progress
+                )
             }
             if (!isCurrentRun(slug, generation)) return
             if (!allowsPublishedAccount(manifest)) {
@@ -1788,17 +1848,28 @@ class OfflineStore(
 
     // MARK: - Verify, stage, activate, rollback
 
-    private fun stagedManifestFile(slug: String, kind: String, version: String, locale: String?): File =
-        File(versionDir(slug, kind, version, locale), "manifest.json")
+    private fun stagedManifestFile(
+        slug: String,
+        kind: String,
+        version: String,
+        locale: String?
+    ): File = File(versionDir(slug, kind, version, locale), "manifest.json")
 
-    private fun stagedManifest(slug: String, kind: String, version: String, locale: String?): OfflineManifest? {
+    private fun stagedManifest(
+        slug: String,
+        kind: String,
+        version: String,
+        locale: String?
+    ): OfflineManifest? {
         val file = stagedManifestFile(slug, kind, version, locale)
         if (!file.isFile) return null
         return runCatching {
             json.decodeFromString<OfflineManifest>(file.readText()).also { manifest ->
                 if (version.startsWith("od2:")) {
-                    require(manifest.collectionSlug == slug && manifest.contentVersion == version &&
-                        manifest.kind == kind && manifest.locale == locale)
+                    require(
+                        manifest.collectionSlug == slug && manifest.contentVersion == version &&
+                            manifest.kind == kind && manifest.locale == locale
+                    )
                     OfflineDumps.validateManifest(manifest)
                 }
             }
@@ -2132,7 +2203,11 @@ class OfflineStore(
         if (!file.isFile) return null
         if (version.startsWith("od2:")) {
             val authorization = stagedManifest(slug, "base", version, null) ?: return null
-            if (authorization.restrictedToAccount == true && !hasPublishedAccess(authorization)) return null
+            if (authorization.restrictedToAccount == true &&
+                !hasPublishedAccess(authorization)
+            ) {
+                return null
+            }
         }
         return runCatching {
             if (verifyIntegrity || slug == DevelopmentContent.SLUG) {

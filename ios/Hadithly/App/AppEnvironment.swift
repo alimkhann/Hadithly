@@ -283,7 +283,9 @@ final class AppEnvironment {
                         AsyncThrowingStream { continuation in
                             let task = Task {
                                 do {
-                                    var args: [String: ConvexEncodable?] = ["collectionSlug": slug, "contentVersion": version]
+                                    var args: [String: ConvexEncodable?] = [
+                                        "collectionSlug": slug, "contentVersion": version,
+                                    ]
                                     if config.protectedCorpusEnabled { args["accountRestricted"] = true }
                                     for try await grant in client.subscribe(
                                         to: "contentReleases:getInstalledAccess",

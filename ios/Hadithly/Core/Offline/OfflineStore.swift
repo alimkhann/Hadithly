@@ -335,7 +335,8 @@ final class OfflineStore {
 
     var curatedCollections: [(slug: String, name: String)] {
         let active = publishedCollections.filter {
-            $0.isAvailable && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
+            $0.isAvailable
+                && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
         }
         var collections = active.map { ($0.collectionSlug, $0.collectionName) }
         collections += layeredCatalog.filter {
@@ -604,8 +605,10 @@ final class OfflineStore {
                 return
             }
             let indexAuthorization = try await protectedAuthorization(
-                manifest, permitted: ProtectedContentOrigin.permitsObject(index.downloadUrl, kind: "index", digest: index.sha256))
-            let indexBytes = try await Self.fetchDevelopmentObject(index.downloadUrl, size: index.byteSize, authorization: indexAuthorization)
+                manifest,
+                permitted: ProtectedContentOrigin.permitsObject(index.downloadUrl, kind: "index", digest: index.sha256))
+            let indexBytes = try await Self.fetchDevelopmentObject(
+                index.downloadUrl, size: index.byteSize, authorization: indexAuthorization)
             let references = try await fetchDevelopmentReferences(manifest.savedReferences, manifest: manifest)
             try manifest.attachDevelopmentIndex(indexBytes, referenceBytes: references)
             let known = Dictionary(uniqueKeysWithValues: (cached?.chunks ?? []).map { ($0.number, $0) })
@@ -639,7 +642,8 @@ final class OfflineStore {
 
     private func hasPublishedAccess(_ manifest: OfflineManifest) -> Bool {
         let path = denialURL(for: manifest)
-        return allowsPublishedAccount(manifest) && manifest.isWithinOfflineAccessWindow() && !deniedVersions.contains(path.path)
+        return allowsPublishedAccount(manifest) && manifest.isWithinOfflineAccessWindow()
+            && !deniedVersions.contains(path.path)
             && !fileManager.fileExists(atPath: path.path)
     }
 
@@ -664,7 +668,8 @@ final class OfflineStore {
 
     private func refreshInstalledAccess(_ manifest: OfflineManifest) async -> Bool {
         guard let provider = publishedContentProvider, manifest.isWithinOfflineAccessWindow(),
-            allowsPublishedAccount(manifest) else { return false }
+            allowsPublishedAccount(manifest)
+        else { return false }
         do {
             let access = try await OfflineModels.withFetchTimeout(seconds: 3) {
                 for try await access in provider.installedAccess(manifest.collectionSlug, manifest.contentVersion) {
@@ -859,8 +864,10 @@ final class OfflineStore {
                 manifest: manifest)
         }
         let authorization = try await protectedAuthorization(
-            manifest, permitted: ProtectedContentOrigin.permitsObject(chunk.downloadUrl, kind: "chunk", digest: chunk.sha256))
-        let bytes = try await Self.fetchDevelopmentObject(chunk.downloadUrl, size: chunk.byteSize, authorization: authorization)
+            manifest,
+            permitted: ProtectedContentOrigin.permitsObject(chunk.downloadUrl, kind: "chunk", digest: chunk.sha256))
+        let bytes = try await Self.fetchDevelopmentObject(
+            chunk.downloadUrl, size: chunk.byteSize, authorization: authorization)
         guard canReadCuratedManifest(manifest) else { throw OfflineDownloadError.noData }
         let row = try developmentRow(bytes, manifest: manifest, chunk: chunk)
         if bases[slug]?.contentVersion == manifest.contentVersion {
@@ -881,13 +888,17 @@ final class OfflineStore {
                 || record.activeBase == manifest.contentVersion || record.previousBase == manifest.contentVersion)
     }
 
-    private func fetchDevelopmentReferences(_ reference: DevelopmentSavedReferences?, manifest: OfflineManifest? = nil) async throws -> Data? {
+    private func fetchDevelopmentReferences(_ reference: DevelopmentSavedReferences?, manifest: OfflineManifest? = nil)
+        async throws -> Data?
+    {
         guard let reference else { return nil }
         if let manifest, manifest.restrictedToAccount == true {
             let permitted = ProtectedContentOrigin.permitsSaved(
-                reference.downloadUrl, deployment: probeBaseURL, slug: manifest.collectionSlug, version: manifest.contentVersion)
+                reference.downloadUrl, deployment: probeBaseURL, slug: manifest.collectionSlug,
+                version: manifest.contentVersion)
             let authorization = try await protectedAuthorization(manifest, permitted: permitted)
-            return try await Self.fetchDevelopmentObject(reference.downloadUrl, size: reference.byteSize, authorization: authorization)
+            return try await Self.fetchDevelopmentObject(
+                reference.downloadUrl, size: reference.byteSize, authorization: authorization)
         }
         guard reference.isAllowed(on: probeBaseURL) else {
             throw OfflineDumpError.badReference("Saved references origin")
@@ -904,9 +915,12 @@ final class OfflineStore {
         return "Bearer \(token)"
     }
 
-    private static func fetchDevelopmentObject(_ value: String, size: Int, authorization: String? = nil) async throws -> Data {
+    private static func fetchDevelopmentObject(_ value: String, size: Int, authorization: String? = nil) async throws
+        -> Data
+    {
         guard let url = URL(string: value) else { throw OfflineDownloadError.noData }
-        return try await URLSessionOfflineTransport.fetchBoundedArtifact(from: url, decodedSize: size, authorization: authorization)
+        return try await URLSessionOfflineTransport.fetchBoundedArtifact(
+            from: url, decodedSize: size, authorization: authorization)
     }
 
     private func trimDevelopmentCache() {
@@ -1506,20 +1520,24 @@ final class OfflineStore {
         }
         do {
             let reportProgress: @Sendable (Double) -> Void = { [weak self] fraction in
-                    Task { @MainActor in
-                        guard let self, self.isCurrentRun(slug: slug, generation: generation),
-                            self.registry.record(for: slug).download?.state == .downloading
-                        else { return }
-                        self.progress[key] = fraction
-                    }
+                Task { @MainActor in
+                    guard let self, self.isCurrentRun(slug: slug, generation: generation),
+                        self.registry.record(for: slug).download?.state == .downloading
+                    else { return }
+                    self.progress[key] = fraction
+                }
             }
             if let authorization = try await protectedAuthorization(
-                manifest, permitted: ProtectedContentOrigin.permitsObject(url.absoluteString, kind: "pack", digest: manifest.sha256))
+                manifest,
+                permitted: ProtectedContentOrigin.permitsObject(
+                    url.absoluteString, kind: "pack", digest: manifest.sha256))
             {
                 try await URLSessionOfflineTransport().download(
-                    from: url, to: tmp, byteSize: Int64(manifest.byteSize), authorization: authorization, progress: reportProgress)
+                    from: url, to: tmp, byteSize: Int64(manifest.byteSize), authorization: authorization,
+                    progress: reportProgress)
             } else {
-                try await transport.download(from: url, to: tmp, byteSize: Int64(manifest.byteSize), progress: reportProgress)
+                try await transport.download(
+                    from: url, to: tmp, byteSize: Int64(manifest.byteSize), progress: reportProgress)
             }
             guard isCurrentRun(slug: slug, generation: generation) else { return }
             guard allowsPublishedAccount(manifest) else {
@@ -1551,8 +1569,12 @@ final class OfflineStore {
             .appendingPathComponent("manifest.json")
     }
 
-    private func stagedManifest(for slug: String, kind: String, version: String, locale: String? = nil) -> OfflineManifest? {
-        guard let data = try? Data(contentsOf: stagedManifestURL(for: slug, kind: kind, version: version, locale: locale)),
+    private func stagedManifest(for slug: String, kind: String, version: String, locale: String? = nil)
+        -> OfflineManifest?
+    {
+        guard
+            let data = try? Data(
+                contentsOf: stagedManifestURL(for: slug, kind: kind, version: version, locale: locale)),
             let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: data)
         else { return nil }
         if version.hasPrefix("od2:"),
@@ -1686,7 +1708,8 @@ final class OfflineStore {
         if let staged = record.stagedBase {
             if staged.hasPrefix("od2:") {
                 guard let manifest = stagedManifest(for: slug, kind: "base", version: staged),
-                    manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return }
+                    manifest.restrictedToAccount != true || hasPublishedAccess(manifest)
+                else { return }
             }
             if staged.hasPrefix("od1:") || slug == DevelopmentContent.slug || bases[slug]?.schemaVersion == 2 {
                 record.previousBase = previousBase
@@ -1730,7 +1753,8 @@ final class OfflineStore {
     func rollback(slug: String, to version: String) -> Bool {
         if version.hasPrefix("od2:") {
             guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
-                manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return false }
+                manifest.restrictedToAccount != true || hasPublishedAccess(manifest)
+            else { return false }
         }
         let dir = versionDir(for: slug, kind: "base", version: version, locale: nil)
         guard fileManager.fileExists(atPath: dir.appendingPathComponent("dump.json").path) else { return false }
@@ -1761,7 +1785,8 @@ final class OfflineStore {
         guard let version = record.activeBase else { return nil }
         if version.hasPrefix("od2:") {
             guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
-                manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return nil }
+                manifest.restrictedToAccount != true || hasPublishedAccess(manifest)
+            else { return nil }
         }
         if let cached = dumpCache[slug] { return cached }
         let dump: OfflineBaseDump?
@@ -1812,7 +1837,9 @@ final class OfflineStore {
         let url = versionDir(for: slug, kind: "base", version: version, locale: nil).appendingPathComponent("dump.json")
         let authorization = version.hasPrefix("od2:") ? stagedManifest(for: slug, kind: "base", version: version) : nil
         if version.hasPrefix("od2:") && authorization == nil { return nil }
-        if let authorization, authorization.restrictedToAccount == true, !hasPublishedAccess(authorization) { return nil }
+        if let authorization, authorization.restrictedToAccount == true, !hasPublishedAccess(authorization) {
+            return nil
+        }
         guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         if verifyIntegrity || slug == DevelopmentContent.slug {
             guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
