@@ -8,7 +8,7 @@ import ConvexMobile
 /// temporary directory with a fake transport and fake manifests.
 @MainActor
 final class OfflineStoreTests: XCTestCase {
-    func testProtectedSavedOriginAndAccountBindingSurviveManifestCoding() throws {
+    func testProtectedSavedOriginAndAccountBindingSurviveManifestCoding() async throws {
         let hash = String(repeating: "a", count: 64)
         let slug = "protected-fixture"
         let version = "od2:\(hash)"
@@ -38,16 +38,25 @@ final class OfflineStoreTests: XCTestCase {
         var subject: String? = "owner"
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        let item = PublishedContentCollection(collectionSlug: slug, collectionName: "Protected", contentVersion: version,
+            passageCount: 1, byteSize: 500, offlineAccessUntil: 4_000_000_000_000,
+            locales: [], protectedAccountSubject: "owner")
         let provider = PublishedContentProvider(
-            catalog: { _ in PublishedContentCatalog(items: [], next: nil) }, manifest: { _ in nil },
+            catalog: { _ in PublishedContentCatalog(items: [item], next: nil) }, manifest: { _ in nil },
             installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } }, accountSubject: { subject }
         )
         let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        await store.refreshContentCatalog()
         XCTAssertTrue(store.allowsPublishedAccount(restored))
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [slug])
         subject = nil
+        store.publishedAccountChanged()
         XCTAssertFalse(store.allowsPublishedAccount(restored))
+        XCTAssertTrue(store.curatedCollections.isEmpty)
         subject = "other"
+        await store.refreshContentCatalog()
         XCTAssertFalse(store.allowsPublishedAccount(restored))
+        XCTAssertTrue(store.curatedCollections.isEmpty)
     }
 
     private static let license = """

@@ -366,7 +366,12 @@ final class AppEnvironment {
             authStateCancellable = convex.authState
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
-                    self?.library.refresh()
+                    guard let self else { return }
+                    self.library.refresh()
+                    if self.config.protectedCorpusEnabled {
+                        self.offline.publishedAccountChanged()
+                        Task { await self.offline.refreshContentCatalog() }
+                    }
                 }
         }
         #if DEBUG

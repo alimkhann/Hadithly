@@ -292,6 +292,15 @@ final class OfflineStore {
         return manifest.protectedAccountSubject.map { $0 == publishedAccountSubject } == true
     }
 
+    func publishedAccountChanged() {
+        for (slug, manifest) in publishedManifests where !allowsPublishedAccount(manifest) {
+            pause(slug: slug)
+        }
+        publishedCollections.removeAll { entry in
+            entry.protectedAccountSubject != nil && entry.protectedAccountSubject != publishedAccountSubject
+        }
+    }
+
     var curatedCollections: [(slug: String, name: String)] {
         let active = publishedCollections.filter {
             $0.isAvailable && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
@@ -322,10 +331,11 @@ final class OfflineStore {
     private func loadContentCatalogPage(after: String?) async {
         guard let provider = publishedContentProvider, !loadingCatalog else { return }
         loadingCatalog = true
+        let account = publishedAccountSubject
         defer { loadingCatalog = false }
         do {
             let page = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.catalog(after) }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, publishedAccountSubject == account else { return }
             if after == nil { publishedCollections = [] }
             let existing = Set(publishedCollections.map(\.collectionSlug))
             publishedCollections += page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }
@@ -1279,7 +1289,11 @@ final class OfflineStore {
             } else {
                 try await transport.download(from: url, to: tmp, byteSize: Int64(manifest.byteSize), progress: reportProgress)
             }
-            guard isCurrentRun(slug: slug, generation: generation), allowsPublishedAccount(manifest) else { return }
+            guard isCurrentRun(slug: slug, generation: generation) else { return }
+            guard allowsPublishedAccount(manifest) else {
+                pause(slug: slug)
+                return
+            }
             progress[key] = 1
             setRecord(slug) { $0.download?.state = .verifying }
             await verifyAndStage(slug: slug, download: download, manifest: manifest, tmp: tmp)
@@ -1430,6 +1444,10 @@ final class OfflineStore {
         let hadStaged = record.stagedBase != nil || !record.stagedPacks.isEmpty
         let previousBase = record.activeBase
         if let staged = record.stagedBase {
+            if staged.hasPrefix("od2:") {
+                guard let manifest = stagedManifest(for: slug, kind: "base", version: staged),
+                    manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return }
+            }
             if staged.hasPrefix("od1:") || slug == DevelopmentContent.slug || bases[slug]?.schemaVersion == 2 {
                 record.previousBase = previousBase
             }
@@ -1470,8 +1488,12 @@ final class OfflineStore {
     /// Used when post-activation reads prove the new bytes unreadable.
     @discardableResult
     func rollback(slug: String, to version: String) -> Bool {
+        if version.hasPrefix("od2:") {
+            guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
+                manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return false }
+        }
         let dir = versionDir(for: slug, kind: "base", version: version, locale: nil)
-        guard (try? Data(contentsOf: dir.appendingPathComponent("dump.json"))) != nil else { return false }
+        guard fileManager.fileExists(atPath: dir.appendingPathComponent("dump.json").path) else { return false }
         setRecord(slug) {
             $0.activeBase = version
             $0.stagedBase = nil
@@ -1497,8 +1519,10 @@ final class OfflineStore {
         if slug == DevelopmentContent.slug, developmentManifest == nil { return nil }
         let record = registry.record(for: slug)
         guard let version = record.activeBase else { return nil }
-        if let manifest = stagedManifest(for: slug, kind: "base", version: version),
-            manifest.restrictedToAccount == true && !hasPublishedAccess(manifest) { return nil }
+        if version.hasPrefix("od2:") {
+            guard let manifest = stagedManifest(for: slug, kind: "base", version: version),
+                manifest.restrictedToAccount != true || hasPublishedAccess(manifest) else { return nil }
+        }
         if let cached = dumpCache[slug] { return cached }
         let dump: OfflineBaseDump?
         if version.hasPrefix("od1:") {

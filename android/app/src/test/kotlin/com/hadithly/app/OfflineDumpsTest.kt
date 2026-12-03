@@ -10,8 +10,10 @@ import com.hadithly.app.core.offline.OfflineTranslationPack
 import com.hadithly.app.core.offline.ProtectedContentOrigin
 import com.hadithly.app.core.offline.PublishedContentProvider
 import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.OfflineStore
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -129,13 +131,25 @@ class OfflineDumpsTest {
         val root = kotlin.io.path.createTempDirectory().toFile()
         try {
             var subject: String? = "owner"
+            val item = PublishedContentCollection(
+                slug, "Protected", manifest.contentVersion, 1.0, 500.0, 4_000_000_000_000.0,
+                emptyList(), protectedAccountSubject = "owner"
+            )
             val store = OfflineStore(root, publishedContentProvider = PublishedContentProvider(
-                catalog = { PublishedContentCatalog(emptyList(), null) },
+                catalog = { PublishedContentCatalog(listOf(item), null) },
                 manifest = { null }, installedAccess = { _, _ -> emptyFlow() }, accountSubject = { subject }
             ))
+            runBlocking { store.refreshContentCatalog() }
             assertTrue(store.allowsPublishedAccount(restored))
+            assertEquals(listOf(slug to "Protected"), store.curatedCollections())
+            val priorRevision = store.revision.value
             subject = "other"
+            store.publishedAccountChanged()
             assertFalse(store.allowsPublishedAccount(restored))
+            assertTrue(store.revision.value > priorRevision)
+            assertTrue(store.curatedCollections().isEmpty())
+            runBlocking { store.refreshContentCatalog() }
+            assertTrue(store.curatedCollections().isEmpty())
             subject = null
             assertFalse(store.allowsPublishedAccount(restored))
         } finally {

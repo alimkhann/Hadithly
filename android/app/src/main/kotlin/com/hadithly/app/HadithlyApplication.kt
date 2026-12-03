@@ -35,6 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,6 +266,14 @@ class HadithlyApplication : Application() {
         )
         session.start()
         push.start()
+        if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+            appScope.launch {
+                combine(Clerk.sessionFlow, repository.authState) { _, _ -> Unit }.collectLatest {
+                    offline.publishedAccountChanged()
+                    offline.refreshContentCatalog()
+                }
+            }
+        }
 
         // Explicit preference changes sync to Convex while signed in; while
         // signed out they stay device-local and merge on the next sign-in.

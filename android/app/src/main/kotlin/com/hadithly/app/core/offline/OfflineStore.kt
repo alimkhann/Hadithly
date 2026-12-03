@@ -306,6 +306,14 @@ class OfflineStore(
             manifest.protectedAccountSubject == null
         }
 
+    internal fun publishedAccountChanged() {
+        publishedManifests.filterValues { !allowsPublishedAccount(it) }.keys.forEach(::pause)
+        publishedCollections = publishedCollections.filter {
+            it.protectedAccountSubject == null || it.protectedAccountSubject == publishedAccountSubject
+        }
+        changed()
+    }
+
     fun curatedCollections(): List<Pair<String, String>> {
         val active = publishedCollections.filter {
             it.isAvailable && (it.protectedAccountSubject == null || it.protectedAccountSubject == publishedAccountSubject)
@@ -344,8 +352,10 @@ class OfflineStore(
         val provider = publishedContentProvider ?: return
         if (loadingCatalog) return
         loadingCatalog = true
+        val account = publishedAccountSubject
         try {
             val page = withTimeout(3_000) { provider.catalog(after) }
+            if (publishedAccountSubject != account) return
             if (after == null) publishedCollections = emptyList()
             val existing = publishedCollections.mapTo(mutableSetOf()) { it.collectionSlug }
             publishedCollections +=
@@ -1475,7 +1485,11 @@ class OfflineStore(
             } else {
                 HttpOfflineTransport().downloadToFile(manifest.downloadUrl, tmp, manifest.byteSize.toLong(), authorization, progress)
             }
-            if (!isCurrentRun(slug, generation) || !allowsPublishedAccount(manifest)) return
+            if (!isCurrentRun(slug, generation)) return
+            if (!allowsPublishedAccount(manifest)) {
+                pause(slug)
+                return
+            }
             _progress.value = _progress.value + (key to 1.0)
             updateRecord(slug) {
                 it.copy(download = it.download?.copy(state = OfflineDownloadState.VERIFYING.wire))
@@ -1697,6 +1711,10 @@ class OfflineStore(
         var next = record
         val staged = record.stagedBase
         if (staged != null) {
+            if (staged.startsWith("od2:")) {
+                val manifest = stagedManifest(slug, "base", staged, null) ?: return
+                if (manifest.restrictedToAccount == true && !hasPublishedAccess(manifest)) return
+            }
             val generatedAt = bases[slug]?.takeIf { it.contentVersion == staged }?.generatedAt
                 ?: stagedManifest(slug, "base", staged, null)?.generatedAt
             next = next.copy(
@@ -1740,6 +1758,10 @@ class OfflineStore(
      * Used when post-activation reads prove the new bytes unreadable.
      */
     fun rollback(slug: String, version: String): Boolean {
+        if (version.startsWith("od2:")) {
+            val manifest = stagedManifest(slug, "base", version, null) ?: return false
+            if (manifest.restrictedToAccount == true && !hasPublishedAccess(manifest)) return false
+        }
         val dumpFile = File(versionDir(slug, "base", version, null), "dump.json")
         if (!dumpFile.isFile) return false
         updateRecord(slug) { it.copy(activeBase = version, stagedBase = null) }
@@ -1760,8 +1782,10 @@ class OfflineStore(
         if (slug == DevelopmentContent.SLUG && developmentManifest == null) return null
         val record = recordFor(slug)
         val version = record.activeBase ?: return null
-        val manifest = stagedManifest(slug, "base", version, null)
-        if (manifest?.restrictedToAccount == true && !hasPublishedAccess(manifest)) return null
+        if (version.startsWith("od2:")) {
+            val manifest = stagedManifest(slug, "base", version, null) ?: return null
+            if (manifest.restrictedToAccount == true && !hasPublishedAccess(manifest)) return null
+        }
         dumpCache[slug]?.let { return it }
         val dump = if (version.startsWith("od1:")) {
             val active = stagedManifest(slug, "base", version, null) ?: return null
