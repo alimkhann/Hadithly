@@ -1,19 +1,20 @@
 """Check pinned HadeethEnc archives and retain changed bytes for review."""
 
 import argparse
+import json
+import re
+import sqlite3
+import tempfile
 from hashlib import file_digest, sha256
 from http.client import HTTPException
-import json
 from pathlib import Path
-import re
-import tempfile
 from time import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
-from ingest import HERE, SCALE_CONFIG, encode
+from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
 
 
 class FixedPublisherOrigin(HTTPRedirectHandler):
@@ -94,7 +95,32 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                 pending.unlink(missing_ok=True)
 
 
-def poll(locale, pin, root, *, opener=None, observed_at=None):
+def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_receipt):
+    previous, previous_categories = HadeethEnc.load(baseline_directory, locale, pin)
+    current, current_categories = HadeethEnc.load(candidate_path.parent, locale, {
+        **candidate_receipt, "file": candidate_path.name,
+    })
+    changed = []
+    for number in sorted(previous.keys() & current.keys(), key=int):
+        before, after = previous[number], current[number]
+        fields = sorted(
+            field for field in before.keys() | after.keys()
+            if field not in before or field not in after or before[field] != after[field]
+        )
+        if previous_categories.get(number, []) != current_categories.get(number, []):
+            fields.append("categoryMembership")
+        if fields:
+            changed.append({"number": number, "fields": fields})
+    return {
+        "previousCount": len(previous),
+        "candidateCount": len(current),
+        "added": sorted(current.keys() - previous.keys(), key=int),
+        "removed": sorted(previous.keys() - current.keys(), key=int),
+        "changed": changed,
+    }
+
+
+def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
         raise ValueError("Invalid trusted publisher pin")
     directory = root / locale
@@ -134,6 +160,11 @@ def poll(locale, pin, root, *, opener=None, observed_at=None):
         candidate = archive
     result = {**base, **receipt, "status": "pinned" if receipt["sha256"] == pin["sha256"] else "review-required",
               "conditionalNotModified": not_modified, "archive": candidate.name}
+    if result["status"] == "review-required" and baseline_directory is not None:
+        try:
+            result["revisionDiff"] = compare_revision(locale, baseline_directory, pin, candidate, receipt)
+        except (BadZipFile, KeyError, OSError, ValueError, sqlite3.Error) as error:
+            result["revisionDiffError"] = type(error).__name__
     atomic_receipt(state, result)
     return result
 
@@ -142,6 +173,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Private working directory for immutable archives and observations")
     parser.add_argument("--locale", action="append", help="One or more existing pinned exact locales")
+    parser.add_argument("--baseline-dir", type=Path, help="Verified pinned archives for the source revision comparison")
     args = parser.parse_args()
     core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
     extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
@@ -149,9 +181,13 @@ def main():
     locales = list(dict.fromkeys(args.locale or pins))
     if any(locale not in pins for locale in locales):
         parser.error("Every locale must select an existing release pin")
-    args.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    output = args.output.resolve()
+    if any((parent / ".git").exists() for parent in (output, *output.parents)):
+        parser.error("Choose an output path outside all Git worktrees")
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
     for locale in locales:
-        print(json.dumps(poll(locale, pins[locale], args.output), ensure_ascii=False), flush=True)
+        result = poll(locale, pins[locale], output, baseline_directory=args.baseline_dir)
+        print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
