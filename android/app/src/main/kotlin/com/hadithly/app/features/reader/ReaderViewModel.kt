@@ -735,12 +735,7 @@ class ReaderViewModel(
         recentPositionToken -= 1
         val layout = readingLayout(page)
         if (recentLayout?.first != layout) recentLayout = layout to layout.signature
-        val routeAnchor = anchor.layeredLegacyAnchor ?: if (anchor.provider == "layered") {
-            null
-        } else {
-            ReadingPositionAnchor(anchor.provider, anchor.collectionSlug, anchor.providerHadithId)
-        }
-        val position = routeAnchor?.let {
+        val position = anchor.legacyPositionAnchor()?.let {
             ReadingPosition(
                 anchor = it,
                 contentVersion = page.contentVersion,
@@ -2239,23 +2234,20 @@ class ReaderViewModel(
         val page = s.pages.getOrNull(s.pageIndex) ?: return
         val anchor = lastStableAnchor ?: return
         if (page.items.none { it._id == anchor._id }) return
-        val layout = readingLayout(page)
-        restoredPosition = ReadingPosition(
-            anchor = ReadingPositionAnchor(
-                provider = anchor.provider,
-                collectionSlug = anchor.collectionSlug,
-                providerHadithId = anchor.providerHadithId,
-            ),
-            contentVersion = page.contentVersion,
-            volumeId = anchor.volumeId ?: s.selectedVolumeId ?: "unknown",
-            chapterId = anchor.chapterId,
-            pageKey = page.pageKey,
-            displayPageIndex = page.page.coerceAtLeast(1.0),
-            rawPageOffset = lastStableRawPageOffset,
-            normalizedOffset = lastStableNormalizedOffset,
-            layoutSignature = layout.signature,
-            updatedAt = System.currentTimeMillis().toDouble(),
-        )
+        restoredPosition = anchor.legacyPositionAnchor()?.let { routeAnchor ->
+            ReadingPosition(
+                anchor = routeAnchor,
+                contentVersion = page.contentVersion,
+                volumeId = anchor.volumeId ?: s.selectedVolumeId ?: "unknown",
+                chapterId = anchor.chapterId,
+                pageKey = page.pageKey,
+                displayPageIndex = page.page.coerceAtLeast(1.0),
+                rawPageOffset = lastStableRawPageOffset,
+                normalizedOffset = lastStableNormalizedOffset,
+                layoutSignature = readingLayout(page).signature,
+                updatedAt = System.currentTimeMillis().toDouble(),
+            )
+        }
         s.selectedVolumeId?.let { volumeId ->
             requestVerticalLanding(
                 ReaderVerticalLanding.Semantic(anchor.providerHadithId, lastStableNormalizedOffset),
@@ -2296,7 +2288,7 @@ class ReaderViewModel(
         rawPageOffset: Double,
         normalizedOffset: Double,
     ) {
-        if (!maySave(anchor)) return
+        val routeAnchor = anchor.legacyPositionAnchor() ?: return
         val s = _state.value
         val layout = readingLayout(page)
         val storedUpdatedAt = library.progressFor(collectionSlug)?.position?.updatedAt ?: 0.0
@@ -2307,11 +2299,7 @@ class ReaderViewModel(
         )
         lastPositionUpdatedAt = updatedAt
         val position = ReadingPosition(
-            anchor = anchor.layeredLegacyAnchor ?: ReadingPositionAnchor(
-                provider = anchor.provider,
-                collectionSlug = anchor.collectionSlug,
-                providerHadithId = anchor.providerHadithId,
-            ),
+            anchor = routeAnchor,
             contentVersion = page.contentVersion,
             volumeId = anchor.volumeId ?: s.selectedVolumeId ?: "unknown",
             chapterId = anchor.chapterId,
@@ -2332,6 +2320,13 @@ class ReaderViewModel(
         super.onCleared()
     }
 }
+
+private fun ReaderHadith.legacyPositionAnchor(): ReadingPositionAnchor? =
+    layeredLegacyAnchor ?: if (provider == "layered") {
+        null
+    } else {
+        ReadingPositionAnchor(provider, collectionSlug, providerHadithId)
+    }
 
 internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId): HadithRef {
     val collection = layeredLegacyAnchor?.collectionSlug ?: collectionSlug

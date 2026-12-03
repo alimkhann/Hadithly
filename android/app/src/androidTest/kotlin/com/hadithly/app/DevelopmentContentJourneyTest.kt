@@ -165,6 +165,13 @@ class DevelopmentContentJourneyTest {
         compose.waitUntil(20_000) {
             compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
+        for (locale in listOf("ar", "en")) {
+            compose.runOnIdle { app.preferences.setTranslationLocale(locale) }
+            compose.waitForIdle()
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
     }
 
     @Test fun coldReaderAndLanguageSwitch() {
