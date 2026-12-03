@@ -31,6 +31,37 @@ Run the [reproducible local verification](../scripts/verify-layered-content-loca
 node scripts/verify-layered-content-local.mjs --output "$private_evidence"
 ```
 
+## Sunnah.now migration candidates
+
+Use the seven archive files from the [HAD-41 snapshot](evidence/HAD-41/README.md#reproduce-the-audit).
+The adapter checks the archive hashes against the existing inventory before
+reading the publisher's ordered `hadith.json` members.
+
+```sh
+python3 -B scripts/content/ingest_sunnah_now.py "$sunnah_archives" "$private_output" \
+  --min-app-version "$candidate_app_version"
+python3 -B -m unittest discover -s scripts/content -p 'test_ingest_sunnah_now.py'
+```
+
+The seven Arabic layers keep the current collection slugs and use the source's
+volume order, volume-scoped chapter IDs, Arabic chapter headings and record
+numbers. The English Bukhari layer binds to that exact Arabic release. It
+renders the source narrator and passage on separate lines. Bukhari #6857 has
+no English passage. Nasa'i #4485 and #5045 have blank Arabic text and stay out
+of the Arabic layer. The archive pins retain the original fields.
+
+The private migration files list candidate links between the original
+provider address and the new layered ID. They also retain every source chapter
+title by locale and the records that carried it. Verify localized Contents
+parity and compare the candidates with the existing link, Saved and Continue
+targets before recording any reviewed alias or switching the legacy Reader.
+The English edition also has a separate alignment candidate file. Run
+independent alignment verification before adding the review reference
+required by the staging action.
+The generated manifests carry unverified delivery terms. Bind the exact Arabic
+and English rights, attribution and scope before issuing grants. Check the
+three-environment download, update and rollback in [HAD-17](https://linear.app/hadithly/issue/HAD-17).
+
 ## Measured local workload
 
 The replay on isolated anonymous Convex used 7,277 Arabic passages in two volumes, 1,455 English translations and 428 Russian translations. Two synthetic accounts exercised audience boundaries with verified JWTs. The measurement uses identity encoding and a cold client object cache for the English install. The Russian switch starts with the same client's verified Arabic objects.
