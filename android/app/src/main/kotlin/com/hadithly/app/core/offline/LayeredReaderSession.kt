@@ -246,11 +246,15 @@ internal class LayeredReaderSession(
         }
     }
 
-    suspend fun searchCoverage(locale: String): List<String> = installation.searchCoverage(
-        selection.arabic.manifest.collectionId,
-        selection.arabic.access.manifestSHA256,
-        locale
-    )
+    suspend fun searchCoverage(locale: String): List<String> {
+        if (runCatching(::requireArabicAccess).isFailure) return emptyList()
+        val coverage = installation.searchCoverage(
+            selection.arabic.manifest.collectionId,
+            selection.arabic.access.manifestSHA256,
+            locale
+        )
+        return coverage.takeIf { runCatching(::requireArabicAccess).isSuccess }.orEmpty()
+    }
 
     suspend fun search(text: String, locale: String): List<EnglishSearchResult> {
         requireArabicAccess()
@@ -269,14 +273,14 @@ internal class LayeredReaderSession(
         val target = hit.layeredLocation ?: return null
         val digest = hit.searchDigest ?: return null
         if ((hit.searchDeadline ?: 0.0) <= System.currentTimeMillis()) return null
-        if (arabicRevoked) return null
+        if (runCatching(::requireArabicAccess).isFailure) return null
         val authorized = installation.canOpenSearchResult(
             selection.arabic.manifest.collectionId,
             selection.arabic.access.manifestSHA256,
             locale,
             digest
         )
-        return target.takeIf { authorized && !arabicRevoked }
+        return target.takeIf { authorized && runCatching(::requireArabicAccess).isSuccess }
     }
 
     suspend fun location(target: Map<String, String>): LayeredPassageLocation? {

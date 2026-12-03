@@ -37,7 +37,18 @@ final class LayeredSearchTests: XCTestCase {
         let onlineCoverage = await remote.searchCoverage(locale: "en")
         XCTAssertEqual(onlineCoverage, [])
 
-        try await installation.install(selection, locale: "en", fetch: client.artifact, check: client.check)
+        let arabic = try await client.selection(collection: "bukhari", locale: "ar")
+        try await installation.install(
+            XCTUnwrap(arabic), locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+        let arabicCoverage = await remote.searchCoverage(locale: "en")
+        XCTAssertEqual(arabicCoverage, ["ar"])
+        try await installation.install(
+            selection, locale: "en",
+            fetch: { receipt, arabic, layer in
+                XCTAssertNotEqual(layer.manifestSHA256, base.manifestSHA256)
+                return try await client.artifact(receipt, arabic: arabic, layer: layer)
+            },
+            check: client.check, reviews: client.reviewedAliases)
         let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
         let reader = LayeredReaderSession(
             selection: selection, installation: reopened, client: offline, appVersion: "0.1.0", installed: true)

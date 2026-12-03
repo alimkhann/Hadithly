@@ -41,7 +41,19 @@ class LayeredSearchAcceptanceTest {
             val coldTime = millisSince(cold)
             assertEquals(emptyList<String>(), remote.searchCoverage("en"))
 
-            installation.install(selection, "en", client::artifact, client::check)
+            val arabic = checkNotNull(client.selection("bukhari", "ar"))
+            installation.install(arabic, "ar", client::artifact, client::check, client::reviewedAliases)
+            assertEquals(listOf("ar"), remote.searchCoverage("en"))
+            installation.install(
+                selection,
+                "en",
+                { receipt, baseAccess, layer ->
+                    assertNotEquals(base.manifestSHA256, layer.manifestSHA256)
+                    client.artifact(receipt, baseAccess, layer)
+                },
+                client::check,
+                client::reviewedAliases
+            )
             val reopened = LayeredInstallation(root, "0.1.0")
             val reader =
                 LayeredReaderSession(selection, reopened, offline, "0.1.0", installed = true)
