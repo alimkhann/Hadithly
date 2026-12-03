@@ -29,9 +29,12 @@ final class DevelopmentContentUITests: XCTestCase {
         let storage = app.buttons["settings.row.offlineStorage"]
         reveal(storage, in: app)
         storage.tap()
-        let download = app.buttons["settings.offline.bukhari.translation"]
-        reveal(download, in: app)
+        let row = app.descendants(matching: .any)["settings.offline.bukhari.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let download = row.buttons["settings.offline.bukhari.translation"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
         if download.label == "Download translation" {
+            reveal(row, in: app)
             download.tap()
             let finished = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "label == %@", "Update translation"), object: download)

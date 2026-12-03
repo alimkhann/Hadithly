@@ -58,13 +58,21 @@ measure the index only and exclude the Reader and device rendering.
 | Japanese | 179 | 241,664 | 90 | 0.06 |
 | Chinese | 680 | 610,304 | 119 | 0.15 |
 
+The same Swift build indexed the largest prepared Samt edition by passage
+count, Musannaf Ibn Abi Shaybah. Its 40,757 passages took 7.86 s and produced a
+20,074,496-byte database, within the 32 MiB per-index bound. A real Arabic query
+returned the 25-result limit. This desktop run measures offline index creation
+from the published artifact and excludes device installation.
+
 ## Real Bukhari replay
 
 Use the existing private pinned Sunnah.now v0.1.1 artifact bundle and its
 local registry recipe. The registry for the focused tests uses API port 18754
 and artifact port 18755. Verify the registry's active Arabic and English
 selection before the device lease. The tests require 7,277 Arabic and 7,276
-English passages. Reference 6857 is a real missing-English case in volume 92.
+English passages. Register only the archived HAD-17 reviewed legacy reference
+1 for the local exact-link check. Reference 6857 is a real missing-English case
+in volume 92 and stays a canonical-only target in this fixture.
 
 Run `HadithlyTests/LayeredSearchTests` under `LA2Verification` with
 `TEST_RUNNER_HAD64_REAL_BUKHARI=1`. For the rendered check also set

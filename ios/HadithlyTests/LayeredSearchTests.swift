@@ -55,6 +55,16 @@ final class LayeredSearchTests: XCTestCase {
         let coverage = await reader.searchCoverage(locale: "en")
         XCTAssertEqual(coverage, ["ar", "en"])
 
+        let reviewed = [
+            "kind": "legacy", "provider": "sunnah_now", "collectionSlug": "bukhari", "providerHadithId": "1",
+        ]
+        let located = try await reader.location(target: reviewed)
+        let linked = try XCTUnwrap(located)
+        XCTAssertEqual(linked.canonicalId, "sunnah-now-bukhari-1")
+        XCTAssertNotNil(linked.savedHadithId)
+        let linkedPage = try await reader.page(volume: linked.volumeId, index: 0, target: linked)
+        XCTAssertEqual(linkedPage.items.first?._id, linked.savedHadithId)
+
         let build = clock.now
         let hits = try await reader.search("6857", locale: "en", limit: 25)
         let buildTime = build.duration(to: clock.now)

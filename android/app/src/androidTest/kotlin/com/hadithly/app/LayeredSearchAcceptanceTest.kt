@@ -59,6 +59,17 @@ class LayeredSearchAcceptanceTest {
                 LayeredReaderSession(selection, reopened, offline, "0.1.0", installed = true)
             assertEquals(listOf("ar", "en"), reader.searchCoverage("en"))
 
+            val reviewed = mapOf(
+                "kind" to "legacy",
+                "provider" to "sunnah_now",
+                "collectionSlug" to "bukhari",
+                "providerHadithId" to "1"
+            )
+            val linked = checkNotNull(reader.location(reviewed))
+            assertEquals("sunnah-now-bukhari-1", linked.canonicalId)
+            val savedHadithId = checkNotNull(linked.savedHadithId)
+            assertEquals(savedHadithId, reader.page(linked.volumeId, 0, linked).items.single()._id)
+
             val build = SystemClock.elapsedRealtimeNanos()
             val hits = reader.search("6857", "en")
             val buildTime = millisSince(build)
