@@ -18,6 +18,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.purchases.PurchaseManager
@@ -265,7 +266,30 @@ class HadithlyApplication : Application() {
                 null
             },
             ioScope = appScope,
-            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG }
+            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG },
+            layeredHostedApi = BuildConfig.CONVEX_URL.takeIf { it.startsWith("https://") },
+            currentLayeredSession = ::currentLibrarySession,
+            layeredToken = { subject ->
+                val session = currentLibrarySession()
+                if (session?.subject != subject) {
+                    null
+                } else {
+                    val result = Clerk.auth.getToken()
+                    if (currentLibrarySession() != session) {
+                        null
+                    } else {
+                        when (result) {
+                            is ClerkResult.Success -> result.value
+                            is ClerkResult.Failure -> {
+                                result.throwable?.takeIf(::isLayeredNetworkUnavailable)?.let {
+                                    throw it
+                                }
+                                null
+                            }
+                        }
+                    }
+                }
+            }
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics
@@ -282,6 +306,12 @@ class HadithlyApplication : Application() {
             sync = librarySync,
             push = push,
             purchases = purchases,
+            onAccountChanged = {
+                offline.layeredAccountChanged()
+                if (!BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                    appScope.launch { offline.refreshContentCatalog() }
+                }
+            }
         )
         session.start()
         push.start()

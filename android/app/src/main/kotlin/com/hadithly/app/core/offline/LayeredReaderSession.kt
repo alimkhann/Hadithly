@@ -56,6 +56,7 @@ internal class LayeredReaderSession(
     val deadline: Double get() = selection.arabic.access.expiresAt
 
     suspend fun availableLocales(): List<String> {
+        if (runCatching(client::requireCurrentAccount).isFailure) return emptyList()
         val digest = selection.arabic.access.manifestSHA256
         val collection = selection.arabic.manifest.collectionId
         val locales = mutableSetOf("ar")
@@ -78,6 +79,12 @@ internal class LayeredReaderSession(
     }
 
     suspend fun refreshAccess(locale: String): AccessState {
+        if (runCatching(
+                client::requireCurrentAccount
+            ).isFailure
+        ) {
+            return AccessState.ARABIC_UNAVAILABLE
+        }
         if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
             return AccessState.ARABIC_UNAVAILABLE
         }
@@ -464,10 +471,11 @@ internal class LayeredReaderSession(
             active?.translation
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            if (!isLayeredNetworkUnavailable(error)) throw error
             checkedTranslation = true
-            installed?.takeIf {
-                it.arabicContentSHA256 == selection.arabicContentSHA256
+            installation.active(base.collectionId, locale)?.takeIf {
+                it.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
             }?.translation
         }
         translationLocale = locale
@@ -503,6 +511,7 @@ internal class LayeredReaderSession(
     }
 
     private fun requireArabicAccess() {
+        client.requireCurrentAccount()
         if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
             throw IOException("Layered access expired")
         }

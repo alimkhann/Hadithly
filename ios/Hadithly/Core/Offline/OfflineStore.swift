@@ -53,12 +53,15 @@ final class OfflineStore {
     var publishedAnchorProvider: ((String) -> Set<String>)?
     private var developmentRefreshGeneration = 0
     private let appVersion: String
-    private let layeredClient: LayeredContentClient?
-    private let layeredInstallation: LayeredInstallation?
-    private let layeredCatalogURL: URL?
+    private var layeredClient: LayeredContentClient?
+    private var layeredInstallation: LayeredInstallation?
+    private var layeredCatalogURL: URL?
+    private let layeredHostedAPI: URL?
+    private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
+    private var layeredSession: LibrarySyncSession?
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
-    private var loadingLayeredCatalog = false
+    private var layeredCatalogRequest: UUID?
     private var layeredRuns: [String: Task<Void, Never>] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
     private var layeredRollback = Set<String>()
@@ -85,7 +88,9 @@ final class OfflineStore {
         probeBaseURL: URL? = nil,
         developmentManifestProvider: (@Sendable () async throws -> OfflineManifest?)? = nil,
         publishedContentProvider: PublishedContentProvider? = nil,
-        layeredLocalAPI: URL? = nil
+        layeredLocalAPI: URL? = nil,
+        layeredHostedAPI: URL? = nil,
+        layeredHostedAccount: @escaping @MainActor () -> LayeredContentClient.Account? = { nil }
     ) {
         let base = rootURL ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("offline", isDirectory: true)
@@ -103,6 +108,8 @@ final class OfflineStore {
         self.registry = OfflineRegistry.empty()
         let layeredClient = LayeredContentClient(localAPI: layeredLocalAPI)
         self.layeredClient = layeredClient
+        self.layeredHostedAPI = layeredHostedAPI
+        self.layeredHostedAccount = layeredHostedAccount
         if layeredClient != nil, let layeredLocalAPI {
             let namespace = LayeredContent.digest(Data(layeredLocalAPI.absoluteString.utf8))
             let directory = base.appendingPathComponent("layered", isDirectory: true)
@@ -129,6 +136,45 @@ final class OfflineStore {
         }
         loadRegistry()
         reconcile()
+    }
+
+    private var layeredScopeIsCurrent: Bool {
+        layeredHostedAPI == nil || layeredSession == currentLayeredSession
+    }
+
+    private var currentLayeredSession: LibrarySyncSession? {
+        layeredHostedAccount().map { .init(id: $0.sessionID, subject: $0.subject) }
+    }
+
+    @discardableResult
+    func layeredAccountChanged() -> Bool {
+        guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
+        let account = layeredHostedAccount()
+        layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
+        layeredCatalog = []
+        layeredCursor = nil
+        layeredCatalogRequest = nil
+        installedLayered.removeAll()
+        layeredRollback.removeAll()
+        retainedLayeredCollections = []
+        for task in layeredRuns.values { task.cancel() }
+        layeredInstallation = nil
+        layeredCatalogURL = nil
+        layeredClient = nil
+        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return true }
+        let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
+        let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
+            .appendingPathComponent(namespace, isDirectory: true)
+        layeredClient = client
+        layeredInstallation = LayeredInstallation(root: directory, appVersion: appVersion)
+        let catalog = directory.appendingPathComponent("catalog")
+        layeredCatalogURL = catalog
+        if let bytes = try? Data(contentsOf: catalog), bytes.count <= 256 * 1024,
+            let items = try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)
+        {
+            layeredCatalog = items.filter { $0.protectedAccountSubject == account.subject }
+        }
+        return true
     }
 
     // MARK: - Registry persistence (atomic)
@@ -339,9 +385,11 @@ final class OfflineStore {
                 && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
         }
         var collections = active.map { ($0.collectionSlug, $0.collectionName) }
-        collections += layeredCatalog.filter {
-            $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
-        }.map { ($0.collectionId, $0.collectionName) }
+        if layeredScopeIsCurrent {
+            collections += layeredCatalog.filter {
+                $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+            }.map { ($0.collectionId, $0.collectionName) }
+        }
         if let developmentManifest, !isPublishedCollection(developmentManifest.collectionSlug) {
             collections.append((developmentManifest.collectionSlug, developmentManifest.developmentDisplayName))
         }
@@ -350,14 +398,19 @@ final class OfflineStore {
     }
 
     func isLayeredCollection(_ slug: String) -> Bool {
-        layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
-            || retainedLayeredCollections.contains { $0.slug == slug }
+        layeredScopeIsCurrent
+            && (layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
+                || retainedLayeredCollections.contains { $0.slug == slug })
     }
 
+    var permitsLocalLayeredDiscovery: Bool { layeredHostedAPI == nil && layeredClient != nil }
+
     private func loadLayeredCatalog(after: String?) async {
-        guard let layeredClient, !loadingLayeredCatalog else { return }
-        loadingLayeredCatalog = true
-        defer { loadingLayeredCatalog = false }
+        layeredAccountChanged()
+        guard let layeredClient, layeredCatalogRequest == nil else { return }
+        let request = UUID()
+        layeredCatalogRequest = request
+        defer { if layeredCatalogRequest == request { layeredCatalogRequest = nil } }
         var cursor = after
         var visible = after == nil ? [] : layeredCatalog
         var seen = Set(visible.map(\.collectionId))
@@ -372,12 +425,13 @@ final class OfflineStore {
                 cursor = next
                 if !additions.isEmpty || cursor == nil { break }
             }
+            guard layeredCatalogRequest == request, layeredScopeIsCurrent else { return }
             layeredCursor = cursor
             layeredCatalog = visible
             if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
-                try fileManager.createDirectory(
-                    at: layeredCatalogURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: layeredCatalogURL, options: .atomic)
+                try LayeredInstallation.prepareRoot(
+                    layeredCatalogURL.deletingLastPathComponent(), fileManager: fileManager)
+                try data.write(to: layeredCatalogURL, options: [.atomic, .completeFileProtection])
             }
         } catch {
             // Preserve cached discovery when the local control plane cannot be reached.
@@ -385,6 +439,7 @@ final class OfflineStore {
     }
 
     func openLayeredReader(_ slug: String, locale: String) async throws -> LayeredReaderSession? {
+        layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
         let installed = try await layeredInstallation.active(collection: slug, locale: locale)
         let authorized: LayeredSelection?
@@ -394,8 +449,11 @@ final class OfflineStore {
                 authorized = try await layeredInstallation.reauthorize(
                     collection: slug, locale: locale, check: layeredClient.check
                 )
-            } catch is URLError {
-                authorized = installed
+            } catch  where isLayeredNetworkUnavailable(error) {
+                guard let retained = try await layeredInstallation.active(collection: slug, locale: locale),
+                    retained.arabic.access.manifestSHA256 == installed.arabic.access.manifestSHA256
+                else { return nil }
+                authorized = retained
                 usingOfflineReceipt = true
             }
         } else {
@@ -409,27 +467,38 @@ final class OfflineStore {
         }
         guard let selection else { return nil }
         try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
+        try await layeredClient.requireCurrentAccount()
+        guard layeredClient.permits(selection.arabic.access) else { return nil }
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
             installed: usingOfflineReceipt)
     }
 
     private func refreshRetainedLayeredCollections() async {
-        retainedLayeredCollections = await layeredInstallation?.retainedCollections() ?? []
+        layeredAccountChanged()
+        let session = layeredSession
+        let collections = await layeredInstallation?.retainedCollections() ?? []
+        if session == layeredSession, layeredScopeIsCurrent { retainedLayeredCollections = collections }
     }
 
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
-        installedLayered[slug] = try? await layeredInstallation?.active(collection: slug, locale: locale)
-        if await layeredInstallation?.hasPrevious(collection: slug) == true {
+        layeredAccountChanged()
+        let session = layeredSession
+        let active = try? await layeredInstallation?.active(collection: slug, locale: locale)
+        let previous = await layeredInstallation?.hasPrevious(collection: slug) == true
+        guard session == layeredSession, layeredScopeIsCurrent else { return }
+        installedLayered[slug] = active
+        if previous {
             layeredRollback.insert(slug)
         } else {
             layeredRollback.remove(slug)
         }
     }
 
-    func canRollbackLayered(_ slug: String) -> Bool { layeredRollback.contains(slug) }
+    func canRollbackLayered(_ slug: String) -> Bool { layeredScopeIsCurrent && layeredRollback.contains(slug) }
 
     func rollbackLayered(_ slug: String, locale: String) async {
+        layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return }
         do {
             guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
@@ -441,6 +510,7 @@ final class OfflineStore {
     }
 
     func removeLayered(_ slug: String, locale: String) async {
+        layeredAccountChanged()
         do {
             try await layeredInstallation?.remove(collection: slug)
             await refreshRetainedLayeredCollections()
@@ -452,6 +522,7 @@ final class OfflineStore {
 
     @discardableResult
     func downloadLayered(_ slug: String, locale: String?) -> OfflineEnqueueResult {
+        layeredAccountChanged()
         guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
             return .blocked(reason: "Another collection is downloading.")
         }
@@ -492,11 +563,13 @@ final class OfflineStore {
     func pauseLayered(_ slug: String) { layeredRuns[slug]?.cancel() }
 
     func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
-        guard let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale else { return false }
+        guard layeredScopeIsCurrent, let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale
+        else { return false }
         return pack.access.allowsReading(at: Date())
     }
 
     func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
+        guard layeredScopeIsCurrent else { return .notInstalled }
         if layeredRuns[slug] != nil { return .downloading(progress: 0) }
         guard let installed = installedLayered[slug], installed.arabic.access.allowsReading(at: Date()) else {
             return .notInstalled

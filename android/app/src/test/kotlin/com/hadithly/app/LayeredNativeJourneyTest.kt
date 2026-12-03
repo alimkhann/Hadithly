@@ -5,8 +5,14 @@ import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.OfflineStore
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
+import com.sun.net.httpserver.HttpServer
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -17,6 +23,47 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredNativeJourneyTest {
+    @Test
+    fun onlineAuthorizationDenialIsNotAnOfflineTransportFailure() = runBlocking {
+        val status = AtomicInteger(403)
+        val releaseStalledResponse = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { exchange ->
+            try {
+                exchange.requestBody.close()
+                val code = status.get()
+                if (code == 200) releaseStalledResponse.await(10, TimeUnit.SECONDS)
+                exchange.sendResponseHeaders(code, -1)
+            } finally {
+                exchange.close()
+            }
+        }
+        server.start()
+
+        val client =
+            checkNotNull(LayeredContentClient.local("http://127.0.0.1:${server.address.port}"))
+        val digest = "a".repeat(64)
+        try {
+            assertNull(client.check(digest, null))
+            status.set(401)
+            val rejectedCredential = runCatching { client.check(digest, null) }.exceptionOrNull()
+            assertTrue(rejectedCredential is IOException)
+            assertFalse(isLayeredNetworkUnavailable(rejectedCredential))
+            status.set(500)
+            val onlineFailure = runCatching { client.check(digest, null) }.exceptionOrNull()
+            assertTrue(onlineFailure is IOException)
+            assertFalse(isLayeredNetworkUnavailable(onlineFailure))
+            status.set(200)
+            val timeoutFailure = runCatching { client.check(digest, null) }.exceptionOrNull()
+            assertTrue(isLayeredNetworkUnavailable(timeoutFailure))
+        } finally {
+            releaseStalledResponse.countDown()
+            server.stop(0)
+        }
+        val offlineFailure = runCatching { client.check(digest, null) }.exceptionOrNull()
+        assertTrue(isLayeredNetworkUnavailable(offlineFailure))
+    }
+
     @Test
     fun findsLayeredCatalogWhenTheLegacyManifestIsUnavailable() = runBlocking {
         val origin = System.getenv("HAD66_NATIVE_TEST_URL")

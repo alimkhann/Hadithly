@@ -19,6 +19,26 @@
 - Publish and roll back via compare-and-swap on the active pointer. Recheck the retained release, each grant and the exact required objects before switching. An expired, withdrawn or revoked release cannot roll back. Invalidate the affected local authorization at the next successful online refresh and stop use at its expiry while disconnected. Controlled delivery must check the relevant grant and audience before an edge cache hit.
 - The optional deployment-local Saved reference shard uses one ordered array of IDs bound to one exact Arabic passage-index digest. The same bytes must not enter a public corpus object. Convex must verify an independently checksummed receipt from its storage and that every ID matches the canonical passage in the corresponding index slot. Shape validation alone cannot prove that mapping.
 
+## Private hosted acceptance
+
+Hosted Convex uses the same immutable schema 3 catalog and artifact service.
+It requires both the layered-content switch and the hosted account-only switch.
+An exact verified account grant is required for registration, activation,
+catalog discovery, and downloads. Published loopback fixtures cannot be opened
+on a hosted deployment under that switch. Hosted artifact requests use the
+selected deployment’s HTTPS site and must include the verified account session.
+Hosted catalog and access receipts identify the authorized account subject.
+The ordinary iOS and Android apps keep hosted catalog and installed editions
+under the deployment and subject. The Reader rechecks that subject before
+using previously verified bytes. Signed-out readers retain their existing
+local and legacy reading paths.
+
+An isolated Cloud Development replay verified the ten immutable objects for
+Samt Muwatta, the 1,903-passage Arabic edition. Guest and wrong-account access
+were denied. The exact content passed complete reads, a range read, an ETag
+read, and withdrawal. Standard hosted environments and ordinary native hosted
+acceptance remain open.
+
 ## Fixture measurements
 
 The reproducible fixture holds 7,277 Arabic passages over two volumes, 1,455 English translations and 428 Russian translations. Transport estimates use gzip for the indexes and outlines and identity encoding for packs. Bytes exclude manifest transfer unless stated. No client cache, source provider, or hosted service takes part in the measurement.

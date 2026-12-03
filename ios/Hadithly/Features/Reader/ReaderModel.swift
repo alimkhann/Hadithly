@@ -118,12 +118,17 @@ final class ReaderModel {
         curatedAccessTask?.cancel()
         let locale = language
         curatedAccessTask = Task { [weak self] in
-            guard let result = try? await session.refreshAccess(locale: locale), let self,
-                !Task.isCancelled, layeredSession === session
-            else { return }
+            let result: LayeredReaderSession.AccessState
+            do {
+                result = try await session.refreshAccess(locale: locale)
+            } catch  where Task.isCancelled || isLayeredNetworkUnavailable(error) {
+                return
+            } catch {
+                result = .arabicUnavailable
+            }
+            guard let self, !Task.isCancelled, layeredSession === session else { return }
             switch result {
             case .arabicUnavailable:
-                pageStore.clear()
                 closeCuratedReading()
             case .translationUnavailable:
                 if language == locale {
@@ -916,6 +921,12 @@ final class ReaderModel {
         curatedAccessDeadlineTask?.cancel()
         curatedAccessTask?.cancel()
         resetReading()
+        if layeredSession != nil { pageStore.clear() }
+        layeredSession = nil
+        firstLayeredTarget = nil
+        layeredLocales = ["ar"]
+        volumes = []
+        selectedVolumeId = nil
         phase = .failed(.connection)
     }
 
@@ -930,7 +941,9 @@ final class ReaderModel {
         guard let offlineStore else { return nil }
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
-        guard known || position != nil || openHadithNumber != nil else { return nil }
+        let hasTarget = position != nil || openHadithNumber != nil
+        guard known || position?.provider == "layered" || offlineStore.permitsLocalLayeredDiscovery && hasTarget
+        else { return nil }
         let session: LayeredReaderSession?
         do {
             session = try await offlineStore.openLayeredReader(collectionSlug, locale: language)

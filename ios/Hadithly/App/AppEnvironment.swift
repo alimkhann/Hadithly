@@ -319,7 +319,22 @@ final class AppEnvironment {
                         else { return nil }
                         return token
                     }),
-            layeredLocalAPI: layeredLocalAPI)
+            layeredLocalAPI: layeredLocalAPI,
+            layeredHostedAPI: isolatedReading
+                ? nil
+                : probeURL.flatMap {
+                    $0.scheme == "https" ? $0 : nil
+                },
+            layeredHostedAccount: {
+                guard let session = currentLibrarySession() else { return nil }
+                return LayeredContentClient.Account(
+                    sessionID: session.id, subject: session.subject,
+                    isCurrent: { await currentLibrarySession() == session },
+                    token: {
+                        guard await currentLibrarySession() == session else { return nil }
+                        return try await Clerk.shared.session?.getToken()
+                    })
+            })
         let library = self.library
         let offline = self.offline
         if !AppMode.isPrivatePreview { offline.analytics = analytics }
@@ -374,8 +389,11 @@ final class AppEnvironment {
                 .sink { [weak self] _ in
                     guard let self else { return }
                     self.library.refresh()
+                    let layeredAccountChanged = self.offline.layeredAccountChanged()
                     if self.config.protectedCorpusEnabled {
                         self.offline.publishedAccountChanged()
+                    }
+                    if layeredAccountChanged || self.config.protectedCorpusEnabled {
                         Task { await self.offline.refreshContentCatalog() }
                     }
                 }
@@ -465,6 +483,7 @@ final class AppEnvironment {
 
     /// Rendering is invalidated before account-specific background work stops.
     func handleSignOut() {
+        offline.layeredAccountChanged()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()
         librarySync.deactivate()

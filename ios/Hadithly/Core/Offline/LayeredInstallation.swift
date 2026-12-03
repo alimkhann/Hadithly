@@ -558,7 +558,12 @@ actor LayeredInstallation {
     }
 
     private func prepareDirectories() throws {
+        try Self.prepareRoot(root, fileManager: .default)
         try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
+    }
+
+    static func prepareRoot(_ root: URL, fileManager: FileManager) throws {
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         var directory = root
         var resources = URLResourceValues()
         resources.isExcludedFromBackup = true

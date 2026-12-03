@@ -1,6 +1,6 @@
 # HAD-66 5D.2 · Layered corpus backend
 
-The backend extends the existing offline release registry with schema 3 Arabic and translation layers. The [schema 3 contract](HAD-66_LAYERED_CONTENT.md) defines the manifest and object bytes. The current native clients continue to use their schema 2 routes.
+The backend extends the existing offline release registry with schema 3 Arabic and translation layers. The [schema 3 contract](HAD-66_LAYERED_CONTENT.md) defines the manifest and object bytes. Both native clients use explicit schema 3 routes for layered editions and retain their schema 2 routes for existing releases.
 
 ## Registry and compatibility
 
@@ -23,13 +23,31 @@ node scripts/content/stage-layered-release.mjs --backend "$isolated_backend" \
   --manifest "$private_manifest" --grant "$approved_local_grant"
 ```
 
-Use a fresh output directory outside Git. For translations add `--arabic-release` and `--review`. Translation review receipts support up to 8 MiB of UTF-8 JSON in this workflow. The approved local operator creates the grant with `layeredContentAdmin:issueLayerGrant` against the exact manifest SHA-256 and license ID. The staging command uses the isolated anonymous deployment state, checks rights before upload, and reuses existing verified blobs. Activation is a separate internal operation. The binding and route remain disabled unless the deployment URL is loopback and `HADITHLY_LAYERED_CONTENT_ENABLED=true`. No hosted configuration change is required.
+Use a fresh output directory outside Git. For translations add `--arabic-release` and `--review`. Translation review receipts support up to 8 MiB of UTF-8 JSON in this workflow. The approved local operator creates the grant with `layeredContentAdmin:issueLayerGrant` against the exact manifest SHA-256 and license ID. The staging command uses the isolated anonymous deployment state, checks rights before upload, and reuses existing verified blobs. Activation is a separate internal operation. The anonymous local binding and route require a loopback deployment URL and `HADITHLY_LAYERED_CONTENT_ENABLED=true`.
 
 Run the [reproducible local verification](../scripts/verify-layered-content-local.mjs) with Node 22, Python 3.12, backend dependencies and a private evidence path. It creates its own isolated anonymous Convex instance and signs its two synthetic accounts locally. Supply `--private-samt` only on an authorized machine with the 5D.1 projection. The synthetic verification needs no provider or hosted deployment.
 
 ```sh
 node scripts/verify-layered-content-local.mjs --output "$private_evidence"
 ```
+
+## Hosted account acceptance
+
+An existing Convex cloud deployment can enable schema 3 with
+`HADITHLY_LAYERED_CONTENT_ENABLED=true` and
+`HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY=true`.
+The hosted catalog and artifact route require a grant for the exact verified
+account. Use the source's approved scope and a bounded grant window. A grant
+for local public verification cannot serve these hosted routes.
+
+Both native apps send the captured session token to the configured Convex
+cloud query origin or its matching site origin. They verify the returned
+account subject and isolate catalog and installed data by deployment and
+account. On iOS the catalog directory is excluded from device backup.
+Sign-out, account changes and explicit withdrawal clear protected Reader and
+Contents state. In a connectivity failure, an installed edition can open
+while its local authorization receipt remains valid and matches the verified
+Arabic manifest digest.
 
 ## Sunnah.now migration candidates
 
@@ -81,6 +99,6 @@ The same journey replays an Arabic revision change, a translation-only revision 
 
 1. Both clients can explicitly request schema 3 through `layeredContent:listLayeredCatalog` and `getLayeredManifest`. Parse an empty filtered page using its continuation cursor. Keep schema 2 catalog and Reader entry points available while schema 3 adoption is staged.
 2. Ask for one exact locale. The response returns the authorized Arabic base, an optional authorized translation, each layer's own expiry, the exact Arabic content digest and the artifact path prefix. A null translation represents unavailable exact-locale content. When waking a pinned install, call `getLayeredInstalledAccess` with its exact digests. Preserve Arabic if the response denies only the translation.
-3. Fetch `/content/layered/{arabicManifestSHA256}/{layerManifestSHA256}/{objectSHA256}` on the configured local Convex site origin, forwarding the verified session token only to that origin for account-bound content. Cache verified Arabic objects by digest across locale switches. Use whole-shard verification and local caching for normal reading. The local range adapter still reads a bounded whole stored object before slicing; reserve range requests for occasional seek or resume in verification. This transport is specific to local development.
+3. Fetch `/content/layered/{arabicManifestSHA256}/{layerManifestSHA256}/{objectSHA256}` on the Convex site origin paired with the configured query origin, forwarding the verified session token only to those origins for account-bound content. Cache verified Arabic objects by digest across locale switches. Use whole-shard verification and local caching for normal reading. The range adapter reads a bounded whole stored object before slicing. Use range requests for occasional seek or resume in verification.
 4. Call `locateLayeredPassage` for exact canonical or reviewed edition or legacy targets. The result identifies an Arabic index digest, volume, zero-based shard and row, and optional local Saved reference. A missing alias leaves the existing legacy target and normalized Continue offset eligible for the existing Reader path. Do not synthesize aliases from printed numbers, register provisional Samt mappings or write new user state until native acceptance.
 5. Verify on both platforms from signed-out cold first open through locale switch, offline restart, expiry, pause and resume, withdrawal, rollback and a retained legacy Saved and Continue path. This slice validates backend contracts and the existing native quality suites. Complete native schema 3 and hosted delivery acceptance with real source editions under the [corpus development policy](evidence/HAD-57/README.md#development-and-release).

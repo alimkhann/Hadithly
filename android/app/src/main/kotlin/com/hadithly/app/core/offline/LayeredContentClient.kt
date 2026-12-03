@@ -1,7 +1,11 @@
 package com.hadithly.app.core.offline
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -18,11 +22,21 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-/** The first native rollout uses public grants from the isolated local control plane. */
+internal fun isLayeredNetworkUnavailable(error: Throwable?): Boolean =
+    error is ConnectException || error is NoRouteToHostException ||
+        error is InterruptedIOException || error is UnknownHostException
+
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
-    private val siteOrigin: URI
+    private val siteOrigin: URI,
+    private val account: Account? = null
 ) {
+    data class Account(
+        val subject: String,
+        val isCurrent: () -> Boolean,
+        val token: suspend () -> String?
+    )
+
     private val transport = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -30,25 +44,42 @@ internal class LayeredContentClient private constructor(
         .build()
 
     suspend fun catalog(after: String?): LayeredCatalogPage =
-        query("listLayeredCatalog", 32 * 1024) {
+        query<LayeredCatalogPage>("listLayeredCatalog", 32 * 1024) {
             if (after != null) put("after", after)
+        }.also { page ->
+            if (!page.items.all { it.protectedAccountSubject == account?.subject }) throw denied()
         }
 
     suspend fun selection(
         collection: String,
         locale: String?,
         expectedArabicDigest: String? = null
-    ): LayeredSelection? = query("getLayeredManifest", 272 * 1024) {
+    ): LayeredSelection? = query<LayeredSelection?>("getLayeredManifest", 272 * 1024) {
         put("collectionId", collection)
         if (locale != null) put("locale", locale)
         if (expectedArabicDigest != null) put("expectedArabicContentSHA256", expectedArabicDigest)
+    }.also { selection ->
+        if (selection != null && (
+                !permits(selection.arabic.access) ||
+                    selection.translation?.access?.let(::permits) == false
+                )
+        ) {
+            throw denied()
+        }
     }
 
-    suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? =
-        query("getLayeredInstalledAccess", 4096) {
-            put("arabicManifestSHA256", arabicDigest)
-            if (translationDigest != null) put("translationManifestSHA256", translationDigest)
+    suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? {
+        val access = try {
+            query<LayeredInstalledAccess?>("getLayeredInstalledAccess", 4096) {
+                put("arabicManifestSHA256", arabicDigest)
+                if (translationDigest != null) put("translationManifestSHA256", translationDigest)
+            }
+        } catch (_: AccessRejected) {
+            requireCurrentAccount()
+            return null
         }
+        return access?.takeIf { permits(it.arabic) && it.translation?.let(::permits) != false }
+    }
 
     suspend fun localeCoverage(arabicDigest: String, after: String?): LayeredLocalePage =
         query("listLayeredLocales", 32 * 1024) {
@@ -94,10 +125,11 @@ internal class LayeredContentClient private constructor(
         arabic: LayeredAccess,
         layer: LayeredAccess
     ): ByteArray {
+        if (!permits(arabic) || !permits(layer)) throw denied()
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
         val url = siteOrigin.resolve("/content/layered/" + parts.joinToString("/"))
-        val bytes = fetch(Request.Builder().url(url.toString()).build(), receipt.byteSize)
+        val bytes = request(Request.Builder().url(url.toString()).build(), receipt.byteSize)
         receipt.verify(bytes)
         return bytes
     }
@@ -120,7 +152,7 @@ internal class LayeredContentClient private constructor(
         }
         val request = Request.Builder().url(apiOrigin.resolve("/api/query").toString())
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        val bytes = fetch(request, limit)
+        val bytes = request(request, limit)
         val result: JsonObject = LayeredContent.json
             .parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
         val value = result["value"]
@@ -130,18 +162,43 @@ internal class LayeredContentClient private constructor(
         return LayeredContent.json.decodeFromString<Value>(value.toString())
     }
 
+    fun permits(access: LayeredAccess): Boolean = access.protectedAccountSubject == account?.subject
+
+    fun requireCurrentAccount() {
+        if (account?.isCurrent?.invoke() == false) throw denied()
+    }
+
+    private class AccessRejected : IOException("Layered account access was rejected")
+
+    private fun denied() = IOException("Layered account access is unavailable")
+
+    private suspend fun request(request: Request, limit: Int): ByteArray {
+        requireCurrentAccount()
+        val authorized = if (account == null) {
+            request
+        } else {
+            val token =
+                account.token()?.takeIf { it.length <= 8192 && bearer.matches(it) }
+                    ?: throw denied()
+            requireCurrentAccount()
+            request.newBuilder().header("Authorization", "Bearer " + token).build()
+        }
+        return fetch(authorized, limit).also { requireCurrentAccount() }
+    }
+
     private suspend fun fetch(request: Request, limit: Int): ByteArray =
         suspendCancellableCoroutine { transfer ->
             val call = transport.newCall(request)
             transfer.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, exception: IOException) {
-                    transfer.resumeWithException(exception)
+                override fun onFailure(call: Call, e: IOException) {
+                    transfer.resumeWithException(e)
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
                         response.use {
+                            if (it.code == 403) throw AccessRejected()
                             if (!it.isSuccessful) {
                                 throw IOException(
                                     "Layered delivery failed (HTTP ${it.code})"
@@ -163,6 +220,9 @@ internal class LayeredContentClient private constructor(
         }
 
     companion object {
+        private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
+        private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
+
         fun local(value: String): LayeredContentClient? {
             val origin = runCatching { URI(value) }.getOrNull() ?: return null
             val host = origin.host
@@ -177,6 +237,20 @@ internal class LayeredContentClient private constructor(
                 origin,
                 URI("http", null, host, origin.port + 1, "", null, null)
             )
+        }
+
+        fun hosted(value: String, account: Account): LayeredContentClient? {
+            val origin = runCatching { URI(value) }.getOrNull() ?: return null
+            val host = origin.host ?: return null
+            if (origin.scheme != "https" || !hostedDomain.matches(host) || origin.port != -1 ||
+                origin.rawUserInfo != null || origin.rawQuery != null ||
+                origin.rawFragment != null || origin.rawPath !in listOf("", "/") ||
+                account.subject.isEmpty()
+            ) {
+                return null
+            }
+            val site = URI("https", null, host.removeSuffix(".cloud") + ".site", -1, "", null, null)
+            return LayeredContentClient(origin, site, account)
         }
     }
 }

@@ -4,6 +4,22 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testOfflineReceiptFallbackRequiresAConnectivityFailure() {
+        XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.notConnectedToInternet)))
+        XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.cannotConnectToHost)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(OfflineDownloadError.httpStatus(403)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(URLError(.secureConnectionFailed)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(CancellationError()))
+    }
+
+    func testLayeredRootIsExcludedFromBackupBeforeWritingCatalog() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: root) }
+        try LayeredInstallation.prepareRoot(root, fileManager: manager)
+        XCTAssertEqual(try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
     func testVerifiedRangeSeparatesRepeatedAndUnnumberedPassages() throws {
         let repeated = """
             {"canonicalId":"passage-a","sourceRecordId":"edition-a","text":"ص", "bookId":"book-1",
