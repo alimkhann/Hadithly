@@ -10,7 +10,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
-const { values } = parseArgs({ options: { output: { type: "string" }, "private-samt": { type: "string" } } });
+const { values } = parseArgs({ options: {
+  output: { type: "string" }, "private-samt": { type: "string" }, "serve-native": { type: "boolean" },
+  "native-paged-catalog": { type: "boolean" },
+} });
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "backend/package.json"));
 const { ConvexHttpClient } = require("convex/browser");
@@ -129,10 +132,11 @@ export const legacyGrant = internalMutation({
   handler: async (ctx, args) => ctx.db.insert("contentReleaseGrants", args),
 });
 export const legacyHadith = internalMutation({
-  args: { licenseRecordId: v.id("licenseRecords"), providerHadithId: v.string() },
-  handler: async (ctx, { licenseRecordId, providerHadithId }) => ctx.db.insert("hadiths", {
-    provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId, volumeId: "1",
-    canonicalId: "sunnah_now:bukhari:" + providerHadithId, arabicText: "Synthetic legacy fixture",
+  args: { licenseRecordId: v.id("licenseRecords"), providerHadithId: v.string(),
+    collectionSlug: v.optional(v.string()) },
+  handler: async (ctx, { licenseRecordId, providerHadithId, collectionSlug = "bukhari" }) => ctx.db.insert("hadiths", {
+    provider: "sunnah_now", collectionSlug, providerHadithId, volumeId: "1",
+    canonicalId: "sunnah_now:" + collectionSlug + ":" + providerHadithId, arabicText: "Synthetic legacy fixture",
     referenceDisplay: "Synthetic Bukhari " + providerHadithId, collectionName: "Synthetic Bukhari",
     licenseRecordId, createdAt: Date.now(),
   }),
@@ -260,8 +264,12 @@ async function loadTypeScript(file) {
 }
 
 let step = "prepare synthetic fixtures";
-try {
+async function verify() {
   const destination = values.output ? await privateOutput(values.output) : null;
+  assert(!values["serve-native"] || destination && !values["private-samt"],
+    "Serving native tests requires a private connection receipt and uses synthetic content only");
+  assert(!values["native-paged-catalog"] || values["serve-native"],
+    "Paged catalog is a synthetic native fixture");
   if (destination) assert(!await exists(destination), "Choose a fresh path for evidence");
   const { syntheticVolumes } = await loadTypeScript("layeredContent.test-helper.ts");
   const { encodeLayeredJSON, verifyArabicLayer } = await loadTypeScript("layeredContent.ts");
@@ -287,7 +295,9 @@ try {
     return { directory, path, sha256: summary.manifest.sha256, contentDigest: summary.arabicContentSHA256, manifest: JSON.parse(bytes) };
   }
 
-  const arabicOptions = collectionId => ["--collection-id", collectionId, "--collection-name", "Synthetic corpus", "--min-app-version", "1.2.0"];
+  const fixtureAppVersion = values["serve-native"] ? "0.1.0" : "1.2.0";
+  const arabicOptions = collectionId => ["--collection-id", collectionId, "--collection-name", "Synthetic corpus",
+    "--min-app-version", fixtureAppVersion];
   const arabic = await ingest("arabic", "arabic", { ...format("ar", "ar-1", license), volumes }, arabicOptions(args.collectionId));
   const nextArabic = await ingest("next-arabic", "arabic", { ...format("ar", "ar-2", license), volumes }, arabicOptions(args.collectionId));
   async function translation(name, locale, revision, every) {
@@ -343,6 +353,7 @@ try {
   assert.equal(config.deploymentName, "anonymous-agent");
   assert.equal(config.cloudProjectId, undefined, "Do not use linked deployments");
   assert([config.ports.cloud, config.ports.site].every(port => Number.isInteger(port) && port > 0 && port < 65536));
+  if (values["serve-native"]) assert.equal(config.ports.site, config.ports.cloud + 1);
   const cloud = "http://127.0.0.1:" + config.ports.cloud;
   const site = "http://127.0.0.1:" + config.ports.site;
   const dotenv = await readFile(join(backend, ".env.local"), "utf8");
@@ -386,7 +397,7 @@ try {
 
   async function stage(layer, audience = publicAudience, options = {}) {
     const grantId = await admin("issueLayerGrant", {
-      licenseId, manifestSHA256: layer.sha256, expiresAt: options.expiresAt ?? now + 600_000, audience,
+      licenseId, manifestSHA256: layer.sha256, expiresAt: options.expiresAt ?? now + (values["serve-native"] ? 6 * 60 * 60 * 1000 : 600_000), audience,
     });
     const objects = await Promise.all(refs(layer.manifest).map(async object => ({ ...object,
       bytes: await readFile(join(layer.directory, object.sha256 + ".json")),
@@ -423,11 +434,80 @@ try {
   await activate(ru);
   await delay(150, undefined, { signal: abort.signal });
   const stageEnd = Date.now() / 1000;
+  step = "verify bounded native Contents summary";
+  const volume = volumes[1];
+  const outlineShard = ar.manifest.outline.findIndex(shard => shard.volumeId === volume.id);
+  const firstPassage = { canonicalId: volume.passages[0].canonicalId,
+    shard: ar.manifest.shards.findIndex(shard => shard.volumeId === volume.id), row: 0 };
+  const contentsSummary = await query(guest, "getLayeredContents", {
+    schemaVersion: 3, arabicManifestSHA256: ar.sha256, outlineShard,
+  });
+  assert.deepEqual(contentsSummary, [
+    { headingId: volume.outline[1].id, count: volume.passages.length, first: firstPassage },
+    { headingId: volume.outline[3].id, count: volume.passages.length, first: firstPassage },
+  ]);
   const storageAtFirstInstall = { ...uploadStats };
   const documentSizes = await internal("layeredFixture", "sizes");
   const after = await inspectSQLite(state);
   const sqliteBtreeGrowthBytes = Object.fromEntries(Object.entries(after)
     .map(([tree, bytes]) => [tree, bytes - (before[tree] ?? 0)]).filter(([, bytes]) => bytes !== 0));
+
+  async function seedCatalog(prefix, audience) {
+    for (let i = 0; i < 16; i++) {
+      const manifest = { ...small.manifest, collectionId: `${prefix}-corpus-${String(i).padStart(2, "0")}` };
+      await activate(await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, audience));
+    }
+  }
+
+  if (values["serve-native"]) {
+    step = "serve native synthetic fixture";
+    await seedCatalog("private", privateAudience);
+    if (values["native-paged-catalog"]) {
+      await seedCatalog("sample", publicAudience);
+      const middle = await query(guest, "listLayeredCatalog", { schemaVersion: 3, after: "private-corpus-15" });
+      assert.equal(middle.items.length, 16);
+      assert.equal(middle.next, "sample-corpus-15");
+      const end = await query(guest, "listLayeredCatalog", { schemaVersion: 3, after: middle.next });
+      assert.deepEqual(end.items.map(item => item.collectionId), [args.collectionId]);
+    }
+    const canonicalId = volumes[1].passages[0].canonicalId;
+    const address = { kind: "legacy", provider: "sunnah_now", collectionSlug: args.collectionId, providerHadithId: "7" };
+    await internal("layeredFixture", "legacyHadith", {
+      licenseRecordId: licenseId, collectionSlug: args.collectionId, providerHadithId: "7",
+    });
+    await admin("recordLayerAlias", {
+      arabicManifestSHA256: ar.sha256, address, canonicalId, reviewRef: "synthetic-native-review",
+    });
+    const reply = await request(cloud + "/api/query", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: apiModule + ":getLayeredManifest", format: "convex_encoded_json",
+        args: { ...args, locale: "en" } }),
+    });
+    assert.equal(reply.status, 200);
+    const body = await reply.json();
+    assert.equal(body.status, "success");
+    assert.equal(body.value.translation.access.manifestSHA256, en.sha256);
+    const canonicalLocation = await query(guest, "locateLayeredPassage", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256, target: { canonicalId },
+    });
+    assert.equal(canonicalLocation.legacyAnchor.providerHadithId, address.providerHadithId);
+    const nearby = await query(guest, "getLayeredLegacyAnchors", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+      canonicalIds: volumes[1].passages.slice(0, 32).map(passage => passage.canonicalId),
+    });
+    assert.deepEqual(nearby, [canonicalLocation]);
+    const reviews = await query(guest, "listLayeredReviewedAliases", {
+      schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+    });
+    assert.deepEqual(reviews, { items: [{ location: canonicalLocation, canonical: true }], next: null });
+    await writeFile(destination, JSON.stringify({ cloud, site, collectionId: args.collectionId, canonicalId,
+      nativePortPair: [config.ports.cloud, config.ports.site] }) + "\n", { mode: 0o600, flag: "wx" });
+    process.stdout.write("Isolated synthetic native backend ready. Stop with SIGINT or SIGTERM.\n");
+    if (!abort.signal.aborted) {
+      await new Promise(resolve => abort.signal.addEventListener("abort", resolve, { once: true }));
+    }
+    return;
+  }
 
   step = "measure selected legacy-compatible install and locale switch";
   const readStart = Date.now() / 1000;
@@ -466,6 +546,11 @@ try {
   assert.equal(englishInstall.artifactsRequested, 66);
   assert.equal(russianSwitch.artifactsRequested, 32);
   assert.equal(russianSwitch.verifiedObjectsReused, 34);
+  const localeCoverage = await query(guest, "listLayeredLocales", {
+    schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+  });
+  assert.deepEqual(localeCoverage.items.map(item => [item.locale, item.passageCount]), [["en", 1455], ["ru", 428]]);
+  assert.equal(localeCoverage.next, null);
   assert.equal((await selected(guest, "en-GB")).translation, null);
   assert.equal(await selected(guest, "en", "0".repeat(64)), null);
   const apiMetrics = {
@@ -512,11 +597,7 @@ try {
   assert.equal((await selected(guest, "en")).translation.access.manifestSHA256, en.sha256);
 
   step = "verify empty filtered page with continuation";
-  for (let i = 0; i < 16; i++) {
-    const manifest = { ...small.manifest, collectionId: "private-corpus-" + String(i).padStart(2, "0") };
-    const hidden = await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, privateAudience);
-    await activate(hidden);
-  }
+  await seedCatalog("private", privateAudience);
   const first = await query(guest, "listLayeredCatalog", { schemaVersion: 3 });
   assert.deepEqual(first.items, []);
   assert.equal(first.next, "private-corpus-15");
@@ -607,6 +688,10 @@ try {
   assert.equal(resolved.savedHadithId, hadithId);
   assert.equal(resolved.volumeId, "volume-2");
   assert.equal((await locate(editionAddress)).canonicalId, canonicalId);
+  const ordinaryAliasArgs = { schemaVersion: 3, arabicManifestSHA256: ar.sha256,
+    canonicalIds: volumes[1].passages.slice(0, 32).map(passage => passage.canonicalId) };
+  const ordinaryAliases = await query(guest, "getLayeredLegacyAnchors", ordinaryAliasArgs);
+  assert.deepEqual(ordinaryAliases, [resolved]);
   await admin("recordLayerCrosswalk", { decision: {
     relation: "exact", from: [unresolvedAddress], to: [editionAddress], reviewRef: "synthetic-compare-only",
   } });
@@ -680,6 +765,8 @@ try {
     capturedAtUtc: new Date().toISOString(),
     passageCount: arabic.manifest.passageCount, translations: { en: english.manifest.passageCount, ru: russian.manifest.passageCount },
     englishInstall, russianSwitch, storageAtFirstInstall, documentSizes, sqliteBtreeGrowthBytes,
+    contentsSummary: { requests: 1, responseBytes: json(contentsSummary).length, passagePacksRequested: 0 },
+    ordinaryAliasWindow: { requests: 1, passagesChecked: 32, responseBytes: json(ordinaryAliases).length },
     writeAmplification: {
       retainedDocumentBytes, physicalIndexGrowthBytes,
       databaseIoWrittenBytes: measuredWrites.reduce((total, value) => total + value.databaseIoWriteBytes, 0),
@@ -695,6 +782,10 @@ try {
   };
   if (destination) await writeFile(destination, JSON.stringify(evidence, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
+}
+
+try {
+  await verify();
 } catch (error) {
   if (abort.signal.aborted) throw abort.signal.reason;
   throw new Error(`Layered content replay failed during ${step}: ${error.message}`, { cause: error });

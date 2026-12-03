@@ -221,7 +221,9 @@ final class AppEnvironment {
             ? FileManager.default.temporaryDirectory.appendingPathComponent(fixtureNamespace, isDirectory: true)
             : nil
         let developmentProvider: (@Sendable () async throws -> OfflineManifest?)?
+        let layeredLocalAPI: URL?
         #if DEBUG
+        layeredLocalAPI = isolatedReading ? nil : probeURL
         if !AppMode.isPrivatePreview, DevelopmentContent.isLocalBackend(probeURL) {
             developmentProvider = {
                 for try await manifest in client.subscribe(
@@ -235,6 +237,7 @@ final class AppEnvironment {
         }
         #else
         developmentProvider = nil
+        layeredLocalAPI = nil
         #endif
         self.offline = OfflineStore(
             rootURL: fixtureOfflineRoot,
@@ -298,7 +301,8 @@ final class AppEnvironment {
                             yielding: OfflineTranslationOverlayResponse.self
                         ).values { return response }
                         throw OfflineDownloadError.noData
-                    }))
+                    }),
+            layeredLocalAPI: layeredLocalAPI)
         let library = self.library
         let offline = self.offline
         if !AppMode.isPrivatePreview { offline.analytics = analytics }

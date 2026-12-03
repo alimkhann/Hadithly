@@ -263,6 +263,9 @@ fun ReaderScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshLayeredAuthorization()
+    }
     val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
     LaunchedEffect(activeSession?.id) { viewModel.updateRecentPositionAccount(activeSession?.id); viewModel.resetTranslationRequestsForAccount() }
     DisposableEffect(viewModel) {
@@ -342,37 +345,43 @@ fun ReaderScreen(
             }
         }
 
-    if (showContents) {
-        // Long list: settles expanded with the drag handle; sized to
-        // content, never full-screen (no fillMaxHeight anywhere inside).
-        val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-        )
-        ModalBottomSheet(
-            onDismissRequest = { showContents = false },
-            sheetState = contentsSheetState,
-            containerColor = colors.surface,
-        ) {
-            ContentsSheet(
-                volumes = state.volumes,
-                selectedVolumeId = state.selectedVolumeId,
-                collectionName = collectionName,
-                arabicVisible = preferences.arabicVisible,
-                onSelect = {
-                    viewModel.selectVolume(it)
-                    showContents = false
-                },
-                onSelectChapter = { volumeId, chapter ->
-                    viewModel.selectChapter(volumeId, chapter)
-                    showContents = false
-                },
-                onJumpToReference = { viewModel.jumpToReference(it) },
-                onDismiss = { showContents = false },
-            )
-        }
-    }
+            if (showContents) {
+                // Long list: settles expanded with the drag handle; sized to
+                // content, never full-screen (no fillMaxHeight anywhere inside).
+                val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                    skipPartiallyExpanded = false
+                )
+                ModalBottomSheet(
+                    onDismissRequest = { showContents = false },
+                    sheetState = contentsSheetState,
+                    containerColor = colors.surface
+                ) {
+                    val layered = viewModel.isLayeredReading
+                    ContentsSheet(
+                        volumes = state.volumes,
+                        selectedVolumeId = state.selectedVolumeId,
+                        collectionName = collectionName,
+                        arabicVisible = preferences.arabicVisible,
+                        onSelect = {
+                            viewModel.selectVolume(it)
+                            showContents = false
+                        },
+                        loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
+                        onSelectChapter = { volumeId, chapter ->
+                            viewModel.selectChapter(volumeId, chapter)
+                            showContents = false
+                        },
+                        onJumpToReference = { viewModel.jumpToReference(it) },
+                        onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf {
+                            layered
+                        },
+                        onDismiss = { showContents = false }
+                    )
+                }
+            }
 
             if (showSettings) {
+                LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
                 val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
                     skipPartiallyExpanded = false
                 )
@@ -2922,7 +2931,7 @@ internal fun HadithBlock(
     var pendingRemoval by remember { mutableStateOf<String?>(null) }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val savedRef = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
+    val savedRef = hadith.savedReference()
 
     fun toggleBookmarkSafely() {
         if (deps.isBookmarked) {
@@ -2979,10 +2988,12 @@ internal fun HadithBlock(
     }
 
     fun doShare() {
+        val anchor = hadith.layeredLegacyAnchor
+        if (hadith.provider == "layered" && anchor == null) return
         val url = hadith.sourceEditions?.get("ar")?.firstOrNull()?.source?.url
             ?: com.hadithly.app.core.links.CanonicalHadithUrl.build(
-                hadith.collectionSlug,
-                hadith.providerHadithId
+                anchor?.collectionSlug ?: hadith.collectionSlug,
+                anchor?.providerHadithId ?: hadith.providerHadithId
             )
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -3231,6 +3242,11 @@ internal fun HadithHeader(
 ) {
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
+    val heading = if (hadith.provider == "layered") {
+        hadith.referenceDisplay
+    } else {
+        hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
+    }
     val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
     val gradeLabel = if (claim.claimScope == "collection") {
         com.hadithly.app.core.preferences.authenticityText(
@@ -3251,8 +3267,7 @@ internal fun HadithHeader(
                 .clickable(onClick = onShowSource)
                 .testTag("reader.hadithLabel")
                 .semantics {
-                    contentDescription =
-                        "${ReaderViewModel.shortCollectionName(hadith.collectionSlug, hadith.collectionName)} – ${hadith.providerHadithId}, ${gradeLabel}"
+                    contentDescription = "$heading, $gradeLabel"
                 },
         ) {
             Box(
@@ -3262,7 +3277,7 @@ internal fun HadithHeader(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId),
+                text = heading,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary,
@@ -3314,7 +3329,28 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
             .padding(20.dp)
             .testTag("reader.sourceSheet"),
     ) {
-        if (onDismiss != null) ReaderSheetHeader(hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId), onDismiss, "reader.sourceSheet.close")
+        if (onDismiss != null) {
+            val heading = if (hadith.provider == "layered") {
+                hadith.referenceDisplay
+            } else {
+                hadithHeaderText(
+                    hadith.collectionSlug,
+                    hadith.collectionName,
+                    hadith.providerHadithId
+                )
+            }
+            ReaderSheetHeader(heading, onDismiss, "reader.sourceSheet.close")
+        }
+        hadith.layeredArabicEdition?.let { edition ->
+            Text(
+                "${edition.publisher} ${edition.editionId} · ${edition.revision}",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("reader.arabicEdition")
+            )
+            Text(edition.sourceUrl, fontSize = 12.sp, color = colors.interactive)
+        }
         Text(
             text = hadith.authenticity.sourceName,
             fontSize = 17.sp,
@@ -3518,6 +3554,33 @@ internal fun TranslationSection(
     onCancelCuratedGeneration: () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
+    if (hadith.provider == "layered") {
+        val translation = (translationState as? TranslationUiState.Loaded)?.translation
+        if (translation != null) {
+            Column {
+                TranslationText(
+                    translation.translation,
+                    fontSize = fontSize,
+                    font = font,
+                    bold = bold,
+                    spacing = spacing,
+                    margin = margin,
+                    tracking = tracking,
+                    wordSpacing = wordSpacing,
+                    justified = justified
+                )
+                Text(
+                    translation.sourceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.testTag("reader.publisherEdition")
+                )
+            }
+        } else if (language != "ar") {
+            Text(nativeText("No translation yet"), color = colors.textSecondary)
+        }
+        return
+    }
     hadith.sourceEditions?.let { editions ->
         val edition = editions[language]?.firstOrNull()
         val shared = curatedTranslation?.translation
@@ -3965,15 +4028,30 @@ internal fun ContentsSheet(
     onSelectChapter: (String, com.hadithly.app.core.data.OutlineChapter) -> Unit,
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
+    loadVolumeContents: (suspend (String) -> Unit)? = null,
+    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
     var jumpInput by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(expandedVolumeId, loadVolumeContents != null) {
+        expandedVolumeId?.let { loadVolumeContents?.invoke(it) }
+    }
 
+    val contentsScope = rememberCoroutineScope()
     fun submitJump() {
-        if (onJumpToReference(jumpInput.trim())) {
+        val target = jumpInput.trim()
+        if (onJumpToLayeredReference != null) {
+            contentsScope.launch {
+                if (onJumpToLayeredReference(target)) {
+                    onDismiss()
+                } else {
+                    jumpError = "This number has no reviewed link. Choose a section in Contents."
+                }
+            }
+        } else if (onJumpToReference(target)) {
             onDismiss()
         } else {
             jumpError = "Enter a hadith number like 57 or 4.5."
@@ -4060,7 +4138,7 @@ internal fun ContentsSheet(
         items(volumes, key = { it.volumeId }) { volume ->
             val selected = volume.volumeId == selectedVolumeId
             val expanded = expandedVolumeId == volume.volumeId
-            val hasChapters = volume.chapters.isNotEmpty()
+            val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
             val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -4106,17 +4184,38 @@ internal fun ContentsSheet(
                             },
                     )
                     if (expanded && hasChapters) {
-                        ListItem(
-                            headlineContent = { Text(nativeText("Start of volume"), color = colors.textSecondary) },
-                            leadingContent = { Icon(Icons.Filled.VerticalAlignTop, contentDescription = null, tint = colors.textSecondary) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(start = 16.dp)
-                                .testTag("reader.contents.volumeStart.${volume.volumeId}")
-                                .clickable(role = Role.Button) { onSelect(volume.volumeId) },
-                        )
+                        if (volume.hadithCount > 0 || loadVolumeContents == null) {
+                            ListItem(
+                                headlineContent = {
+                                    Text(
+                                        nativeText("Start of volume"),
+                                        color = colors.textSecondary
+                                    )
+                                },
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Filled.VerticalAlignTop,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .testTag("reader.contents.volumeStart.${volume.volumeId}")
+                                    .clickable(role = Role.Button) { onSelect(volume.volumeId) }
+                            )
+                        }
                         for (chapter in volume.chapters) {
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
+                            val chapterIdentity =
+                                chapter.chapterId.takeIf { chapter.isLayeredHeading }
+                                    ?: chapter.firstProviderHadithId
+                            HorizontalDivider(
+                                color = colors.divider.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
                             val arabic = visibleArabicChapterTitle(
                                 arabicVisible = arabicVisible,
                                 title = chapter.title,
@@ -4133,15 +4232,42 @@ internal fun ContentsSheet(
                                 },
                                 trailingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(chapter.firstProviderHadithId, color = colors.textSecondary)
-                                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                                        Text(
+                                            if (chapter.isLayeredHeading) {
+                                                chapter.hadithCount.toInt().toString()
+                                            } else {
+                                                chapter.firstProviderHadithId
+                                            },
+                                            color = colors.textSecondary
+                                        )
+                                        if (chapter.firstProviderHadithId.isNotEmpty()) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.NavigateNext,
+                                                null,
+                                                tint = colors.textSecondary
+                                            )
+                                        }
                                     }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.fillMaxWidth()
-                                    .padding(start = 16.dp)
-                                    .clickable { onSelectChapter(volume.volumeId, chapter) }
-                                    .testTag("reader.contents.chapter.${volume.volumeId}.${chapter.firstProviderHadithId}"),
+                                    .padding(
+                                        start = if (chapter.isLayeredHeading &&
+                                            !chapter.isBookHeading
+                                        ) {
+                                            32.dp
+                                        } else {
+                                            16.dp
+                                        }
+                                    )
+                                    .clickable(
+                                        enabled = chapter.firstProviderHadithId.isNotEmpty()
+                                    ) {
+                                        onSelectChapter(volume.volumeId, chapter)
+                                    }
+                                    .testTag(
+                                        "reader.contents.chapter.${volume.volumeId}.$chapterIdentity"
+                                    )
                             )
                         }
                     }

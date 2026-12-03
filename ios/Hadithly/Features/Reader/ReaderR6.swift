@@ -81,6 +81,7 @@ enum ReaderSourceLabel {
     }
 
     static func text(for hadith: ReaderHadith) -> String {
+        if hadith.provider == "layered" { return hadith.referenceDisplay }
         if hadith.provider == "fawaz_private" { return "Fawaz #\(hadith.providerHadithId)" }
         return
             "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"

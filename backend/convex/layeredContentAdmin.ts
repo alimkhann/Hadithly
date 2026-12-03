@@ -4,7 +4,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { findPointer } from "./contentReleases";
 import {
-  findAlias, findLayer, findLayeredLocale, findLayerObject, findLegacyHadith, findLocationBucket, findPassage,
+  findAlias, findLayer, findLayeredLocale, findLayerObject, findLayeredOutline, findLegacyHadith,
+  findLocationBucket, findPassage,
 } from "./layeredContent";
 import {
   describeArtifact, encodeLayeredJSON, layerManifestReceipt, validateLayerManifest, verifyArabicLayer, verifyTranslationLayer,
@@ -14,8 +15,8 @@ import {
   addressKey, corpusAddress, reviewedAliasLookup, reviewedCrosswalk, validateReviewedCrosswalk,
 } from "./lib/layeredContentReferences";
 import {
-  SHA256, layeredAudience, layeredContentEnabled, layeredGrant, layeredReleaseFields, layerObjects, locatorBucket,
-  passageLocation, storageDigest, storedLayerObject,
+  SHA256, layeredAudience, layeredContentEnabled, layeredGrant, layeredHeadingSummary, layeredReleaseFields,
+  layerObjects, locatorBucket, passageLocation, storageDigest, storedLayerObject,
 } from "./lib/layeredRelease";
 import { canonicalJson } from "./lib/offlineDumps";
 
@@ -32,6 +33,32 @@ const BATCH_SIZE = 16;
 function requireLocal() {
   if (!layeredContentEnabled()) throw new Error("LAYERED_CONTENT_DISABLED");
 }
+
+export const writeOutlineBatch = internalMutation({
+  args: {
+    arabicContentSHA256: v.string(),
+    firstShard: v.number(),
+    summaries: v.array(v.array(layeredHeadingSummary)),
+  },
+  returns: v.null(),
+  handler: async (ctx, { arabicContentSHA256, firstShard, summaries }) => {
+    requireLocal();
+    if (!SHA256.test(arabicContentSHA256) || !Number.isSafeInteger(firstShard) || firstShard < 0 ||
+      firstShard + summaries.length > LAYERED_LIMITS.shardsPerLayer || summaries.length > BATCH_SIZE ||
+      summaries.some(headings => headings.length > LAYERED_LIMITS.rowsPerShard)) {
+      throw new Error("LAYERED_OUTLINE_SIZE");
+    }
+    for (const [offset, headings] of summaries.entries()) {
+      const outlineShard = firstShard + offset;
+      const existing = await findLayeredOutline(ctx, arabicContentSHA256, outlineShard);
+      if (existing && canonicalJson(existing.headings) !== canonicalJson(headings)) {
+        throw new Error("IMMUTABLE_LAYER_OUTLINE");
+      }
+      if (!existing) await ctx.db.insert("layeredContentOutline", { arabicContentSHA256, outlineShard, headings });
+    }
+    return null;
+  },
+});
 
 async function recordMetrics(ctx: MutationCtx, operation: string) {
   if (process.env.HADITHLY_LAYERED_CONTENT_METRICS === "true") {
@@ -261,11 +288,13 @@ export const stageLayer = internalAction({
 
     let baseDigest: string;
     let locationIndex: ReturnType<typeof buildLocations> | undefined;
+    let outlineSummaries: Awaited<ReturnType<typeof verifyArabicLayer>>["outlineSummaries"] = [];
     if (manifest.kind === "base") {
       if (arabicReleaseId || reviewReceipt) throw new Error("UNEXPECTED_ARABIC_DEPENDENCY");
       const verified = await verifyArabicLayer(manifest, read);
       baseDigest = verified.contentSHA256;
       locationIndex = buildLocations(verified.indexes);
+      outlineSummaries = verified.outlineSummaries;
     } else {
       if (!arabicReleaseId || !reviewReceipt || !SHA256.test(reviewReceipt.sha256) ||
         reviewReceipt.byteSize <= 0 || reviewReceipt.byteSize > maxReviewBytes) throw new Error("MISSING_TRANSLATION_REVIEW");
@@ -292,6 +321,11 @@ export const stageLayer = internalAction({
     }
     for (let start = 0; start < objects.length; start += BATCH_SIZE) {
       await ctx.runMutation(internal.layeredContentAdmin.registerLayerObjects, { objects: objects.slice(start, start + BATCH_SIZE) });
+    }
+    for (let firstShard = 0; firstShard < outlineSummaries.length; firstShard += BATCH_SIZE) {
+      await ctx.runMutation(internal.layeredContentAdmin.writeOutlineBatch, {
+        arabicContentSHA256: baseDigest, firstShard, summaries: outlineSummaries.slice(firstShard, firstShard + BATCH_SIZE),
+      });
     }
     let locator;
     if (locationIndex) {

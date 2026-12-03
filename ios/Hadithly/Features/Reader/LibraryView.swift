@@ -39,8 +39,13 @@ struct LibraryView: View {
         #if FAWAZ_PREVIEW
         preview.collections
         #else
-        ReaderModels.collections + environment.offline.curatedCollections
+        Self.mergedCollections(environment.offline.curatedCollections)
         #endif
+    }
+
+    static func mergedCollections(_ published: [(slug: String, name: String)]) -> [(slug: String, name: String)] {
+        var seen = Set<String>()
+        return (ReaderModels.collections + published).filter { seen.insert($0.slug).inserted }
     }
 
     var body: some View {
@@ -76,6 +81,11 @@ struct LibraryView: View {
                                             await environment.offline.loadMoreContentCollections(after: collection.slug)
                                         }
                                     }
+                                    .task(id: nextLayeredPage(after: index)) {
+                                        if let cursor = nextLayeredPage(after: index) {
+                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
+                                        }
+                                    }
                             }
                         }
                     case .list:
@@ -85,6 +95,11 @@ struct LibraryView: View {
                                     .task {
                                         if !AppMode.isPrivatePreview {
                                             await environment.offline.loadMoreContentCollections(after: collection.slug)
+                                        }
+                                    }
+                                    .task(id: nextLayeredPage(after: index)) {
+                                        if let cursor = nextLayeredPage(after: index) {
+                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
                                         }
                                     }
                             }
@@ -120,6 +135,11 @@ struct LibraryView: View {
                 target: ReaderPrefetchTargets.entryTarget(progress: library.continueReading), pages: environment.readerPages
             )
         }
+    }
+
+    private func nextLayeredPage(after index: Int) -> String? {
+        guard !AppMode.isPrivatePreview, index == collections.count - 1 else { return nil }
+        return environment.offline.layeredCursor
     }
 
     private var layoutToggle: some View {
