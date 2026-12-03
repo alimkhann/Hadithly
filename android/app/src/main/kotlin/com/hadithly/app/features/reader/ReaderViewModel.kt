@@ -2289,9 +2289,9 @@ class ReaderViewModel(
     }
 }
 
-internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId): com.hadithly.app.core.data.HadithRef {
+internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId): HadithRef {
     val collection = layeredLegacyAnchor?.collectionSlug ?: collectionSlug
-    return com.hadithly.app.core.data.HadithRef(
+    return HadithRef(
         hadithId = _id,
         collectionSlug = collection,
         collectionName = collectionName,

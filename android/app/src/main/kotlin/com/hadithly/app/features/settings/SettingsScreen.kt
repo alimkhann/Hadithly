@@ -795,7 +795,9 @@ private fun OfflineCollectionRow(
                         }
                     }
                 }
-            } else when (status) {
+                return@Row
+            }
+            when (status) {
                 is OfflineCollectionStatus.NotInstalled -> {
                     TextButton(
                         onClick = {

@@ -345,38 +345,40 @@ fun ReaderScreen(
             }
         }
 
-    if (showContents) {
-        // Long list: settles expanded with the drag handle; sized to
-        // content, never full-screen (no fillMaxHeight anywhere inside).
-        val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-        )
-        ModalBottomSheet(
-            onDismissRequest = { showContents = false },
-            sheetState = contentsSheetState,
-            containerColor = colors.surface,
-        ) {
-            val layered = viewModel.isLayeredReading
-            ContentsSheet(
-                volumes = state.volumes,
-                selectedVolumeId = state.selectedVolumeId,
-                collectionName = collectionName,
-                arabicVisible = preferences.arabicVisible,
-                onSelect = {
-                    viewModel.selectVolume(it)
-                    showContents = false
-                },
-                loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
-                onSelectChapter = { volumeId, chapter ->
-                    viewModel.selectChapter(volumeId, chapter)
-                    showContents = false
-                },
-                onJumpToReference = { viewModel.jumpToReference(it) },
-                onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf { layered },
-                onDismiss = { showContents = false },
-            )
-        }
-    }
+            if (showContents) {
+                // Long list: settles expanded with the drag handle; sized to
+                // content, never full-screen (no fillMaxHeight anywhere inside).
+                val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                    skipPartiallyExpanded = false
+                )
+                ModalBottomSheet(
+                    onDismissRequest = { showContents = false },
+                    sheetState = contentsSheetState,
+                    containerColor = colors.surface
+                ) {
+                    val layered = viewModel.isLayeredReading
+                    ContentsSheet(
+                        volumes = state.volumes,
+                        selectedVolumeId = state.selectedVolumeId,
+                        collectionName = collectionName,
+                        arabicVisible = preferences.arabicVisible,
+                        onSelect = {
+                            viewModel.selectVolume(it)
+                            showContents = false
+                        },
+                        loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
+                        onSelectChapter = { volumeId, chapter ->
+                            viewModel.selectChapter(volumeId, chapter)
+                            showContents = false
+                        },
+                        onJumpToReference = { viewModel.jumpToReference(it) },
+                        onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf {
+                            layered
+                        },
+                        onDismiss = { showContents = false }
+                    )
+                }
+            }
 
             if (showSettings) {
                 LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
@@ -3557,8 +3559,14 @@ internal fun TranslationSection(
         if (translation != null) {
             Column {
                 TranslationText(
-                    translation.translation, fontSize = fontSize, font = font, bold = bold,
-                    spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing,
+                    translation.translation,
+                    fontSize = fontSize,
+                    font = font,
+                    bold = bold,
+                    spacing = spacing,
+                    margin = margin,
+                    tracking = tracking,
+                    wordSpacing = wordSpacing,
                     justified = justified
                 )
                 Text(
@@ -4021,7 +4029,7 @@ internal fun ContentsSheet(
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
     loadVolumeContents: (suspend (String) -> Unit)? = null,
-    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null,
+    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
@@ -4176,19 +4184,38 @@ internal fun ContentsSheet(
                             },
                     )
                     if (expanded && hasChapters) {
-                        if (volume.hadithCount > 0 || loadVolumeContents == null) ListItem(
-                            headlineContent = { Text(nativeText("Start of volume"), color = colors.textSecondary) },
-                            leadingContent = { Icon(Icons.Filled.VerticalAlignTop, contentDescription = null, tint = colors.textSecondary) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(start = 16.dp)
-                                .testTag("reader.contents.volumeStart.${volume.volumeId}")
-                                .clickable(role = Role.Button) { onSelect(volume.volumeId) },
-                        )
+                        if (volume.hadithCount > 0 || loadVolumeContents == null) {
+                            ListItem(
+                                headlineContent = {
+                                    Text(
+                                        nativeText("Start of volume"),
+                                        color = colors.textSecondary
+                                    )
+                                },
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Filled.VerticalAlignTop,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .testTag("reader.contents.volumeStart.${volume.volumeId}")
+                                    .clickable(role = Role.Button) { onSelect(volume.volumeId) }
+                            )
+                        }
                         for (chapter in volume.chapters) {
-                            val chapterIdentity = chapter.chapterId.takeIf { chapter.isLayeredHeading }
-                                ?: chapter.firstProviderHadithId
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
+                            val chapterIdentity =
+                                chapter.chapterId.takeIf { chapter.isLayeredHeading }
+                                    ?: chapter.firstProviderHadithId
+                            HorizontalDivider(
+                                color = colors.divider.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
                             val arabic = visibleArabicChapterTitle(
                                 arabicVisible = arabicVisible,
                                 title = chapter.title,

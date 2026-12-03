@@ -91,7 +91,8 @@ class DevelopmentContentJourneyTest {
         val token = (number * 0x9e3779b1L) and 0xffffffffL
         val rendered = hasTestTag("reader.arabic") and hasText(token.toString(), substring = true)
         compose.waitUntil(20_000) {
-            compose.onAllNodes(rendered, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+            val nodes = compose.onAllNodes(rendered, useUnmergedTree = true).fetchSemanticsNodes()
+            nodes.isNotEmpty() &&
                 compose.onNode(rendered, useUnmergedTree = true).isDisplayed()
         }
     }

@@ -197,7 +197,9 @@ class LayeredNativeJourneyTest {
                 LayeredInstalledAccess(correctedArabic, correctedAccess)
             })
             reopened.recordAuthorization(
-                slug, "ru", english.arabic.access.manifestSHA256,
+                slug,
+                "ru",
+                english.arabic.access.manifestSHA256,
                 russian.translation?.access?.manifestSHA256,
                 LayeredInstalledAccess(english.arabic.access, null)
             )

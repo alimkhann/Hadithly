@@ -403,7 +403,13 @@ class OfflineStore(
         }
         val selection = authorized ?: client.selection(slug, locale) ?: return null
         selection.validate(slug, locale, appVersion, System.currentTimeMillis())
-        return LayeredReaderSession(selection, installation, client, appVersion, installed = usingOfflineReceipt)
+        return LayeredReaderSession(
+            selection,
+            installation,
+            client,
+            appVersion,
+            installed = usingOfflineReceipt
+        )
     }
 
     private suspend fun refreshRetainedLayeredCollections() {
@@ -485,7 +491,13 @@ class OfflineStore(
                 if (locale != null && locale != "ar" && selection.translation == null) {
                     throw java.io.IOException("Translation is unavailable")
                 }
-                installation.install(selection, locale, client::artifact, client::check, client::reviewedAliases)
+                installation.install(
+                    selection,
+                    locale,
+                    client::artifact,
+                    client::check,
+                    client::reviewedAliases
+                )
                 updateLayeredInstallStatus(slug, locale ?: "ar")
             } catch (cancelled: CancellationException) {
                 throw cancelled

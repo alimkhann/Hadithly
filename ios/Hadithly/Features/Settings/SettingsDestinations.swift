@@ -690,7 +690,8 @@ struct OfflineCollectionRow: View {
                 Button("Update") { report(store.downloadLayered(slug, locale: nil)) }
                     .accessibilityIdentifier("settings.offline.\(slug).update")
             } else if locale != "ar" {
-                let title: LocalizedStringKey = store.hasLayeredTranslation(slug, locale: locale)
+                let title: LocalizedStringKey =
+                    store.hasLayeredTranslation(slug, locale: locale)
                     ? "Update translation" : "Download translation"
                 Button(title) { report(store.downloadLayered(slug, locale: locale)) }
                     .accessibilityIdentifier("settings.offline.\(slug).translation")
