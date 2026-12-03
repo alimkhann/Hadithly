@@ -13,7 +13,8 @@ const delivery = api.contentReleases;
 const origin = "https://content.example.test";
 const hash = (digit: string) => digit.repeat(64);
 
-async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "b" = "a", expired = false) {
+async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "b" = "a", expired = false,
+  tokenIdentifier?: string) {
   const editions = [
     { locale: "ar", edition: "example-ar", version: "1.0.0", snapshotSHA256: hash(revision), count: 3581 },
     { locale: "en", edition: "example-en", version: "1.0.0", snapshotSHA256: hash("e"), count: 2326 },
@@ -27,11 +28,11 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
   const licenseSourceKey = `example:${collectionSlug}`;
   const grantScope = { collectionSlug, contentVersion, offlineAccessUntil,
     indexSHA256: index.sha256, packSHA256: pack.sha256, editions };
-  const grantId = await db.run(async ctx => {
+  const licenseId = await db.run(async ctx => {
     const found = await ctx.db.query("licenseRecords").withIndex("by_source_key", q =>
       q.eq("sourceKey", licenseSourceKey),
     ).unique();
-    const licenseId = found?._id ?? await ctx.db.insert("licenseRecords", {
+    return found?._id ?? await ctx.db.insert("licenseRecords", {
       sourceKey: licenseSourceKey, sourceName: "Example source",
       sourceUrl: "https://publisher.example.test",
       terms: {
@@ -40,8 +41,12 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
       },
       createdAt: now, updatedAt: now,
     });
-    return await ctx.db.insert("contentReleaseGrants", { licenseId, scope: grantScope });
   });
+  const grantId = tokenIdentifier
+    ? await db.mutation(operator.issueProtectedGrant, {
+      licenseId, scope: { ...grantScope, audience: { kind: "account", tokenIdentifier } },
+    })
+    : await db.run(ctx => ctx.db.insert("contentReleaseGrants", { licenseId, scope: grantScope }));
   return {
     collectionSlug, collectionName: `Catalog ${collectionSlug}`, contentVersion,
     generatedAt, offlineAccessUntil, minAppVersion: "0.1.0", pack, index, editions, licenseSourceKey, grantId,
@@ -239,6 +244,76 @@ describe("versioned content releases", () => {
     const last = await db.query(delivery.listPublishedCatalog, { after: first.next! });
     expect(last.items.map(item => item.collectionSlug)).toEqual(["curated-17"]);
     expect(last.next).toBeNull();
+  });
+
+  test("restricts catalog, manifests, installed receipts, and live artifacts to a verified account", async () => {
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    vi.stubEnv("CONVEX_SITE_URL", "https://test-123.eu-west-1.convex.site");
+    const db = deployment();
+    const account = "https://issuer.example.test|reader";
+    const owner = db.withIdentity({ tokenIdentifier: account });
+    const wrong = db.withIdentity({ tokenIdentifier: "https://issuer.example.test|wrong" });
+    const original = await fixture(db, "restricted", "a", false, account);
+    const correction = await fixture(db, "restricted", "b", false, account);
+    const map = JSON.stringify({ indexSHA256: original.index.sha256, ids: ["fixture-id"] });
+    const storageId = await db.run(ctx => ctx.storage.store(new Blob([map], { type: "application/json" })));
+    const savedReferences = { storageId, sha256: createHash("sha256").update(map).digest("hex"),
+      byteSize: new TextEncoder().encode(map).length };
+    const first = await db.mutation(operator.stage, { release: { ...original, savedReferences } });
+    const next = await db.mutation(operator.stage, { release: correction });
+    const selection = { collectionSlug: original.collectionSlug, accountRestricted: true };
+    const receipt = { ...selection, contentVersion: original.contentVersion };
+    expect(await owner.query(delivery.getPublishedManifest, selection)).toBeNull();
+    await db.mutation(operator.activate, { releaseId: first, expectedActiveVersion: null });
+    for (const reader of [db, wrong]) {
+      expect(await reader.query(delivery.getPublishedManifest, selection)).toBeNull();
+      expect(await reader.query(delivery.getInstalledAccess, receipt)).toBeNull();
+      expect(await reader.query(delivery.listPublishedCatalog, { accountRestricted: true })).toEqual({
+        items: [], next: null,
+      });
+    }
+    expect(await owner.query(delivery.getPublishedManifest, { collectionSlug: original.collectionSlug })).toBeNull();
+    expect(await owner.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+    const manifest = await owner.query(delivery.getPublishedManifest, selection);
+    expect(manifest).toMatchObject({
+      contentVersion: original.contentVersion, restrictedToAccount: true,
+      downloadUrl: `https://controlled.example.test/pack-${original.pack.sha256}.json`,
+    });
+    const savedURL = new URL(manifest!.savedReferences!.downloadUrl);
+    expect(savedURL.origin).toBe("https://test-123.eu-west-1.convex.site");
+    expect(savedURL.pathname).toBe("/content/v2/saved");
+    const savedPath = savedURL.pathname + savedURL.search;
+    expect((await db.fetch(savedPath)).status).toBe(404);
+    expect((await wrong.fetch(savedPath)).status).toBe(404);
+    const ownerResponse = await owner.fetch(savedPath);
+    expect(ownerResponse.status).toBe(200);
+    expect(ownerResponse.headers.get("Cache-Control")).toBe("no-store");
+    expect(await ownerResponse.text()).toBe(map);
+    expect((await owner.query(delivery.listPublishedCatalog, { accountRestricted: true })).items).toHaveLength(1);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).not.toBeNull();
+    const verify = (tokenIdentifier: string, contentVersion = original.contentVersion) =>
+      db.query(operator.authorizeProtectedArtifact, { collectionSlug: original.collectionSlug, contentVersion, tokenIdentifier });
+    const edgeRequest = (reader: Pick<Deployment, "fetch">) => reader.fetch("/content/v2/access", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collectionSlug: original.collectionSlug, contentVersion: original.contentVersion }),
+    });
+    expect((await edgeRequest(db)).status).toBe(404);
+    expect((await edgeRequest(wrong)).status).toBe(404);
+    expect((await edgeRequest(owner)).status).toBe(204);
+    expect(await verify(account)).toBe(true);
+    expect(await verify("different")).toBe(false);
+    await db.mutation(operator.activate, { releaseId: next, expectedActiveVersion: original.contentVersion });
+    expect(await verify(account)).toBe(false);
+    expect(await verify(account, correction.contentVersion)).toBe(true);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).not.toBeNull();
+    await db.mutation(operator.activate, { releaseId: first, expectedActiveVersion: correction.contentVersion });
+    expect(await verify(account)).toBe(true);
+    await db.mutation(operator.withdraw, { releaseId: first });
+    expect(await verify(account)).toBe(false);
+    expect((await owner.fetch(savedPath)).status).toBe(404);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).toBeNull();
   });
 });
 

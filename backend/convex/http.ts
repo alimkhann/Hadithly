@@ -14,6 +14,7 @@ import { MAX_EVIDENCE_BYTES } from "./lib/evidencePolicy";
 import { parseWebFailure, diagnosticsEnvironment } from "./lib/diagnosticsPolicy";
 import { parseSummary } from "./lib/analyticsPolicy";
 import { boundedText, parseSupport, record, verifyMailSignature } from "./lib/supportPolicy";
+import { protectedSavedPath } from "./lib/contentRelease";
 
 /**
  * RevenueCat webhook. app_user_id is the Clerk user id (the app configures
@@ -58,6 +59,45 @@ const revenueCatWebhook = httpAction(async (ctx, request) => {
 
 export const http = httpRouter();
 http.route({ pathPrefix: LAYERED_ARTIFACT_PATH, method: "GET", handler: deliverLayeredArtifact });
+http.route({ path: "/content/v2/access", method: "POST", handler: httpAction(async (ctx, request) => {
+  const reply = (status: number) => new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity || request.headers.get("Content-Type") !== "application/json") return reply(404);
+  const body = await boundedText(request, 256);
+  if (body === null) return reply(404);
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return reply(404);
+  }
+  if (!record(value) || typeof value.collectionSlug !== "string" || typeof value.contentVersion !== "string") {
+    return reply(404);
+  }
+  const allowed = await ctx.runQuery(internal.contentReleases.authorizeProtectedArtifact, {
+    collectionSlug: value.collectionSlug,
+    contentVersion: value.contentVersion,
+    tokenIdentifier: identity.tokenIdentifier,
+  });
+  return reply(allowed ? 204 : 404);
+}) });
+http.route({ path: protectedSavedPath, method: "GET", handler: httpAction(async (ctx, request) => {
+  const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+  const denied = () => new Response(null, { status: 404, headers });
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return denied();
+  const params = new URL(request.url).searchParams;
+  const collectionSlug = params.get("collectionSlug");
+  const contentVersion = params.get("contentVersion");
+  if (params.size !== 2 || !collectionSlug || !contentVersion) return denied();
+  const receipt = await ctx.runQuery(internal.contentReleases.authorizeProtectedSaved, {
+    collectionSlug, contentVersion, tokenIdentifier: identity.tokenIdentifier,
+  });
+  if (!receipt) return denied();
+  const file = await ctx.storage.get(receipt.storageId);
+  if (!file || file.size !== receipt.byteSize) return denied();
+  return new Response(file, { headers: { ...headers, "Content-Type": "application/json" } });
+}) });
 
 const supportCors = { "Access-Control-Allow-Origin": "https://hadithly.app", "Vary": "Origin", "Cache-Control": "no-store" };
 http.route({ path: "/support/request", method: "OPTIONS", handler: httpAction(async () => new Response(null,
