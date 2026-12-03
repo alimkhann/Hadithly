@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Özelleştir</string>
     <string name="native_333d83a46059" formatted="false">Sayfada göster</string>
     <string name="native_15a7460d7712" formatted="false">Kaynak doğrulanıyor</string>
+    <string name="native_7dd48750a7fe" formatted="false">İndirilen metinde ara</string>
+    <string name="native_7e706061399a" formatted="false">Metinde arama yapmak için bu koleksiyonu indirin.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Bir kelime, ifade veya basılı numara arayın.</string>
 </resources>

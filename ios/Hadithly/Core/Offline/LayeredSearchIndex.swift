@@ -1,0 +1,193 @@
+import Foundation
+import SQLite3
+
+/// A disposable index of one immutable installed layer. The installation owns its authorization.
+struct LayeredSearchIndex {
+    struct Hit {
+        let id: String
+        let shard: Int
+        let row: Int
+        let reference: String
+        let snippet: String
+    }
+
+    private enum Failure: Error {
+        case open(Int32)
+        case statement(Int32, String)
+    }
+    private enum Binding {
+        case integer(Int)
+        case text(String)
+    }
+
+    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private let db: OpaquePointer
+
+    init(file: URL, create: Bool = false) throws {
+        var handle: OpaquePointer?
+        let flags = create ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE : SQLITE_OPEN_READONLY
+        let opened = sqlite3_open_v2(file.path, &handle, flags, nil)
+        guard opened == SQLITE_OK, let handle else {
+            sqlite3_close(handle)
+            throw Failure.open(opened)
+        }
+        db = handle
+    }
+
+    func close() { sqlite3_close(db) }
+
+    static func key(_ text: String) -> String {
+        let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
+        return String(
+            String.UnicodeScalarView(
+                folded.unicodeScalars.filter {
+                    $0.value != 0x640
+                        && !((0x600...0x8FF).contains($0.value)
+                            && CharacterSet.nonBaseCharacters.contains($0))
+                })
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func terms(_ text: String) -> String {
+        var result = ""
+        for scalar in key(text).unicodeScalars {
+            switch scalar.value {
+            case 0x3041...0x3096, 0x309D...0x309F, 0x30A1...0x30FA, 0x30FC...0x30FF,
+                0x3400...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF:
+                result += " " + String(scalar) + " "
+            default:
+                if CharacterSet.alphanumerics.contains(scalar) || CharacterSet.nonBaseCharacters.contains(scalar) {
+                    result.unicodeScalars.append(scalar)
+                } else {
+                    result += " "
+                }
+            }
+        }
+        return result.split(separator: " ").joined(separator: " ")
+    }
+
+    func build(_ manifest: LayeredManifest, read: (LayeredArtifact) throws -> Data) throws {
+        try run(
+            """
+            PRAGMA page_size=4096;
+            PRAGMA max_page_count=8192;
+            PRAGMA journal_mode=OFF;
+            CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT UNIQUE, shard INTEGER, row INTEGER,
+                reference TEXT, preview TEXT);
+            CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID;
+            CREATE VIRTUAL TABLE lexical USING fts4(terms, content='', tokenize=unicode61);
+            BEGIN;
+            """)
+        let passageSQL = "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)"
+        let aliasSQL = "INSERT OR IGNORE INTO aliases VALUES (?, ?)"
+        let lexicalSQL = "INSERT INTO lexical(docid, terms) VALUES (?, ?)"
+        try statement(passageSQL) { insert in
+            try statement(aliasSQL) { alias in
+                try statement(lexicalSQL) { lexical in
+                    var ordinal = 0
+                    for (shardNumber, shard) in manifest.shards.enumerated() {
+                        try Task.checkCancellation()
+                        let index = try LayeredContent.index(read(shard.index), shard: shard)
+                        let pack = try read(shard.pack)
+                        for (row, entry) in index.enumerated() {
+                            let passage = try LayeredContent.passage(
+                                pack, entry: entry, endOfPack: row == index.count - 1, isArabic: manifest.kind == "base"
+                            )
+                            ordinal += 1
+                            try execute(
+                                insert,
+                                [
+                                    .integer(ordinal), .text(passage.canonicalId), .integer(shardNumber), .integer(row),
+                                    .text(passage.printedNumbers.map(\.label).joined(separator: " / ")),
+                                    .text(String(passage.text.unicodeScalars.prefix(240))),
+                                ])
+                            try execute(lexical, [.integer(ordinal), .text(Self.terms(passage.text))])
+                            for number in passage.printedNumbers {
+                                var labels = [number.label, number.scheme + ":" + number.label]
+                                if let book = passage.bookId { labels.append(book + ":" + number.label) }
+                                for label in labels { try execute(alias, [.text(Self.key(label)), .integer(ordinal)]) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try run("COMMIT")
+    }
+
+    func exact(_ text: String, limit: Int) throws -> [Hit] {
+        guard text.utf8.count <= 1024 else { return [] }
+        return try hits(
+            """
+            SELECT id, shard, row, reference, preview FROM aliases
+            JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?
+            """, [.text(Self.key(text)), .integer(limit)])
+    }
+
+    func lexical(_ text: String, limit: Int) throws -> [Hit] {
+        guard text.utf8.count <= 1024 else { return [] }
+        let terms = Self.terms(text)
+        guard !terms.isEmpty else { return [] }
+        return try hits(
+            """
+            SELECT id, shard, row, reference, preview FROM lexical
+            JOIN passages ON ordinal = docid WHERE lexical MATCH ? ORDER BY docid LIMIT ?
+            """, [.text("\"\(terms)\""), .integer(limit)])
+    }
+
+    func location(for id: String) throws -> Hit? {
+        try hits("SELECT id, shard, row, reference, preview FROM passages WHERE id = ?", [.text(id)]).first
+    }
+
+    private func hits(_ sql: String, _ values: [Binding]) throws -> [Hit] {
+        try statement(sql) { query in
+            try bind(query, values)
+            var hits: [Hit] = []
+            var status = sqlite3_step(query)
+            while status == SQLITE_ROW {
+                func string(_ column: Int32) -> String { String(cString: sqlite3_column_text(query, column)) }
+                hits.append(
+                    Hit(
+                        id: string(0), shard: Int(sqlite3_column_int(query, 1)), row: Int(sqlite3_column_int(query, 2)),
+                        reference: string(3), snippet: string(4)))
+                status = sqlite3_step(query)
+            }
+            guard status == SQLITE_DONE else { throw databaseFailure() }
+            return hits
+        }
+    }
+
+    private func databaseFailure() -> Failure {
+        .statement(sqlite3_extended_errcode(db), String(cString: sqlite3_errmsg(db)))
+    }
+
+    private func run(_ sql: String) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw databaseFailure() }
+    }
+
+    private func statement<T>(_ sql: String, _ body: (OpaquePointer) throws -> T) throws -> T {
+        var query: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &query, nil) == SQLITE_OK, let query else { throw databaseFailure() }
+        defer { sqlite3_finalize(query) }
+        return try body(query)
+    }
+
+    private func bind(_ query: OpaquePointer, _ values: [Binding]) throws {
+        for (index, value) in values.enumerated() {
+            let position = Int32(index + 1)
+            let status: Int32
+            switch value {
+            case .integer(let value):
+                status = sqlite3_bind_int64(query, position, Int64(value))
+            case .text(let value):
+                status = sqlite3_bind_text(query, position, value, -1, Self.transient)
+            }
+            guard status == SQLITE_OK else { throw databaseFailure() }
+        }
+    }
+
+    private func execute(_ query: OpaquePointer, _ values: [Binding]) throws {
+        try bind(query, values)
+        guard sqlite3_step(query) == SQLITE_DONE, sqlite3_reset(query) == SQLITE_OK else { throw databaseFailure() }
+    }
+}

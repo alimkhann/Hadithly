@@ -112,6 +112,7 @@ final class ReaderModel {
         layeredLocales = locales
     }
     var isLayeredReading: Bool { layeredSession != nil }
+    private(set) var layeredSearchRevision = 0
 
     func refreshLayeredAuthorization() {
         guard let session = layeredSession else { return }
@@ -132,6 +133,7 @@ final class ReaderModel {
                 closeCuratedReading()
             case .translationUnavailable:
                 if language == locale {
+                    layeredSearchRevision += 1
                     translationTask?.cancel()
                     translations = [:]
                 }
@@ -921,7 +923,10 @@ final class ReaderModel {
         curatedAccessDeadlineTask?.cancel()
         curatedAccessTask?.cancel()
         resetReading()
-        if layeredSession != nil { pageStore.clear() }
+        if layeredSession != nil {
+            layeredSearchRevision += 1
+            pageStore.clear()
+        }
         layeredSession = nil
         firstLayeredTarget = nil
         layeredLocales = ["ar"]
@@ -1429,6 +1434,11 @@ final class ReaderModel {
                 "providerHadithId": number,
             ]), !Task.isCancelled, layeredSession === session
         else { return false }
+        openLayeredLocation(location)
+        return true
+    }
+
+    private func openLayeredLocation(_ location: LayeredPassageLocation) {
         firstLayeredTarget = location
         selectedVolumeId = location.volumeId
         resetReading()
@@ -1438,7 +1448,6 @@ final class ReaderModel {
         pageTask = Task {
             await loadPage(0, volumeId: location.volumeId, jumpToHadithNumber: location.canonicalId)
         }
-        return true
     }
 
     /// R5 jump-to-reference: validates the number against the canonical
@@ -1504,6 +1513,26 @@ final class ReaderModel {
         } else {
             jumpToReference(trimmed)
         }
+    }
+
+    func searchCoverage() async -> [String] {
+        await layeredSession?.searchCoverage(locale: language) ?? []
+    }
+
+    func searchReader(text: String) async throws -> [EnglishSearchResult] {
+        guard let session = layeredSession else { return await searchEnglish(text: text) }
+        return try await session.search(text, locale: language, limit: ReaderPrefetchTargets.defaultSearchLimit)
+    }
+
+    func openSearchResult(_ hit: EnglishSearchResult) async -> Bool {
+        guard let session = layeredSession else {
+            return hit.layeredLocation == nil && jumpToReference(hit.providerHadithId)
+        }
+        guard let location = await session.searchLocation(hit, locale: language),
+            !Task.isCancelled, layeredSession === session
+        else { return false }
+        openLayeredLocation(location)
+        return true
     }
 
     // MARK: - English-text search (R6 round 3)

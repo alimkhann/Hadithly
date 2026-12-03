@@ -897,19 +897,14 @@ struct TranslationReportSheet: View {
 
 // MARK: - English-text search (R6 round 3)
 
-/// Functional search over the cached Sunnah.now English text through the
-/// public `hadiths:searchEnglish` query. Same-collection only, so tapping a
-/// result navigates to the exact hadith through the R2 jump path. The query
-/// deploys after this client task, so failures degrade to a quiet error
-/// state instead of blocking the sheet.
 struct ReaderSearchSheet: View {
     @Environment(\.locale) private var locale
     let collectionSlug: String
     let collectionName: String
     var searchesFawazNumbers = false
-    /// Injected for tests: production passes the model's query call.
-    let search: (String) async -> [EnglishSearchResult]
-    let onOpen: (EnglishSearchResult) -> Void
+    var downloadedCoverage: (() async -> [String])? = nil
+    let search: (String) async throws -> [EnglishSearchResult]
+    let onOpen: (EnglishSearchResult) async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
@@ -922,6 +917,9 @@ struct ReaderSearchSheet: View {
     @State private var didFail = false
     @State private var generation = 0
     @State private var searchPresented = true
+    @State private var coverage: [String]?
+    private var searchesDownloads: Bool { downloadedCoverage != nil }
+    private var searchDeadline: Double? { results.rows.compactMap(\.searchDeadline).min() }
     @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
@@ -935,7 +933,17 @@ struct ReaderSearchSheet: View {
             onClose: { dismiss() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                if isLoading {
+                if let coverage, !coverage.isEmpty {
+                    Text(coverage.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                if coverage == [] {
+                    QuietEmptyState(
+                        title: "Search this collection", message: "Download this collection to search its text.",
+                        symbol: "arrow.down.circle"
+                    )
+                } else if isLoading {
                     loadingState
                 } else if didFail {
                     failureState
@@ -958,10 +966,21 @@ struct ReaderSearchSheet: View {
             ReaderPalette.preferredColorScheme(
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
+        .task {
+            if let downloadedCoverage { coverage = await downloadedCoverage() }
+        }
+        .task(id: searchDeadline) {
+            guard let searchDeadline else { return }
+            let remaining = max(0.001, searchDeadline / 1000 - Date.now.timeIntervalSince1970)
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            results.rows.removeAll { ($0.searchDeadline ?? .infinity) <= Date.now.timeIntervalSince1970 * 1000 }
+            if let downloadedCoverage { coverage = await downloadedCoverage() }
+        }
         .onChange(of: query) { _, _ in scheduleSearch() }
         .searchable(
             text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
+            prompt: searchesDownloads
+                ? "Search downloaded text" : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
         )
         .onSubmit(of: .search) { scheduleSearch() }
         .onDisappear { searchTask?.cancel() }
@@ -972,7 +991,7 @@ struct ReaderSearchSheet: View {
             Section {
                 ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
                     Button {
-                        onOpen(result)
+                        Task { await onOpen(result) }
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
@@ -980,6 +999,9 @@ struct ReaderSearchSheet: View {
                             Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
                                 .font(.subheadline)
                                 .lineLimit(3)
+                            if let source = result.searchSource {
+                                Text(source).font(.caption).foregroundStyle(palette.textSecondary)
+                            }
                         }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(
                             Rectangle())
                     }
@@ -987,7 +1009,7 @@ struct ReaderSearchSheet: View {
                     .listRowBackground(Color.clear)
                     .accessibilityLabel(
                         Text(
-                            verbatim: searchesFawazNumbers
+                            verbatim: (searchesFawazNumbers || searchesDownloads)
                                 ? result.referenceDisplay
                                 : AppLocalization.format(
                                     "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
@@ -997,10 +1019,12 @@ struct ReaderSearchSheet: View {
             } header: {
                 let count = results.rows.count.formatted(.number.locale(locale))
                 Text(
-                    searchesFawazNumbers
-                        ? "Fawaz numbers (\(count))"
-                        : AppLocalization.format(
-                            "Sunnah.now English (%@)", locale: locale, count)
+                    searchesDownloads
+                        ? count
+                        : searchesFawazNumbers
+                            ? "Fawaz numbers (\(count))"
+                            : AppLocalization.format(
+                                "Sunnah.now English (%@)", locale: locale, count)
                 )
                 .textCase(nil).accessibilityIdentifier("reader.search.section")
             }
@@ -1030,7 +1054,9 @@ struct ReaderSearchSheet: View {
 
     private var loadingState: some View {
         ContentSkeleton(
-            kind: .rows, label: searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
+            kind: .rows,
+            label: searchesDownloads
+                ? "Searching…" : searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
         )
         .padding(.vertical, 12)
         .accessibilityIdentifier("reader.search.loading")
@@ -1039,8 +1065,10 @@ struct ReaderSearchSheet: View {
     private var hintState: some View {
         QuietEmptyState(
             title: "Search this collection",
-            message: searchesFawazNumbers
-                ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
+            message: searchesDownloads
+                ? "Find a word, phrase, or printed number."
+                : searchesFawazNumbers
+                    ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
             symbol: "magnifyingglass"
         )
         .accessibilityIdentifier("reader.search.hint")
@@ -1056,7 +1084,9 @@ struct ReaderSearchSheet: View {
     private var failureState: some View {
         VStack {
             QuietEmptyState(
-                title: "Search is unavailable", message: "Try again when you are connected. You can keep reading.",
+                title: "Search is unavailable",
+                message: searchesDownloads
+                    ? "You can keep reading." : "Try again when you are connected. You can keep reading.",
                 symbol: "wifi.exclamationmark")
             Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, 24)
         }.accessibilityIdentifier("reader.search.error")
@@ -1067,7 +1097,7 @@ struct ReaderSearchSheet: View {
         generation += 1
         let current = generation
         let text = query
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard coverage != [], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             isLoading = false
             didFail = false
             results = ("", [])
@@ -1078,13 +1108,16 @@ struct ReaderSearchSheet: View {
         searchTask = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(0.4)) } catch { return }
             guard !Task.isCancelled, current == generation else { return }
-            let rows = await search(text)
-            guard !Task.isCancelled, current == generation else { return }
-            // An empty page from a non-blank query is a genuine no-match;
-            // the query call itself degrades to [] on failure, and the
-            // sheet cannot tell them apart — both render the quiet empty
-            // state rather than an alarming error.
-            results = (text, rows)
+            do {
+                let rows = try await search(text)
+                guard !Task.isCancelled, current == generation else { return }
+                results = (text, rows)
+            } catch {
+                guard !Task.isCancelled, current == generation else { return }
+                results = ("", [])
+                didFail = true
+                if let downloadedCoverage { coverage = await downloadedCoverage() }
+            }
             isLoading = false
         }
     }

@@ -1,0 +1,184 @@
+package com.hadithly.app.core.offline
+
+import android.database.sqlite.SQLiteDatabase
+import java.io.File
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
+
+/** A disposable index of one immutable installed layer. The installation owns its authorization. */
+internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoCloseable {
+    private val db = SQLiteDatabase.openDatabase(
+        file.path,
+        null,
+        if (create) SQLiteDatabase.CREATE_IF_NECESSARY else SQLiteDatabase.OPEN_READONLY
+    )
+
+    data class Hit(
+        val id: String,
+        val shard: Int,
+        val row: Int,
+        val reference: String,
+        val snippet: String
+    )
+
+    override fun close() = db.close()
+
+    suspend fun build(manifest: LayeredManifest, read: (LayeredArtifact) -> ByteArray) {
+        db.pageSize = 4096
+        db.maximumSize = 32L * 1024 * 1024
+        db.execSQL(
+            "CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT UNIQUE, shard INTEGER, " +
+                "row INTEGER, reference TEXT, preview TEXT)"
+        )
+        db.execSQL(
+            "CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID"
+        )
+        db.execSQL("CREATE VIRTUAL TABLE lexical USING fts4(terms, content='', tokenize=unicode61)")
+        db.beginTransaction()
+        try {
+            db.compileStatement("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)").use { insert ->
+                db.compileStatement("INSERT OR IGNORE INTO aliases VALUES (?, ?)").use { alias ->
+                    db.compileStatement(
+                        "INSERT INTO lexical(docid, terms) VALUES (?, ?)"
+                    ).use { lexical ->
+                        var ordinal = 0L
+                        for ((shardNumber, shard) in manifest.shards.withIndex()) {
+                            coroutineContext.ensureActive()
+                            val index = LayeredContent.index(read(shard.index), shard)
+                            val pack = read(shard.pack)
+                            for ((row, entry) in index.withIndex()) {
+                                val passage = LayeredContent.passage(
+                                    pack,
+                                    entry,
+                                    row == index.lastIndex,
+                                    manifest.kind == "base"
+                                )
+                                ordinal++
+                                insert.bindLong(1, ordinal)
+                                insert.bindString(2, passage.canonicalId)
+                                insert.bindLong(3, shardNumber.toLong())
+                                insert.bindLong(4, row.toLong())
+                                insert.bindString(
+                                    5,
+                                    passage.printedNumbers.joinToString(" / ") {
+                                        it.label
+                                    }
+                                )
+                                insert.bindString(
+                                    6,
+                                    passage.text.substring(
+                                        0,
+                                        passage.text.offsetByCodePoints(
+                                            0,
+                                            minOf(
+                                                240,
+                                                passage.text.codePointCount(0, passage.text.length)
+                                            )
+                                        )
+                                    )
+                                )
+                                insert.executeInsert()
+                                lexical.bindLong(1, ordinal)
+                                lexical.bindString(2, terms(passage.text))
+                                lexical.executeInsert()
+                                for (number in passage.printedNumbers) {
+                                    val labels = listOfNotNull(
+                                        number.label,
+                                        "${number.scheme}:${number.label}",
+                                        passage.bookId?.let { "$it:${number.label}" }
+                                    )
+                                    for (label in labels) {
+                                        alias.bindString(1, key(label))
+                                        alias.bindLong(2, ordinal)
+                                        alias.executeInsert()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun exact(text: String, limit: Int): List<Hit> {
+        if (text.toByteArray().size > 1024) return emptyList()
+        return hits(
+            "SELECT id, shard, row, reference, preview FROM aliases " +
+                "JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?",
+            arrayOf(key(text), limit.toString())
+        )
+    }
+
+    fun lexical(text: String, limit: Int): List<Hit> {
+        if (text.toByteArray().size > 1024) return emptyList()
+        val terms = terms(text)
+        if (terms.isEmpty()) return emptyList()
+        return hits(
+            "SELECT id, shard, row, reference, preview FROM lexical " +
+                "JOIN passages ON ordinal = docid WHERE lexical MATCH ? ORDER BY docid LIMIT ?",
+            arrayOf("\"$terms\"", limit.toString())
+        )
+    }
+
+    fun location(id: String): Hit? = hits(
+        "SELECT id, shard, row, reference, preview FROM passages WHERE id = ?",
+        arrayOf(id)
+    ).firstOrNull()
+
+    private fun hits(sql: String, args: Array<String>): List<Hit> = db.rawQuery(sql, args).use {
+        buildList {
+            while (it.moveToNext()) {
+                add(
+                    Hit(
+                        it.getString(0),
+                        it.getInt(1),
+                        it.getInt(2),
+                        it.getString(3),
+                        it.getString(4)
+                    )
+                )
+            }
+        }
+    }
+
+    private companion object {
+        val spaces = Regex(" +")
+
+        fun isMark(code: Int): Boolean = when (Character.getType(code)) {
+            Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt() -> true
+            else -> false
+        }
+
+        fun key(text: String): String = buildString {
+            Normalizer.normalize(
+                text,
+                Normalizer.Form.NFKC
+            ).lowercase(Locale.ROOT).codePoints().forEach { code ->
+                if (code != 0x640 && !(code in 0x600..0x8FF && isMark(code))) appendCodePoint(code)
+            }
+        }.trim()
+
+        fun terms(text: String): String = buildString {
+            key(text).codePoints().forEach { code ->
+                when {
+                    code in 0x3041..0x3096 || code in 0x309D..0x309F || code in 0x30A1..0x30FA ||
+                        code in 0x30FC..0x30FF || code in 0x3400..0x9FFF ||
+                        code in 0xF900..0xFAFF || code in 0x20000..0x323AF -> {
+                        append(' ')
+                        appendCodePoint(code)
+                        append(' ')
+                    }
+                    Character.isLetterOrDigit(code) || isMark(code) -> appendCodePoint(code)
+                    else -> append(' ')
+                }
+            }
+        }.trim().replace(spaces, " ")
+    }
+}

@@ -423,7 +423,7 @@ internal data class LayeredLocalePage(val items: List<Coverage>, val next: Strin
 }
 
 @Serializable
-internal data class LayeredPassageLocation(
+data class LayeredPassageLocation(
     val canonicalId: String,
     val shard: Int,
     val row: Int,

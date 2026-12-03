@@ -1,5 +1,7 @@
 package com.hadithly.app.core.offline
 
+import android.database.sqlite.SQLiteDatabase
+import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import java.io.File
 import java.io.FileOutputStream
@@ -60,6 +62,172 @@ internal class LayeredInstallation(
                 it.validate(collection, locale, appVersion, now())
             }
         }
+
+    private fun searchSelection(
+        collection: String,
+        arabicDigest: String,
+        locale: String
+    ): LayeredSelection? {
+        val edition = read(collection)?.active
+        pruneSearch(collection, edition)
+        val selected = edition?.selection(locale, now()) ?: return null
+        if (selected.arabic.access.manifestSHA256 != arabicDigest) return null
+        selected.validate(collection, locale, appVersion, now())
+        return selected
+    }
+
+    suspend fun searchCoverage(
+        collection: String,
+        arabicDigest: String,
+        locale: String
+    ): List<String> = withContext(Dispatchers.IO) {
+        recordWrites.withLock {
+            val selection =
+                searchSelection(collection, arabicDigest, locale) ?: return@withLock emptyList()
+            listOfNotNull(
+                selection.arabic.manifest.locale,
+                selection.translation?.manifest?.locale
+            )
+        }
+    }
+
+    suspend fun canOpenSearchResult(
+        collection: String,
+        arabicDigest: String,
+        locale: String,
+        source: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        recordWrites.withLock {
+            val selected =
+                searchSelection(collection, arabicDigest, locale) ?: return@withLock false
+            source == arabicDigest || source == selected.translation?.access?.manifestSHA256
+        }
+    }
+
+    suspend fun search(
+        collection: String,
+        arabicDigest: String,
+        locale: String,
+        text: String,
+        limit: Int
+    ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
+        recordWrites.withLock {
+            val selection = searchSelection(collection, arabicDigest, locale)
+                ?: throw IOException("Collection is not installed")
+            val base = selection.arabic
+            val results = mutableListOf<EnglishSearchResult>()
+            val seen = mutableSetOf<String>()
+            searchIndex(base).use { arabic ->
+                fun append(hits: List<LayeredSearchIndex.Hit>, layer: AuthorizedLayer) {
+                    for (hit in hits) {
+                        if (results.size == limit) break
+                        if (hit.id in seen) continue
+                        val inArabic = layer.manifest.kind == "base"
+                        val target = if (inArabic) hit else arabic.location(hit.id) ?: continue
+                        val shard = base.manifest.shards.getOrNull(target.shard) ?: continue
+                        if (target.row !in 0 until shard.count) continue
+                        val location = LayeredPassageLocation(
+                            target.id,
+                            target.shard,
+                            target.row,
+                            shard.index.sha256,
+                            shard.volumeId
+                        )
+                        val reference = hit.reference.ifEmpty { base.manifest.collectionName }
+                        val deadline = minOf(base.access.expiresAt, layer.access.expiresAt)
+                        results.add(
+                            EnglishSearchResult(
+                                hadithId = hit.id,
+                                canonicalId = hit.id,
+                                collectionSlug = collection,
+                                providerHadithId = hit.id,
+                                referenceDisplay = reference,
+                                snippet = hit.snippet,
+                                layeredLocation = location,
+                                searchSource = layer.manifest.edition.publisher,
+                                searchDigest = layer.access.manifestSHA256,
+                                searchDeadline = deadline
+                            )
+                        )
+                        seen.add(hit.id)
+                    }
+                }
+                val translation = selection.translation
+                translation?.let { searchIndex(it) }.use { translated ->
+                    if (translated != null && translation != null) {
+                        append(translated.exact(text, limit), translation)
+                    }
+                    if (results.size < limit) append(arabic.exact(text, limit), base)
+                    if (results.isEmpty()) {
+                        if (translated != null && translation != null) {
+                            append(translated.lexical(text, limit), translation)
+                        }
+                        if (results.size < limit) append(arabic.lexical(text, limit), base)
+                    }
+                }
+            }
+            ensureActive()
+            val checkedAt = now()
+            if (!base.access.allowsReading(checkedAt)) {
+                throw IOException("Collection authorization expired")
+            }
+            results.filter { (it.searchDeadline ?: 0.0) > checkedAt }
+        }
+    }
+
+    private val searchRoot: File get() = File(root, "search-v1")
+
+    private suspend fun searchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
+        val directory = File(searchRoot, layer.manifest.collectionId)
+        val file = File(directory, "${layer.access.manifestSHA256}.sqlite")
+        if (!file.exists()) {
+            directory.mkdirs()
+            val temporary = File(directory, "building")
+            SQLiteDatabase.deleteDatabase(temporary)
+            try {
+                LayeredSearchIndex(temporary, create = true).use { database ->
+                    database.build(layer.manifest) { requireNotNull(stored(it)) }
+                }
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                trimSearchCache()
+            } finally {
+                SQLiteDatabase.deleteDatabase(temporary)
+            }
+        }
+        file.setLastModified(now())
+        return LayeredSearchIndex(file)
+    }
+
+    private fun pruneSearch(collection: String, active: Edition?) {
+        val checkedAt = now()
+        val keep = mutableSetOf<String>()
+        if (active != null && active.arabic.access.allowsReading(checkedAt)) {
+            keep.add("${active.arabic.access.manifestSHA256}.sqlite")
+            for (layer in active.translations.values) {
+                if (layer.access.allowsReading(
+                        checkedAt
+                    )
+                ) {
+                    keep.add("${layer.access.manifestSHA256}.sqlite")
+                }
+            }
+        }
+        for (file in File(searchRoot, collection).listFiles().orEmpty()) {
+            if (file.name !in keep) SQLiteDatabase.deleteDatabase(file)
+        }
+    }
+
+    private fun trimSearchCache() {
+        val files = searchRoot.walkTopDown().filter {
+            it.isFile && it.extension == "sqlite"
+        }.toList()
+        var size = files.sumOf { it.length() }
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (size <= 96L * 1024 * 1024) break
+            val bytes = file.length()
+            if (SQLiteDatabase.deleteDatabase(file)) size -= bytes
+        }
+    }
 
     /** Uncommitted objects may be reused on retry. Offline reading requires a committed receipt. */
     suspend fun install(
@@ -228,6 +396,7 @@ internal class LayeredInstallation(
                 previous == null
             ) {
                 Files.deleteIfExists(recordFile(collection).toPath())
+                pruneSearch(collection, null)
             } else {
                 write(Releases(active, previous), collection)
             }
@@ -295,6 +464,7 @@ internal class LayeredInstallation(
             val existing = recordWrites.withLock {
                 val saved = read(collection) ?: return@withLock null
                 Files.deleteIfExists(recordFile(collection).toPath())
+                pruneSearch(collection, null)
                 saved
             } ?: return@withContext
             runCatching { pruneObjects(digests(existing.active) + digests(existing.previous)) }
@@ -648,6 +818,7 @@ internal class LayeredInstallation(
             "Layered installation record exceeds maximum size"
         }
         atomicWrite(recordFile(collection), bytes)
+        pruneSearch(collection, releases.active)
     }
 
     private fun atomicWrite(file: File, bytes: ByteArray) {

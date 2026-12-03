@@ -379,12 +379,13 @@ environment.readerExperience.pageTransition == .fastFade
                         collectionSlug: model.collectionSlug,
                         collectionName: model.collectionName,
                         searchesFawazNumbers: model.isLocalPreview,
-                        search: { text in await model.searchEnglish(text: text) },
+                        downloadedCoverage: model.isLayeredReading ? { await model.searchCoverage() } : nil,
+                        search: { text in try await model.searchReader(text: text) },
                         onOpen: { result in
-                            showSearch = false
-                            model.jumpToReference(result.providerHadithId)
+                            if await model.openSearchResult(result) { showSearch = false }
                         }
                     )
+                    .id(model.layeredSearchRevision)
                     // Search opens at medium with large available.
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.hidden)

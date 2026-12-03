@@ -221,6 +221,39 @@ actor LayeredReaderSession {
         return chapters
     }
 
+    func searchCoverage(locale: String) async -> [String] {
+        guard client.permits(selection.arabic.access), (try? await requireArabicAccess()) != nil,
+            let installed = try? await installation.searchSelection(
+                collection: selection.arabic.manifest.collectionId,
+                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+            (try? await requireArabicAccess()) != nil
+        else { return [] }
+        return [installed.arabic.manifest.locale, installed.translation?.manifest.locale].compactMap { $0 }
+    }
+
+    func search(_ text: String, locale: String, limit: Int) async throws -> [EnglishSearchResult] {
+        try await requireArabicAccess()
+        let hits = try await installation.search(
+            collection: selection.arabic.manifest.collectionId, arabicDigest: selection.arabic.access.manifestSHA256,
+            locale: locale, text: text, limit: limit)
+        try await requireArabicAccess()
+        return hits
+    }
+
+    func searchLocation(_ hit: EnglishSearchResult, locale: String) async -> LayeredPassageLocation? {
+        guard (try? await requireArabicAccess()) != nil,
+            let target = hit.layeredLocation, let deadline = hit.searchDeadline,
+            deadline > Date.now.timeIntervalSince1970 * 1000,
+            let installed = try? await installation.searchSelection(
+                collection: selection.arabic.manifest.collectionId,
+                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+            (try? await requireArabicAccess()) != nil,
+            hit.searchDigest == installed.arabic.access.manifestSHA256
+                || hit.searchDigest == installed.translation?.access.manifestSHA256
+        else { return nil }
+        return target
+    }
+
     func location(target: [String: String]) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
         let local = target["canonicalId"].flatMap { headingLandings[$0] }

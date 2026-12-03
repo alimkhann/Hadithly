@@ -43,6 +43,22 @@ flowchart LR
     Native --> Installed["Atomic installed edition and selected locales"]
 ```
 
+## Reader search
+
+The Reader search sheet uses cached Sunnah.now English for legacy collections.
+For schema 3 it asks the layered Reader session for the installed Arabic and
+the Reader's selected translation if installed and authorized. The installation
+owns the search cache and binds each index to the active immutable manifest.
+SQLite FTS4 keeps the same search behavior on the supported native SQLite
+builds. Each index is built from verified local shards, uses separate
+normalized search text, and resolves results through the Arabic edition's
+exact canonical location. Exact printed aliases precede text matches. Searches
+do not read Saved, Continue, or any other private activity.
+
+A schema 3 search uses the local indexes while the Reader is online or offline.
+A schema 3 collection without an active install shows the download prompt.
+The existing online coverage remains cached English for legacy Sunnah.now.
+
 ## Owner-private Fawaz Preview
 
 A separate Debug target uses the existing Hadithly tabs, Library and Reader with a local catalog. The SQLite builder verifies the pinned audit inputs. The preview adapter supplies the normal Reader page cache and exact Fawaz references. The preview target disables account, shared catalog, progress, translation requests, and export paths. [Local import and Android handoff](HAD-78_FAWAZ_PREVIEW.md)

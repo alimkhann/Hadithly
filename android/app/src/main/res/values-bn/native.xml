@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">কাস্টমাইজ করুন</string>
     <string name="native_333d83a46059" formatted="false">পাতায় দেখান</string>
     <string name="native_15a7460d7712" formatted="false">উৎস যাচাই করা হচ্ছে</string>
+    <string name="native_7dd48750a7fe" formatted="false">ডাউনলোড করা পাঠ্যে খুঁজুন</string>
+    <string name="native_7e706061399a" formatted="false">পাঠ্যে খুঁজতে এই সংকলনটি ডাউনলোড করুন।</string>
+    <string name="native_72a68ca0d46f" formatted="false">কোনো শব্দ, বাক্যাংশ বা মুদ্রিত নম্বর খুঁজুন।</string>
 </resources>
