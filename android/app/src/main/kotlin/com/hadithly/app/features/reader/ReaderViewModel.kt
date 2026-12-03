@@ -2245,7 +2245,7 @@ class ReaderViewModel(
                 rawPageOffset = lastStableRawPageOffset,
                 normalizedOffset = lastStableNormalizedOffset,
                 layoutSignature = readingLayout(page).signature,
-                updatedAt = System.currentTimeMillis().toDouble(),
+                updatedAt = System.currentTimeMillis().toDouble()
             )
         }
         s.selectedVolumeId?.let { volumeId ->

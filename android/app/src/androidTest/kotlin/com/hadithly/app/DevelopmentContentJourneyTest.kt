@@ -169,7 +169,8 @@ class DevelopmentContentJourneyTest {
             compose.runOnIdle { app.preferences.setTranslationLocale(locale) }
             compose.waitForIdle()
             compose.waitUntil(20_000) {
-                compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodes(landing, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
             }
         }
     }
