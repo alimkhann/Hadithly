@@ -453,7 +453,8 @@ struct OfflineStorageView: View {
     }
 
     private var offlineCollections: [(slug: String, name: String)] {
-        LibraryView.mergedCollections(environment.offline.curatedCollections)
+        LibraryView.mergedCollections(
+            environment.offline.curatedCollections + environment.offline.retainedLayeredCollections)
     }
 
     var body: some View {
@@ -688,8 +689,10 @@ struct OfflineCollectionRow: View {
             if updateAvailable {
                 Button("Update") { report(store.downloadLayered(slug, locale: nil)) }
                     .accessibilityIdentifier("settings.offline.\(slug).update")
-            } else if locale != "ar", !store.hasLayeredTranslation(slug, locale: locale) {
-                Button("Download translation") { report(store.downloadLayered(slug, locale: locale)) }
+            } else if locale != "ar" {
+                let title: LocalizedStringKey = store.hasLayeredTranslation(slug, locale: locale)
+                    ? "Update translation" : "Download translation"
+                Button(title) { report(store.downloadLayered(slug, locale: locale)) }
                     .accessibilityIdentifier("settings.offline.\(slug).translation")
             }
             if store.canRollbackLayered(slug) {
@@ -698,6 +701,9 @@ struct OfflineCollectionRow: View {
             Button("Remove", role: .destructive) { Task { await store.removeLayered(slug, locale: locale) } }
         default:
             VStack(alignment: .trailing) {
+                if store.canRollbackLayered(slug) {
+                    Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+                }
                 Button("Download Arabic") { report(store.downloadLayered(slug, locale: nil)) }
                     .accessibilityIdentifier("settings.offline.\(slug).download")
                 if locale != "ar" {

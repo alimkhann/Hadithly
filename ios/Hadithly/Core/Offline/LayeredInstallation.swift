@@ -179,6 +179,19 @@ actor LayeredInstallation {
         return true
     }
 
+    func retainedCollections() -> [(slug: String, name: String)] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        return files.compactMap { file in
+            let slug = file.deletingPathExtension().lastPathComponent
+            guard file.pathExtension == "json", LayeredContent.isID(slug), let releases = try? read(slug),
+                let available = [releases.active, releases.previous].compactMap({ $0 }).first(where: {
+                    $0.arabic.access.allowsReading(at: now())
+                })
+            else { return nil }
+            return (slug, available.arabic.manifest.collectionName)
+        }.sorted { $0.slug < $1.slug }
+    }
+
     func hasPrevious(collection: String) -> Bool {
         let releases = try? read(collection)
         return releases?.previous?.arabic.access.allowsReading(at: now()) == true

@@ -85,6 +85,8 @@ class OfflineStore(
     private var loadingLayeredCatalog = false
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
     private val layeredRollback = mutableSetOf<String>()
+    var retainedLayeredCollections: List<Pair<String, String>> = emptyList()
+        private set
     private val layeredRuns = mutableMapOf<String, Job>()
     private val publishedManifests = mutableMapOf<String, OfflineManifest>()
     private val deniedVersions = mutableSetOf<String>()
@@ -293,6 +295,7 @@ class OfflineStore(
     private val manifestTimeoutMs = 15_000L
 
     suspend fun refresh(translationLocale: String?) {
+        refreshRetainedLayeredCollections()
         val provider = manifestProvider ?: return
         try {
             val response = withTimeout(manifestTimeoutMs) { provider(translationLocale) }
@@ -334,7 +337,8 @@ class OfflineStore(
     }
 
     fun isLayeredCollection(slug: String): Boolean =
-        layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(slug)
+        layeredCatalog.any { it.collectionId == slug } || installedLayered.containsKey(slug) ||
+            retainedLayeredCollections.any { it.first == slug }
 
     private suspend fun loadLayeredCatalog(after: String?) {
         val client = layeredClient ?: return
@@ -399,6 +403,14 @@ class OfflineStore(
         return LayeredReaderSession(selection, installation, client, appVersion)
     }
 
+    private suspend fun refreshRetainedLayeredCollections() {
+        val next = layeredInstallation?.retainedCollections().orEmpty()
+        if (retainedLayeredCollections != next) {
+            retainedLayeredCollections = next
+            changed()
+        }
+    }
+
     suspend fun updateLayeredInstallStatus(slug: String, locale: String) {
         val active = layeredInstallation?.active(slug, locale)
         val previous = if (active ==
@@ -439,6 +451,7 @@ class OfflineStore(
     suspend fun removeLayered(slug: String, locale: String) {
         try {
             layeredInstallation?.remove(slug)
+            refreshRetainedLayeredCollections()
             updateLayeredInstallStatus(slug, locale)
         } catch (cancelled: CancellationException) {
             throw cancelled

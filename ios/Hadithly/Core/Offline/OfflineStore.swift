@@ -62,6 +62,7 @@ final class OfflineStore {
     private var layeredRuns: [String: Task<Void, Never>] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
     private var layeredRollback = Set<String>()
+    private(set) var retainedLayeredCollections: [(slug: String, name: String)] = []
     /// Base URL for the pool-independent reachability probe (see
     /// OfflineProbe). When set, manifest fetches check it first so a
     /// stalled network fails the run visibly instead of queueing forever.
@@ -270,6 +271,7 @@ final class OfflineStore {
     }
 
     func refresh(translationLocale: String?) async {
+        await refreshRetainedLayeredCollections()
         guard let manifestProvider else { return }
         if await backendUnreachable() {
             lastError = "You're offline. Showing your downloaded content."
@@ -326,6 +328,7 @@ final class OfflineStore {
 
     func isLayeredCollection(_ slug: String) -> Bool {
         layeredCatalog.contains { $0.collectionId == slug } || installedLayered[slug] != nil
+            || retainedLayeredCollections.contains { $0.slug == slug }
     }
 
     private func loadLayeredCatalog(after: String?) async {
@@ -385,6 +388,10 @@ final class OfflineStore {
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion)
     }
 
+    private func refreshRetainedLayeredCollections() async {
+        retainedLayeredCollections = await layeredInstallation?.retainedCollections() ?? []
+    }
+
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
         installedLayered[slug] = try? await layeredInstallation?.active(collection: slug, locale: locale)
         if await layeredInstallation?.hasPrevious(collection: slug) == true {
@@ -410,6 +417,7 @@ final class OfflineStore {
     func removeLayered(_ slug: String, locale: String) async {
         do {
             try await layeredInstallation?.remove(collection: slug)
+            await refreshRetainedLayeredCollections()
             await updateLayeredInstallStatus(slug, locale: locale)
         } catch {
             lastError = "Could not remove the selected edition."

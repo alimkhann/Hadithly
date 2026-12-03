@@ -603,7 +603,8 @@ private fun OfflineStorageDestination() {
     }
 
     val collections = remember(revision) {
-        (Collections.all + store.curatedCollections()).distinctBy { it.first }
+        (Collections.all + store.curatedCollections() + store.retainedLayeredCollections)
+            .distinctBy { it.first }
     }
     key(revision) {
     ScrollColumn {
@@ -765,22 +766,27 @@ private fun OfflineCollectionRow(
                                 Text(label, color = colors.accent)
                             }
                         }
-                        if (locale != "ar" && !store.hasLayeredTranslation(slug, locale) &&
+                        if (locale != "ar" &&
                             (status !is OfflineCollectionStatus.Active || !status.updateAvailable)
                         ) {
                             TextButton(
                                 onClick = { report(store.downloadLayered(slug, locale)) },
                                 modifier = Modifier.testTag("settings.offline.$slug.translation")
-                            ) { Text(nativeText("Download translation"), color = colors.accent) }
+                            ) {
+                                val label = if (store.hasLayeredTranslation(slug, locale)) {
+                                    nativeText("Update translation")
+                                } else {
+                                    nativeText("Download translation")
+                                }
+                                Text(label, color = colors.accent)
+                            }
+                        }
+                        if (store.canRollbackLayered(slug)) {
+                            TextButton(
+                                onClick = { scope.launch { store.rollbackLayered(slug, locale) } }
+                            ) { Text(nativeText("Roll back"), color = colors.accent) }
                         }
                         if (status is OfflineCollectionStatus.Active) {
-                            if (store.canRollbackLayered(slug)) {
-                                TextButton(
-                                    onClick = {
-                                        scope.launch { store.rollbackLayered(slug, locale) }
-                                    }
-                                ) { Text(nativeText("Roll back"), color = colors.accent) }
-                            }
                             TextButton(onClick = {
                                 scope.launch { store.removeLayered(slug, locale) }
                             }) {

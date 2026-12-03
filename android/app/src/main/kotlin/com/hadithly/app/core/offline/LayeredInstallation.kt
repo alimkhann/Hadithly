@@ -201,6 +201,18 @@ internal class LayeredInstallation(
             }
         }
 
+    suspend fun retainedCollections(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        root.listFiles().orEmpty().mapNotNull { file ->
+            val slug = file.nameWithoutExtension
+            if (file.extension != "json" || !LayeredContent.isId(slug)) return@mapNotNull null
+            val releases = runCatching { read(slug) }.getOrNull() ?: return@mapNotNull null
+            val available = listOfNotNull(releases.active, releases.previous).firstOrNull {
+                it.arabic.access.allowsReading(now())
+            } ?: return@mapNotNull null
+            slug to available.arabic.manifest.collectionName
+        }.sortedBy { it.first }
+    }
+
     suspend fun hasPrevious(collection: String): Boolean = withContext(Dispatchers.IO) {
         read(collection)?.previous?.arabic?.access?.allowsReading(now()) == true
     }
