@@ -58,10 +58,10 @@ final class OfflineStore {
     private var layeredCatalogURL: URL?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
-    private var layeredSubject: String?
+    private var layeredSessionID: String?
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
-    private var loadingLayeredCatalog = false
+    private var layeredCatalogRequest: UUID?
     private var layeredRuns: [String: Task<Void, Never>] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
     private var layeredRollback = Set<String>()
@@ -139,15 +139,17 @@ final class OfflineStore {
     }
 
     private var layeredScopeIsCurrent: Bool {
-        layeredHostedAPI == nil || layeredSubject == layeredHostedAccount()?.subject
+        layeredHostedAPI == nil || layeredSessionID == layeredHostedAccount()?.sessionID
     }
 
-    func layeredAccountChanged() {
-        guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return }
+    @discardableResult
+    func layeredAccountChanged() -> Bool {
+        guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
         let account = layeredHostedAccount()
-        layeredSubject = account?.subject
+        layeredSessionID = account?.sessionID
         layeredCatalog = []
         layeredCursor = nil
+        layeredCatalogRequest = nil
         installedLayered.removeAll()
         layeredRollback.removeAll()
         retainedLayeredCollections = []
@@ -155,7 +157,7 @@ final class OfflineStore {
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
-        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return }
+        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return true }
         let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
         let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
             .appendingPathComponent(namespace, isDirectory: true)
@@ -168,6 +170,7 @@ final class OfflineStore {
         {
             layeredCatalog = items.filter { $0.protectedAccountSubject == account.subject }
         }
+        return true
     }
 
     // MARK: - Registry persistence (atomic)
@@ -400,10 +403,10 @@ final class OfflineStore {
 
     private func loadLayeredCatalog(after: String?) async {
         layeredAccountChanged()
-        guard let layeredClient, !loadingLayeredCatalog else { return }
-        let subject = layeredSubject
-        loadingLayeredCatalog = true
-        defer { loadingLayeredCatalog = false }
+        guard let layeredClient, layeredCatalogRequest == nil else { return }
+        let request = UUID()
+        layeredCatalogRequest = request
+        defer { if layeredCatalogRequest == request { layeredCatalogRequest = nil } }
         var cursor = after
         var visible = after == nil ? [] : layeredCatalog
         var seen = Set(visible.map(\.collectionId))
@@ -418,7 +421,7 @@ final class OfflineStore {
                 cursor = next
                 if !additions.isEmpty || cursor == nil { break }
             }
-            guard subject == layeredSubject, layeredScopeIsCurrent else { return }
+            guard layeredCatalogRequest == request, layeredScopeIsCurrent else { return }
             layeredCursor = cursor
             layeredCatalog = visible
             if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
@@ -466,17 +469,17 @@ final class OfflineStore {
 
     private func refreshRetainedLayeredCollections() async {
         layeredAccountChanged()
-        let subject = layeredSubject
+        let sessionID = layeredSessionID
         let collections = await layeredInstallation?.retainedCollections() ?? []
-        if subject == layeredSubject, layeredScopeIsCurrent { retainedLayeredCollections = collections }
+        if sessionID == layeredSessionID, layeredScopeIsCurrent { retainedLayeredCollections = collections }
     }
 
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
         layeredAccountChanged()
-        let subject = layeredSubject
+        let sessionID = layeredSessionID
         let active = try? await layeredInstallation?.active(collection: slug, locale: locale)
         let previous = await layeredInstallation?.hasPrevious(collection: slug) == true
-        guard subject == layeredSubject, layeredScopeIsCurrent else { return }
+        guard sessionID == layeredSessionID, layeredScopeIsCurrent else { return }
         installedLayered[slug] = active
         if previous {
             layeredRollback.insert(slug)

@@ -381,6 +381,7 @@ struct LayeredReviewPage: Decodable, Sendable {
 
 struct LayeredContentClient: Sendable {
     struct Account: Sendable {
+        let sessionID: String
         let subject: String
         let isCurrent: @Sendable () async -> Bool
         let token: @Sendable () async throws -> String?

@@ -267,7 +267,7 @@ class HadithlyApplication : Application() {
             ioScope = appScope,
             layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG },
             layeredHostedApi = BuildConfig.CONVEX_URL.takeIf { it.startsWith("https://") },
-            currentLayeredSubject = { currentLibrarySession()?.subject },
+            currentLayeredSession = ::currentLibrarySession,
             layeredToken = { subject ->
                 val session = currentLibrarySession()
                 if (session?.subject != subject) {
@@ -299,7 +299,12 @@ class HadithlyApplication : Application() {
             sync = librarySync,
             push = push,
             purchases = purchases,
-            onAccountChanged = offline::layeredAccountChanged,
+            onAccountChanged = {
+                offline.layeredAccountChanged()
+                if (!BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                    appScope.launch { offline.refreshContentCatalog() }
+                }
+            },
         )
         session.start()
         push.start()
