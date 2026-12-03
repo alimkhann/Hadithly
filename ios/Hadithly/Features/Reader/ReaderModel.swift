@@ -853,6 +853,12 @@ final class ReaderModel {
         phase = .failed(.connection)
     }
 
+    func recheckPublishedAccount() {
+        guard let manifest = developmentManifest, manifest.restrictedToAccount == true,
+            offlineStore?.allowsPublishedAccount(manifest) != true else { return }
+        closeCuratedReading()
+    }
+
     private func loadOutline() async {
         defer { if !Task.isCancelled { outlineTask = nil } }
         do {

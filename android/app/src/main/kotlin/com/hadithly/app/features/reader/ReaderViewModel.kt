@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -531,6 +532,7 @@ class ReaderViewModel(
     private var outlineJob: Job? = null
     private var curatedAccessDeadlineJob: Job? = null
     private var curatedAccessJob: Job? = null
+    private var curatedAccountJob: Job? = null
     private var pageJob: Job? = null
     private sealed interface PageLoadOperation {
         data class Page(val index: Int, val volume: String, val target: String?) : PageLoadOperation
@@ -835,7 +837,14 @@ class ReaderViewModel(
 
     private fun watchCuratedAccess(manifest: OfflineManifest) {
         curatedAccessJob?.cancel()
+        curatedAccountJob?.cancel()
         if (manifest.offlineAccessUntil == null) return
+        if (manifest.restrictedToAccount == true) {
+            curatedAccountJob = viewModelScope.launch {
+                Clerk.sessionFlow.first { !offlineStore.allowsPublishedAccount(manifest) }
+                if (developmentManifest?.contentVersion == manifest.contentVersion) closeCuratedReading()
+            }
+        }
         curatedAccessJob = viewModelScope.launch {
             if (offlineStore.awaitPublishedDenial(manifest) &&
                 developmentManifest?.contentVersion == manifest.contentVersion
@@ -852,6 +861,7 @@ class ReaderViewModel(
         cancelTranslationRun()
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
+        curatedAccountJob?.cancel()
         _state.update { state ->
             state.copy(phase = Phase.Failed(OpeningFailure.Connection), pages = emptyList())
         }

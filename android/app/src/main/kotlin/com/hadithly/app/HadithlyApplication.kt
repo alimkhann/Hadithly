@@ -2,6 +2,7 @@ package com.hadithly.app
 
 import android.app.Application
 import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.ClerkResult
 import com.google.firebase.FirebaseApp
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
@@ -178,7 +179,10 @@ class HadithlyApplication : Application() {
                     withContext(Dispatchers.IO) {
                         repository.subscribe<PublishedContentCatalog>(
                             "contentReleases:listPublishedCatalog",
-                            after?.let { mapOf("after" to it) }.orEmpty()
+                            buildMap {
+                                if (after != null) put("after", after)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                            }
                         ).first()
                     }
                 },
@@ -186,14 +190,21 @@ class HadithlyApplication : Application() {
                     withContext(Dispatchers.IO) {
                         repository.subscribe<OfflineManifest?>(
                             "contentReleases:getPublishedManifest",
-                            mapOf("collectionSlug" to slug)
+                            buildMap {
+                                put("collectionSlug", slug)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                            }
                         ).first()
                     }
                 },
                 installedAccess = { slug, version ->
                     repository.subscribe<InstalledContentAccess?>(
                         "contentReleases:getInstalledAccess",
-                        mapOf("collectionSlug" to slug, "contentVersion" to version)
+                        buildMap {
+                            put("collectionSlug", slug)
+                            put("contentVersion", version)
+                            if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                        }
                     )
                 },
                 translationOverlay = { slug, version, locale, knownVersion ->
@@ -207,6 +218,16 @@ class HadithlyApplication : Application() {
                         "v2TranslationOverlays:download",
                         arguments
                     ).first()
+                },
+                accountSubject = { currentLibrarySession()?.subject.takeIf { BuildConfig.PROTECTED_CORPUS_ENABLED } },
+                accountToken = { subject ->
+                    val session = currentLibrarySession()
+                    if (!BuildConfig.PROTECTED_CORPUS_ENABLED || session?.subject != subject) {
+                        null
+                    } else {
+                        val result = Clerk.auth.getToken()
+                        if (currentLibrarySession() == session && result is ClerkResult.Success) result.value else null
+                    }
                 }
             ),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },

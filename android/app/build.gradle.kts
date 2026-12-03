@@ -68,6 +68,7 @@ android {
         buildConfigField("String", "TERMS_OF_USE_URL", "\"${secret("terms.url")}\"")
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServices.toString())
         buildConfigField("boolean", "AUTOMATION", "false")
+        buildConfigField("boolean", "PROTECTED_CORPUS_ENABLED", (System.getenv("HADITHLY_PROTECTED_CORPUS_ENABLED") == "YES").toString())
         buildConfigField("String", "DIAGNOSTICS_DSN", "\"${secrets.getProperty("diagnostics.dsn", "")}\"")
         buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"development\"")
     }

@@ -311,8 +311,10 @@ environment.readerExperience.pageTransition == .fastFade
             model?.resetTranslationRequestsForAccount()
             showQuotaPaywall = false
         }
+        .onChange(of: clerk?.session?.id) { _, _ in model?.recheckPublishedAccount() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
+                model?.recheckPublishedAccount()
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
             } else {
                 model?.endViewportInteractions()

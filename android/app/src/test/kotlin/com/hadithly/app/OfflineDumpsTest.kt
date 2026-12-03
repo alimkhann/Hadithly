@@ -7,6 +7,11 @@ import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflineTranslationPack
+import com.hadithly.app.core.offline.ProtectedContentOrigin
+import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.OfflineStore
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,6 +112,35 @@ class OfflineDumpsTest {
             }
         )
         expectCode("bad_reference") { OfflineDumps.validateManifest(inconsistent) }
+        val slug = manifest.collectionSlug
+        val control = "https://test.eu-west-1.convex.cloud"
+        val saved = "https://test.eu-west-1.convex.site/content/v2/saved?collectionSlug=$slug&contentVersion=od2%3A$hash"
+        val protected = manifest.copy(
+            restrictedToAccount = true,
+            protectedAccountSubject = "owner"
+        )
+        val restored = json.decodeFromString<OfflineManifest>(json.encodeToString(OfflineManifest.serializer(), protected))
+        OfflineDumps.validateManifest(restored)
+        assertTrue(ProtectedContentOrigin.permitsSaved(saved, control, slug, manifest.contentVersion))
+        assertFalse(ProtectedContentOrigin.permitsSaved("$saved&extra=1", control, slug, manifest.contentVersion))
+        assertFalse(ProtectedContentOrigin.permitsSaved(saved.replace("test.", "other."), control, slug, manifest.contentVersion))
+        assertFalse(ProtectedContentOrigin.permitsObject("$origin/pack-$hash.json", "pack", hash))
+        assertTrue(ProtectedContentOrigin.permitsObject("https://content-dev.hadithly.app/pack-$hash.json", "pack", hash))
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            var subject: String? = "owner"
+            val store = OfflineStore(root, publishedContentProvider = PublishedContentProvider(
+                catalog = { PublishedContentCatalog(emptyList(), null) },
+                manifest = { null }, installedAccess = { _, _ -> emptyFlow() }, accountSubject = { subject }
+            ))
+            assertTrue(store.allowsPublishedAccount(restored))
+            subject = "other"
+            assertFalse(store.allowsPublishedAccount(restored))
+            subject = null
+            assertFalse(store.allowsPublishedAccount(restored))
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

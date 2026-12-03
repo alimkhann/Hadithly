@@ -23,10 +23,18 @@ struct URLSessionOfflineTransport: OfflineDownloadTransport {
         byteSize: Int64,
         progress: @Sendable @escaping (Double) -> Void
     ) async throws {
+        try await download(from: url, to: file, byteSize: byteSize, authorization: nil, progress: progress)
+    }
+
+    func download(
+        from url: URL, to file: URL, byteSize: Int64, authorization: String?,
+        progress: @Sendable @escaping (Double) -> Void
+    ) async throws {
         let retained = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64) ?? 0
         if retained == byteSize { return }
         let offset = retained < byteSize ? retained : 0
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
         let digest = url.lastPathComponent.wholeMatch(of: /^pack-([0-9a-f]{64})\.json$/)?.1
         let etag = digest.map { "\"\($0)\"" }
         if etag != nil || offset > 0 {
@@ -40,8 +48,9 @@ struct URLSessionOfflineTransport: OfflineDownloadTransport {
             request, destination: .file(file, size: byteSize, offset: offset, etag: etag), progress: progress)
     }
 
-    static func fetchBoundedArtifact(from url: URL, decodedSize: Int) async throws -> Data {
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+    static func fetchBoundedArtifact(from url: URL, decodedSize: Int, authorization: String? = nil) async throws -> Data {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
         return try await OfflineDownloadOperation().run(request, destination: .memory(decodedSize)) { _ in }
     }
 }

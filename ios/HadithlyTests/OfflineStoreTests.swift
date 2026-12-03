@@ -8,6 +8,48 @@ import ConvexMobile
 /// temporary directory with a fake transport and fake manifests.
 @MainActor
 final class OfflineStoreTests: XCTestCase {
+    func testProtectedSavedOriginAndAccountBindingSurviveManifestCoding() throws {
+        let hash = String(repeating: "a", count: 64)
+        let slug = "protected-fixture"
+        let version = "od2:\(hash)"
+        let origin = "https://content-dev.hadithly.app"
+        let control = try XCTUnwrap(URL(string: "https://test.eu-west-1.convex.cloud"))
+        let saved = "https://test.eu-west-1.convex.site/content/v2/saved?collectionSlug=\(slug)&contentVersion=od2%3A\(hash)"
+        let license = Self.license.replacingOccurrences(of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let wire = """
+            {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
+            "contentVersion":"\(version)","byteSize":500,"sha256":"\(hash)","minAppVersion":"0.1.0",
+            "generatedAt":1700000000000,"offlineAccessUntil":1800000000000,"license":\(license),"compatiblePacks":[],
+            "downloadUrl":"\(origin)/pack-\(hash).json","restrictedToAccount":true,"protectedAccountSubject":"owner",
+            "index":{"byteSize":200,"sha256":"\(hash)","count":1,"downloadUrl":"\(origin)/index-\(hash).json"},
+            "editions":[{"locale":"ar","edition":"fixture-ar","version":"v1","snapshotSHA256":"\(hash)","count":1}],
+            "locales":[{"locale":"ar","version":"v1","count":1}],
+            "savedReferences":{"sha256":"\(hash)","byteSize":42,"downloadUrl":"\(saved)"}}
+            """
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data(wire.utf8))
+        let restored = try JSONDecoder().decode(OfflineManifest.self, from: JSONEncoder().encode(manifest))
+        XCTAssertEqual(restored.protectedAccountSubject, "owner")
+        XCTAssertTrue(ProtectedContentOrigin.permitsSaved(saved, deployment: control, slug: slug, version: version))
+        XCTAssertFalse(ProtectedContentOrigin.permitsSaved(saved + "&extra=1", deployment: control, slug: slug, version: version))
+        XCTAssertFalse(ProtectedContentOrigin.permitsSaved(saved.replacingOccurrences(of: "test.", with: "other."),
+                                                          deployment: control, slug: slug, version: version))
+        XCTAssertTrue(ProtectedContentOrigin.permitsObject(manifest.downloadUrl ?? "", kind: "pack", digest: hash))
+        XCTAssertFalse(ProtectedContentOrigin.permitsObject("https://other.invalid/pack-\(hash).json", kind: "pack", digest: hash))
+        var subject: String? = "owner"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = PublishedContentProvider(
+            catalog: { _ in PublishedContentCatalog(items: [], next: nil) }, manifest: { _ in nil },
+            installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } }, accountSubject: { subject }
+        )
+        let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        XCTAssertTrue(store.allowsPublishedAccount(restored))
+        subject = nil
+        XCTAssertFalse(store.allowsPublishedAccount(restored))
+        subject = "other"
+        XCTAssertFalse(store.allowsPublishedAccount(restored))
+    }
+
     private static let license = """
         {"sourceKey":"sunnah_now","sourceName":"Sunnah.now","sourceUrl":"https://sunnah.now", \
         "terms":{"kind":"verified","licenseName":"Sunnah.now early-access data grant", \

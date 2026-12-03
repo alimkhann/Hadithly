@@ -77,9 +77,10 @@ struct DevelopmentSavedReferences: Codable, Equatable, Sendable {
     }
 
     var isValid: Bool {
-        (1...300_000).contains(byteSize) && OfflineDumpValidation.validSHA256(sha256)
-            && (isLegacyLoopback || storageURL != nil)
+        hasValidReceipt && (isLegacyLoopback || storageURL != nil)
     }
+
+    var hasValidReceipt: Bool { (1...300_000).contains(byteSize) && OfflineDumpValidation.validSHA256(sha256) }
 
     func isAllowed(on controlPlane: URL?) -> Bool {
         if isLegacyLoopback { return DevelopmentContent.isLocalBackend(controlPlane) }
@@ -114,6 +115,7 @@ struct PublishedContentCollection: Codable, Equatable, Sendable {
     let byteSize: Double
     let offlineAccessUntil: Double
     let locales: [DevelopmentContentLocale]
+    var protectedAccountSubject: String? = nil
 
     var isAvailable: Bool {
         OfflineDumpValidation.validCollectionSlug(collectionSlug)
@@ -132,6 +134,28 @@ struct PublishedContentProvider: Sendable {
     let installedAccess: @Sendable (String, String) -> AsyncThrowingStream<InstalledContentAccess?, Error>
     var translationOverlay:
         (@Sendable (String, String, String, String?) async throws -> OfflineTranslationOverlayResponse)? = nil
+    var accountSubject: (@MainActor @Sendable () -> String?)? = nil
+    var accountToken: (@MainActor @Sendable (String) async throws -> String?)? = nil
+}
+
+enum ProtectedContentOrigin {
+    private static let worker = "https://content-dev.hadithly.app"
+
+    static func permitsObject(_ url: String, kind: String, digest: String) -> Bool {
+        DevelopmentContent.objectOrigin(url, kind: kind, hash: digest) == worker
+    }
+
+    static func permitsSaved(_ value: String, deployment: URL?, slug: String, version: String) -> Bool {
+        guard let deployment, deployment.scheme == "https", deployment.port == nil,
+            let cloudHost = deployment.host, cloudHost.hasSuffix(".convex.cloud"),
+            let url = URLComponents(string: value), url.scheme == "https", url.port == nil,
+            url.user == nil, url.password == nil, url.fragment == nil,
+            url.host == cloudHost.dropLast(".cloud".count) + ".site",
+            url.percentEncodedPath == "/content/v2/saved", let query = url.queryItems, query.count == 2
+        else { return false }
+        return query.contains(.init(name: "collectionSlug", value: slug))
+            && query.contains(.init(name: "contentVersion", value: version))
+    }
 }
 
 struct ContentReleaseEdition: Codable, Equatable, Sendable {

@@ -12,6 +12,7 @@ struct AppConfig {
     let revenueCatAPIKey: String
     let privacyPolicyURL: URL?
     let termsOfUseURL: URL?
+    let protectedCorpusEnabled: Bool
 
     init(infoDictionary: [String: Any]? = Bundle.main.infoDictionary) {
         let info = infoDictionary ?? [:]
@@ -31,6 +32,7 @@ struct AppConfig {
         self.revenueCatAPIKey = info["RevenueCatAPIKey"] as? String ?? ""
         self.privacyPolicyURL = (info["PrivacyPolicyURL"] as? String).flatMap(URL.init(string:))
         self.termsOfUseURL = (info["TermsOfUseURL"] as? String).flatMap(URL.init(string:))
+        self.protectedCorpusEnabled = info["ProtectedCorpusEnabled"] as? String == "YES"
     }
 }
 
@@ -258,6 +260,7 @@ final class AppEnvironment {
                     catalog: { after in
                         var args: [String: ConvexEncodable?] = [:]
                         if let after { args["after"] = after }
+                        if config.protectedCorpusEnabled { args["accountRestricted"] = true }
                         for try await page in client.subscribe(
                             to: "contentReleases:listPublishedCatalog", with: args,
                             yielding: PublishedContentCatalog.self
@@ -265,8 +268,10 @@ final class AppEnvironment {
                         throw OfflineDownloadError.noData
                     },
                     manifest: { slug in
+                        var args: [String: ConvexEncodable?] = ["collectionSlug": slug]
+                        if config.protectedCorpusEnabled { args["accountRestricted"] = true }
                         for try await manifest in client.subscribe(
-                            to: "contentReleases:getPublishedManifest", with: ["collectionSlug": slug],
+                            to: "contentReleases:getPublishedManifest", with: args,
                             yielding: Optional<OfflineManifest>.self
                         ).values { return manifest }
                         throw OfflineDownloadError.noData
@@ -275,9 +280,11 @@ final class AppEnvironment {
                         AsyncThrowingStream { continuation in
                             let task = Task {
                                 do {
+                                    var args: [String: ConvexEncodable?] = ["collectionSlug": slug, "contentVersion": version]
+                                    if config.protectedCorpusEnabled { args["accountRestricted"] = true }
                                     for try await grant in client.subscribe(
                                         to: "contentReleases:getInstalledAccess",
-                                        with: ["collectionSlug": slug, "contentVersion": version],
+                                        with: args,
                                         yielding: Optional<InstalledContentAccess>.self
                                     ).values {
                                         continuation.yield(grant)
@@ -298,6 +305,14 @@ final class AppEnvironment {
                             yielding: OfflineTranslationOverlayResponse.self
                         ).values { return response }
                         throw OfflineDownloadError.noData
+                    },
+                    accountSubject: { config.protectedCorpusEnabled ? currentLibrarySession()?.subject : nil },
+                    accountToken: { subject in
+                        guard config.protectedCorpusEnabled, let session = currentLibrarySession(),
+                            session.subject == subject, let token = try await Clerk.shared.session?.getToken(),
+                            currentLibrarySession() == session
+                        else { return nil }
+                        return token
                     }))
         let library = self.library
         let offline = self.offline
