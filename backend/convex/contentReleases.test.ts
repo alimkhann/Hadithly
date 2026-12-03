@@ -273,7 +273,7 @@ describe("versioned content releases", () => {
       collectionSlug: original.collectionSlug,
       contentVersions: [original.contentVersion, correction.contentVersion], tokenIdentifier,
     });
-    const readbacks = () => db.run(ctx => ctx.db.query("contentReleaseAccountPointers").collect());
+    const readbacks = () => db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(members.length + 1));
     await activate(first, null);
     for (const member of members) {
       const client = db.withIdentity(member);
@@ -324,7 +324,7 @@ describe("versioned content releases", () => {
     const imported = await db.run(ctx => ctx.db.insert("contentReleases", release));
     await expect(db.mutation(operator.activate, { releaseId: imported, expectedActiveVersion: null }))
       .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
-    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").collect())).toEqual([]);
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").first())).toBeNull();
   });
 
   test("restricts catalog, manifests, installed receipts, and live artifacts to a verified account", async () => {
