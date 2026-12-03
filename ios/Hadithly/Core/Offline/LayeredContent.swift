@@ -242,10 +242,23 @@ struct LayeredPublisherDetails: Decodable, Equatable, Sendable {
     let categories: [Category]
 
     var sourceLines: [String] {
-        [gradeLabel, attribution, reference, explanation, hints, wordMeanings].compactMap { value in
-            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            return value
+        let metadata = [gradeLabel, attribution, reference, explanation].compactMap { $0 }
+        return (metadata + publisherLines(hints) + publisherLines(wordMeanings)).filter {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+    }
+
+    private func publisherLines(_ raw: String?) -> [String] {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        guard let rows = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [Any] else { return [raw] }
+        let lines = rows.compactMap { row -> String? in
+            if let text = row as? String { return text }
+            guard let row = row as? [String: String], let word = row["word"], let meaning = row["meaning"] else {
+                return nil
+            }
+            return "\(word) — \(meaning)"
+        }
+        return lines.count == rows.count ? lines : [raw]
     }
 }
 

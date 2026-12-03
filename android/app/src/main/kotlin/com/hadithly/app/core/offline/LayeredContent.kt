@@ -15,7 +15,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
@@ -293,8 +295,29 @@ data class LayeredPublisherDetails(
     )
 
     val sourceLines: List<String>
-        get() = listOfNotNull(gradeLabel, attribution, reference, explanation, hints, wordMeanings)
-            .filter { it.isNotBlank() }
+        get() = (
+            listOfNotNull(gradeLabel, attribution, reference, explanation) +
+                publisherLines(hints) + publisherLines(wordMeanings)
+            ).filter { it.isNotBlank() }
+
+    private fun publisherLines(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val parsed = runCatching { LayeredContent.json.parseToJsonElement(raw) }.getOrNull()
+        if (parsed !is JsonArray) return listOf(raw)
+        return parsed.mapNotNull { value ->
+            when (value) {
+                is JsonPrimitive -> value.takeIf { it.isString }?.content
+                is JsonObject -> {
+                    val word = (value["word"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    val meaning = (value["meaning"] as? JsonPrimitive)?.takeIf {
+                        it.isString
+                    }?.content
+                    if (word == null || meaning == null) null else "$word — $meaning"
+                }
+                else -> null
+            }
+        }.takeIf { it.size == parsed.size } ?: listOf(raw)
+    }
 }
 
 @Serializable
