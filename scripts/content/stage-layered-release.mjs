@@ -99,21 +99,38 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
       return JSON.parse(reply.trim() || "null");
     },
   };
-  if (existingR2) return { ...registry, putObject: (_body, receipt) => ({ ...receipt, storage: "r2" }) };
+  if (existingR2) {
+    return { ...registry, putObject: (_body, receipt) => ({ object: { ...receipt, storage: "r2" }, created: false }) };
+  }
   const { AwsClient } = require("aws4fetch");
   const client = new AwsClient({ accessKeyId, secretAccessKey, sessionToken, service: "s3", region: "auto", retries: 0 });
   const origin = `https://${account}.r2.cloudflarestorage.com/${bucket}/corpus/v3/by-hash/`;
   return {
     ...registry,
-    putObject: async (body, receipt) => {
-      const response = await client.fetch(origin + receipt.sha256 + ".json", {
+    putObject: async (body, receipt, previouslyRegistered) => {
+      const url = origin + receipt.sha256 + ".json";
+      const object = { ...receipt, storage: "r2" };
+      if (previouslyRegistered) {
+        const head = await client.fetch(url, {
+          method: "HEAD", redirect: "error", signal: AbortSignal.timeout(10_000),
+        });
+        if (head.status === 200) {
+          if (head.headers.get("Content-Length") !== String(receipt.byteSize)) {
+            throw new StagingInputError("Private R2 object size differs from its receipt");
+          }
+          return { object, created: false };
+        }
+        // A scoped upload credential can allow PUT without allowing HEAD.
+        if (head.status !== 404 && head.status !== 403) throw new StagingInputError("Private R2 object check failed");
+      }
+      const response = await client.fetch(url, {
         method: "PUT", body, redirect: "error", signal: AbortSignal.timeout(30_000),
         headers: { "If-None-Match": "*", "Content-Type": "application/json" },
         aws: { allHeaders: true },
       });
       await response.body?.cancel();
       if (!response.ok && response.status !== 412) throw new StagingInputError("Private R2 upload failed");
-      return { ...receipt, storage: "r2" };
+      return { object, created: response.ok };
     },
   };
 }
@@ -193,19 +210,27 @@ async function stage() {
     if (!reviewReceipt) reviewUpload = { data, receipt };
   }
   const objects = [];
+  let uploadedObjects = 0;
   for (const receipt of receipts.values()) {
     const existing = known.get(receipt.sha256);
     // R2 registry rows can outlive an object. A create-only PUT repairs a missing key on retry.
     if (existing && (!putObject || existingR2 || existing.storage !== "r2")) continue;
     const file = await boundedFile(join(dirname(path), receipt.sha256 + ".json"), receipt.byteSize);
     if (file.length !== receipt.byteSize || sha256(file) !== receipt.sha256) throw new StagingInputError("Object receipt mismatch");
-    objects.push(await (putObject ?? upload)(file, receipt));
+    if (putObject) {
+      const { object, created } = await putObject(file, receipt, existing !== undefined);
+      objects.push(object);
+      if (created) uploadedObjects += 1;
+    } else {
+      objects.push(await upload(file, receipt));
+      uploadedObjects += 1;
+    }
   }
   if (reviewUpload) reviewReceipt = await upload(reviewUpload.data, reviewUpload.receipt);
   const releaseId = await admin("stageLayer", { manifest, grantId: grant, objects,
     ...(arabicReleaseId ? { arabicReleaseId, reviewReceipt } : {}) });
   process.stdout.write(JSON.stringify({
-    releaseId, manifestSHA256, uploadedObjects: existingR2 ? 0 : objects.length,
+    releaseId, manifestSHA256, uploadedObjects,
     ...(existingR2 ? { existingR2Objects: objects.length } : {}),
   }) + "\n");
 }
