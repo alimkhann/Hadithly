@@ -7,7 +7,13 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from ingest import digest, encode
-from ingest_layered import arabic_content_digest, build_arabic, build_translation, private_output, require
+from ingest_layered import (
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    private_output,
+    require,
+)
 
 AUDIT = Path(__file__).resolve().parents[2] / "docs/evidence/HAD-41/coverage.json"
 RELEASE = "https://github.com/sunnah-now/database/releases/download/v0.1.1"
