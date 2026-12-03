@@ -266,8 +266,12 @@ fun ReaderScreen(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         viewModel.refreshLayeredAuthorization()
     }
-    val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(activeSession?.id) {
+    val clerkSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val clerkReady by com.clerk.api.Clerk.isInitialized.collectAsStateWithLifecycle()
+    val activeSession = clerkSession?.takeIf {
+        clerkReady && it.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
+    }
+    LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
         viewModel.updateRecentPositionAccount(activeSession?.id)
         viewModel.resetTranslationRequestsForAccount()
         viewModel.refreshLayeredAuthorization()
@@ -305,6 +309,14 @@ fun ReaderScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuotaPaywall by remember { mutableStateOf(false) }
     var showPageJump by remember { mutableStateOf(false) }
+    val canShowReaderSheets = state.phase == ReaderViewModel.Phase.Reading
+    LaunchedEffect(canShowReaderSheets) {
+        if (!canShowReaderSheets) {
+            showContents = false
+            showSettings = false
+            showPageJump = false
+        }
+    }
 
     fun closeReader() {
         viewModel.closeReaderSession()
@@ -349,7 +361,7 @@ fun ReaderScreen(
             }
         }
 
-            if (showContents) {
+            if (showContents && canShowReaderSheets) {
                 // Long list: settles expanded with the drag handle; sized to
                 // content, never full-screen (no fillMaxHeight anywhere inside).
                 val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
@@ -384,7 +396,7 @@ fun ReaderScreen(
                 }
             }
 
-            if (showSettings) {
+            if (showSettings && canShowReaderSheets) {
                 LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
                 val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
                     skipPartiallyExpanded = false
@@ -424,48 +436,49 @@ fun ReaderScreen(
                 }
             }
 
-    if (showPageJump) {
-        val initialJump = remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
-        ModalBottomSheet(
-            onDismissRequest = { showPageJump = false },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-            ),
-            dragHandle = {
-                Box(
-                    Modifier
-                        .padding(top = 8.dp, bottom = 6.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape),
-                )
-            },
-            containerColor = colors.background,
-        ) {
-            val volumeId = initialJump.first
-            if (volumeId != null) {
-                ReaderJumpSheet(
-                    viewModel = viewModel,
-                    initialVolumeId = volumeId,
-                    initialPageIndex = initialJump.second,
-                    onDismiss = { showPageJump = false },
+            if (showPageJump && canShowReaderSheets) {
+                val initialJump =
+                    remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
+                ModalBottomSheet(
+                    onDismissRequest = { showPageJump = false },
+                    sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                        skipPartiallyExpanded = true
+                    ),
+                    dragHandle = {
+                        Box(
+                            Modifier
+                                .padding(top = 8.dp, bottom = 6.dp)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape)
+                        )
+                    },
+                    containerColor = colors.background
+                ) {
+                    val volumeId = initialJump.first
+                    if (volumeId != null) {
+                        ReaderJumpSheet(
+                            viewModel = viewModel,
+                            initialVolumeId = volumeId,
+                            initialPageIndex = initialJump.second,
+                            onDismiss = { showPageJump = false }
+                        )
+                    }
+                }
+            }
+
+            if (showQuotaPaywall) {
+                QuotaPaywallSheet(
+                    purchases = app.purchases,
+                    onDismiss = { showQuotaPaywall = false },
+                    onUnlocked = {
+                        app.appScope.launch {
+                            kotlinx.coroutines.delay(1_000)
+                            viewModel.retryTranslationsAfterPurchase()
+                        }
+                    }
                 )
             }
-        }
-    }
-
-    if (showQuotaPaywall) {
-        QuotaPaywallSheet(
-            purchases = app.purchases,
-            onDismiss = { showQuotaPaywall = false },
-            onUnlocked = {
-                app.appScope.launch {
-                    kotlinx.coroutines.delay(1_000)
-                    viewModel.retryTranslationsAfterPurchase()
-                }
-            },
-        )
-    }
         }
     }
 }

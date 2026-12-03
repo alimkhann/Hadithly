@@ -1,7 +1,11 @@
 package com.hadithly.app.core.offline
 
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -17,6 +21,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+
+internal fun isLayeredNetworkUnavailable(error: Throwable?): Boolean =
+    error is ConnectException || error is NoRouteToHostException ||
+        error is SocketTimeoutException || error is UnknownHostException
 
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
@@ -60,17 +68,18 @@ internal class LayeredContentClient private constructor(
         }
     }
 
-    suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? =
-        query<LayeredInstalledAccess?>("getLayeredInstalledAccess", 4096) {
-            put("arabicManifestSHA256", arabicDigest)
-            if (translationDigest != null) put("translationManifestSHA256", translationDigest)
-        }.also { access ->
-            if (access != null &&
-                (!permits(access.arabic) || access.translation?.let(::permits) == false)
-            ) {
-                throw denied()
+    suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? {
+        val access = try {
+            query<LayeredInstalledAccess?>("getLayeredInstalledAccess", 4096) {
+                put("arabicManifestSHA256", arabicDigest)
+                if (translationDigest != null) put("translationManifestSHA256", translationDigest)
             }
+        } catch (_: AccessRejected) {
+            requireCurrentAccount()
+            return null
         }
+        return access?.takeIf { permits(it.arabic) && it.translation?.let(::permits) != false }
+    }
 
     suspend fun localeCoverage(arabicDigest: String, after: String?): LayeredLocalePage =
         query("listLayeredLocales", 32 * 1024) {
@@ -159,6 +168,8 @@ internal class LayeredContentClient private constructor(
         if (account?.isCurrent?.invoke() == false) throw denied()
     }
 
+    private class AccessRejected : IOException("Layered account access was rejected")
+
     private fun denied() = IOException("Layered account access is unavailable")
 
     private suspend fun request(request: Request, limit: Int): ByteArray {
@@ -180,13 +191,14 @@ internal class LayeredContentClient private constructor(
             val call = transport.newCall(request)
             transfer.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
-                override fun onFailure(call: Call, exception: IOException) {
-                    transfer.resumeWithException(exception)
+                override fun onFailure(call: Call, e: IOException) {
+                    transfer.resumeWithException(e)
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
                         response.use {
+                            if (it.code == 401 || it.code == 403) throw AccessRejected()
                             if (!it.isSuccessful) {
                                 throw IOException(
                                     "Layered delivery failed (HTTP ${it.code})"
@@ -232,7 +244,8 @@ internal class LayeredContentClient private constructor(
             val host = origin.host ?: return null
             if (origin.scheme != "https" || !hostedDomain.matches(host) || origin.port != -1 ||
                 origin.rawUserInfo != null || origin.rawQuery != null ||
-                origin.rawFragment != null || origin.rawPath !in listOf("", "/") || account.subject.isEmpty()
+                origin.rawFragment != null || origin.rawPath !in listOf("", "/") ||
+                account.subject.isEmpty()
             ) {
                 return null
             }

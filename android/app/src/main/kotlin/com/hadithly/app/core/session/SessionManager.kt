@@ -43,7 +43,7 @@ class SessionManager(
     private val sync: LibrarySync,
     private val push: PushNotificationManager,
     private val purchases: PurchaseManager,
-    private val onAccountChanged: () -> Unit = {},
+    private val onAccountChanged: () -> Unit = {}
 ) {
     private val scope = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)
     private val _syncSummary = MutableStateFlow<String?>(null)

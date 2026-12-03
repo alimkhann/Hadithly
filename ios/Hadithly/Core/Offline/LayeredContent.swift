@@ -379,6 +379,17 @@ struct LayeredReviewPage: Decodable, Sendable {
     let next: String?
 }
 
+func isLayeredNetworkUnavailable(_ error: Error) -> Bool {
+    guard let error = error as? URLError else { return false }
+    switch error.code {
+    case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+        .dnsLookupFailed, .timedOut, .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+        return true
+    default:
+        return false
+    }
+}
+
 struct LayeredContentClient: Sendable {
     struct Account: Sendable {
         let sessionID: String
@@ -474,10 +485,15 @@ struct LayeredContentClient: Sendable {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let translationDigest { arguments["translationManifestSHA256"] = translationDigest }
-        let access: LayeredInstalledAccess? = try await query(
-            "getLayeredInstalledAccess", arguments: arguments, limit: 4096)
-        if let access, !permits(access.arabic) || access.translation.map(permits) == false {
-            throw LayeredInstallation.Failure.denied
+        let access: LayeredInstalledAccess?
+        do {
+            access = try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
+        } catch OfflineDownloadError.httpStatus(let status) where status == 401 || status == 403 {
+            try await requireCurrentAccount()
+            return nil
+        }
+        guard let access, permits(access.arabic), access.translation.map(permits) != false else {
+            return nil
         }
         return access
     }

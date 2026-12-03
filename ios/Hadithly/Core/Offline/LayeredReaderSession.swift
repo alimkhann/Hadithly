@@ -391,9 +391,7 @@ actor LayeredReaderSession {
                     layer = remote?.translation
                 }
                 checkedTranslation = true
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
+            } catch  where isLayeredNetworkUnavailable(error) {
                 layer = installed?.arabicContentSHA256 == selection.arabicContentSHA256 ? installed?.translation : nil
                 checkedTranslation = true
             }

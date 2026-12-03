@@ -471,7 +471,8 @@ internal class LayeredReaderSession(
             active?.translation
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            if (!isLayeredNetworkUnavailable(error)) throw error
             checkedTranslation = true
             installed?.takeIf {
                 it.arabicContentSHA256 == selection.arabicContentSHA256

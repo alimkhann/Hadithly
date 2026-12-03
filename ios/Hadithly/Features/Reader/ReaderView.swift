@@ -311,7 +311,7 @@ environment.readerExperience.pageTransition == .fastFade
             model?.resetTranslationRequestsForAccount()
             showQuotaPaywall = false
         }
-        .onChange(of: clerk?.session?.id) { _, _ in
+        .onChange(of: currentLibrarySession()) { _, _ in
             model?.recheckPublishedAccount()
             model?.refreshLayeredAuthorization()
         }
@@ -325,13 +325,24 @@ environment.readerExperience.pageTransition == .fastFade
                 model?.saveCurrentProgress()
             }
         }
-        .sheet(isPresented: $showIndex, onDismiss: {
-#if DEBUG
-            model?.navigationTraceForUITest?("dismissed")
-#endif
-        }) {
+        .onChange(of: model?.phase) { _, phase in
+            if case .failed = phase {
+                showIndex = false
+                showSettings = false
+                showPageJump = false
+                showSearch = false
+            }
+        }
+        .sheet(
+            isPresented: $showIndex,
+            onDismiss: {
+                #if DEBUG
+                model?.navigationTraceForUITest?("dismissed")
+                #endif
+            }
+        ) {
             readerSheet {
-                if let model {
+                if let model, model.phase == .reading {
                     CollectionOutlineSheet(
                         model: model,
                         arabicVisible: environment.preferences.preferences.arabicVisible,
@@ -344,7 +355,7 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .sheet(isPresented: $showSettings) {
             readerSheet {
-                if let model {
+                if let model, model.phase == .reading {
                     ReaderSettingsSheet(
                         onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales
                     )

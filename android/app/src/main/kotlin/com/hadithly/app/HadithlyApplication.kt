@@ -18,6 +18,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.purchases.PurchaseManager
@@ -274,12 +275,18 @@ class HadithlyApplication : Application() {
                     null
                 } else {
                     val result = Clerk.auth.getToken()
-                    if (currentLibrarySession() == session &&
-                        result is ClerkResult.Success
-                    ) {
-                        result.value
-                    } else {
+                    if (currentLibrarySession() != session) {
                         null
+                    } else {
+                        when (result) {
+                            is ClerkResult.Success -> result.value
+                            is ClerkResult.Failure -> {
+                                result.throwable?.takeIf(::isLayeredNetworkUnavailable)?.let {
+                                    throw it
+                                }
+                                null
+                            }
+                        }
                     }
                 }
             }
@@ -304,7 +311,7 @@ class HadithlyApplication : Application() {
                 if (!BuildConfig.PROTECTED_CORPUS_ENABLED) {
                     appScope.launch { offline.refreshContentCatalog() }
                 }
-            },
+            }
         )
         session.start()
         push.start()

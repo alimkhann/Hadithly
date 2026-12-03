@@ -58,7 +58,7 @@ final class OfflineStore {
     private var layeredCatalogURL: URL?
     private let layeredHostedAPI: URL?
     private let layeredHostedAccount: @MainActor () -> LayeredContentClient.Account?
-    private var layeredSessionID: String?
+    private var layeredSession: LibrarySyncSession?
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
@@ -139,14 +139,18 @@ final class OfflineStore {
     }
 
     private var layeredScopeIsCurrent: Bool {
-        layeredHostedAPI == nil || layeredSessionID == layeredHostedAccount()?.sessionID
+        layeredHostedAPI == nil || layeredSession == currentLayeredSession
+    }
+
+    private var currentLayeredSession: LibrarySyncSession? {
+        layeredHostedAccount().map { .init(id: $0.sessionID, subject: $0.subject) }
     }
 
     @discardableResult
     func layeredAccountChanged() -> Bool {
         guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
         let account = layeredHostedAccount()
-        layeredSessionID = account?.sessionID
+        layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
@@ -425,9 +429,9 @@ final class OfflineStore {
             layeredCursor = cursor
             layeredCatalog = visible
             if let layeredCatalogURL, let data = try? JSONEncoder().encode(visible), data.count <= 256 * 1024 {
-                try fileManager.createDirectory(
-                    at: layeredCatalogURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: layeredCatalogURL, options: .atomic)
+                try LayeredInstallation.prepareRoot(
+                    layeredCatalogURL.deletingLastPathComponent(), fileManager: fileManager)
+                try data.write(to: layeredCatalogURL, options: [.atomic, .completeFileProtection])
             }
         } catch {
             // Preserve cached discovery when the local control plane cannot be reached.
@@ -445,7 +449,7 @@ final class OfflineStore {
                 authorized = try await layeredInstallation.reauthorize(
                     collection: slug, locale: locale, check: layeredClient.check
                 )
-            } catch is URLError {
+            } catch  where isLayeredNetworkUnavailable(error) {
                 authorized = installed
                 usingOfflineReceipt = true
             }
@@ -469,17 +473,17 @@ final class OfflineStore {
 
     private func refreshRetainedLayeredCollections() async {
         layeredAccountChanged()
-        let sessionID = layeredSessionID
+        let session = layeredSession
         let collections = await layeredInstallation?.retainedCollections() ?? []
-        if sessionID == layeredSessionID, layeredScopeIsCurrent { retainedLayeredCollections = collections }
+        if session == layeredSession, layeredScopeIsCurrent { retainedLayeredCollections = collections }
     }
 
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
         layeredAccountChanged()
-        let sessionID = layeredSessionID
+        let session = layeredSession
         let active = try? await layeredInstallation?.active(collection: slug, locale: locale)
         let previous = await layeredInstallation?.hasPrevious(collection: slug) == true
-        guard sessionID == layeredSessionID, layeredScopeIsCurrent else { return }
+        guard session == layeredSession, layeredScopeIsCurrent else { return }
         installedLayered[slug] = active
         if previous {
             layeredRollback.insert(slug)

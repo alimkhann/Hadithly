@@ -36,6 +36,7 @@ import com.hadithly.app.core.offline.LayeredPassageLocation
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -131,15 +132,13 @@ class ReaderViewModel(
                 session.refreshAccess(locale)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                return@launch
+            } catch (error: Exception) {
+                if (isLayeredNetworkUnavailable(error)) return@launch
+                LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE
             }
             if (layeredSession !== session) return@launch
             when (state) {
-                LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE -> {
-                    pageStore.clear()
-                    closeCuratedReading()
-                }
+                LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE -> closeCuratedReading()
                 LayeredReaderSession.AccessState.TRANSLATION_UNAVAILABLE -> {
                     if (_state.value.language == locale) {
                         translationJob?.cancel()
@@ -966,13 +965,25 @@ class ReaderViewModel(
     private fun closeCuratedReading() {
         outlineJob?.cancel()
         pageJob?.cancel()
-        turnJob?.cancel()
+        cancelPendingTurn()
         cancelTranslationRun()
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
         curatedAccountJob?.cancel()
+        if (layeredSession != null) pageStore.clear()
+        layeredSession = null
+        firstLayeredTarget = null
         _state.update { state ->
-            state.copy(phase = Phase.Failed(OpeningFailure.Connection), pages = emptyList())
+            state.copy(
+                phase = Phase.Failed(OpeningFailure.Connection),
+                pages = emptyList(),
+                volumes = emptyList(),
+                selectedVolumeId = null,
+                translations = emptyMap(),
+                curatedTranslations = emptyMap(),
+                layeredLocales = listOf("ar"),
+                verticalLanding = null
+            )
         }
     }
 

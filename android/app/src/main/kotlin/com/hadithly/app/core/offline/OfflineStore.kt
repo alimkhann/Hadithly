@@ -65,7 +65,9 @@ class OfflineStore(
     private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     layeredLocalApi: String? = null,
     private val layeredHostedApi: String? = null,
-    private val currentLayeredSession: () -> com.hadithly.app.core.data.LibrarySyncSession? = { null },
+    private val currentLayeredSession: () -> com.hadithly.app.core.data.LibrarySyncSession? = {
+        null
+    },
     private val layeredToken: suspend (String) -> String? = { null }
 ) {
     var analytics: com.hadithly.app.core.analytics.UsageStatistics? = null
@@ -80,9 +82,9 @@ class OfflineStore(
     }
     private var layeredInstallation = layeredDirectory?.let { LayeredInstallation(it, appVersion) }
     private var layeredCatalogFile = layeredDirectory?.let { File(it, "catalog") }
-    private var layeredSessionId: String? = null
+    private var layeredSession: com.hadithly.app.core.data.LibrarySyncSession? = null
     private val layeredScopeIsCurrent: Boolean
-        get() = layeredHostedApi == null || layeredSessionId == currentLayeredSession()?.id
+        get() = layeredHostedApi == null || layeredSession == currentLayeredSession()
     private var layeredCatalog = readLayeredCatalog(layeredCatalogFile, null)
 
     private fun readLayeredCatalog(file: File?, subject: String?) = file?.takeIf {
@@ -105,8 +107,8 @@ class OfflineStore(
     internal fun layeredAccountChanged() {
         val api = layeredHostedApi ?: return
         val session = currentLayeredSession()
-        if (layeredSessionId == session?.id) return
-        layeredSessionId = session?.id
+        if (layeredSession == session) return
+        layeredSession = session
         layeredCatalog = emptyList()
         layeredCursor = null
         layeredCatalogRequest = null
@@ -483,7 +485,8 @@ class OfflineStore(
         val authorized = if (installed != null) {
             try {
                 installation.reauthorize(slug, locale, check = client::check)
-            } catch (_: java.io.IOException) {
+            } catch (error: java.io.IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
                 usingOfflineReceipt = true
                 installed
             }
@@ -505,9 +508,9 @@ class OfflineStore(
 
     private suspend fun refreshRetainedLayeredCollections() {
         layeredAccountChanged()
-        val sessionId = layeredSessionId
+        val session = layeredSession
         val next = layeredInstallation?.retainedCollections().orEmpty()
-        if (sessionId != layeredSessionId || !layeredScopeIsCurrent) return
+        if (session != layeredSession || !layeredScopeIsCurrent) return
         if (retainedLayeredCollections != next) {
             retainedLayeredCollections = next
             changed()
@@ -516,11 +519,11 @@ class OfflineStore(
 
     suspend fun updateLayeredInstallStatus(slug: String, locale: String) {
         layeredAccountChanged()
-        val sessionId = layeredSessionId
+        val session = layeredSession
         val installation = layeredInstallation
         val active = layeredInstallation?.active(slug, locale)
         val available = installation?.hasPrevious(slug) == true
-        if (sessionId != layeredSessionId || !layeredScopeIsCurrent) return
+        if (session != layeredSession || !layeredScopeIsCurrent) return
         val previous = if (active ==
             null
         ) {
