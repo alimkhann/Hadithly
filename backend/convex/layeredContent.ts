@@ -7,7 +7,7 @@ import { addressKey, corpusAddress, type CorpusAddress } from "./lib/layeredCont
 import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
   CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
-  layeredContentEnabled, locatorBucket, passageLocation, readableLayer,
+  layeredContentEnabled, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer,
 } from "./lib/layeredRelease";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
@@ -115,9 +115,14 @@ export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefine
   if (!layeredContentEnabled() || after !== undefined && !CORPUS_ID.test(after)) return { items: [], next: null };
   const now = Date.now();
   const identity = (await ctx.auth.getUserIdentity())?.tokenIdentifier;
-  const rows = await ctx.db.query("contentReleasePointers")
-    .withIndex("by_layered_active_collection", q => q.eq("layeredActive", true).gt("collectionSlug", after ?? ""))
-    .take(17);
+  const hosted = layeredHostedAccountOnly();
+  if (hosted && !identity) return { items: [], next: null };
+  const pointers = ctx.db.query("contentReleasePointers");
+  const rows = await (hosted
+    ? pointers.withIndex("by_layered_audience_collection", q =>
+      q.eq("layeredActive", true).eq("layeredVisibleTo", identity).gt("collectionSlug", after ?? ""))
+    : pointers.withIndex("by_layered_active_collection", q =>
+      q.eq("layeredActive", true).gt("collectionSlug", after ?? ""))).take(17);
   const items = await Promise.all(rows.slice(0, 16).map(async row => {
     const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), identity, now);
     if (!layer || layer.release.manifest.kind !== "base") return null;

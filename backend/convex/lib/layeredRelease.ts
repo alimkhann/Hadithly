@@ -31,9 +31,14 @@ export const SHA256 = /^[a-f0-9]{64}$/;
 export const CORPUS_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 export const LAYERED_ARTIFACT_PATH = "/content/layered/";
 
+export function layeredHostedAccountOnly() {
+  return process.env.HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY === "true" &&
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$/.test(process.env.CONVEX_CLOUD_URL ?? "");
+}
+
 export function layeredContentEnabled() {
   return process.env.HADITHLY_LAYERED_CONTENT_ENABLED === "true" &&
-    isLocalContentBackend(process.env.CONVEX_CLOUD_URL);
+    (isLocalContentBackend(process.env.CONVEX_CLOUD_URL) || layeredHostedAccountOnly());
 }
 
 export async function layeredGrant(
@@ -43,7 +48,8 @@ export async function layeredGrant(
   if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
   const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
   if (!grant || grant.revokedAt !== undefined || !("kind" in grant.scope) ||
-    grant.scope.manifestSHA256 !== release.manifestSHA256 || grant.scope.expiresAt <= now) return null;
+    grant.scope.manifestSHA256 !== release.manifestSHA256 || grant.scope.expiresAt <= now ||
+    layeredHostedAccountOnly() && grant.scope.audience.kind !== "account") return null;
   const license = await ctx.db.get("licenseRecords", grant.licenseId);
   if (!license || license.terms.kind !== "verified" || !license.terms.permitsDisplay ||
     !license.terms.permitsOfflineDistribution || !license.terms.permitsRedistribution ||
