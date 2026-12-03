@@ -159,7 +159,7 @@ class DevelopmentContentJourneyTest {
             compose.onAllNodesWithTag(result).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithTag(result).performClick()
-        val landing = hasTestTag("reader.hadithLabel") and hasText("6857", substring = true)
+        val landing = hasTestTag("reader.hadithLabel") and hasContentDescription("6857", substring = true)
         compose.waitUntil(20_000) {
             compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }

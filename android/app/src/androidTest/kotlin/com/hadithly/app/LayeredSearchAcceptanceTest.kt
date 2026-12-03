@@ -18,7 +18,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredSearchAcceptanceTest {
-    @Test fun pinnedBukhariSearchAndIndependentWithdrawal() = runBlocking {
+    @Test fun pinnedBukhariSearchAndIndependentWithdrawal(): Unit = runBlocking {
         assumeTrue(
             "Run against the owner-local pinned Sunnah.now registry on port 18754",
             BuildConfig.CONVEX_URL == "http://127.0.0.1:18754"
