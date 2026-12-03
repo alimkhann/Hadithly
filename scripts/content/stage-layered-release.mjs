@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -82,7 +82,23 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
   if (spec?.url !== cloud || !spec.functions?.some(func => func.identifier === "layeredContentAdmin.js:stageLayer")) {
     throw new StagingInputError("Hosted registry does not match the selected deployment and schema 3 operator API");
   }
-  const registry = { cloud, run: (fn, args) => convex("run", fn, JSON.stringify(args)) };
+  // A valid manifest and its receipts can exceed Linux's limit for a single argument.
+  const cliFromStandardInput = `
+    const { readFileSync } = require("node:fs");
+    const [main, functionName, target] = process.argv.slice(1);
+    process.argv = [process.execPath, main, "run", functionName, readFileSync(0, "utf8"), "--deployment", target];
+    require(main);
+  `;
+  const registry = {
+    cloud,
+    run: (fn, args) => {
+      const reply = execFileSync(process.execPath, ["-e", cliFromStandardInput, cliPath, fn, deployment], {
+        cwd: project, env, input: JSON.stringify(args), timeout: 240_000, maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
+      });
+      return JSON.parse(reply.trim() || "null");
+    },
+  };
   if (existingR2) return { ...registry, putObject: (_body, receipt) => ({ ...receipt, storage: "r2" }) };
   const { AwsClient } = require("aws4fetch");
   const client = new AwsClient({ accessKeyId, secretAccessKey, sessionToken, service: "s3", region: "auto", retries: 0 });
@@ -151,7 +167,7 @@ async function stage() {
   }
   if (manifest.kind === "base") for (const shard of manifest.outline) add(shard.object, limits.outline);
   const staged = await admin("reusableObjects", { digests: [...receipts.keys()] });
-  const known = new Set(staged.map(object => object.sha256));
+  const known = new Map(staged.map(object => [object.sha256, object]));
 
   async function upload(body, receipt) {
     const url = new URL(await run("contentReleases:prepareSavedReferenceUpload", {}));
@@ -178,7 +194,9 @@ async function stage() {
   }
   const objects = [];
   for (const receipt of receipts.values()) {
-    if (known.has(receipt.sha256)) continue;
+    const existing = known.get(receipt.sha256);
+    // R2 registry rows can outlive an object. A create-only PUT repairs a missing key on retry.
+    if (existing && (!putObject || existingR2 || existing.storage !== "r2")) continue;
     const file = await boundedFile(join(dirname(path), receipt.sha256 + ".json"), receipt.byteSize);
     if (file.length !== receipt.byteSize || sha256(file) !== receipt.sha256) throw new StagingInputError("Object receipt mismatch");
     objects.push(await (putObject ?? upload)(file, receipt));

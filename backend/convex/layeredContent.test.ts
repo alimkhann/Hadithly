@@ -322,6 +322,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
   const receipts = new Map(objects.map(receipt => [receipt.sha256, receipt]));
   const hash = base.shards[0].pack.sha256;
   let corrupt = false;
+  let missing = false;
   const origin = vi.spyOn(globalThis, "fetch").mockImplementation(async (request, options) => {
     const url = new URL(request instanceof Request ? request.url : request);
     const digest = url.pathname.split("/").at(-1)?.replace(/\.json$/, "");
@@ -330,7 +331,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect(url.pathname).toBe(`/fixture-content/corpus/v3/by-hash/${digest}.json`);
     expect(options?.redirect ?? (request instanceof Request && request.redirect)).toBe("error");
     expect(request instanceof Request && request.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
-    if (!receipt) return new Response(null, { status: 404 });
+    if (!receipt || missing && digest === hash) return new Response(null, { status: 404 });
     const bytes = Uint8Array.from(await artifacts.read(receipt));
     if (corrupt && digest === hash) bytes[0] ^= 1;
     return new Response(bytes, { headers: { "Content-Length": String(bytes.length) } });
@@ -353,6 +354,12 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect(await t.withIdentity(owner).query(reader.getLayeredManifest, { ...wire, collectionId: base.collectionId }))
       .toBeNull();
     corrupt = false;
+    missing = true;
+    expect(await t.query(admin.reusableObjects, { digests: [hash] })).toEqual([receipts.get(hash)]);
+    await expect(t.action(admin.stageLayer, { manifest: base, grantId, objects: [] })).rejects.toThrow("MISSING_LAYER_OBJECT");
+    await expect(t.action(admin.activateHostedLayer, activation)).rejects.toThrow("LAYER_ARTIFACT_UNAVAILABLE");
+    missing = false;
+    expect(await t.action(admin.stageLayer, { manifest: base, grantId, objects })).toBe(releaseId);
     await t.action(admin.activateHostedLayer, activation);
     const path = asset(manifestSHA256, manifestSHA256, hash);
     origin.mockClear();
