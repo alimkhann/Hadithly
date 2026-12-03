@@ -7,11 +7,12 @@ import unicodedata
 from hashlib import file_digest
 from pathlib import Path
 
-from ingest import encode
+from ingest import digest, encode
 from ingest_layered import (
     INDEX_BYTES,
     MANIFEST_BYTES,
     PACK_BYTES,
+    RECORD_BYTES,
     private_output,
     read_object,
     require,
@@ -45,10 +46,10 @@ def exact_query(original, locale):
         return None
     normalized = unicodedata.normalize("NFKC", original.strip())
     if locale.split("-")[0] in {"ja", "zh"} and len(normalized) == 1 and CJK.fullmatch(normalized):
-        return f"characters:{normalized}"
+        return "characters", normalized
     text = search_text(original, locale)
     tokens = "".join(char if unicodedata.category(char)[0] in {"L", "M", "N"} else " " for char in text).split()
-    return '"' + " ".join(tokens) + '"' if tokens else None
+    return ("tokens", '"' + " ".join(tokens) + '"') if tokens else None
 
 
 def read_receipt(directory, receipt, limit):
@@ -61,9 +62,17 @@ def insert_shard(db, directory, shard, locale, offset):
     index = read_receipt(directory, shard["index"], INDEX_BYTES)
     require(len(pack) == len(index) == shard["count"], "Inconsistent passage shard")
     passages = []
+    position = 1
     for row, (passage, indexed) in enumerate(zip(pack, index, strict=True)):
         canonical_id = passage["canonicalId"]
-        require(indexed["canonicalId"] == canonical_id, "Passage and index membership differ")
+        record = encode(passage)
+        require(
+            indexed["canonicalId"] == canonical_id and indexed["offset"] == position
+            and len(record) == indexed["byteSize"] and len(record) <= RECORD_BYTES
+            and indexed["sha256"] == digest(record),
+            "Passage differs from its indexed byte range",
+        )
+        position += len(record) + 1
         ordinal = offset + row + 1
         passages.append((ordinal, canonical_id, shard["volumeId"], shard["index"]["sha256"], row))
         text = passage["text"]
@@ -79,6 +88,7 @@ def insert_shard(db, directory, shard, locale, offset):
             "INSERT INTO aliases(scheme, label, ordinal) VALUES (?, ?, ?)",
             ((scheme, label, ordinal) for scheme, label in sorted(aliases)),
         )
+    require(position == shard["pack"]["byteSize"], "Passage pack framing is invalid")
     db.executemany("INSERT INTO passages VALUES (?, ?, ?, ?, ?)", passages)
     return len(passages)
 
@@ -126,18 +136,22 @@ def build(manifest_path, output):
             db.execute("INSERT INTO lexical(lexical) VALUES ('optimize')")
         with path.open("rb") as stream:
             index_sha256 = file_digest(stream, "sha256").hexdigest()
-        metadata.update(indexSHA256=index_sha256, byteSize=path.stat().st_size)
+        metadata.update(
+            indexSHA256=index_sha256, byteSize=path.stat().st_size,
+            sqliteVersion=sqlite3.sqlite_version, unicodeVersion=unicodedata.unidata_version,
+        )
         (directory / "receipt.json").write_bytes(encode(metadata) + b"\n")
         return metadata
 
 
 def search(db, query, locale, limit=20):
-    terms = exact_query(query, locale)
-    if not terms:
+    match = exact_query(query, locale)
+    if not match:
         return []
+    column, terms = match
     return db.execute(
         "SELECT canonicalId, volumeId, indexSHA256, shardRow FROM lexical "
-        "JOIN passages ON passages.ordinal = lexical.docid WHERE lexical MATCH ? ORDER BY ordinal LIMIT ?",
+        f"JOIN passages ON passages.ordinal = lexical.docid WHERE {column} MATCH ? ORDER BY ordinal LIMIT ?",
         (terms, max(1, min(limit, MAX_RESULTS))),
     ).fetchall()
 
