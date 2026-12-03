@@ -747,6 +747,13 @@ export default defineSchema({
     .index("by_layered_active_collection", ["layeredActive", "collectionSlug"])
     .index("by_layered_audience_collection", ["layeredActive", "layeredVisibleTo", "collectionSlug"]),
 
+  contentReleaseAccountPointers: defineTable({
+    collectionSlug: v.string(),
+    releaseId: v.id("contentReleases"),
+    tokenIdentifier: v.string(),
+  }).index("by_collection", ["collectionSlug"])
+    .index("by_account_collection", ["tokenIdentifier", "collectionSlug"]),
+
   layeredContentReleases: defineTable({
     ...layeredReleaseFields,
     publishedAt: v.optional(v.number()),

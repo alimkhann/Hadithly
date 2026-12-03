@@ -18,6 +18,19 @@ const editionScope = v.object({
   count: v.number(),
 });
 
+const offlineReleaseAudience = v.union(
+  v.object({ kind: v.literal("account"), tokenIdentifier: v.string() }),
+  v.object({ kind: v.literal("accounts"), tokenIdentifiers: v.array(v.string()) }),
+);
+
+export const maximumProtectedReleaseAccounts = 16;
+export type OfflineReleaseAudience = Infer<typeof offlineReleaseAudience>;
+
+export function protectedAudienceIncludes(audience: OfflineReleaseAudience | undefined, tokenIdentifier: string): boolean {
+  if (audience?.kind === "account") return audience.tokenIdentifier === tokenIdentifier;
+  return audience?.tokenIdentifiers.includes(tokenIdentifier) === true;
+}
+
 export const offlineReleaseGrantScope = v.object({
   collectionSlug: v.string(),
   contentVersion: v.string(),
@@ -25,7 +38,7 @@ export const offlineReleaseGrantScope = v.object({
   packSHA256: v.string(),
   offlineAccessUntil: v.number(),
   editions: v.array(editionScope),
-  audience: v.optional(v.object({ kind: v.literal("account"), tokenIdentifier: v.string() })),
+  audience: v.optional(offlineReleaseAudience),
 });
 
 export const protectedSavedPath = "/content/v2/saved";
