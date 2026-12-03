@@ -31,22 +31,24 @@ The manifest readers accept the optional Arabic `passageOrder: "source"` declara
 
 ## Focused measurements
 
-The first native data-path runs used the same isolated Convex fixture. The iOS test ran in the iPhone 18 Pro simulator. The Android test ran in the JVM on the Mac. These early timings predate the compact Contents summaries and exclude on-screen rendering and animation.
+The data-path runs used the isolated 7,277-passage Convex fixture. The iOS tests ran on the iPhone 18 Pro simulator on iOS 27.0 at `49c118bb`. The Android data-path suite ran in the JVM on Linux at `c8caabad`. These timings exclude on-screen rendering and animation.
 
 | Check | iOS | Android |
 | --- | ---: | ---: |
-| Cold Reader data open | 317 ms | 317 ms |
-| Offline first-page read | 22 ms | 5 ms |
+| Cold Reader data open | 284 ms | 272 ms |
+| Offline first-page read | 12 ms | 5 ms |
 | Ten offline page reads, p50 / p95 | <1 ms / <1 ms | <1 ms / 1 ms |
 | English install | 8,155,921 bytes in 66 requests | 8,155,921 bytes in 66 requests |
 | Russian with Arabic installed | 217,809 bytes in 32 requests | 217,809 bytes in 32 requests |
-| Retained files after both locales | 8,392,085 bytes | 8,392,079 bytes |
+| Retained files after both locales | 8,393,570 bytes | 8,393,564 bytes |
 
 The local backend replay transferred 8,155,921 bytes in 66 English artifact requests and 217,809 bytes in 32 Russian artifact requests after English. A selected-manifest transaction read eight Convex documents. The volume 2 Contents summary used one query, returned 216 bytes of JSON and fetched zero passage packs.
 
 The rendered Android Settings journey on the paged fixture transferred 7,414,446 Arabic bytes in 34 artifact requests and 741,475 English bytes in 32 requests. Adding Russian transferred 217,809 bytes in 32 requests and issued zero additional Arabic artifact requests.
 
-At `6c98cdb5`, the Android 16 Pixel 7 emulator on Linux rendered the first passage in 1,339 ms. Ten rendered page turns measured 298 ms p50 and 696 ms p95, including gesture injection and the test wait. Eight memory samples peaked at 331,062 KiB PSS. The earlier iOS Library-to-first-Arabic interaction measured 2,469 ms. Exact-head iOS rendering, page-turn latency, and process memory remain pending.
+All six focused iOS tests passed, including the rendered Contents jump into volume 2 and the manual return to volume 1. The rendered Reader opened in 1,679 ms. Ten rendered page turns measured 1,669 ms p50 and 1,706 ms p95. Seventy-two app-process samples peaked at 599,648 KiB RSS.
+
+The Android 16 Pixel 7 emulator on Linux rendered the first passage in 1,000 ms. Ten rendered page turns measured 314 ms p50 and 684 ms p95. Seven app-process samples peaked at 330,788 KiB PSS and 446,808 KiB RSS. The rendered timings on both platforms include the injected gesture and test wait. The Android app also reopened the reviewed volume 2 passage through Saved and Continue after a process restart in airplane mode with the fixture forwards removed.
 
 ## 5D.4 acceptance
 
