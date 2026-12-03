@@ -118,12 +118,17 @@ python3 scripts/content/ingest_hadeethenc_layered.py "$raw" "$out"
 The December 3 local replay verified 65,938 passages across Arabic and
 70 translations. All 71 exact pack digests matched through the shared
 schema 3 registry and all 71 layers were withdrawn. The schema 3 candidate
-reuses the schema 2 canonical IDs and keeps full publisher details on each
-accepted passage. Arabic source categories determine the Contents order.
+reuses the schema 2 canonical IDs. The layer keeps publisher text, credit,
+explanation, category links, references, Arabic revision and ordering metadata.
+The publisher's normalized Arabic text is stored separately from the original.
+Arabic source categories determine the Contents order.
 The inventory identifies quarantined or absent entries. Punjabi remains on hold
 because its current SQLite and pinned CSV editions differ.
 
 Hosted schema 3 and native publisher-detail rendering still require acceptance.
+The strict Android schema 3 decoder needs the optional publisher details field
+before it can read these layers. An archive date identifies a snapshot when an
+upstream publisher version is unavailable.
 Use the existing HadeethEnc terms and the [pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
 for the exact scope of a proposed release.
 

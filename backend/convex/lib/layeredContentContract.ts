@@ -92,6 +92,13 @@ const publisherDetails = v.object({
   hints: v.optional(v.string()),
   wordMeanings: v.optional(v.string()),
   reference: v.optional(v.string()),
+  sourceUrl: v.optional(v.string()),
+  sourceOrder: v.optional(v.number()),
+  arabicRevision: v.optional(v.number()),
+  normalizedTitle: v.optional(v.string()),
+  normalizedText: v.optional(v.string()),
+  normalizedExplanation: v.optional(v.string()),
+  sourceCurrentFlag: v.optional(v.number()),
   categories: v.array(v.object({
     id: v.number(),
     title: v.string(),

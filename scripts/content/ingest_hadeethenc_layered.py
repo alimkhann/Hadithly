@@ -20,13 +20,19 @@ def publisher_details(edition):
     details = {
         "title": raw["title"], "explanation": raw["explanation"],
         "gradeLabel": raw["grade"], "attribution": raw["attribution"],
+        "sourceUrl": edition["source"]["url"], "sourceOrder": raw["tarteeb"],
+        "arabicRevision": raw["version"] if "version" in raw else raw["ar_version"],
         "categories": [{
             "id": item["id"], "title": item["title"],
             **({"parentId": item["parent_id"]} if item["parent_id"] is not None else {}),
             **({"order": item["num"]} if item["num"] is not None else {}),
         } for item in edition["categories"]],
     }
-    for key, field in (("hints", "hints"), ("words_meanings", "wordMeanings"), ("reference", "reference")):
+    for key, field in (
+        ("hints", "hints"), ("words_meanings", "wordMeanings"), ("reference", "reference"),
+        ("title_clean", "normalizedTitle"), ("hadeeth_clean", "normalizedText"),
+        ("explanation_clean", "normalizedExplanation"), ("current", "sourceCurrentFlag"),
+    ):
         if raw.get(key) is not None:
             details[field] = raw[key]
     return details
