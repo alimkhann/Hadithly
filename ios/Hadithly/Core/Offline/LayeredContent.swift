@@ -90,6 +90,7 @@ struct LayeredManifest: Codable, Sendable {
     let shards: [PassageShard]
     let outline: [OutlineShard]?
     let arabicContentSHA256: String?
+    let passageOrder: String?
 
     func validate(collection: String, appVersion: String) throws {
         guard format == "hadithly-offline-manifest", schemaVersion == 3,
@@ -111,6 +112,7 @@ struct LayeredManifest: Codable, Sendable {
         let isBase = kind == "base"
         if isBase {
             guard locale == "ar", arabicContentSHA256 == nil, let outline,
+                passageOrder == nil || passageOrder == "source",
                 (1...256).contains(outline.count),
                 outline.allSatisfy({
                     LayeredContent.isID($0.volumeId) && (1...512).contains($0.count)
@@ -119,7 +121,8 @@ struct LayeredManifest: Codable, Sendable {
             else { throw LayeredContentError.invalidManifest }
         } else {
             guard kind == "pack", !locale.isEmpty, locale.split(separator: "-").first != "ar",
-                outline == nil, arabicContentSHA256.map(LayeredContent.isDigest) == true
+                outline == nil, passageOrder == nil,
+                arabicContentSHA256.map(LayeredContent.isDigest) == true
             else { throw LayeredContentError.invalidManifest }
         }
 

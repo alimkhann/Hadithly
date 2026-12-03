@@ -101,7 +101,8 @@ internal data class LayeredManifest(
     val license: LayeredLicense,
     val shards: List<PassageShard>,
     val outline: List<OutlineShard>? = null,
-    val arabicContentSHA256: String? = null
+    val arabicContentSHA256: String? = null,
+    val passageOrder: String? = null
 ) {
     @Serializable
     data class PassageShard(
@@ -142,6 +143,7 @@ internal data class LayeredManifest(
         if (base) {
             require(
                 locale == "ar" && arabicContentSHA256 == null && outline != null &&
+                    (passageOrder == null || passageOrder == "source") &&
                     outline.size in 1..256 &&
                     outline.all {
                         LayeredContent.isId(it.volumeId) && it.count in 1..512 &&
@@ -151,7 +153,8 @@ internal data class LayeredManifest(
         } else {
             require(
                 kind == "pack" && locale.isNotEmpty() && locale.substringBefore('-') != "ar" &&
-                    outline == null && arabicContentSHA256?.let(LayeredContent::isDigest) == true
+                    outline == null && passageOrder == null &&
+                    arabicContentSHA256?.let(LayeredContent::isDigest) == true
             ) { "Invalid translation manifest" }
         }
 

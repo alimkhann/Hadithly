@@ -36,6 +36,32 @@ final class LayeredContentTests: XCTestCase {
         XCTAssertThrowsError(try LayeredContent.passage(corrupt, entry: entries[1], endOfPack: false, isArabic: true))
     }
 
+    func testSourceOrderArabicManifestRetainsPublisherOrderDeclaration() throws {
+        let digest = String(repeating: "a", count: 64)
+        let artifact = #"{"sha256":"\#(digest)","byteSize":1}"#
+        let payload = #"""
+            {"format":"hadithly-offline-manifest","schemaVersion":3,"kind":"base",
+              "collectionId":"source-order","collectionName":"Synthetic source order","locale":"ar",
+              "edition":{"editionId":"sample","publisher":"Synthetic publisher","revision":"1",
+                "sourceUrl":"https://example.invalid/edition","snapshotSHA256":"\#(digest)"},
+              "minAppVersion":"0.1.0","passageCount":3,"passageOrder":"source",
+              "license":{"sourceKey":"synthetic","sourceName":"Synthetic publisher",
+                "sourceUrl":"https://example.invalid/terms","terms":{"kind":"verified",
+                  "licenseName":"Synthetic fixture","licenseUrl":"https://example.invalid/terms",
+                  "permitsDisplay":true,"permitsRedistribution":true,
+                  "permitsOfflineDistribution":true,"verifiedAt":1}},
+              "outline":[{"volumeId":"volume-1","count":3,"object":\#(artifact)}],
+              "shards":[{"volumeId":"volume-1","count":3,"firstPosition":1,
+                "index":\#(artifact),"pack":\#(artifact)}]}
+            """#
+
+        let manifest = try JSONDecoder().decode(LayeredManifest.self, from: Data(payload.utf8))
+        try manifest.validate(collection: "source-order", appVersion: "0.1.0")
+        let encoded = try JSONEncoder().encode(manifest)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(fields["passageOrder"] as? String, "source")
+    }
+
     func testOfflineGrantDeadlineIsExclusive() {
         let access = LayeredAccess(manifestSHA256: String(repeating: "a", count: 64), expiresAt: 2000)
         XCTAssertTrue(access.allowsReading(at: Date(timeIntervalSince1970: 1)))

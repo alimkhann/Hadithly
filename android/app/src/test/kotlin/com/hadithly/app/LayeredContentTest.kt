@@ -69,6 +69,31 @@ class LayeredContentTest {
     }
 
     @Test
+    fun sourceOrderArabicManifestRetainsPublisherOrderDeclaration() {
+        val digest = "a".repeat(64)
+        val artifact = """{"sha256":"$digest","byteSize":1}"""
+        val payload = """
+            {"format":"hadithly-offline-manifest","schemaVersion":3,"kind":"base",
+              "collectionId":"source-order","collectionName":"Synthetic source order","locale":"ar",
+              "edition":{"editionId":"sample","publisher":"Synthetic publisher","revision":"1",
+                "sourceUrl":"https://example.invalid/edition","snapshotSHA256":"$digest"},
+              "minAppVersion":"0.1.0","passageCount":3,"passageOrder":"source",
+              "license":{"sourceKey":"synthetic","sourceName":"Synthetic publisher",
+                "sourceUrl":"https://example.invalid/terms","terms":{"kind":"verified",
+                  "licenseName":"Synthetic fixture","licenseUrl":"https://example.invalid/terms",
+                  "permitsDisplay":true,"permitsRedistribution":true,
+                  "permitsOfflineDistribution":true,"verifiedAt":1}},
+              "outline":[{"volumeId":"volume-1","count":3,"object":$artifact}],
+              "shards":[{"volumeId":"volume-1","count":3,"firstPosition":1,
+                "index":$artifact,"pack":$artifact}]}
+        """.trimIndent()
+
+        val manifest = LayeredContent.json.decodeFromString<LayeredManifest>(payload)
+        manifest.validate("source-order", "0.1.0")
+        assertTrue(LayeredContent.json.encodeToString(manifest).contains("\"passageOrder\":\"source\""))
+    }
+
+    @Test
     fun offlineGrantDeadlineIsExclusive() {
         val access = LayeredAccess(manifestSHA256 = "a".repeat(64), expiresAt = 2000.0)
         assertTrue(access.allowsReading(1000L))
