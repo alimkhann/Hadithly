@@ -72,6 +72,11 @@ verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Layered Saved and Continue writes require reviewed
 legacy mappings, and legacy links resolve through those mappings.
 
+A private schema 2 release can bind one exact account or an explicit group of
+up to 16 verified account identities. The cohort's catalog membership index is
+written and cleared in the same transaction as the active release pointer.
+Artifact and installed-access checks revalidate the immutable grant.
+
 The [R2 release origin](../scripts/content/r2-release-origin.mjs) streams schema
 2 pack bytes and serves checksum-addressed index and chunk objects. Convex
 owns discovery, exact manifests, Saved bindings, and release state. Use the

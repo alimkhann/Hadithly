@@ -14,7 +14,7 @@ const origin = "https://content.example.test";
 const hash = (digit: string) => digit.repeat(64);
 
 async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "b" = "a", expired = false,
-  tokenIdentifier?: string) {
+  audience?: string | string[]) {
   const editions = [
     { locale: "ar", edition: "example-ar", version: "1.0.0", snapshotSHA256: hash(revision), count: 3581 },
     { locale: "en", edition: "example-en", version: "1.0.0", snapshotSHA256: hash("e"), count: 2326 },
@@ -42,9 +42,10 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
       createdAt: now, updatedAt: now,
     });
   });
-  const grantId = tokenIdentifier
+  const grantId = audience
     ? await db.mutation(operator.issueProtectedGrant, {
-      licenseId, scope: { ...grantScope, audience: { kind: "account", tokenIdentifier } },
+      licenseId, scope: { ...grantScope, audience: typeof audience === "string"
+        ? { kind: "account", tokenIdentifier: audience } : { kind: "accounts", tokenIdentifiers: audience } },
     })
     : await db.run(ctx => ctx.db.insert("contentReleaseGrants", { licenseId, scope: grantScope }));
   return {
@@ -244,6 +245,64 @@ describe("versioned content releases", () => {
     const last = await db.query(delivery.listPublishedCatalog, { after: first.next! });
     expect(last.items.map(item => item.collectionSlug)).toEqual(["curated-17"]);
     expect(last.next).toBeNull();
+  });
+
+  test("keeps one immutable release scoped to exact QA subjects through updates and rollback", async () => {
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    const db = deployment();
+    const issuer = "https://issuer.example.test";
+    const members = ["owner", "qa-reader", "qa-reviewer"].map(subject => ({
+      subject, tokenIdentifier: `${issuer}|${subject}`,
+    }));
+    const unauthorized = db.withIdentity({ subject: members[0].subject, tokenIdentifier: "https://other.example.test|owner" });
+    const accounts = members.map(member => member.tokenIdentifier);
+    await expect(fixture(db, "bad-cohort", "a", false, [accounts[0], accounts[0]]))
+      .rejects.toThrow("INVALID_PROTECTED_CONTENT_GRANT");
+    const original = await fixture(db, "protected-cohort", "a", false, accounts);
+    const correction = await fixture(db, "protected-cohort", "b", false, accounts[0]);
+    const first = await db.mutation(operator.stage, { release: original });
+    const second = await db.mutation(operator.stage, { release: correction });
+    const scope = { collectionSlug: original.collectionSlug, accountRestricted: true };
+    const oldAccess = { ...scope, contentVersion: original.contentVersion };
+    const catalog = { accountRestricted: true };
+    const activate = (releaseId: typeof first, expectedActiveVersion: string | null) =>
+      db.mutation(operator.activate, { releaseId, expectedActiveVersion });
+    const selectedByOrigin = (tokenIdentifier: string) => db.query(operator.authorizeProtectedArtifactVersion, {
+      collectionSlug: original.collectionSlug,
+      contentVersions: [original.contentVersion, correction.contentVersion], tokenIdentifier,
+    });
+    const readbacks = () => db.run(ctx => ctx.db.query("contentReleaseAccountPointers").collect());
+    await activate(first, null);
+    for (const member of members) {
+      const client = db.withIdentity(member);
+      expect(await client.query(delivery.getPublishedManifest, scope)).toMatchObject({
+        contentVersion: original.contentVersion, restrictedToAccount: true, protectedAccountSubject: member.subject,
+      });
+      expect((await client.query(delivery.listPublishedCatalog, catalog)).items).toMatchObject([
+        { collectionSlug: scope.collectionSlug, protectedAccountSubject: member.subject },
+      ]);
+      expect(await selectedByOrigin(member.tokenIdentifier)).toBe(original.contentVersion);
+    }
+    expect(await readbacks()).toHaveLength(3);
+    for (const client of [db, unauthorized]) {
+      expect(await client.query(delivery.listPublishedCatalog, catalog)).toEqual({ items: [], next: null });
+      expect(await client.query(delivery.getPublishedManifest, scope)).toBeNull();
+      expect(await client.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
+    }
+    await activate(second, original.contentVersion);
+    const removed = db.withIdentity(members[1]);
+    expect(await readbacks()).toHaveLength(0);
+    expect(await removed.query(delivery.listPublishedCatalog, catalog)).toEqual({ items: [], next: null });
+    expect(await removed.query(delivery.getPublishedManifest, scope)).toBeNull();
+    expect(await removed.query(delivery.getInstalledAccess, oldAccess)).not.toBeNull();
+    expect(await selectedByOrigin(accounts[1])).toBeNull();
+    await activate(first, correction.contentVersion);
+    expect(await selectedByOrigin(accounts[1])).toBe(original.contentVersion);
+    await db.mutation(operator.withdraw, { releaseId: first });
+    expect(await readbacks()).toHaveLength(0);
+    expect(await removed.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
   });
 
   test("restricts catalog, manifests, installed receipts, and live artifacts to a verified account", async () => {

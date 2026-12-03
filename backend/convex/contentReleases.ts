@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, query } from "./_generated/server";
 import {
   assertContentRelease,
@@ -12,7 +12,10 @@ import {
   contentReleaseOrigin,
   isContentReleaseSlug,
   isContentReleaseVersion,
+  maximumProtectedReleaseAccounts,
+  type OfflineReleaseAudience,
   offlineReleaseGrantScope,
+  protectedAudienceIncludes,
   protectedContentOrigin,
   protectedSavedURL,
   releaseHasGrant,
@@ -42,6 +45,32 @@ async function releasePolicy(ctx: QueryCtx, release: Release) {
   return { license, audience: grant.scope.audience };
 }
 
+// An empty audience index key excludes a cohort from the public and single-account catalog pages.
+const cohortVisibility = "";
+
+function isValidAudience(audience: OfflineReleaseAudience): boolean {
+  const accounts = audience.kind === "accounts" ? audience.tokenIdentifiers : [audience.tokenIdentifier];
+  return accounts.length >= (audience.kind === "accounts" ? 2 : 1) &&
+    accounts.length <= maximumProtectedReleaseAccounts && new Set(accounts).size === accounts.length &&
+    accounts.every(account => account.trim().length > 0 && account.length <= 512);
+}
+
+async function replaceAccountPointers(
+  ctx: MutationCtx, collectionSlug: string, selection?: { releaseId: Id<"contentReleases">; tokenIdentifiers: string[] },
+) {
+  const previous = await ctx.db.query("contentReleaseAccountPointers").withIndex("by_collection", q =>
+    q.eq("collectionSlug", collectionSlug),
+  ).take(maximumProtectedReleaseAccounts + 1);
+  if (previous.length > maximumProtectedReleaseAccounts) throw new Error("INVALID_CONTENT_RELEASE_ACCOUNT_POINTERS");
+  await Promise.all(previous.map(row => ctx.db.delete(row._id)));
+  if (selection) {
+    const { releaseId, tokenIdentifiers } = selection;
+    await Promise.all(tokenIdentifiers.map(tokenIdentifier =>
+      ctx.db.insert("contentReleaseAccountPointers", { collectionSlug, releaseId, tokenIdentifier }),
+    ));
+  }
+}
+
 export const issueProtectedGrant = internalMutation({
   args: { licenseId: v.id("licenseRecords"), scope: offlineReleaseGrantScope },
   returns: v.id("contentReleaseGrants"),
@@ -51,7 +80,7 @@ export const issueProtectedGrant = internalMutation({
     const { audience } = scope;
     if (!isContentReleaseSlug(scope.collectionSlug) || !isContentReleaseVersion(scope.contentVersion) ||
       !Number.isSafeInteger(scope.offlineAccessUntil) || scope.offlineAccessUntil <= Date.now() ||
-      !audience?.tokenIdentifier.trim() || audience.tokenIdentifier.length > 512 ||
+      !audience || !isValidAudience(audience) ||
       terms?.kind !== "verified" || terms.verifiedAt > Date.now() || !terms.permitsDisplay ||
       !terms.permitsOfflineDistribution || !terms.permitsRedistribution) {
       throw new Error("INVALID_PROTECTED_CONTENT_GRANT");
@@ -110,7 +139,14 @@ export const activate = internalMutation({
     if (pointer?.releaseId === releaseId) return null;
     const current = pointer?.releaseId ? await ctx.db.get("contentReleases", pointer.releaseId) : null;
     if ((current?.contentVersion ?? null) !== expectedActiveVersion) throw new Error("CONTENT_POINTER_CHANGED");
-    const selection = { releaseId, active: true, visibleTo: policy.audience?.tokenIdentifier };
+    const audience = policy.audience;
+    const cohort = audience?.kind === "accounts";
+    const visibleTo = cohort ? cohortVisibility : audience?.tokenIdentifier;
+    if (cohort || pointer?.visibleTo === cohortVisibility) {
+      await replaceAccountPointers(ctx, release.collectionSlug,
+        cohort ? { releaseId, tokenIdentifiers: audience.tokenIdentifiers } : undefined);
+    }
+    const selection = { releaseId, active: true, visibleTo };
     if (pointer) {
       await ctx.db.patch("contentReleasePointers", pointer._id, selection);
     } else {
@@ -133,6 +169,7 @@ export const expireActive = internalMutation({
     await ctx.db.patch("contentReleases", releaseId, { expiredAt: Date.now() });
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) {
+      if (pointer.visibleTo === cohortVisibility) await replaceAccountPointers(ctx, release.collectionSlug);
       await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
     }
     return null;
@@ -147,6 +184,7 @@ export const withdraw = internalMutation({
     if (!release || release.withdrawnAt !== undefined) return null;
     const pointer = await findPointer(ctx, release.collectionSlug);
     if (pointer?.releaseId === releaseId) {
+      if (pointer.visibleTo === cohortVisibility) await replaceAccountPointers(ctx, release.collectionSlug);
       await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
     }
     await ctx.db.patch("contentReleases", releaseId, { withdrawnAt: Date.now() });
@@ -186,7 +224,7 @@ async function protectedRelease(ctx: QueryCtx, { collectionSlug, contentVersion,
   if (!protectedContentOrigin() || !tokenIdentifier) return null;
   const release = await activeRelease(ctx, collectionSlug, contentVersion);
   const policy = release && await releasePolicy(ctx, release);
-  return policy && policy.audience?.tokenIdentifier === tokenIdentifier ? release : null;
+  return protectedAudienceIncludes(policy?.audience, tokenIdentifier) ? release : null;
 }
 
 export const authorizeProtectedArtifact = internalQuery({
@@ -204,7 +242,7 @@ export const authorizeProtectedArtifactVersion = internalQuery({
     const release = await liveRelease(ctx, collectionSlug);
     if (!release || !contentVersions.includes(release.contentVersion)) return null;
     const policy = await releasePolicy(ctx, release);
-    return policy?.audience?.tokenIdentifier === tokenIdentifier ? release.contentVersion : null;
+    return protectedAudienceIncludes(policy?.audience, tokenIdentifier) ? release.contentVersion : null;
   },
 });
 
@@ -233,7 +271,7 @@ async function readableManifest(ctx: QueryCtx, release: Doc<"contentReleases"> |
   if (!release || release.publishedAt === undefined || release.offlineAccessUntil <= Date.now()) return null;
   const policy = await releasePolicy(ctx, release);
   if (!policy) return null;
-  if (policy.audience && (!access.identity?.subject || policy.audience.tokenIdentifier !== access.identity.tokenIdentifier)) {
+  if (policy.audience && (!access.identity?.subject || !protectedAudienceIncludes(policy.audience, access.identity.tokenIdentifier))) {
     return null;
   }
   const origin = policy.audience ? access.protectedOrigin : access.publicOrigin;
@@ -290,11 +328,15 @@ async function readCatalog(ctx: QueryCtx, after: string | undefined, access: Del
     .withIndex("by_audience_collection", q =>
       q.eq("active", true).eq("visibleTo", visibleTo).gt("collectionSlug", after ?? ""),
     ).take(17);
-  const [publicRows, accountRows] = await Promise.all([
+  const account = access.protectedOrigin ? access.identity?.tokenIdentifier : undefined;
+  const [publicRows, accountRows, cohortRows] = await Promise.all([
     access.publicOrigin ? pageForAudience() : [],
-    access.protectedOrigin && access.identity ? pageForAudience(access.identity.tokenIdentifier) : [],
+    account ? pageForAudience(account) : [],
+    account ? ctx.db.query("contentReleaseAccountPointers").withIndex("by_account_collection", q =>
+      q.eq("tokenIdentifier", account).gt("collectionSlug", after ?? ""),
+    ).take(17) : [],
   ]);
-  const rows = [...publicRows, ...accountRows].sort((first, second) =>
+  const rows = [...publicRows, ...accountRows, ...cohortRows].sort((first, second) =>
     first.collectionSlug < second.collectionSlug ? -1 : 1,
   ).slice(0, 17);
   const candidates = await Promise.all(rows.slice(0, 16).map(async row =>
