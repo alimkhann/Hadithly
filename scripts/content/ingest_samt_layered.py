@@ -9,7 +9,15 @@ from zipfile import ZipFile
 
 from ingest import IDENTITY_NAMESPACE, digest, encode
 from ingest_layered import build_arabic, private_output, require
-from ingest_samt import EXPORT_PREFIX, LEDGER, POLICY, RELEASE, SOURCE, VERSION, verify_snapshot
+from ingest_samt import (
+    EXPORT_PREFIX,
+    LEDGER,
+    POLICY,
+    RELEASE,
+    SOURCE,
+    VERSION,
+    verify_snapshot,
+)
 
 
 def projection(collection, edition, snapshot, records):
