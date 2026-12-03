@@ -39,7 +39,8 @@ final class LayeredSearchTests: XCTestCase {
 
         let arabic = try await client.selection(collection: "bukhari", locale: "ar")
         try await installation.install(
-            XCTUnwrap(arabic), locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+            XCTUnwrap(arabic), locale: "ar", fetch: client.artifact, check: client.check,
+            reviews: client.reviewedAliases)
         let arabicCoverage = await remote.searchCoverage(locale: "en")
         XCTAssertEqual(arabicCoverage, ["ar"])
         try await installation.install(

@@ -1169,7 +1169,9 @@ private fun ReadingView(
                     ReaderSearchSheet(
                         onDismiss = { showSearch = false },
                         search = { query -> viewModel.searchEnglish(query) },
-                        downloadedCoverage = if (viewModel.isLayeredReading) viewModel::searchCoverage else null,
+                        downloadedCoverage = viewModel::searchCoverage.takeIf {
+                            viewModel.isLayeredReading
+                        },
                         onNavigate = { result ->
                             if (viewModel.openSearchResult(result)) showSearch = false
                         }
@@ -4695,7 +4697,11 @@ internal fun ReaderSearchSheet(
             ) {
                 Text(
                     nativeText(
-                        if (searchesDownloads) "Search is unavailable" else "Search is unavailable offline."
+                        if (searchesDownloads) {
+                            "Search is unavailable"
+                        } else {
+                            "Search is unavailable offline."
+                        }
                     ),
                     fontSize = 13.sp,
                     color = colors.textSecondary
@@ -4704,7 +4710,11 @@ internal fun ReaderSearchSheet(
 
             query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState(
                 "Search this collection",
-                if (searchesDownloads) "Find a word, phrase, or printed number." else "Find a word or phrase in the available English text.",
+                if (searchesDownloads) {
+                    "Find a word, phrase, or printed number."
+                } else {
+                    "Find a word or phrase in the available English text."
+                },
                 Icons.Filled.Search,
                 Modifier.weight(1f).testTag("reader.search.hint")
             )

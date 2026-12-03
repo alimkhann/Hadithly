@@ -109,8 +109,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
     fun exact(text: String, limit: Int): List<Hit> {
         if (text.toByteArray().size > 1024) return emptyList()
         return hits(
-            "SELECT id, shard, row, reference, preview FROM aliases JOIN passages USING (ordinal) " +
-                "WHERE label = ? ORDER BY ordinal LIMIT ?",
+            "SELECT id, shard, row, reference, preview FROM aliases " +
+                "JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?",
             arrayOf(key(text), limit.toString())
         )
     }
@@ -120,8 +120,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         val terms = terms(text)
         if (terms.isEmpty()) return emptyList()
         return hits(
-            "SELECT id, shard, row, reference, preview FROM lexical JOIN passages ON ordinal = docid " +
-                "WHERE lexical MATCH ? ORDER BY docid LIMIT ?",
+            "SELECT id, shard, row, reference, preview FROM lexical " +
+                "JOIN passages ON ordinal = docid WHERE lexical MATCH ? ORDER BY docid LIMIT ?",
             arrayOf("\"$terms\"", limit.toString())
         )
     }
@@ -169,8 +169,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             key(text).codePoints().forEach { code ->
                 when {
                     code in 0x3041..0x3096 || code in 0x309D..0x309F || code in 0x30A1..0x30FA ||
-                        code in 0x30FC..0x30FF || code in 0x3400..0x9FFF || code in 0xF900..0xFAFF ||
-                        code in 0x20000..0x323AF -> {
+                        code in 0x30FC..0x30FF || code in 0x3400..0x9FFF ||
+                        code in 0xF900..0xFAFF || code in 0x20000..0x323AF -> {
                         append(' ')
                         appendCodePoint(code)
                         append(' ')

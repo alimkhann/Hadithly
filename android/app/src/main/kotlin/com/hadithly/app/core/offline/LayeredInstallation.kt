@@ -133,12 +133,20 @@ internal class LayeredInstallation(
                             shard.index.sha256,
                             shard.volumeId
                         )
+                        val reference = hit.reference.ifEmpty { base.manifest.collectionName }
+                        val deadline = minOf(base.access.expiresAt, layer.access.expiresAt)
                         results.add(
                             EnglishSearchResult(
-                                hit.id, hit.id, collection, hit.id,
-                                hit.reference.ifEmpty { base.manifest.collectionName }, hit.snippet,
-                                location, layer.manifest.edition.publisher, layer.access.manifestSHA256,
-                                minOf(base.access.expiresAt, layer.access.expiresAt)
+                                hadithId = hit.id,
+                                canonicalId = hit.id,
+                                collectionSlug = collection,
+                                providerHadithId = hit.id,
+                                referenceDisplay = reference,
+                                snippet = hit.snippet,
+                                layeredLocation = location,
+                                searchSource = layer.manifest.edition.publisher,
+                                searchDigest = layer.access.manifestSHA256,
+                                searchDeadline = deadline
                             )
                         )
                         seen.add(hit.id)

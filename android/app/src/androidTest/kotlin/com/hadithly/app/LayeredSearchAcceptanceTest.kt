@@ -42,7 +42,13 @@ class LayeredSearchAcceptanceTest {
             assertEquals(emptyList<String>(), remote.searchCoverage("en"))
 
             val arabic = checkNotNull(client.selection("bukhari", "ar"))
-            installation.install(arabic, "ar", client::artifact, client::check, client::reviewedAliases)
+            installation.install(
+                arabic,
+                "ar",
+                client::artifact,
+                client::check,
+                client::reviewedAliases
+            )
             assertEquals(listOf("ar"), remote.searchCoverage("en"))
             installation.install(
                 selection,
@@ -124,8 +130,8 @@ class LayeredSearchAcceptanceTest {
             Log.i(
                 "HAD64_REAL",
                 "android buildAndFirstQueryMs=$buildTime bytes=$bytes queryP50Ms=${queries[9]} " +
-                    "queryP95Ms=${queries[18]} coldReaderMs=$coldTime offline100P50Ms=${pages[49]} " +
-                    "offline100P95Ms=${pages[94]}"
+                    "queryP95Ms=${queries[18]} coldReaderMs=$coldTime " +
+                    "offline100P50Ms=${pages[49]} offline100P95Ms=${pages[94]}"
             )
         } finally {
             root.deleteRecursively()
