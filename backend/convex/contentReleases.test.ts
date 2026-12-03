@@ -305,6 +305,28 @@ describe("versioned content releases", () => {
     expect(await removed.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
   });
 
+  test("rejects an oversized cohort imported with its release", async () => {
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    const db = deployment();
+    const release = await fixture(db, "imported-cohort", "a", false, "https://issuer.example.test|owner");
+    await db.run(async ctx => {
+      const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
+      if (!grant || "kind" in grant.scope) throw new Error("Fixture grant missing");
+      await ctx.db.patch("contentReleaseGrants", grant._id, {
+        scope: { ...grant.scope, audience: {
+          kind: "accounts",
+          tokenIdentifiers: Array.from({ length: 17 }, (_, index) => `https://issuer.example.test|member-${index}`),
+        } },
+      });
+    });
+    await expect(db.mutation(operator.stage, { release })).rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
+    const imported = await db.run(ctx => ctx.db.insert("contentReleases", release));
+    await expect(db.mutation(operator.activate, { releaseId: imported, expectedActiveVersion: null }))
+      .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").collect())).toEqual([]);
+  });
+
   test("restricts catalog, manifests, installed receipts, and live artifacts to a verified account", async () => {
     vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
     vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");

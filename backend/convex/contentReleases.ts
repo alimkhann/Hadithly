@@ -40,9 +40,11 @@ type Release = Infer<typeof contentReleaseInput>;
 async function releasePolicy(ctx: QueryCtx, release: Release) {
   const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
   if (!grant || "kind" in grant.scope) return null;
+  const { audience } = grant.scope;
+  if (audience && !isValidAudience(audience)) return null;
   const license = await ctx.db.get("licenseRecords", grant.licenseId);
   if (!license || !releaseHasGrant(release, grant, license)) return null;
-  return { license, audience: grant.scope.audience };
+  return { license, audience };
 }
 
 // An empty audience index key excludes a cohort from the public and single-account catalog pages.
