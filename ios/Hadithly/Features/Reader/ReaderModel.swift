@@ -2246,11 +2246,12 @@ final class ReaderModel {
     // MARK: - Saved data (bookmarks / favorites / notes / progress)
 
     func ref(for hadith: ReaderHadith) -> HadithRef {
-        HadithRef(
+        let collection = hadith.layeredLegacyAnchor?.collectionSlug ?? hadith.collectionSlug
+        return HadithRef(
             hadithId: hadith._id,
-            collectionSlug: hadith.collectionSlug,
+            collectionSlug: collection,
             collectionName: hadith.collectionName,
-            volumeId: selectedVolumeId,
+            volumeId: collection == hadith.collectionSlug ? selectedVolumeId : nil,
             hadithNumber: hadith.layeredLegacyAnchor?.providerHadithId ?? hadith.providerHadithId,
             arabicText: hadith.arabicText,
             englishText: hadith.englishText,

@@ -157,15 +157,23 @@ actor LayeredInstallation {
         let translation = locale.flatMap { pinned.translations[$0] }
         let access = try await check(base.access.manifestSHA256, translation?.access.manifestSHA256)
         try Task.checkCancellation()
+        return try recordAuthorization(
+            collection: collection, locale: locale, arabicDigest: base.access.manifestSHA256,
+            translationDigest: translation?.access.manifestSHA256, access: access)
+    }
+
+    func recordAuthorization(
+        collection: String, locale: String?, arabicDigest: String, translationDigest: String?,
+        access: LayeredInstalledAccess?
+    ) throws -> LayeredSelection? {
         let checkedAt = now()
         let refreshedArabic: LayeredAccess? = (access?.arabic).flatMap { value in
-            let digest = base.access.manifestSHA256
-            return value.manifestSHA256 == digest && value.allowsReading(at: checkedAt)
-                && !deniedDigests.contains(digest) ? value : nil
+            value.manifestSHA256 == arabicDigest && value.allowsReading(at: checkedAt)
+                && !deniedDigests.contains(arabicDigest) ? value : nil
         }
-        if refreshedArabic == nil { deniedDigests.insert(base.access.manifestSHA256) }
+        if refreshedArabic == nil { deniedDigests.insert(arabicDigest) }
         let refreshedTranslation: LayeredAccess?
-        if refreshedArabic != nil, let digest = translation?.access.manifestSHA256 {
+        if refreshedArabic != nil, let digest = translationDigest {
             refreshedTranslation = (access?.translation).flatMap { value in
                 value.manifestSHA256 == digest && value.allowsReading(at: checkedAt)
                     && !deniedDigests.contains(digest) ? value : nil
@@ -178,11 +186,11 @@ actor LayeredInstallation {
 
         func renewed(_ edition: Edition?) -> Edition? {
             guard let edition else { return nil }
-            let sameArabic = edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
+            let sameArabic = edition.arabic.access.manifestSHA256 == arabicDigest
             if sameArabic && refreshedArabic == nil { return nil }
             var translations = edition.translations
-            if refreshedArabic != nil, let locale, let translation,
-                translations[locale]?.access.manifestSHA256 == translation.access.manifestSHA256
+            if refreshedArabic != nil, let locale, let translation = translations[locale],
+                translation.access.manifestSHA256 == translationDigest
             {
                 translations[locale] = refreshedTranslation.map { refreshed in
                     AuthorizedLayer(manifest: translation.manifest, access: refreshed)
@@ -203,7 +211,7 @@ actor LayeredInstallation {
         } else {
             try write(Releases(active: active, previous: previous), collection: collection)
         }
-        guard active?.arabic.access.manifestSHA256 == base.access.manifestSHA256 else { return nil }
+        guard active?.arabic.access.manifestSHA256 == arabicDigest else { return nil }
         return active?.selection(locale: locale, now: checkedAt)
     }
 

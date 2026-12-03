@@ -365,6 +365,7 @@ final class OfflineStore {
         guard let layeredClient, let layeredInstallation else { return nil }
         let installed = try await layeredInstallation.active(collection: slug, locale: locale)
         let authorized: LayeredSelection?
+        var usingOfflineReceipt = false
         if let installed {
             do {
                 authorized = try await layeredInstallation.reauthorize(
@@ -372,6 +373,7 @@ final class OfflineStore {
                 )
             } catch is URLError {
                 authorized = installed
+                usingOfflineReceipt = true
             }
         } else {
             authorized = nil
@@ -386,7 +388,7 @@ final class OfflineStore {
         try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
-            installed: authorized != nil)
+            installed: usingOfflineReceipt)
     }
 
     private func refreshRetainedLayeredCollections() async {

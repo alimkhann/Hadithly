@@ -164,21 +164,35 @@ internal class LayeredInstallation(
         val translation = pinned.translations[locale]
         val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
         ensureActive()
+        recordAuthorization(
+            collection,
+            locale,
+            base.access.manifestSHA256,
+            translation?.access?.manifestSHA256,
+            access
+        )
+    }
+
+    suspend fun recordAuthorization(
+        collection: String,
+        locale: String?,
+        arabicDigest: String,
+        translationDigest: String?,
+        access: LayeredInstalledAccess?
+    ): LayeredSelection? = withContext(Dispatchers.IO) {
         recordWrites.withLock {
             val checkedAt = now()
-            val baseDigest = base.access.manifestSHA256
             val refreshedArabic = access?.arabic?.takeIf {
-                it.manifestSHA256 == baseDigest && it.allowsReading(checkedAt) &&
-                    baseDigest !in deniedDigests
+                it.manifestSHA256 == arabicDigest && it.allowsReading(checkedAt) &&
+                    arabicDigest !in deniedDigests
             }
-            if (refreshedArabic == null) deniedDigests.add(baseDigest)
-            val refreshedTranslation = if (refreshedArabic != null && translation != null) {
-                val digest = translation.access.manifestSHA256
-                val refreshed = access?.translation?.takeIf {
-                    it.manifestSHA256 == digest && it.allowsReading(checkedAt) &&
-                        digest !in deniedDigests
+            if (refreshedArabic == null) deniedDigests.add(arabicDigest)
+            val refreshedTranslation = if (refreshedArabic != null && translationDigest != null) {
+                val refreshed = access.translation?.takeIf {
+                    it.manifestSHA256 == translationDigest && it.allowsReading(checkedAt) &&
+                        translationDigest !in deniedDigests
                 }
-                if (refreshed == null) deniedDigests.add(digest)
+                if (refreshed == null) deniedDigests.add(translationDigest)
                 refreshed
             } else {
                 null
@@ -187,12 +201,12 @@ internal class LayeredInstallation(
 
             fun renewed(edition: Edition?): Edition? {
                 if (edition == null) return null
-                val sameArabic = edition.arabic.access.manifestSHA256 == base.access.manifestSHA256
+                val sameArabic = edition.arabic.access.manifestSHA256 == arabicDigest
                 if (sameArabic && refreshedArabic == null) return null
                 val translations = edition.translations.toMutableMap()
+                val translation = translations[locale]
                 if (refreshedArabic != null && locale != null && translation != null &&
-                    translations[locale]?.access?.manifestSHA256 ==
-                    translation.access.manifestSHA256
+                    translation.access.manifestSHA256 == translationDigest
                 ) {
                     if (refreshedTranslation == null) {
                         translations.remove(locale)
@@ -217,7 +231,7 @@ internal class LayeredInstallation(
             } else {
                 write(Releases(active, previous), collection)
             }
-            active?.takeIf { it.arabic.access.manifestSHA256 == base.access.manifestSHA256 }
+            active?.takeIf { it.arabic.access.manifestSHA256 == arabicDigest }
                 ?.selection(locale, checkedAt)
         }
     }

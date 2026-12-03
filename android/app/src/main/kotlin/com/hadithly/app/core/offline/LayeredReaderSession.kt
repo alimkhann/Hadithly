@@ -114,22 +114,13 @@ internal class LayeredReaderSession(
             }
         }
         try {
-            installation.reauthorize(
+            installation.recordAuthorization(
                 selection.arabic.manifest.collectionId,
                 locale,
-                expectedArabic = base
-            ) {
-                    baseDigest,
-                    packDigest
-                ->
-                if (base == baseDigest &&
-                    pack == packDigest
-                ) {
-                    result
-                } else {
-                    client.check(baseDigest, packDigest)
-                }
-            }
+                base,
+                pack,
+                result
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: IOException) {

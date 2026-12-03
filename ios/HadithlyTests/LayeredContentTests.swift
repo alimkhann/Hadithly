@@ -237,9 +237,11 @@ extension LayeredContentTests {
             check: { _, _ in
                 LayeredInstalledAccess(arabic: correctedArabic, translation: correctedAccess)
             })
-        let filtered = try await reopened.reauthorize(collection: slug, locale: "ru") { _, _ in
-            LayeredInstalledAccess(arabic: correctedArabic, translation: nil)
-        }
+        _ = try await reopened.recordAuthorization(
+            collection: slug, locale: "ru", arabicDigest: english.arabic.access.manifestSHA256,
+            translationDigest: russian.translation?.access.manifestSHA256,
+            access: LayeredInstalledAccess(arabic: english.arabic.access, translation: nil))
+        let filtered = try await reopened.active(collection: slug, locale: "ru")
         XCTAssertNotNil(filtered)
         XCTAssertNil(filtered?.translation)
         let rolledBack = try await reopened.rollback(collection: slug, locale: "en", check: client.check)

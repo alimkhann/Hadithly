@@ -196,9 +196,12 @@ class LayeredNativeJourneyTest {
             }, { _, _ ->
                 LayeredInstalledAccess(correctedArabic, correctedAccess)
             })
-            val filtered = reopened.reauthorize(slug, "ru") { _, _ ->
-                LayeredInstalledAccess(correctedArabic, null)
-            }
+            reopened.recordAuthorization(
+                slug, "ru", english.arabic.access.manifestSHA256,
+                russian.translation?.access?.manifestSHA256,
+                LayeredInstalledAccess(english.arabic.access, null)
+            )
+            val filtered = reopened.active(slug, "ru")
             assertTrue(filtered != null)
             assertNull(filtered?.translation)
             assertTrue(reopened.rollback(slug, "en", client::check))

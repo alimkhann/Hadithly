@@ -2289,17 +2289,19 @@ class ReaderViewModel(
     }
 }
 
-internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId) =
-    com.hadithly.app.core.data.HadithRef(
+internal fun ReaderHadith.savedReference(volumeId: String? = this.volumeId): com.hadithly.app.core.data.HadithRef {
+    val collection = layeredLegacyAnchor?.collectionSlug ?: collectionSlug
+    return com.hadithly.app.core.data.HadithRef(
         hadithId = _id,
-        collectionSlug = collectionSlug,
+        collectionSlug = collection,
         collectionName = collectionName,
-        volumeId = volumeId,
+        volumeId = volumeId.takeIf { collection == collectionSlug },
         hadithNumber = layeredLegacyAnchor?.providerHadithId ?: providerHadithId,
         arabicText = arabicText,
         englishText = englishText,
         referenceDisplay = referenceDisplay
     )
+}
 
 internal fun keepAvailableTranslations(translations: Map<String, TranslationUiState>, statuses: List<PublicationAvailability>, now: Long = System.currentTimeMillis()): Map<String, TranslationUiState> =
     translations.filterValues { state ->

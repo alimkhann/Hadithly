@@ -390,10 +390,12 @@ class OfflineStore(
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
         val installed = installation.active(slug, locale)
+        var usingOfflineReceipt = false
         val authorized = if (installed != null) {
             try {
                 installation.reauthorize(slug, locale, check = client::check)
             } catch (_: java.io.IOException) {
+                usingOfflineReceipt = true
                 installed
             }
         } else {
@@ -401,7 +403,7 @@ class OfflineStore(
         }
         val selection = authorized ?: client.selection(slug, locale) ?: return null
         selection.validate(slug, locale, appVersion, System.currentTimeMillis())
-        return LayeredReaderSession(selection, installation, client, appVersion, installed = authorized != null)
+        return LayeredReaderSession(selection, installation, client, appVersion, installed = usingOfflineReceipt)
     }
 
     private suspend fun refreshRetainedLayeredCollections() {

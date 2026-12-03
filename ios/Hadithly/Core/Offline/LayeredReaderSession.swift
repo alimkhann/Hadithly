@@ -105,13 +105,9 @@ actor LayeredReaderSession {
         } else {
             state = .authorized
         }
-        let client = self.client
-        _ = try? await installation.reauthorize(
-            collection: selection.arabic.manifest.collectionId, locale: locale, expectedArabic: base
-        ) { baseDigest, packDigest in
-            if base == baseDigest, pack == packDigest { return result }
-            return try await client.check(arabicDigest: baseDigest, translationDigest: packDigest)
-        }
+        _ = try? await installation.recordAuthorization(
+            collection: selection.arabic.manifest.collectionId, locale: locale, arabicDigest: base,
+            translationDigest: pack, access: result)
         return state
     }
 

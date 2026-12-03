@@ -617,7 +617,7 @@ class DevelopmentContentJourneyTest {
     private fun openReaderMenu() {
         val menu = "Open reader menu"
         if (compose.onAllNodesWithContentDescription(menu).fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithTag("reader.pageViewport").performTouchInput { click(center) }
+            compose.onRoot().performTouchInput { click(center) }
         }
         compose.onNodeWithContentDescription(menu).performClick()
     }
