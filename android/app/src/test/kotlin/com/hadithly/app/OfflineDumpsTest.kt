@@ -6,6 +6,10 @@ import com.hadithly.app.core.offline.OfflineDumpException
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineModels
+import com.hadithly.app.core.offline.OfflineCollectionRecord
+import com.hadithly.app.core.offline.OfflineDownloadRecord
+import com.hadithly.app.core.offline.OfflineEnqueueResult
+import com.hadithly.app.core.offline.OfflineRegistry
 import com.hadithly.app.core.offline.OfflineTranslationPack
 import com.hadithly.app.core.offline.ProtectedContentOrigin
 import com.hadithly.app.core.offline.PublishedContentProvider
@@ -193,6 +197,33 @@ class OfflineDumpsTest {
                 previous.await()
             }
             assertEquals(listOf(subject to subject), store.curatedCollections())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `signed out account cannot restart a protected download on disk`() {
+        val root = java.nio.file.Files.createTempDirectory("protected-download-owner").toFile()
+        try {
+            val slug = "protected-fixture"
+            val version = "od2:" + "a".repeat(64)
+            val download = OfflineDownloadRecord(
+                kind = "base", contentVersion = version, state = "paused",
+                updatedAt = 1.0, protectedAccountSubject = "owner",
+            )
+            val registry = OfflineRegistry(collections = mapOf(
+                slug to OfflineCollectionRecord(download = download)
+            ))
+            val registryFile = root.resolve("registry.json")
+            registryFile.writeText(json.encodeToString(OfflineRegistry.serializer(), registry))
+            val store = OfflineStore(root, appVersion = "0.1.0")
+            store.retry(slug)
+            assertEquals(
+                OfflineEnqueueResult.Blocked("No offline file is published for this collection yet."),
+                store.enqueue(slug, "base", null),
+            )
+            assertEquals(download, json.decodeFromString<OfflineRegistry>(registryFile.readText()).collections[slug]?.download)
         } finally {
             root.deleteRecursively()
         }

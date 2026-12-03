@@ -38,6 +38,19 @@ final class OfflineStoreTests: XCTestCase {
         var subject: String? = "owner"
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        let differentVersion = "od2:" + String(repeating: "b", count: 64)
+        let record = OfflineCollectionRecord(
+            activeBase: differentVersion, activeBaseGeneratedAt: nil, activePacks: [:],
+            stagedBase: nil, stagedPacks: [:], download: OfflineDownloadRecord(
+                kind: "base", contentVersion: version, locale: nil, state: .paused, reason: nil,
+                updatedAt: 1, protectedAccountSubject: "owner"))
+        var registry = OfflineRegistry.empty()
+        registry.collections[slug] = record
+        let wrongDirectory = root.appendingPathComponent(slug).appendingPathComponent("base")
+            .appendingPathComponent(OfflineModels.directoryName(for: differentVersion))
+        try FileManager.default.createDirectory(at: wrongDirectory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(registry).write(to: root.appendingPathComponent("registry.json"))
+        try JSONEncoder().encode(restored).write(to: wrongDirectory.appendingPathComponent("manifest.json"))
         let item = PublishedContentCollection(collectionSlug: slug, collectionName: "Protected", contentVersion: version,
             passageCount: 1, byteSize: 500, offlineAccessUntil: 4_000_000_000_000,
             locales: [], protectedAccountSubject: "owner")
@@ -46,6 +59,7 @@ final class OfflineStoreTests: XCTestCase {
             installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } }, accountSubject: { subject }
         )
         let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        XCTAssertNil(store.installedCuratedManifest(for: slug))
         await store.refreshContentCatalog()
         XCTAssertTrue(store.allowsPublishedAccount(restored))
         XCTAssertEqual(store.curatedCollections.map(\.slug), [slug])
@@ -53,6 +67,10 @@ final class OfflineStoreTests: XCTestCase {
         store.publishedAccountChanged()
         XCTAssertFalse(store.allowsPublishedAccount(restored))
         XCTAssertTrue(store.curatedCollections.isEmpty)
+        store.retry(slug: slug)
+        XCTAssertEqual(store.registry.record(for: slug).download?.state, .paused)
+        XCTAssertEqual(store.enqueue(slug: slug, kind: "base", locale: nil),
+                       .blocked(reason: "No offline file is published for this collection yet."))
         subject = "other"
         await store.refreshContentCatalog()
         XCTAssertFalse(store.allowsPublishedAccount(restored))

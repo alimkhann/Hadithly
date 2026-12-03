@@ -309,7 +309,11 @@ class OfflineStore(
         }
 
     internal fun publishedAccountChanged() {
-        publishedManifests.filterValues { !allowsPublishedAccount(it) }.keys.forEach(::pause)
+        val foreignManifests = publishedManifests.filterValues { !allowsPublishedAccount(it) }.keys
+        val foreignDownloads = registry.collections.filterValues { record ->
+            record.download?.protectedAccountSubject?.let { it != publishedAccountSubject } == true
+        }.keys
+        (foreignManifests + foreignDownloads).forEach(::pause)
         publishedCollections = publishedCollections.filter {
             it.protectedAccountSubject == null || it.protectedAccountSubject == publishedAccountSubject
         }
@@ -1151,23 +1155,23 @@ class OfflineStore(
 
     fun enqueue(slug: String, kind: String, locale: String?): OfflineEnqueueResult {
         val record = recordFor(slug)
-        if (record.download != null) return OfflineEnqueueResult.Started
+        record.download?.let { download ->
+            if (download.protectedAccountSubject?.let { it != publishedAccountSubject } == true) {
+                return OfflineEnqueueResult.Blocked("No offline file is published for this collection yet.")
+            }
+            return OfflineEnqueueResult.Started
+        }
         val manifest = if (kind == "pack") {
             if (locale == null) return OfflineEnqueueResult.Blocked("Pick a translation language first.")
             packManifest(slug, locale)
         } else {
             bases[slug]
         }
-        if (kind == "pack") {
-            if (record.activePacks[locale] == manifest?.contentVersion && manifest != null) {
-                return OfflineEnqueueResult.AlreadyActive
-            }
-        } else if (record.activeBase == manifest?.contentVersion && manifest != null) {
-            return OfflineEnqueueResult.AlreadyActive
-        }
-        if (manifest == null) {
+        if (manifest == null || !allowsPublishedAccount(manifest)) {
             return OfflineEnqueueResult.Blocked("No offline file is published for this collection yet.")
         }
+        val activeVersion = if (kind == "pack") record.activePacks[locale] else record.activeBase
+        if (activeVersion == manifest.contentVersion) return OfflineEnqueueResult.AlreadyActive
         if (!OfflineModels.appVersionSatisfiesMinimum(appVersion, manifest.minAppVersion)) {
             return OfflineEnqueueResult.Blocked("Update Hadithly to download this collection.")
         }
@@ -1188,6 +1192,7 @@ class OfflineStore(
                     locale = locale,
                     state = OfflineDownloadState.QUEUED.wire,
                     updatedAt = System.currentTimeMillis().toDouble(),
+                    protectedAccountSubject = manifest.protectedAccountSubject,
                 ),
             )
         }
@@ -1234,6 +1239,8 @@ class OfflineStore(
 
     fun retry(slug: String) {
         val download = recordFor(slug).download ?: return
+        if (download.protectedAccountSubject?.let { it != publishedAccountSubject } == true) return
+        if (currentManifest(slug, download)?.let { !allowsPublishedAccount(it) } == true) return
         updateRecord(slug) {
             it.copy(
                 download = download.copy(
@@ -1301,6 +1308,10 @@ class OfflineStore(
             var download = recordFor(slug).download
                 ?.takeIf { OfflineDownloadState.fromWire(it.state) == OfflineDownloadState.QUEUED }
                 ?: return
+            if (download.protectedAccountSubject?.let { it != publishedAccountSubject } == true) {
+                pause(slug)
+                return
+            }
             if (download.kind == "base" && isPublishedCollection(slug)) {
                 val expectedRefresh = (publishedRefreshGenerations[slug] ?: 0) + 1
                 refreshPublishedManifest(slug)

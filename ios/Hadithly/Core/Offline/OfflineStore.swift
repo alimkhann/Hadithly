@@ -293,7 +293,11 @@ final class OfflineStore {
     }
 
     func publishedAccountChanged() {
-        for (slug, manifest) in publishedManifests where !allowsPublishedAccount(manifest) {
+        let foreignDownloads = registry.collections.filter { _, record in
+            record.download?.protectedAccountSubject.map { $0 != publishedAccountSubject } ?? false
+        }
+        let foreignManifests = publishedManifests.filter { !allowsPublishedAccount($0.value) }
+        for slug in Set(foreignDownloads.keys).union(foreignManifests.keys) {
             pause(slug: slug)
         }
         publishedCollections.removeAll { entry in
@@ -967,17 +971,26 @@ final class OfflineStore {
     @discardableResult
     func enqueue(slug: String, kind: String, locale: String?) -> OfflineEnqueueResult {
         let record = registry.record(for: slug)
-        guard record.download == nil else { return .started }
+        if let download = record.download {
+            if let account = download.protectedAccountSubject, account != publishedAccountSubject {
+                return .blocked(reason: "No offline file is published for this collection yet.")
+            }
+            return .started
+        }
         let manifest: OfflineManifest?
+        let activeVersion: String?
         if kind == "pack" {
             guard let locale else { return .blocked(reason: "Pick a translation language first.") }
             manifest = packManifest(for: slug, locale: locale)
-            if record.activePacks[locale] == manifest?.contentVersion, manifest != nil { return .alreadyActive }
+            activeVersion = record.activePacks[locale]
         } else {
             manifest = bases[slug]
-            if record.activeBase == manifest?.contentVersion, manifest != nil { return .alreadyActive }
+            activeVersion = record.activeBase
         }
-        guard let manifest else { return .blocked(reason: "No offline file is published for this collection yet.") }
+        guard let manifest, allowsPublishedAccount(manifest) else {
+            return .blocked(reason: "No offline file is published for this collection yet.")
+        }
+        if activeVersion == manifest.contentVersion { return .alreadyActive }
         if !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion) {
             return .blocked(reason: "Update Hadithly to download this collection.")
         }
@@ -999,7 +1012,7 @@ final class OfflineStore {
             $0.download = OfflineDownloadRecord(
                 kind: kind, contentVersion: manifest.contentVersion,
                 locale: locale, state: .queued, reason: nil,
-                updatedAt: Date.now.timeIntervalSince1970
+                updatedAt: Date.now.timeIntervalSince1970, protectedAccountSubject: manifest.protectedAccountSubject
             )
         }
         startRun(slug: slug)
@@ -1039,6 +1052,8 @@ final class OfflineStore {
 
     func retry(slug: String) {
         guard var download = registry.record(for: slug).download else { return }
+        if let account = download.protectedAccountSubject, account != publishedAccountSubject { return }
+        if let manifest = currentManifest(for: slug, download: download), !allowsPublishedAccount(manifest) { return }
         download.state = .queued
         download.reason = nil
         download.updatedAt = Date.now.timeIntervalSince1970
@@ -1107,6 +1122,10 @@ final class OfflineStore {
             download.state == .queued,
             isCurrentRun(slug: slug, generation: generation)
         {
+            if let account = download.protectedAccountSubject, account != publishedAccountSubject {
+                pause(slug: slug)
+                return
+            }
             if await backendUnreachable() {
                 if isCurrentRun(slug: slug, generation: generation) {
                     setRecord(slug) {
@@ -1322,8 +1341,16 @@ final class OfflineStore {
     }
 
     private func stagedManifest(for slug: String, kind: String, version: String, locale: String? = nil) -> OfflineManifest? {
-        guard let data = try? Data(contentsOf: stagedManifestURL(for: slug, kind: kind, version: version, locale: locale)) else { return nil }
-        return try? JSONDecoder().decode(OfflineManifest.self, from: data)
+        guard let data = try? Data(contentsOf: stagedManifestURL(for: slug, kind: kind, version: version, locale: locale)),
+            let manifest = try? JSONDecoder().decode(OfflineManifest.self, from: data)
+        else { return nil }
+        if version.hasPrefix("od2:"),
+            manifest.collectionSlug != slug || manifest.contentVersion != version || manifest.kind != kind
+                || manifest.locale != locale
+        {
+            return nil
+        }
+        return manifest
     }
 
     private func verifyAndStage(slug: String, download: OfflineDownloadRecord, manifest: OfflineManifest, tmp: URL) async {
