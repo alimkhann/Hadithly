@@ -17,6 +17,7 @@ data class OfflineDownloadRecord(
     val state: String, // OfflineDownloadState wire value
     val reason: String? = null,
     val updatedAt: Double,
+    val protectedAccountSubject: String? = null
 )
 
 @Serializable

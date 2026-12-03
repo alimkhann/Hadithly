@@ -78,6 +78,7 @@ export const contentReleaseManifest = v.object({
   locales: v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() })),
   compatiblePacks: v.array(v.string()),
   restrictedToAccount: v.optional(v.literal(true)),
+  protectedAccountSubject: v.optional(v.string()),
   license: licenseRecordDescriptorValidator,
 });
 type ContentReleaseManifest = Infer<typeof contentReleaseManifest>;
@@ -163,7 +164,7 @@ export function authorizedReleaseManifest(
   release: Doc<"contentReleases">,
   license: Doc<"licenseRecords">,
   origin: string,
-  restrictedToAccount = false,
+  protectedAccountSubject?: string,
 ): ContentReleaseManifest | null {
   if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
   return {
@@ -183,7 +184,7 @@ export function authorizedReleaseManifest(
     editions: release.editions,
     locales: release.editions.map(({ locale, version, count }) => ({ locale, version, count })),
     compatiblePacks: [],
-    ...(restrictedToAccount ? { restrictedToAccount: true as const } : {}),
+    ...(protectedAccountSubject ? { restrictedToAccount: true as const, protectedAccountSubject } : {}),
     license: { sourceKey: license.sourceKey, sourceName: license.sourceName, sourceUrl: license.sourceUrl, terms: license.terms },
   };
 }

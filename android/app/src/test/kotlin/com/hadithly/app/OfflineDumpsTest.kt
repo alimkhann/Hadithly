@@ -2,11 +2,24 @@ package com.hadithly.app
 
 import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.OfflineBaseDump
+import com.hadithly.app.core.offline.OfflineCollectionRecord
+import com.hadithly.app.core.offline.OfflineDownloadRecord
 import com.hadithly.app.core.offline.OfflineDumpException
 import com.hadithly.app.core.offline.OfflineDumps
+import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineModels
+import com.hadithly.app.core.offline.OfflineRegistry
+import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationPack
+import com.hadithly.app.core.offline.ProtectedContentOrigin
+import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentCollection
+import com.hadithly.app.core.offline.PublishedContentProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,6 +120,177 @@ class OfflineDumpsTest {
             }
         )
         expectCode("bad_reference") { OfflineDumps.validateManifest(inconsistent) }
+        val slug = manifest.collectionSlug
+        val control = "https://test.eu-west-1.convex.cloud"
+        val saved = "https://test.eu-west-1.convex.site/content/v2/saved" +
+            "?collectionSlug=$slug&contentVersion=od2%3A$hash"
+        val protected = manifest.copy(
+            restrictedToAccount = true,
+            protectedAccountSubject = "owner"
+        )
+        val restored = json.decodeFromString<OfflineManifest>(
+            json.encodeToString(OfflineManifest.serializer(), protected)
+        )
+        OfflineDumps.validateManifest(restored)
+        assertTrue(
+            ProtectedContentOrigin.permitsSaved(saved, control, slug, manifest.contentVersion)
+        )
+        assertFalse(
+            ProtectedContentOrigin.permitsSaved(
+                "$saved&extra=1",
+                control,
+                slug,
+                manifest.contentVersion
+            )
+        )
+        assertFalse(
+            ProtectedContentOrigin.permitsSaved(
+                saved.replace("test.", "other."),
+                control,
+                slug,
+                manifest.contentVersion
+            )
+        )
+        assertFalse(ProtectedContentOrigin.permitsObject("$origin/pack-$hash.json", "pack", hash))
+        assertTrue(
+            ProtectedContentOrigin.permitsObject(
+                "https://content-dev.hadithly.app/pack-$hash.json",
+                "pack",
+                hash
+            )
+        )
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            var subject: String? = "owner"
+            val item = PublishedContentCollection(
+                slug,
+                "Protected",
+                manifest.contentVersion,
+                1.0,
+                500.0,
+                4_000_000_000_000.0,
+                emptyList(),
+                protectedAccountSubject = "owner"
+            )
+            val store = OfflineStore(
+                root,
+                publishedContentProvider = PublishedContentProvider(
+                    catalog = { PublishedContentCatalog(listOf(item), null) },
+                    manifest = {
+                        null
+                    },
+                    installedAccess = { _, _ -> emptyFlow() },
+                    accountSubject = { subject }
+                )
+            )
+            runBlocking { store.refreshContentCatalog() }
+            assertTrue(store.allowsPublishedAccount(restored))
+            assertEquals(listOf(slug to "Protected"), store.curatedCollections())
+            val priorRevision = store.revision.value
+            subject = "other"
+            store.publishedAccountChanged()
+            assertFalse(store.allowsPublishedAccount(restored))
+            assertTrue(store.revision.value > priorRevision)
+            assertTrue(store.curatedCollections().isEmpty())
+            runBlocking { store.refreshContentCatalog() }
+            assertTrue(store.curatedCollections().isEmpty())
+            subject = null
+            assertFalse(store.allowsPublishedAccount(restored))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `new account catalog loads while the previous account request is in flight`() =
+        runBlocking {
+            val root = kotlin.io.path.createTempDirectory().toFile()
+            try {
+                var subject = "first-owner"
+                val started = CompletableDeferred<Unit>()
+                val finishFirst = CompletableDeferred<Unit>()
+                val store = OfflineStore(
+                    root,
+                    publishedContentProvider = PublishedContentProvider(
+                        catalog = {
+                            val owner = subject
+                            if (owner == "first-owner") {
+                                started.complete(Unit)
+                                finishFirst.await()
+                            }
+                            val item = PublishedContentCollection(
+                                owner,
+                                owner,
+                                "od2:" + "a".repeat(64),
+                                1.0,
+                                500.0,
+                                4_000_000_000_000.0,
+                                emptyList(),
+                                protectedAccountSubject = owner
+                            )
+                            PublishedContentCatalog(listOf(item), null)
+                        },
+                        manifest = {
+                            null
+                        },
+                        installedAccess = { _, _ -> emptyFlow() },
+                        accountSubject = { subject }
+                    )
+                )
+                val previous = async { store.refreshContentCatalog() }
+                try {
+                    started.await()
+                    subject = "second-owner"
+                    store.publishedAccountChanged()
+                    store.refreshContentCatalog()
+                    assertEquals(listOf(subject to subject), store.curatedCollections())
+                } finally {
+                    finishFirst.complete(Unit)
+                    previous.await()
+                }
+                assertEquals(listOf(subject to subject), store.curatedCollections())
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `signed out account cannot restart a protected download on disk`() {
+        val root = java.nio.file.Files.createTempDirectory("protected-download-owner").toFile()
+        try {
+            val slug = "protected-fixture"
+            val version = "od2:" + "a".repeat(64)
+            val download = OfflineDownloadRecord(
+                kind = "base",
+                contentVersion = version,
+                state = "paused",
+                updatedAt = 1.0,
+                protectedAccountSubject = "owner"
+            )
+            val registry = OfflineRegistry(
+                collections = mapOf(
+                    slug to OfflineCollectionRecord(download = download)
+                )
+            )
+            val registryFile = root.resolve("registry.json")
+            registryFile.writeText(json.encodeToString(OfflineRegistry.serializer(), registry))
+            val store = OfflineStore(root, appVersion = "0.1.0")
+            store.retry(slug)
+            assertEquals(
+                OfflineEnqueueResult.Blocked(
+                    "No offline file is published for this collection yet."
+                ),
+                store.enqueue(slug, "base", null)
+            )
+            assertEquals(
+                download,
+                json.decodeFromString<OfflineRegistry>(
+                    registryFile.readText()
+                ).collections[slug]?.download
+            )
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test

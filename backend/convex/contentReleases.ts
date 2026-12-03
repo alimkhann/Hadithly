@@ -214,23 +214,31 @@ export const authorizeProtectedSaved = internalQuery({
   handler: async (ctx, args) => (await protectedRelease(ctx, args))?.savedReferences ?? null,
 });
 
-type Delivery = { publicOrigin: string | null; protectedOrigin: string | null; tokenIdentifier?: string };
+type Delivery = {
+  publicOrigin: string | null;
+  protectedOrigin: string | null;
+  identity?: { tokenIdentifier: string; subject: string };
+};
 
 async function delivery(ctx: QueryCtx, accountRestricted?: boolean): Promise<Delivery> {
   const protectedOrigin = accountRestricted ? protectedContentOrigin() : null;
   return {
     publicOrigin: contentDeliveryOrigin(),
     protectedOrigin,
-    tokenIdentifier: protectedOrigin ? (await ctx.auth.getUserIdentity())?.tokenIdentifier : undefined,
+    identity: protectedOrigin ? await ctx.auth.getUserIdentity() ?? undefined : undefined,
   };
 }
 
 async function readableManifest(ctx: QueryCtx, release: Doc<"contentReleases"> | null, access: Delivery) {
   if (!release || release.publishedAt === undefined || release.offlineAccessUntil <= Date.now()) return null;
   const policy = await releasePolicy(ctx, release);
-  if (!policy || policy.audience && policy.audience.tokenIdentifier !== access.tokenIdentifier) return null;
+  if (!policy) return null;
+  if (policy.audience && (!access.identity?.subject || policy.audience.tokenIdentifier !== access.identity.tokenIdentifier)) {
+    return null;
+  }
   const origin = policy.audience ? access.protectedOrigin : access.publicOrigin;
-  return origin ? authorizedReleaseManifest(release, policy.license, origin, Boolean(policy.audience)) : null;
+  return origin ? authorizedReleaseManifest(release, policy.license, origin,
+    policy.audience ? access.identity?.subject : undefined) : null;
 }
 
 async function readManifest(ctx: QueryCtx, collectionSlug: string, access: Delivery) {
@@ -269,6 +277,7 @@ const catalogItem = v.object({
   collectionSlug: v.string(), collectionName: v.string(), contentVersion: v.string(),
   passageCount: v.number(), byteSize: v.number(), offlineAccessUntil: v.number(),
   locales: v.array(v.object({ locale: v.string(), version: v.string(), count: v.number() })),
+  protectedAccountSubject: v.optional(v.string()),
 });
 const catalogArgs = { after: v.optional(v.string()) };
 const catalogResult = v.object({ items: v.array(catalogItem), next: v.union(v.string(), v.null()) });
@@ -283,7 +292,7 @@ async function readCatalog(ctx: QueryCtx, after: string | undefined, access: Del
     ).take(17);
   const [publicRows, accountRows] = await Promise.all([
     access.publicOrigin ? pageForAudience() : [],
-    access.protectedOrigin && access.tokenIdentifier ? pageForAudience(access.tokenIdentifier) : [],
+    access.protectedOrigin && access.identity ? pageForAudience(access.identity.tokenIdentifier) : [],
   ]);
   const rows = [...publicRows, ...accountRows].sort((first, second) =>
     first.collectionSlug < second.collectionSlug ? -1 : 1,
@@ -296,6 +305,7 @@ async function readCatalog(ctx: QueryCtx, after: string | undefined, access: Del
     contentVersion: release.contentVersion, passageCount: release.index.count,
     byteSize: release.byteSize, offlineAccessUntil: release.offlineAccessUntil,
     locales: release.locales,
+    ...(release.protectedAccountSubject ? { protectedAccountSubject: release.protectedAccountSubject } : {}),
   }] : []);
   return { items, next: rows.length === 17 ? rows[15].collectionSlug : null };
 }

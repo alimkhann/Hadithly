@@ -21,6 +21,7 @@ struct OfflineDownloadRecord: Codable, Equatable, Sendable {
     var state: OfflineDownloadState
     var reason: String?
     var updatedAt: Double
+    var protectedAccountSubject: String? = nil
 }
 
 /// Per-collection registry entry. `activeBase` is the only version the
