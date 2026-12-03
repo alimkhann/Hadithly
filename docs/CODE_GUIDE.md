@@ -91,6 +91,12 @@ Use Node 22 for backend and app checks. Pass `--ios-simulator <udid>` when the
 scope includes iOS. Native checks use placeholder configuration and a device
 lock. `--ios-derived-data` reuses the Xcode cache.
 
+When the Mac preflight reports low disk space, take the verification lock and
+reclaim inactive build intermediates and verified duplicate package caches.
+Preserve source checkouts, the package cache the run needs, simulator data,
+release archives, and verification receipts. Recheck free space with the same
+preflight before retrying.
+
 One required `Hadithly local quality` status reports the checks that ran and
 why other suites were skipped. It applies to the exact pushed head and current
 main. Repeat it after a head or base change. For behavior changes, run the

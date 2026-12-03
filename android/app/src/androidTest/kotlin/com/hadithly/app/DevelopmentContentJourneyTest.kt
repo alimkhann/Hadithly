@@ -7,6 +7,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,10 +23,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineManifest
@@ -34,6 +38,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
@@ -51,6 +56,82 @@ import java.net.URL
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun layeredLibraryOpensReaderAndReviewedReference() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.runOnIdle { app.preferences.setReadingDirection(ReadingDirection.LTR) }
+        compose.onNodeWithTag("tabs.library").performClick()
+        var began = 0L
+        openLibraryCollection(app, "synthetic-corpus", 0) { began = SystemClock.elapsedRealtime() }
+        waitForSyntheticPassage(1)
+        Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
+        val turns = (2..11).map { passage ->
+            val start = SystemClock.elapsedRealtime()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            waitForSyntheticPassage(passage)
+            SystemClock.elapsedRealtime() - start
+        }.sorted()
+        Log.i("HAD66_UI", "android renderedTurnP50Ms=${turns[4]} renderedTurnP95Ms=${turns[9]}")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        waitFor("reader.contents.jump")
+        compose.onNodeWithTag("reader.contents.jump").performTextReplacement("7")
+        compose.onNodeWithTag("reader.contents.go").performClick()
+        waitForSyntheticPassage(3640)
+        waitFor("reader.hadithLabel")
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        waitFor("reader.arabicEdition")
+    }
+
+    @Test fun layeredOfflineStorageOpensDirectlyAndInstallsSelectedLanguages() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val offlineStorage = "settings.row.offlineStorage"
+        reveal(offlineStorage)
+        compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
+
+        val slug = "synthetic-corpus"
+        val translation = "settings.offline.$slug.translation"
+        reveal(translation, maximumSwipes = 32)
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "en") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        val initial = app.offline.layeredStatus(slug) as OfflineCollectionStatus.Active
+
+        compose.runOnIdle { app.preferences.setTranslationLocale("ru") }
+        compose.waitUntil(20_000) {
+            val row = hasTestTag(translation) and hasText("Download translation")
+            compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "ru") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        assertEquals(initial, app.offline.layeredStatus(slug))
+    }
+
+    private fun waitForSyntheticPassage(number: Int) {
+        val token = (number * 0x9e3779b1L) and 0xffffffffL
+        val rendered = hasTestTag("reader.arabic") and hasText(token.toString(), substring = true)
+        compose.waitUntil(20_000) {
+            val nodes = compose.onAllNodes(rendered, useUnmergedTree = true).fetchSemanticsNodes()
+            nodes.isNotEmpty() &&
+                compose.onNode(rendered, useUnmergedTree = true).isDisplayed()
+        }
+    }
 
     @Test fun coldReaderAndLanguageSwitch() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
@@ -573,7 +654,7 @@ class DevelopmentContentJourneyTest {
     private fun openReaderMenu() {
         val menu = "Open reader menu"
         if (compose.onAllNodesWithContentDescription(menu).fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithTag("reader.pageViewport").performTouchInput { click(center) }
+            compose.onRoot().performTouchInput { click(center) }
         }
         compose.onNodeWithContentDescription(menu).performClick()
     }
@@ -586,8 +667,8 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun reveal(tag: String) {
-        repeat(8) {
+    private fun reveal(tag: String, maximumSwipes: Int = 8) {
+        repeat(maximumSwipes) {
             if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
             compose.onRoot().performTouchInput { swipeUp() }
         }

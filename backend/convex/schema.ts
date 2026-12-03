@@ -9,7 +9,7 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
-import { layeredGrantScope, layeredReleaseFields, passageLocation, storedLayerObject } from "./lib/layeredRelease";
+import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, storedLayerObject } from "./lib/layeredRelease";
 import { corpusAddress, reviewedCrosswalk } from "./lib/layeredContentReferences";
 import { v2GenerationJob } from "./lib/v2Generation";
 import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2SharedRevisionTarget } from "./lib/v2Translation";
@@ -764,6 +764,11 @@ export default defineSchema({
     bucket: v.number(),
     records: v.array(passageLocation),
   }).index("by_locator_bucket", ["locatorSHA256", "bucket"]),
+  layeredContentOutline: defineTable({
+    arabicContentSHA256: v.string(),
+    outlineShard: v.number(),
+    headings: v.array(layeredHeadingSummary),
+  }).index("by_arabic_outline", ["arabicContentSHA256", "outlineShard"]),
   layeredContentAliases: defineTable({
     address: corpusAddress,
     addressKey: v.string(),
@@ -771,6 +776,7 @@ export default defineSchema({
     canonicalId: v.string(),
     reviewRef: v.string(),
   }).index("by_address", ["addressKey"])
+    .index("by_collection_kind", ["collectionId", "address.kind"])
     .index("by_passage_kind", ["collectionId", "canonicalId", "address.kind"]),
   layeredContentCrosswalks: defineTable({
     decision: reviewedCrosswalk,

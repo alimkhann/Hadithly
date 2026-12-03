@@ -246,7 +246,8 @@ class HadithlyApplication : Application() {
             } else {
                 null
             },
-            ioScope = appScope
+            ioScope = appScope,
+            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG }
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics

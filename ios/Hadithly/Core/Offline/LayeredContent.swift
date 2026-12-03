@@ -1,0 +1,485 @@
+import CryptoKit
+import Foundation
+
+enum LayeredContentError: Error, Equatable {
+    case invalidManifest
+    case invalidArtifact
+    case incompatibleApp
+    case expired
+}
+
+struct LayeredArtifact: Codable, Hashable, Sendable {
+    let sha256: String
+    let byteSize: Int
+
+    func isValid(limit: Int) -> Bool {
+        LayeredContent.isDigest(sha256) && (1...limit).contains(byteSize)
+    }
+
+    func verify(_ data: Data) throws {
+        guard data.count == byteSize, LayeredContent.digest(data) == sha256 else {
+            throw LayeredContentError.invalidArtifact
+        }
+    }
+}
+
+struct LayeredEdition: Codable, Equatable, Sendable {
+    let editionId: String
+    let publisher: String
+    let sourceUrl: String
+    let revision: String
+    let snapshotSHA256: String
+}
+
+struct LayeredLicense: Codable, Sendable {
+    struct Terms: Codable, Sendable {
+        let kind: String
+        let licenseName: String?
+        let licenseUrl: String?
+        let permitsDisplay: Bool?
+        let permitsRedistribution: Bool?
+        let permitsOfflineDistribution: Bool?
+        let verifiedAt: Double?
+
+        var allowsOffline: Bool {
+            kind == "verified" && permitsDisplay == true
+                && permitsRedistribution == true && permitsOfflineDistribution == true
+                && licenseName.map { LayeredContent.label($0, limit: 512) } == true
+                && licenseUrl.map(LayeredContent.isSourceURL) == true
+                && (verifiedAt ?? 0) > 0
+        }
+    }
+
+    let sourceKey: String
+    let sourceName: String
+    let sourceUrl: String
+    let terms: Terms
+
+    var allowsOffline: Bool {
+        LayeredContent.label(sourceKey, limit: 160) && LayeredContent.label(sourceName, limit: 512)
+            && LayeredContent.isSourceURL(sourceUrl) && terms.allowsOffline
+    }
+}
+
+struct LayeredManifest: Codable, Sendable {
+    struct PassageShard: Codable, Sendable {
+        let volumeId: String
+        let count: Int
+        let index: LayeredArtifact
+        let pack: LayeredArtifact
+        let firstPosition: Int?
+        let arabicIndexSHA256: String?
+    }
+
+    struct OutlineShard: Codable, Sendable {
+        let volumeId: String
+        let count: Int
+        let object: LayeredArtifact
+    }
+
+    let format: String
+    let schemaVersion: Int
+    let kind: String
+    let collectionId: String
+    let collectionName: String
+    let edition: LayeredEdition
+    let locale: String
+    let minAppVersion: String
+    let passageCount: Int
+    let license: LayeredLicense
+    let shards: [PassageShard]
+    let outline: [OutlineShard]?
+    let arabicContentSHA256: String?
+    let passageOrder: String?
+
+    func validate(collection: String, appVersion: String) throws {
+        guard format == "hadithly-offline-manifest", schemaVersion == 3,
+            collectionId == collection, LayeredContent.isID(collectionId),
+            LayeredContent.label(collectionName, limit: 512), LayeredContent.isID(edition.editionId),
+            LayeredContent.label(edition.publisher, limit: 512), LayeredContent.isSourceURL(edition.sourceUrl),
+            LayeredContent.label(edition.revision, limit: 160), LayeredContent.isDigest(edition.snapshotSHA256),
+            minAppVersion.wholeMatch(of: #/[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}/#) != nil,
+            license.allowsOffline, (1...256).contains(shards.count),
+            (1...(256 * 512)).contains(passageCount)
+        else { throw LayeredContentError.invalidManifest }
+        guard OfflineModels.appVersion(appVersion, satisfiesMinimum: minAppVersion) else {
+            throw LayeredContentError.incompatibleApp
+        }
+        guard try JSONEncoder().encode(self).count <= 128 * 1024 else {
+            throw LayeredContentError.invalidManifest
+        }
+
+        let isBase = kind == "base"
+        if isBase {
+            guard locale == "ar", arabicContentSHA256 == nil, let outline,
+                passageOrder == nil || passageOrder == "source",
+                (1...256).contains(outline.count),
+                outline.allSatisfy({
+                    LayeredContent.isID($0.volumeId) && (1...512).contains($0.count)
+                        && $0.object.isValid(limit: 256 * 1024)
+                })
+            else { throw LayeredContentError.invalidManifest }
+        } else {
+            guard kind == "pack", !locale.isEmpty, locale.split(separator: "-").first != "ar",
+                outline == nil, passageOrder == nil,
+                arabicContentSHA256.map(LayeredContent.isDigest) == true
+            else { throw LayeredContentError.invalidManifest }
+        }
+
+        var indexes = Set<String>()
+        var count = 0
+        for shard in shards {
+            guard LayeredContent.isID(shard.volumeId), (1...512).contains(shard.count),
+                shard.index.isValid(limit: 128 * 1024), shard.pack.isValid(limit: 2 * 1024 * 1024),
+                indexes.insert(shard.index.sha256).inserted
+            else { throw LayeredContentError.invalidManifest }
+            if isBase {
+                guard shard.firstPosition == count + 1, shard.arabicIndexSHA256 == nil else {
+                    throw LayeredContentError.invalidManifest
+                }
+            } else {
+                guard shard.firstPosition == nil, shard.arabicIndexSHA256.map(LayeredContent.isDigest) == true else {
+                    throw LayeredContentError.invalidManifest
+                }
+            }
+            count += shard.count
+        }
+        guard count == passageCount else { throw LayeredContentError.invalidManifest }
+    }
+}
+
+struct LayeredAccess: Codable, Sendable {
+    let manifestSHA256: String
+    let expiresAt: Double
+
+    func allowsReading(at now: Date) -> Bool {
+        LayeredContent.isDigest(manifestSHA256) && expiresAt.isFinite && expiresAt > now.timeIntervalSince1970 * 1000
+    }
+}
+
+struct AuthorizedLayer: Codable, Sendable {
+    let manifest: LayeredManifest
+    let access: LayeredAccess
+}
+
+struct LayeredSelection: Codable, Sendable {
+    let arabic: AuthorizedLayer
+    let arabicContentSHA256: String
+    let translation: AuthorizedLayer?
+    let artifactPath: String
+
+    func validate(collection: String, locale: String?, appVersion: String, now: Date) throws {
+        guard arabic.manifest.kind == "base", LayeredContent.isDigest(arabicContentSHA256),
+            artifactPath == "/content/layered/"
+        else { throw LayeredContentError.invalidManifest }
+        try arabic.manifest.validate(collection: collection, appVersion: appVersion)
+        guard arabic.access.allowsReading(at: now) else { throw LayeredContentError.expired }
+        guard let translation else { return }
+        try translation.manifest.validate(collection: collection, appVersion: appVersion)
+        guard translation.manifest.kind == "pack", translation.manifest.locale == locale,
+            translation.manifest.arabicContentSHA256 == arabicContentSHA256
+        else { throw LayeredContentError.invalidManifest }
+        guard translation.access.allowsReading(at: now) else { throw LayeredContentError.expired }
+
+        let arabicIndexes = Dictionary(uniqueKeysWithValues: arabic.manifest.shards.map { ($0.index.sha256, $0) })
+        var translatedCounts: [String: Int] = [:]
+        for shard in translation.manifest.shards {
+            guard let index = shard.arabicIndexSHA256, let base = arabicIndexes[index],
+                base.volumeId == shard.volumeId
+            else { throw LayeredContentError.invalidManifest }
+            translatedCounts[index, default: 0] += shard.count
+            guard translatedCounts[index, default: 0] <= base.count else {
+                throw LayeredContentError.invalidManifest
+            }
+        }
+    }
+}
+
+struct LayeredIndexEntry: Decodable {
+    let canonicalId: String
+    let offset: Int
+    let byteSize: Int
+    let sha256: String
+}
+
+struct LayeredHeading: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case volume, book, chapter }
+    let kind: Kind
+    let id: String
+    let title: String
+    let bookId: String?
+}
+
+struct LayeredPassage: Decodable, Sendable {
+    struct PrintedNumber: Decodable, Sendable {
+        let scheme: String
+        let label: String
+    }
+
+    struct Grade: Decodable, Sendable {
+        let grade: String
+        let label: String
+        let authority: String
+        let sourceUrl: String
+    }
+
+    let canonicalId: String
+    let sourceRecordId: String
+    let text: String
+    let printedNumbers: [PrintedNumber]
+    let bookId: String?
+    let chapterId: String?
+    let grades: [Grade]?
+}
+
+enum LayeredContent {
+    static func isDigest(_ string: String) -> Bool {
+        string.utf8.count == 64 && string.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func isID(_ string: String) -> Bool {
+        string.wholeMatch(of: #/[a-z0-9][a-z0-9-]{0,79}/#) != nil
+    }
+
+    static func isSourceURL(_ string: String) -> Bool {
+        guard string.utf16.count <= 2048, let url = URLComponents(string: string) else { return false }
+        return url.scheme == "https" && url.host?.isEmpty == false && url.user == nil && url.password == nil
+    }
+
+    static func label(_ string: String, limit: Int) -> Bool {
+        string.utf16.count <= limit && !string.contains("\0")
+            && !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func index(_ bytes: Data, shard: LayeredManifest.PassageShard) throws -> [LayeredIndexEntry] {
+        try shard.index.verify(bytes)
+        let rows = try JSONDecoder().decode([LayeredIndexEntry].self, from: bytes)
+        guard rows.count == shard.count else { throw LayeredContentError.invalidArtifact }
+        var ids = Set<String>()
+        var expectedOffset = 1
+        for row in rows {
+            guard isID(row.canonicalId), ids.insert(row.canonicalId).inserted,
+                isDigest(row.sha256), (1...256_000).contains(row.byteSize),
+                row.offset == expectedOffset, row.byteSize < shard.pack.byteSize - expectedOffset
+            else { throw LayeredContentError.invalidArtifact }
+            expectedOffset += row.byteSize + 1
+        }
+        guard expectedOffset == shard.pack.byteSize else { throw LayeredContentError.invalidArtifact }
+        return rows
+    }
+
+    static func passage(
+        _ pack: Data, entry: LayeredIndexEntry, endOfPack: Bool, isArabic: Bool
+    ) throws -> LayeredPassage {
+        guard entry.offset > 0, entry.offset < pack.count, entry.byteSize > 0,
+            entry.byteSize < pack.count - entry.offset,
+            pack.first == 91, pack.last == 93
+        else { throw LayeredContentError.invalidArtifact }
+        let start = pack.startIndex + entry.offset
+        let end = start + entry.byteSize
+        guard pack[start - 1] == (entry.offset == 1 ? 91 : 44), pack[end] == (endOfPack ? 93 : 44) else {
+            throw LayeredContentError.invalidArtifact
+        }
+        let bytes = pack.subdata(in: start..<end)
+        guard digest(bytes) == entry.sha256 else { throw LayeredContentError.invalidArtifact }
+        let row = try JSONDecoder().decode(LayeredPassage.self, from: bytes)
+        guard row.canonicalId == entry.canonicalId, label(row.sourceRecordId, limit: 256),
+            label(row.text, limit: 256_000), !row.text.contains("\u{FFFD}"),
+            row.printedNumbers.count <= 16,
+            row.printedNumbers.allSatisfy({ label($0.scheme, limit: 80) && label($0.label, limit: 128) }),
+            isArabic
+                ? row.bookId.map(isID) == true && row.grades != nil
+                : row.bookId == nil && row.chapterId == nil && row.grades == nil,
+            row.chapterId.map(isID) != false
+        else { throw LayeredContentError.invalidArtifact }
+        return row
+    }
+
+    static func headings(_ bytes: Data, shard: LayeredManifest.OutlineShard) throws -> [LayeredHeading] {
+        try shard.object.verify(bytes)
+        let rows = try JSONDecoder().decode([LayeredHeading].self, from: bytes)
+        guard rows.count == shard.count,
+            rows.allSatisfy({
+                isID($0.id) && label($0.title, limit: 512)
+                    && ($0.kind == .chapter ? $0.bookId.map(isID) == true : $0.bookId == nil)
+            })
+        else { throw LayeredContentError.invalidArtifact }
+        return rows
+    }
+}
+
+struct LayeredCatalogPage: Codable, Sendable {
+    struct Item: Codable, Sendable {
+        let collectionId: String
+        let collectionName: String
+        let editionId: String
+        let manifestSHA256: String
+        let passageCount: Int
+        let offlineAccessUntil: Double
+    }
+
+    let items: [Item]
+    let next: String?
+}
+
+struct LayeredLocalePage: Decodable, Sendable {
+    struct Coverage: Decodable, Sendable {
+        let locale: String
+        let editionId: String
+        let publisher: String
+        let revision: String
+        let passageCount: Int
+    }
+
+    let items: [Coverage]
+    let next: String?
+}
+
+struct LayeredPassageLocation: Codable, Sendable {
+    let canonicalId: String
+    let shard: Int
+    let row: Int
+    let indexSHA256: String
+    let volumeId: String
+    let savedHadithId: String?
+    var legacyAnchor: ReadingPositionAnchor? = nil
+}
+
+struct LayeredHeadingSummary: Codable, Sendable {
+    struct Position: Codable, Sendable {
+        let canonicalId: String
+        let shard: Int
+        let row: Int
+    }
+
+    let headingId: String
+    var count: Int
+    let first: Position
+}
+
+struct LayeredReviewPage: Decodable, Sendable {
+    struct Item: Decodable, Sendable {
+        let location: LayeredPassageLocation
+        let canonical: Bool
+    }
+
+    let items: [Item]
+    let next: String?
+}
+
+/// The first native rollout uses public grants from the isolated local control plane.
+struct LayeredContentClient: Sendable {
+    private let apiOrigin: URL
+    private let siteOrigin: URL
+
+    init?(localAPI: URL?) {
+        guard let localAPI, var origin = URLComponents(url: localAPI, resolvingAgainstBaseURL: false),
+            origin.scheme == "http", let host = origin.host, ["127.0.0.1", "localhost"].contains(host),
+            let port = origin.port, (1024..<65535).contains(port),
+            origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
+            origin.path.isEmpty || origin.path == "/"
+        else { return nil }
+        origin.path = ""
+        guard let api = origin.url else { return nil }
+        origin.port = port + 1
+        guard let site = origin.url else { return nil }
+        apiOrigin = api
+        siteOrigin = site
+    }
+
+    func catalog(after: String?) async throws -> LayeredCatalogPage {
+        var arguments = argumentsForVersion
+        if let after { arguments["after"] = after }
+        return try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024)
+    }
+
+    func selection(collection: String, locale: String?, expectedArabicDigest: String? = nil) async throws
+        -> LayeredSelection?
+    {
+        var arguments = argumentsForVersion
+        arguments["collectionId"] = collection
+        if let locale { arguments["locale"] = locale }
+        if let expectedArabicDigest { arguments["expectedArabicContentSHA256"] = expectedArabicDigest }
+        return try await query("getLayeredManifest", arguments: arguments, limit: 272 * 1024)
+    }
+
+    func check(arabicDigest: String, translationDigest: String?) async throws -> LayeredInstalledAccess? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        if let translationDigest { arguments["translationManifestSHA256"] = translationDigest }
+        return try await query("getLayeredInstalledAccess", arguments: arguments, limit: 4096)
+    }
+
+    func localeCoverage(arabicDigest: String, after: String?) async throws -> LayeredLocalePage {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        if let after { arguments["after"] = after }
+        return try await query("listLayeredLocales", arguments: arguments, limit: 32 * 1024)
+    }
+
+    func locate(arabicDigest: String, target: [String: String]) async throws -> LayeredPassageLocation? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        arguments["target"] = target
+        return try await query("locateLayeredPassage", arguments: arguments, limit: 4096)
+    }
+
+    func legacyAnchors(arabicDigest: String, ids: [String]) async throws -> [LayeredPassageLocation] {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        arguments["canonicalIds"] = ids
+        return try await query("getLayeredLegacyAnchors", arguments: arguments, limit: 32 * 1024)
+    }
+
+    func reviewedAliases(arabicDigest: String, after: String?) async throws -> LayeredReviewPage? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        if let after { arguments["after"] = after }
+        return try await query("listLayeredReviewedAliases", arguments: arguments, limit: 64 * 1024)
+    }
+
+    func contents(arabicDigest: String, outlineShard: Int) async throws -> [LayeredHeadingSummary]? {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabicDigest
+        arguments["outlineShard"] = outlineShard
+        return try await query("getLayeredContents", arguments: arguments, limit: 128 * 1024)
+    }
+
+    func artifact(_ receipt: LayeredArtifact, arabic: LayeredAccess, layer: LayeredAccess) async throws -> Data {
+        let parts = [arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256]
+        guard parts.allSatisfy(LayeredContent.isDigest), receipt.isValid(limit: 2 * 1024 * 1024) else {
+            throw LayeredContentError.invalidArtifact
+        }
+        let url = parts.reduce(siteOrigin.appendingPathComponent("content/layered")) { result, part in
+            result.appendingPathComponent(part)
+        }
+        let bytes = try await URLSessionOfflineTransport.fetchBoundedArtifact(from: url, decodedSize: receipt.byteSize)
+        try receipt.verify(bytes)
+        return bytes
+    }
+
+    private var argumentsForVersion: [String: Any] { ["schemaVersion": 3] }
+
+    private struct Reply<Value: Decodable>: Decodable {
+        let status: String
+        let value: Value
+    }
+
+    private func query<Value: Decodable>(_ name: String, arguments: [String: Any], limit: Int) async throws -> Value {
+        var request = URLRequest(
+            url: apiOrigin.appendingPathComponent("api/query"), cachePolicy: .reloadIgnoringLocalCacheData)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "path": "layeredContent:" + name, "format": "convex_encoded_json", "args": arguments,
+        ])
+        let bytes = try await URLSessionOfflineTransport.fetchBounded(request, limit: limit, exactLength: false)
+        let reply = try JSONDecoder().decode(Reply<Value>.self, from: bytes)
+        guard reply.status == "success" else { throw OfflineDownloadError.noData }
+        return reply.value
+    }
+}
