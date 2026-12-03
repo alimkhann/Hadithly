@@ -65,7 +65,7 @@ def projection(collection, edition, snapshot, records):
         # Source numbering and modern editorial fields remain in the exact
         # upstream snapshot. The delivery layer covers text and Samt's outline.
         canonical_id = str(uuid5(IDENTITY_NAMESPACE, f"samt:{edition_id}:{source_id}"))
-        passage = {"canonicalId": canonical_id, "sourceRecordId": source_id, "text": text,
+        passage = {"canonicalId": canonical_id, "sourceRecordId": canonical_id, "text": text,
                    "bookId": book_id, "printedNumbers": [], "grades": []}
         if chapter_title:
             passage["chapterId"] = chapter_id
