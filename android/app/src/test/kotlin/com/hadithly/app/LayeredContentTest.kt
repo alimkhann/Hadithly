@@ -90,7 +90,9 @@ class LayeredContentTest {
 
         val manifest = LayeredContent.json.decodeFromString<LayeredManifest>(payload)
         manifest.validate("source-order", "0.1.0")
-        assertTrue(LayeredContent.json.encodeToString(manifest).contains("\"passageOrder\":\"source\""))
+        assertTrue(
+            LayeredContent.json.encodeToString(manifest).contains("\"passageOrder\":\"source\"")
+        )
     }
 
     @Test
