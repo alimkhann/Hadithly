@@ -12,6 +12,7 @@ import { parseArgs, promisify } from "node:util";
 
 const { values } = parseArgs({ options: {
   output: { type: "string" }, "private-samt": { type: "string" }, "serve-native": { type: "boolean" },
+  "native-paged-catalog": { type: "boolean" },
 } });
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "backend/package.json"));
@@ -267,6 +268,8 @@ async function verify() {
   const destination = values.output ? await privateOutput(values.output) : null;
   assert(!values["serve-native"] || destination && !values["private-samt"],
     "Serving native tests requires a private connection receipt and uses synthetic content only");
+  assert(!values["native-paged-catalog"] || values["serve-native"],
+    "Paged catalog is a synthetic native fixture");
   if (destination) assert(!await exists(destination), "Choose a fresh path for evidence");
   const { syntheticVolumes } = await loadTypeScript("layeredContent.test-helper.ts");
   const { encodeLayeredJSON, verifyArabicLayer } = await loadTypeScript("layeredContent.ts");
@@ -449,17 +452,24 @@ async function verify() {
   const sqliteBtreeGrowthBytes = Object.fromEntries(Object.entries(after)
     .map(([tree, bytes]) => [tree, bytes - (before[tree] ?? 0)]).filter(([, bytes]) => bytes !== 0));
 
-  async function seedFilteredCatalog() {
+  async function seedCatalog(prefix, audience) {
     for (let i = 0; i < 16; i++) {
-      const manifest = { ...small.manifest, collectionId: "private-corpus-" + String(i).padStart(2, "0") };
-      const hidden = await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, privateAudience);
-      await activate(hidden);
+      const manifest = { ...small.manifest, collectionId: `${prefix}-corpus-${String(i).padStart(2, "0")}` };
+      await activate(await stage({ ...small, manifest, sha256: digest(encodeLayeredJSON(manifest)) }, audience));
     }
   }
 
   if (values["serve-native"]) {
     step = "serve native synthetic fixture";
-    await seedFilteredCatalog();
+    await seedCatalog("private", privateAudience);
+    if (values["native-paged-catalog"]) {
+      await seedCatalog("sample", publicAudience);
+      const middle = await query(guest, "listLayeredCatalog", { schemaVersion: 3, after: "private-corpus-15" });
+      assert.equal(middle.items.length, 16);
+      assert.equal(middle.next, "sample-corpus-15");
+      const end = await query(guest, "listLayeredCatalog", { schemaVersion: 3, after: middle.next });
+      assert.deepEqual(end.items.map(item => item.collectionId), [args.collectionId]);
+    }
     const canonicalId = volumes[1].passages[0].canonicalId;
     const address = { kind: "legacy", provider: "sunnah_now", collectionSlug: args.collectionId, providerHadithId: "7" };
     await internal("layeredFixture", "legacyHadith", {
@@ -587,7 +597,7 @@ async function verify() {
   assert.equal((await selected(guest, "en")).translation.access.manifestSHA256, en.sha256);
 
   step = "verify empty filtered page with continuation";
-  await seedFilteredCatalog();
+  await seedCatalog("private", privateAudience);
   const first = await query(guest, "listLayeredCatalog", { schemaVersion: 3 });
   assert.deepEqual(first.items, []);
   assert.equal(first.next, "private-corpus-15");

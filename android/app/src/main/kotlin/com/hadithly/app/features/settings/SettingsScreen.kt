@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -111,6 +112,7 @@ import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -588,6 +590,7 @@ private fun OfflineStorageDestination() {
     var actionNotice by remember { mutableStateOf<String?>(null) }
     var showLearnMore by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     fun refreshSize() {
         scope.launch {
@@ -606,8 +609,16 @@ private fun OfflineStorageDestination() {
         (Collections.all + store.curatedCollections() + store.retainedLayeredCollections)
             .distinctBy { it.first }
     }
+    val cursor = store.layeredCursor
+    LaunchedEffect(cursor) {
+        if (cursor == null) return@LaunchedEffect
+        snapshotFlow {
+            scrollState.maxValue != Int.MAX_VALUE && !scrollState.canScrollForward
+        }.first { it }
+        store.loadMoreLayeredCollections(cursor)
+    }
     key(revision) {
-    ScrollColumn {
+        ScrollColumn(scrollState) {
         CardColumn {
             Text(nativeText("Offline collections"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Text(
@@ -1486,13 +1497,16 @@ private fun AboutLegalDestination() {
 // ── Shared layout ──────────────────────────────────────────────────────────
 
 @Composable
-private fun ScrollColumn(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun ScrollColumn(
+    scrollState: ScrollState = rememberScrollState(),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
             .background(colors.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(16.dp))),
         content = content,
     )

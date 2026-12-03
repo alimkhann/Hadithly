@@ -458,6 +458,7 @@ struct OfflineStorageView: View {
     }
 
     var body: some View {
+        let collections = offlineCollections
         SettingsList("Offline storage") {
             Section {
                 LabeledContent("Downloads", value: OfflineModels.format(bytes: environment.offline.offlineBytes()))
@@ -490,7 +491,8 @@ struct OfflineStorageView: View {
             }
 
             Section("Collections") {
-                ForEach(Array(offlineCollections.enumerated()), id: \.element.slug) { index, collection in
+                ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
+                    let cursor = index == collections.count - 1 ? environment.offline.layeredCursor : nil
                     OfflineCollectionRow(
                         slug: collection.slug,
                         name: collection.name,
@@ -499,6 +501,10 @@ struct OfflineStorageView: View {
                         onNotice: { actionNotice = $0 }
                     )
                     .task { await environment.offline.loadMoreContentCollections(after: collection.slug) }
+                    .task(id: cursor) {
+                        guard let cursor else { return }
+                        await environment.offline.loadMoreLayeredCollections(after: cursor)
+                    }
                 }
             }
 

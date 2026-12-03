@@ -272,6 +272,7 @@ final class OfflineStore {
 
     func refresh(translationLocale: String?) async {
         await refreshRetainedLayeredCollections()
+        await refreshLayeredCatalog()
         guard let manifestProvider else { return }
         if await backendUnreachable() {
             lastError = "You're offline. Showing your downloaded content."
@@ -284,7 +285,7 @@ final class OfflineStore {
             bases = Dictionary(uniqueKeysWithValues: response.bases.map { ($0.collectionSlug, $0) })
             if let developmentManifest { bases[DevelopmentContent.slug] = developmentManifest }
             bases.merge(publishedManifests) { _, published in published }
-            await refreshContentCatalog()
+            await refreshLegacyCatalog()
             var nextPacks: [String: OfflineManifest] = [:]
             for pack in response.packs {
                 nextPacks[Self.packKey(slug: pack.collectionSlug, locale: pack.locale ?? translationLocale ?? "")] = pack
@@ -493,8 +494,16 @@ final class OfflineStore {
     }
 
     func refreshContentCatalog() async {
-        await loadContentCatalogPage(after: nil)
+        await refreshLayeredCatalog()
+        await refreshLegacyCatalog()
+    }
+
+    private func refreshLayeredCatalog() async {
         await loadLayeredCatalog(after: layeredCatalog.isEmpty ? layeredCursor : nil)
+    }
+
+    private func refreshLegacyCatalog() async {
+        await loadContentCatalogPage(after: nil)
         if !isPublishedCollection(DevelopmentContent.slug) { await refreshDevelopmentManifest() }
     }
 

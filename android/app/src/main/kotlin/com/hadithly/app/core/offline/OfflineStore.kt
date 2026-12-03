@@ -297,13 +297,14 @@ class OfflineStore(
 
     suspend fun refresh(translationLocale: String?) {
         refreshRetainedLayeredCollections()
+        refreshLayeredCatalog()
         val provider = manifestProvider ?: return
         try {
             val response = withTimeout(manifestTimeoutMs) { provider(translationLocale) }
             bases = response.bases.associateBy { it.collectionSlug }
             developmentManifest?.let { bases = bases + (DevelopmentContent.SLUG to it) }
             bases = bases + publishedManifests
-            refreshContentCatalog()
+            refreshLegacyCatalog()
             packs = response.packs.associateBy {
                 OfflineModels.packKey(it.collectionSlug, it.locale ?: translationLocale ?: "")
             }
@@ -553,8 +554,16 @@ class OfflineStore(
     }
 
     suspend fun refreshContentCatalog() {
-        loadContentCatalogPage(null)
+        refreshLayeredCatalog()
+        refreshLegacyCatalog()
+    }
+
+    private suspend fun refreshLayeredCatalog() {
         loadLayeredCatalog(layeredCursor.takeIf { layeredCatalog.isEmpty() })
+    }
+
+    private suspend fun refreshLegacyCatalog() {
+        loadContentCatalogPage(null)
         if (!isPublishedCollection(DevelopmentContent.SLUG)) refreshDevelopmentManifest()
     }
 

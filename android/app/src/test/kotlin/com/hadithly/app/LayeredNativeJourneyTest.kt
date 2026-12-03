@@ -4,6 +4,7 @@ import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.OfflineStore
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.system.measureTimeMillis
@@ -16,6 +17,24 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredNativeJourneyTest {
+    @Test
+    fun findsLayeredCatalogWhenTheLegacyManifestIsUnavailable() = runBlocking {
+        val origin = System.getenv("HAD66_NATIVE_TEST_URL")
+        assumeTrue("Requires the isolated schema 3 fixture", origin != null)
+        val root = Files.createTempDirectory("had66-native-catalog").toFile()
+        try {
+            val store = OfflineStore(
+                root,
+                manifestProvider = { throw IOException("Legacy manifest unavailable") },
+                layeredLocalApi = origin
+            )
+            store.refresh("en")
+            assertTrue(store.isLayeredCollection("synthetic-corpus"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test
     fun readsInstallsAndReopensTheIsolatedSyntheticCorpus() = runBlocking {
         val origin = System.getenv("HAD66_NATIVE_TEST_URL")

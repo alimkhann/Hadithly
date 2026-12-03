@@ -62,12 +62,21 @@ final class LayeredContentTests: XCTestCase {
 }
 
 extension LayeredContentTests {
+    @MainActor
+    func testFindsLayeredCatalogWhenTheLegacyManifestIsUnavailable() async throws {
+        let url = try fixtureURL()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, manifestProvider: { _ in throw URLError(.badServerResponse) }, layeredLocalAPI: url)
+
+        await store.refresh(translationLocale: "en")
+
+        XCTAssertTrue(store.isLayeredCollection("synthetic-corpus"))
+    }
+
     func testReadsInstallsAndReopensTheIsolatedSyntheticCorpus() async throws {
-        let fixtureURL =
-            ProcessInfo.processInfo.environment["HAD66_NATIVE_TEST_URL"]
-            ?? Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String
-        try XCTSkipUnless(fixtureURL == "http://127.0.0.1:18740", "Requires the isolated schema 3 fixture")
-        let url = try XCTUnwrap(fixtureURL.flatMap(URL.init(string:)))
+        let url = try fixtureURL()
         let client = try XCTUnwrap(LayeredContentClient(localAPI: url))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -257,6 +266,14 @@ extension LayeredContentTests {
 
     private func elapsed(since start: Double) -> Int {
         Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+    }
+
+    private func fixtureURL() throws -> URL {
+        let value =
+            ProcessInfo.processInfo.environment["HAD66_NATIVE_TEST_URL"]
+            ?? Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String
+        try XCTSkipUnless(value == "http://127.0.0.1:18740", "Requires the isolated schema 3 fixture")
+        return try XCTUnwrap(value.flatMap(URL.init(string:)))
     }
 
     private actor DownloadMeasure {

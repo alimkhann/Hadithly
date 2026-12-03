@@ -28,6 +28,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineManifest
@@ -85,6 +86,41 @@ class DevelopmentContentJourneyTest {
         waitFor("reader.hadithLabel")
         compose.onNodeWithTag("reader.hadithLabel").performClick()
         waitFor("reader.arabicEdition")
+    }
+
+    @Test fun layeredOfflineStorageOpensDirectlyAndInstallsSelectedLanguages() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val offlineStorage = "settings.row.offlineStorage"
+        reveal(offlineStorage)
+        compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
+
+        val slug = "synthetic-corpus"
+        val translation = "settings.offline.$slug.translation"
+        reveal(translation, maximumSwipes = 32)
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "en") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        val initial = app.offline.layeredStatus(slug) as OfflineCollectionStatus.Active
+
+        compose.runOnIdle { app.preferences.setTranslationLocale("ru") }
+        compose.waitUntil(20_000) {
+            val row = hasTestTag(translation) and hasText("Download translation")
+            compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "ru") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        assertEquals(initial, app.offline.layeredStatus(slug))
     }
 
     private fun waitForSyntheticPassage(number: Int) {
@@ -631,8 +667,8 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun reveal(tag: String) {
-        repeat(8) {
+    private fun reveal(tag: String, maximumSwipes: Int = 8) {
+        repeat(maximumSwipes) {
             if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
             compose.onRoot().performTouchInput { swipeUp() }
         }
