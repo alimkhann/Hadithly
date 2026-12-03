@@ -174,10 +174,19 @@ def main():
     parser.add_argument("output", type=Path, help="Private working directory for immutable archives and observations")
     parser.add_argument("--locale", action="append", help="One or more existing pinned exact locales")
     parser.add_argument("--baseline-dir", type=Path, help="Verified pinned archives for the source revision comparison")
+    parser.add_argument("--inventory", type=Path, help="An approved schema 3 build inventory of usable exact locales")
     args = parser.parse_args()
-    core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
-    extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
-    pins = {**core, **extra}
+    if args.inventory:
+        inventory = json.loads(args.inventory.read_bytes())
+        pins = {
+            locale: inventory["sources"][locale]
+            for locale, edition in inventory["editions"].items()
+            if edition.get("manifest") and edition.get("passages", 0) > 0
+        }
+    else:
+        core = json.loads((HERE / "hadeethenc-pilot.json").read_bytes())["sources"]
+        extra = json.loads(SCALE_CONFIG.read_bytes())["additionalSources"]
+        pins = {**core, **extra}
     locales = list(dict.fromkeys(args.locale or pins))
     if any(locale not in pins for locale in locales):
         parser.error("Every locale must select an existing release pin")
