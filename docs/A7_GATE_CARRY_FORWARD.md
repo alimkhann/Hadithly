@@ -44,9 +44,7 @@ as of 2026-10-26 inventory; older O1/E3 records linked there. Development dumps 
 
 Missing receipt/readback: Affirmative per-source and exact-text permissions for production display, adaptation/model processing and offline/public redistribution where used, with attribution and expiry.
 
-Owner dependency: Rights holder permission and owner legal/content decisions.
-
-Next exact action: Prepare a source/use/territory/expiry permission packet; obtain affirmative evidence before enabling that use. Feed grants into existing automated reassessment without a routine operator approval queue.
+Current action: Apply published permissions and take unresolved public uses to the [pre-launch corpus rights review](OPEN_GATES.md#corpus-rights-review). Use the existing automated grant reassessment.
 
 ## G04 O2 translation packs and offline lifecycle
 
@@ -57,9 +55,7 @@ as of 2026-10-26 inventory; historical O2 evidence. Base downloads, checksum/rol
 
 Missing receipt/readback: Versioned per-entry rights/attribution/citations and real download, read, update, corruption, rollback and revoked/deleted-pack proof on both native apps.
 
-Owner dependency: G03 rights and explicitly selected test devices; approval before production artifact/export changes.
-
-Next exact action: Prepare a rights-complete pack/manifest specimen locally, then request only the exact artifact/device test action when dependencies exist; retain hashes and actual installed read/update/rollback results.
+Current action: Verify a real source pack through the [corpus development policy](evidence/HAD-57/README.md#development-and-release). Use explicitly selected test devices. Retain the hashes and actual installed read, update, and rollback results.
 
 ## G05 A4 exact-copy approval in all fifteen locales
 

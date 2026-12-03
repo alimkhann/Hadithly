@@ -136,8 +136,8 @@ _Avoid_: Successful charge, purchased credit
   The public route is `https://hadithly.app/hadith/{collectionSlug}/{providerHadithId}`.
   Serve publisher bytes only within their recorded terms and authorized audience.
   Use the [corpus development policy](docs/evidence/HAD-57/README.md#development-and-release)
-  to continue permitted local work when hosted use is unresolved. Verify artifact
-  schema and checksums before atomic activation and retain a working rollback.
+  for real-source integration and acceptance on all three targets. Verify
+  artifact schema and checksums before atomic activation and retain a working rollback.
 - New AI generation takes an explicit user action. Cached or approved text
   consumes no new-generation allowance. Keep upgrade paths explicit and core
   reading available. Read the backend and storefront configuration for current

@@ -1,7 +1,7 @@
 # A6 retained gate matrix
 
 > This matrix is the historical evidence baseline. Use [HAD-5](https://linear.app/hadithly/issue/HAD-5)
-> for current issue ownership and release-gate updates.
+> for current issue ownership and release-gate updates, including the [pre-launch corpus rights review](OPEN_GATES.md#corpus-rights-review).
 
 October 31, 2026. Local reconciliation only. Every gate below remains open.
 Evidence dates describe the underlying record, not a fresh external readback.

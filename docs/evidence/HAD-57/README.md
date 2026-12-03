@@ -23,27 +23,27 @@ languages. Reuse adapters and the existing evidence for HadeethEnc, Fawaz,
 Samt, Sunnah.com, Sunnah.now, HadithHub, IslamHouse, Turath, mhashim6, and
 the other audited sources. The measured priorities below are starting points.
 
-1. Use public APIs, downloads, and source material within their applicable
-   terms. Respect source restrictions, rate limits, and access controls.
-   Use synthetic fixtures when source terms exclude the test use.
+1. Integrate and verify real source editions locally, in Cloud Development, and
+   in pre-release Production before public launch. Use the ordinary ingestion,
+   delivery, Library, Reader, Contents, search, offline download, update,
+   withdrawal, and rollback paths. Verify affected journeys on both apps for
+   shared behavior. Synthetic fixtures support regression and fault tests.
+   Corpus integration and acceptance require real source evidence.
 2. Preserve complete upstream snapshots where permitted. Keep original text,
    attribution, edition, numbering, provenance, and authenticity intact.
    Keep normalized search data separate. Mark failed alignments as missing
    and quarantine malformed or ambiguous entries without editing the source.
-3. Continue permitted local ingestion, adapters, Reader integration, search,
-   offline installer work, and synthetic tests when hosted rights are open.
-   Record a source-specific open question once in the existing inventory.
-   Link it from the [pre-launch review](../../OPEN_GATES.md#corpus-rights-review).
-   Revisit the evidence when the intended use, source revision, or terms change.
-4. Keep core reading and downloads free. Subscriptions cover additional
-   features. Apply published terms when they cover the exact hosted or public
-   operation. Seek an individual grant only for scope that remains unclear
-   and is needed for release. Keep the affected delivery disabled until
-   resolved. Honor any explicit redistribution or commercial-use restriction.
-5. Complete ingestion, delivery, Library, Reader, Contents, search, offline
-   downloads, updates, and rollback before launch. Verify them locally and on
-   hosted pre-release targets within the existing budget. Use source artifacts
-   privately where permitted and keep the affected operation within its terms.
+3. Apply published permissions directly to the intended use. Respect explicit
+   restrictions, rate limits, and access controls. Keep pre-release material
+   private where required. Continue covered work in every environment while
+   unresolved public uses go to the [pre-launch review](../../OPEN_GATES.md#corpus-rights-review).
+   If a restriction applies to a test, use a covered real edition or delivery
+   path and keep that edition's affected acceptance check open.
+4. Stay within the existing free infrastructure budget. Measure account-wide
+   headroom before hosted runs and use bounded real-source releases. Keep core
+   reading and downloads free, including for signed-out readers. Subscriptions
+   cover additional features. Follow the existing technical and
+   [deployment controls](../../agents/issue-tracker.md#merge-authority).
 
 ## What the coverage changes
 
@@ -71,7 +71,7 @@ The grid retains the best observed count per collection, locale, and scope. Its 
 | Priority | Work | Expected coverage | Rights and engineering gate |
 | --- | --- | --- | --- |
 | 1 | Finish the existing HAD-45 and HAD-17 slices. | Three intact HadeethEnc entries in Arabic, English and Russian. A separate Bukhari English pack scoped by the owner grant. | Bind each exact edition and use. Verify iOS and Android Reader, download, interrupted activation, and rollback. The Bukhari release remains under HAD-17. |
-| 2 | Expand HadeethEnc directly, beginning with the Arabic, English, and Russian artifacts. | 2,221 already aligned Arabic, English, and Russian entries in the measured versions. Expand per locale toward the 72 audited editions as revision and provenance checks pass. | Preserve publisher text, credits, and updates. Apply the published terms to the exact pack selection. Keep core reading and downloads free. Hosted delivery retains its technical and production approval checks. Low to moderate adapter complexity. |
+| 2 | Expand HadeethEnc directly, beginning with the Arabic, English, and Russian artifacts. | 2,221 already aligned Arabic, English, and Russian entries in the measured versions. Expand per locale toward the 72 audited editions as revision and provenance checks pass. | Preserve publisher text, credits, and updates. Verify the exact pack selection using the development and release policy above. Low to moderate adapter complexity. |
 | 3 | Validate Kazakh Rowad, then Nauan Hazret Riyadh. | Up to 42 core Nawawi entries and eight separately tracked extension entries. Riyadh has up to 1,893 nonempty edition occurrences, with repeated and missing printed labels requiring an exception report. | Use publisher HTML or DOCX exports for permitted development. Validate edition membership and print references before pairing to Arabic. Resolve any uncovered hosted use at release. Moderate effort for Nawawi, higher for Riyadh paragraph and commentary boundaries. |
 | 4 | Validate a complete-book Arabic source with a Samt six-book sample, then add new title coverage. | Begin with one pinned Arabic edition and stable references. The 27-book release is the upper bound of that candidate's Arabic scope. | Check exact release layer, attribution, display readability, edition and unvocalized text. Keep excluded modern materials out of the pack. Compare existing links, bookmarks, and Continue targets with the replay before migration. Moderate mapping complexity. |
 | 5 | Integrate attributable complete-book translations in priority locales. | Begin with one book and locale beyond the Bukhari English pilot, then extend the adapter. Fawaz's Bukhari counts bound candidate size, with Russian at 7,502 fields and other editions in the grid. | Measure aligned usable text, variants and cross-references before any coverage claim. Use applicable terms for the exact snapshots and offline distribution, and resolve remaining scope at release. Moderate to high effort per edition. |
