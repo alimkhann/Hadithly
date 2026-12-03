@@ -517,6 +517,44 @@ internal class LayeredInstallation(
         }
     }
 
+    suspend fun installedCanonicalLocation(
+        id: String,
+        arabic: AuthorizedLayer,
+        volumeHint: String?
+    ): LayeredPassageLocation? = withContext(Dispatchers.IO) {
+        if (!LayeredContent.isId(id)) return@withContext null
+        recordWrites.withLock {
+            val selection = active(arabic.manifest.collectionId, null) ?: return@withLock null
+            val installed = selection.arabic
+            if (installed.access.manifestSHA256 !=
+                arabic.access.manifestSHA256
+            ) {
+                return@withLock null
+            }
+            val shards = installed.manifest.shards
+            val (preferred, remaining) = shards.indices.partition {
+                shards[it].volumeId ==
+                    volumeHint
+            }
+            for (number in preferred + remaining) {
+                ensureActive()
+                val shard = shards[number]
+                val index = LayeredContent.index(readObject(shard.index), shard)
+                val row = index.indexOfFirst { it.canonicalId == id }
+                if (row >= 0 && installed.access.allowsReading(now())) {
+                    return@withLock LayeredPassageLocation(
+                        id,
+                        number,
+                        row,
+                        shard.index.sha256,
+                        shard.volumeId
+                    )
+                }
+            }
+            null
+        }
+    }
+
     suspend fun activeLocales(collection: String, arabicDigest: String): List<String> =
         withContext(Dispatchers.IO) {
             val active = read(collection)?.active ?: return@withContext emptyList()

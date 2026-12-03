@@ -437,6 +437,30 @@ actor LayeredInstallation {
         }
     }
 
+    func installedCanonicalLocation(
+        _ id: String, arabic: AuthorizedLayer, volumeHint: String?
+    ) throws -> LayeredPassageLocation? {
+        guard LayeredContent.isID(id),
+            let active = try active(collection: arabic.manifest.collectionId, locale: nil)?.arabic,
+            active.access.manifestSHA256 == arabic.access.manifestSHA256
+        else { return nil }
+        let shards = active.manifest.shards
+        let preferred = shards.indices.filter { shards[$0].volumeId == volumeHint }
+        let remaining = shards.indices.filter { shards[$0].volumeId != volumeHint }
+        for number in preferred + remaining {
+            try Task.checkCancellation()
+            let shard = shards[number]
+            let entries = try LayeredContent.index(object(shard.index), shard: shard)
+            if let row = entries.firstIndex(where: { $0.canonicalId == id }) {
+                guard active.access.allowsReading(at: now()) else { return nil }
+                return LayeredPassageLocation(
+                    canonicalId: id, shard: number, row: row, indexSHA256: shard.index.sha256,
+                    volumeId: shard.volumeId, savedHadithId: nil)
+            }
+        }
+        return nil
+    }
+
     func activeLocales(collection: String, arabicDigest: String) throws -> [String] {
         guard let edition = try read(collection)?.active, edition.arabic.access.manifestSHA256 == arabicDigest,
             edition.arabic.access.allowsReading(at: now())

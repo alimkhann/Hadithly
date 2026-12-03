@@ -283,7 +283,10 @@ internal class LayeredReaderSession(
         return target.takeIf { authorized && runCatching(::requireArabicAccess).isSuccess }
     }
 
-    suspend fun location(target: Map<String, String>): LayeredPassageLocation? {
+    suspend fun location(
+        target: Map<String, String>,
+        volumeHint: String? = null
+    ): LayeredPassageLocation? {
         requireArabicAccess()
         val local = mutex.withLock { target["canonicalId"]?.let(headingLandings::get) }
         val legacy = if (target["kind"] == "legacy") {
@@ -300,13 +303,19 @@ internal class LayeredReaderSession(
                     installation.savedCanonicalAlias(it, selection.arabic.access)
                 }
                 ?: local
-        val cachedPosition = if (installed) cached() else null
+        suspend fun installedLocation(): LayeredPassageLocation? =
+            cached() ?: target["canonicalId"]?.takeIf { legacy == null }?.let {
+                installation.installedCanonicalLocation(it, selection.arabic, volumeHint)
+            }
+
+        val cachedPosition = if (installed) installedLocation() else null
         val position = cachedPosition ?: try {
             client.locate(selection.arabic.access.manifestSHA256, target)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IOException) {
-            cached()
+        } catch (error: IOException) {
+            if (!isLayeredNetworkUnavailable(error)) throw error
+            if (installed) null else installedLocation()
         } ?: return null
         requireArabicAccess()
         val shard =

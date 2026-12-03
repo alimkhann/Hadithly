@@ -254,7 +254,7 @@ actor LayeredReaderSession {
         return target
     }
 
-    func location(target: [String: String]) async throws -> LayeredPassageLocation? {
+    func location(target: [String: String], volumeHint: String? = nil) async throws -> LayeredPassageLocation? {
         try await requireArabicAccess()
         let local = target["canonicalId"].flatMap { headingLandings[$0] }
         let legacy: ReadingPositionAnchor?
@@ -274,12 +274,18 @@ actor LayeredReaderSession {
             }
             return local
         }
-        var location = installed ? await cached() : nil
+        func installedLocation() async throws -> LayeredPassageLocation? {
+            if let location = await cached() { return location }
+            guard legacy == nil, let id = target["canonicalId"] else { return nil }
+            return try await installation.installedCanonicalLocation(
+                id, arabic: selection.arabic, volumeHint: volumeHint)
+        }
+        var location = installed ? try await installedLocation() : nil
         if location == nil {
             do {
                 location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
-            } catch is URLError {
-                location = await cached()
+            } catch where isLayeredNetworkUnavailable(error) {
+                if !installed { location = try await installedLocation() }
             }
         }
         guard var location else { return nil }

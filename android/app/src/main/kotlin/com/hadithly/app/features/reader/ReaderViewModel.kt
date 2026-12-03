@@ -1021,7 +1021,7 @@ class ReaderViewModel(
                 )
             }
             firstLayeredTarget = try {
-                candidate.location(address) ?: return null
+                candidate.location(address, openPosition?.volumeId ?: openVolumeId) ?: return null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: java.io.IOException) {
