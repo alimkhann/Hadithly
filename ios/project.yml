@@ -36,6 +36,7 @@ targets:
     sources:
       - Hadithly
     dependencies:
+      - sdk: libsqlite3.tbd
       - sdk: AppIntents.framework
       - package: sentry
         product: Sentry

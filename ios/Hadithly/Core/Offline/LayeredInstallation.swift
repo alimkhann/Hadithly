@@ -69,6 +69,124 @@ actor LayeredInstallation {
         return selection
     }
 
+    func searchSelection(collection: String, arabicDigest: String, locale: String) throws -> LayeredSelection? {
+        let edition = try read(collection)?.active
+        pruneSearch(collection: collection, active: edition)
+        guard let selected = edition?.selection(locale: locale, now: now()),
+            selected.arabic.access.manifestSHA256 == arabicDigest
+        else { return nil }
+        try selected.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
+        return selected
+    }
+
+    func search(
+        collection: String, arabicDigest: String, locale: String, text: String, limit: Int
+    ) throws -> [EnglishSearchResult] {
+        guard let selection = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
+        else { throw Failure.denied }
+        let base = selection.arabic
+        let arabic = try searchIndex(for: base)
+        defer { arabic.close() }
+        var results: [EnglishSearchResult] = []
+        var seen = Set<String>()
+        func append(_ hits: [LayeredSearchIndex.Hit], from layer: AuthorizedLayer) throws {
+            for hit in hits where results.count < limit && !seen.contains(hit.id) {
+                let target = layer.manifest.kind == "base" ? hit : try arabic.location(for: hit.id)
+                guard let target, base.manifest.shards.indices.contains(target.shard) else { continue }
+                let shard = base.manifest.shards[target.shard]
+                guard (0..<shard.count).contains(target.row) else { continue }
+                let location = LayeredPassageLocation(
+                    canonicalId: target.id, shard: target.shard, row: target.row, indexSHA256: shard.index.sha256,
+                    volumeId: shard.volumeId, savedHadithId: nil)
+                results.append(
+                    EnglishSearchResult(
+                        hadithId: hit.id, canonicalId: hit.id, collectionSlug: collection, providerHadithId: hit.id,
+                        referenceDisplay: hit.reference.isEmpty ? base.manifest.collectionName : hit.reference,
+                        snippet: hit.snippet, layeredLocation: location, searchSource: layer.manifest.edition.publisher,
+                        searchDigest: layer.access.manifestSHA256,
+                        searchDeadline: min(base.access.expiresAt, layer.access.expiresAt)))
+                seen.insert(hit.id)
+            }
+        }
+        let translated = try selection.translation.map(searchIndex)
+        defer { translated?.close() }
+        if let translated, let translation = selection.translation {
+            try append(translated.exact(text, limit: limit), from: translation)
+        }
+        if results.count < limit { try append(arabic.exact(text, limit: limit), from: base) }
+        if results.isEmpty {
+            if let translated, let translation = selection.translation {
+                try append(translated.lexical(text, limit: limit), from: translation)
+            }
+            if results.count < limit { try append(arabic.lexical(text, limit: limit), from: base) }
+        }
+        try Task.checkCancellation()
+        let checkedAt = now()
+        guard base.access.allowsReading(at: checkedAt) else { throw Failure.denied }
+        return results.filter { ($0.searchDeadline ?? 0) > checkedAt.timeIntervalSince1970 * 1000 }
+    }
+
+    private var searchRoot: URL { root.appendingPathComponent("search-v1", isDirectory: true) }
+
+    private func searchDirectory(_ collection: String) -> URL {
+        searchRoot.appendingPathComponent(collection, isDirectory: true)
+    }
+
+    private func searchIndex(for layer: AuthorizedLayer) throws -> LayeredSearchIndex {
+        let directory = searchDirectory(layer.manifest.collectionId)
+        let file = directory.appendingPathComponent(layer.access.manifestSHA256 + ".sqlite")
+        let fs = FileManager.default
+        if !fs.fileExists(atPath: file.path) {
+            try fs.createDirectory(at: directory, withIntermediateDirectories: true)
+            let temporary = directory.appendingPathComponent("building")
+            try? fs.removeItem(at: temporary)
+            defer { try? fs.removeItem(at: temporary) }
+            do {
+                let database = try LayeredSearchIndex(file: temporary, create: true)
+                defer { database.close() }
+                try fs.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
+                try database.build(layer.manifest, read: object)
+            }
+            try fs.moveItem(at: temporary, to: file)
+            trimSearchCache()
+        }
+        try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: file.path)
+        return try LayeredSearchIndex(file: file)
+    }
+
+    private func pruneSearch(collection: String, active: Edition?) {
+        let directory = searchDirectory(collection)
+        let fs = FileManager.default
+        var keep = Set<String>()
+        if let active, active.arabic.access.allowsReading(at: now()) {
+            keep.insert(active.arabic.access.manifestSHA256 + ".sqlite")
+            for layer in active.translations.values where layer.access.allowsReading(at: now()) {
+                keep.insert(layer.access.manifestSHA256 + ".sqlite")
+            }
+        }
+        for file in (try? fs.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        where !keep.contains(file.lastPathComponent) {
+            try? fs.removeItem(at: file)
+        }
+    }
+
+    private func trimSearchCache() {
+        let fs = FileManager.default
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let files =
+            fs.enumerator(at: searchRoot, includingPropertiesForKeys: keys)?.compactMap { item in
+                (item as? URL).flatMap { url -> (URL, Int, Date)? in
+                    guard url.pathExtension == "sqlite", let values = try? url.resourceValues(forKeys: Set(keys))
+                    else { return nil }
+                    return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+                }
+            } ?? []
+        var size = files.reduce(0) { $0 + $1.1 }
+        for (url, bytes, _) in files.sorted(by: { $0.2 < $1.2 }) where size > 96 * 1024 * 1024 {
+            if (try? fs.removeItem(at: url)) != nil { size -= bytes }
+        }
+    }
+
     /// Uncommitted artifacts can be reused after an interruption. Only committed receipts allow offline reading.
     func install(
         _ selection: LayeredSelection, locale: String?, fetch: Fetch, check: Check, reviews: FetchReviews? = nil
@@ -208,6 +326,7 @@ actor LayeredInstallation {
         let previous = renewed(current.previous)
         if active == nil && previous == nil {
             try FileManager.default.removeItem(at: recordURL(collection))
+            pruneSearch(collection: collection, active: nil)
         } else {
             try write(Releases(active: active, previous: previous), collection: collection)
         }
@@ -261,6 +380,7 @@ actor LayeredInstallation {
         guard !changing else { throw Failure.busy }
         guard let releases = try read(collection) else { return }
         try FileManager.default.removeItem(at: recordURL(collection))
+        pruneSearch(collection: collection, active: nil)
         let removed = digests(releases.active).union(digests(releases.previous))
         try? pruneObjects(removing: removed)
     }
@@ -591,5 +711,6 @@ actor LayeredInstallation {
         let bytes = try JSONEncoder().encode(releases)
         guard bytes.count <= 4 * 1024 * 1024 else { throw LayeredContentError.invalidManifest }
         try bytes.write(to: recordURL(collection), options: [.atomic, .completeFileProtection])
+        pruneSearch(collection: collection, active: releases.active)
     }
 }

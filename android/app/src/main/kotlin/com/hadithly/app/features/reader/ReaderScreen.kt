@@ -1164,13 +1164,17 @@ private fun ReadingView(
                 onDismissRequest = { showSearch = false },
                 containerColor = colors.surface,
             ) {
-                ReaderSearchSheet(
-                    onDismiss = { showSearch = false },
-                    search = { query -> viewModel.searchEnglish(query) },
-                    onNavigate = { result ->
-                        if (viewModel.navigateToSearchResult(result)) showSearch = false
-                    },
-                )
+                val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
+                androidx.compose.runtime.key(searchRevision) {
+                    ReaderSearchSheet(
+                        onDismiss = { showSearch = false },
+                        search = { query -> viewModel.searchEnglish(query) },
+                        downloadedCoverage = if (viewModel.isLayeredReading) viewModel::searchCoverage else null,
+                        onNavigate = { result ->
+                            if (viewModel.openSearchResult(result)) showSearch = false
+                        }
+                    )
+                }
             }
         }
 
@@ -4545,61 +4549,74 @@ private fun PlacementRow(
 
 private data class EnglishSearchBatch(val query: String, val rows: List<EnglishSearchResult>)
 
-internal fun highlightedEnglishSnippet(snippet: String, query: String, highlight: SpanStyle): AnnotatedString =
-    buildAnnotatedString {
-        append(snippet)
-        val literal = query.trim()
-        if (literal.isEmpty()) return@buildAnnotatedString
-        var start = 0
-        while (true) {
-            val match = snippet.indexOf(literal, startIndex = start, ignoreCase = true)
-            if (match < 0) break
-            start = match + literal.length
-            addStyle(highlight, match, start)
-        }
+internal fun highlightedEnglishSnippet(
+    snippet: String,
+    query: String,
+    highlight: SpanStyle
+): AnnotatedString = buildAnnotatedString {
+    append(snippet)
+    val literal = query.trim()
+    if (literal.isEmpty()) return@buildAnnotatedString
+    var start = 0
+    while (true) {
+        val match = snippet.indexOf(literal, startIndex = start, ignoreCase = true)
+        if (match < 0) break
+        start = match + literal.length
+        addStyle(highlight, match, start)
     }
+}
 
 @Composable
 internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
-    onNavigate: (EnglishSearchResult) -> Unit,
+    onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
+    downloadedCoverage: (suspend () -> List<String>)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(EnglishSearchBatch("", emptyList())) }
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
-    var generation by remember { mutableStateOf(0) }
+    var coverage by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
+    val searchesDownloads = downloadedCoverage != null
+    val searchDeadline = results.rows.mapNotNull { it.searchDeadline }.minOrNull()
 
-    fun runSearch(text: String) {
-        generation += 1
-        val current = generation
-        if (text.isBlank()) {
+    LaunchedEffect(searchesDownloads) {
+        coverage = downloadedCoverage?.invoke()
+    }
+    LaunchedEffect(searchDeadline) {
+        if (searchDeadline != null) {
+            delay((searchDeadline - System.currentTimeMillis()).toLong().coerceAtLeast(1))
+            results = results.copy(
+                rows = results.rows.filter {
+                    (it.searchDeadline ?: Double.POSITIVE_INFINITY) > System.currentTimeMillis()
+                }
+            )
+            coverage = downloadedCoverage?.invoke()
+        }
+    }
+    LaunchedEffect(query, coverage?.isEmpty()) {
+        val text = query
+        unavailable = false
+        if (text.isBlank() || coverage?.isEmpty() == true) {
             results = EnglishSearchBatch("", emptyList())
             searching = false
-            unavailable = false
-            return
+            return@LaunchedEffect
         }
         searching = true
-        unavailable = false
-        scope.launch {
-            delay(350)
-            if (current != generation) return@launch
-            runCatching { search(text) }
-                .onSuccess { hits ->
-                    if (current != generation) return@launch
-                    results = EnglishSearchBatch(text, hits)
-                    searching = false
-                }
-                .onFailure {
-                    if (current != generation) return@launch
-                    results = EnglishSearchBatch("", emptyList())
-                    searching = false
-                    unavailable = true
-                }
+        delay(350)
+        try {
+            results = EnglishSearchBatch(text, search(text))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            results = EnglishSearchBatch("", emptyList())
+            unavailable = true
+            coverage = downloadedCoverage?.invoke()
         }
+        searching = false
     }
 
     Column(
@@ -4612,16 +4629,20 @@ internal fun ReaderSearchSheet(
             // owns the full remaining space.
             .fillMaxHeight()
             .padding(20.dp)
-            .testTag("reader.search.sheet"),
+            .testTag("reader.search.sheet")
     ) {
         ReaderSheetHeader("Search", onDismiss, "reader.search.close")
         androidx.compose.material3.TextField(
             value = query,
-            onValueChange = {
-                query = it
-                runSearch(it)
+            onValueChange = { query = it },
+            placeholder = {
+                Text(
+                    nativeText(
+                        if (searchesDownloads) "Search downloaded text" else "Search English text"
+                    ),
+                    color = colors.textSecondary
+                )
             },
-            placeholder = { Text(nativeText("Search English text"), color = colors.textSecondary) },
             shape = RoundedCornerShape(28.dp),
             leadingIcon = {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
@@ -4634,41 +4655,81 @@ internal fun ReaderSearchSheet(
                 unfocusedTextColor = colors.textPrimary,
                 cursorColor = colors.interactive,
                 focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated,
+                unfocusedContainerColor = colors.surfaceElevated
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("reader.search.field"),
+                .testTag("reader.search.field")
         )
+        val displayLocale = LocalConfiguration.current.locales[0]
+        coverage?.takeIf { it.isNotEmpty() }?.let { locales ->
+            Text(
+                locales.joinToString(" · ") {
+                    java.util.Locale.forLanguageTag(it).getDisplayName(displayLocale)
+                },
+                color = colors.textSecondary,
+                fontSize = 12.sp
+            )
+        }
         when {
+            coverage?.isEmpty() == true -> com.hadithly.app.core.theme.QuietEmptyState(
+                "Search this collection",
+                "Download this collection to search its text.",
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.hint")
+            )
+
             searching -> Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Rows, label = nativeText("Searching…"))
+                com.hadithly.app.core.theme.ContentSkeleton(
+                    com.hadithly.app.core.theme.SkeletonKind.Rows,
+                    label = nativeText("Searching…")
+                )
             }
 
             unavailable -> Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 Text(
-                    nativeText("Search is unavailable offline."),
+                    nativeText(
+                        if (searchesDownloads) "Search is unavailable" else "Search is unavailable offline."
+                    ),
                     fontSize = 13.sp,
-                    color = colors.textSecondary,
+                    color = colors.textSecondary
                 )
             }
 
-            query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState("Search this collection", "Find a word or phrase in the available English text.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.hint"))
-            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState("No results", "Try another word or a shorter phrase.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.empty"))
+            query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState(
+                "Search this collection",
+                if (searchesDownloads) "Find a word, phrase, or printed number." else "Find a word or phrase in the available English text.",
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.hint")
+            )
+            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState(
+                "No results",
+                "Try another word or a shorter phrase.",
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.empty")
+            )
 
             else -> Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .testTag("reader.search.results"),
+                    .testTag("reader.search.results")
             ) {
-                Text(nativeText("Sunnah.now English (%@)", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(results.rows.size)), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("reader.search.section"))
+                val count = java.text.NumberFormat.getIntegerInstance(
+                    displayLocale
+                ).format(results.rows.size)
+                Text(
+                    if (searchesDownloads) count else nativeText("Sunnah.now English (%@)", count),
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("reader.search.section")
+                )
                 for ((resultIndex, result) in results.rows.withIndex()) {
                     if (resultIndex > 0) {
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
@@ -4677,7 +4738,7 @@ internal fun ReaderSearchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onNavigate(result) }
+                            .clickable { scope.launch { onNavigate(result) } }
                             .padding(vertical = 12.dp)
                             .testTag("reader.search.result.${result.canonicalId}"),
                     ) {
@@ -4702,7 +4763,7 @@ internal fun ReaderSearchSheet(
                                 )
                             }
                             Text(
-                                text = nativeText("Sunnah.now English text"),
+                                text = result.searchSource ?: nativeText("Sunnah.now English text"),
                                 fontSize = 11.sp,
                                 color = colors.textSecondary,
                                 modifier = Modifier

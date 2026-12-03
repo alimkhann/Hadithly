@@ -360,4 +360,9 @@ data class EnglishSearchResult(
     val providerHadithId: String = "",
     val referenceDisplay: String = "",
     val snippet: String = "",
+    @kotlinx.serialization.Transient internal val layeredLocation:
+    com.hadithly.app.core.offline.LayeredPassageLocation? = null,
+    @kotlinx.serialization.Transient internal val searchSource: String? = null,
+    @kotlinx.serialization.Transient internal val searchDigest: String? = null,
+    @kotlinx.serialization.Transient internal val searchDeadline: Double? = null
 )

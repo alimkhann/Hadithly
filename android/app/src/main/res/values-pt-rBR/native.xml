@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Personalizar</string>
     <string name="native_333d83a46059" formatted="false">Mostrar na página</string>
     <string name="native_15a7460d7712" formatted="false">Verificando a fonte</string>
+    <string name="native_7dd48750a7fe" formatted="false">Buscar no texto baixado</string>
+    <string name="native_7e706061399a" formatted="false">Baixe esta coleção para pesquisar no texto.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Busque por uma palavra, frase ou número impresso.</string>
 </resources>

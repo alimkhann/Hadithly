@@ -347,7 +347,7 @@ struct LayeredLocalePage: Decodable, Sendable {
     let next: String?
 }
 
-struct LayeredPassageLocation: Codable, Sendable {
+struct LayeredPassageLocation: Codable, Equatable, Sendable {
     let canonicalId: String
     let shard: Int
     let row: Int

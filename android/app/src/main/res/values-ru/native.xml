@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Настроить</string>
     <string name="native_333d83a46059" formatted="false">Показывать на странице</string>
     <string name="native_15a7460d7712" formatted="false">Проверка источника</string>
+    <string name="native_7dd48750a7fe" formatted="false">Поиск по скачанному тексту</string>
+    <string name="native_7e706061399a" formatted="false">Скачайте сборник, чтобы искать по его тексту.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Введите слово, фразу или номер издания.</string>
 </resources>

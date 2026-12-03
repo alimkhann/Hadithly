@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">تخصيص</string>
     <string name="native_333d83a46059" formatted="false">إظهار في الصفحة</string>
     <string name="native_15a7460d7712" formatted="false">جارٍ التحقق من المصدر</string>
+    <string name="native_7dd48750a7fe" formatted="false">البحث في النص المُنزَّل</string>
+    <string name="native_7e706061399a" formatted="false">نزّل هذه المجموعة للبحث في نصّها.</string>
+    <string name="native_72a68ca0d46f" formatted="false">ابحث عن كلمة أو عبارة أو رقم مطبوع.</string>
 </resources>

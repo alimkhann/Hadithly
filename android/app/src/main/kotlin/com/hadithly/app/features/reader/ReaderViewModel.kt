@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
@@ -122,6 +123,8 @@ class ReaderViewModel(
     private var layeredSession: LayeredReaderSession? = null
     private var firstLayeredTarget: LayeredPassageLocation? = null
     val isLayeredReading: Boolean get() = layeredSession != null
+    private val _layeredSearchRevision = MutableStateFlow(0)
+    internal val layeredSearchRevision = _layeredSearchRevision.asStateFlow()
 
     fun refreshLayeredAuthorization() {
         val session = layeredSession ?: return
@@ -141,6 +144,7 @@ class ReaderViewModel(
                 LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE -> closeCuratedReading()
                 LayeredReaderSession.AccessState.TRANSLATION_UNAVAILABLE -> {
                     if (_state.value.language == locale) {
+                        _layeredSearchRevision.update { it + 1 }
                         translationJob?.cancel()
                         _state.update { it.copy(translations = emptyMap()) }
                     }
@@ -970,7 +974,10 @@ class ReaderViewModel(
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
         curatedAccountJob?.cancel()
-        if (layeredSession != null) pageStore.clear()
+        if (layeredSession != null) {
+            _layeredSearchRevision.update { it + 1 }
+            pageStore.clear()
+        }
         layeredSession = null
         firstLayeredTarget = null
         _state.update { state ->
@@ -1566,13 +1573,21 @@ class ReaderViewModel(
         if (pages != state.pages) _state.update { it.copy(pages = pages) }
     }
 
-    /**
-     * R6 round 3 menu search over cached provider English text. Explicit
-     * return type; Dispatchers.IO and the blank short-circuit live in the
-     * repository.
-     */
+    internal suspend fun searchCoverage(): List<String> =
+        layeredSession?.searchCoverage(_state.value.language).orEmpty()
+
     suspend fun searchEnglish(text: String): List<EnglishSearchResult> =
-        searchLoader(text)
+        layeredSession?.search(text, _state.value.language) ?: searchLoader(text)
+
+    internal suspend fun openSearchResult(result: EnglishSearchResult): Boolean {
+        val session = layeredSession
+            ?: return result.layeredLocation == null && navigateToSearchResult(result)
+        val location = session.searchLocation(result, _state.value.language) ?: return false
+        if (layeredSession !== session) return false
+        firstLayeredTarget = location
+        jumpToHadith(location.volumeId, location.canonicalId)
+        return true
+    }
 
     /**
      * R6 round 3: a search hit navigates exact through the R2 target path

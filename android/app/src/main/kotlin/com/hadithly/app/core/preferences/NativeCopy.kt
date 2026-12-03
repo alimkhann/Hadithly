@@ -122,6 +122,9 @@ private fun nativeCopyResource(source: String): Int? = when (source) {
     "Offline" -> R.string.native_a1794783aab7
     "Search is unavailable offline." -> R.string.native_a1a6ea9533fa
     "Bringing today's hadith…" -> R.string.native_a4194ff09706
+    "Search downloaded text" -> R.string.native_7dd48750a7fe
+    "Download this collection to search its text." -> R.string.native_7e706061399a
+    "Find a word, phrase, or printed number." -> R.string.native_72a68ca0d46f
     "Search English text" -> R.string.native_b01111be1821
     "Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out." -> R.string.native_b5a1c683ff49
     "Sunnah.now English text" -> R.string.native_b67dee925588

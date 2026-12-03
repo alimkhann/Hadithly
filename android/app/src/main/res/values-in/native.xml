@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Sesuaikan</string>
     <string name="native_333d83a46059" formatted="false">Tampilkan di halaman</string>
     <string name="native_15a7460d7712" formatted="false">Memverifikasi sumber</string>
+    <string name="native_7dd48750a7fe" formatted="false">Cari dalam teks yang diunduh</string>
+    <string name="native_7e706061399a" formatted="false">Unduh koleksi ini untuk mencari dalam teksnya.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Cari kata, frasa, atau nomor tercetak.</string>
 </resources>

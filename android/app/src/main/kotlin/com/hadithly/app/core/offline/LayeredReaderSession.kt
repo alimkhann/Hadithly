@@ -2,6 +2,7 @@ package com.hadithly.app.core.offline
 
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
@@ -243,6 +244,39 @@ internal class LayeredReaderSession(
             chapterLists[volume] = chapters
             chapters
         }
+    }
+
+    suspend fun searchCoverage(locale: String): List<String> = installation.searchCoverage(
+        selection.arabic.manifest.collectionId,
+        selection.arabic.access.manifestSHA256,
+        locale
+    )
+
+    suspend fun search(text: String, locale: String): List<EnglishSearchResult> {
+        requireArabicAccess()
+        val hits = installation.search(
+            selection.arabic.manifest.collectionId,
+            selection.arabic.access.manifestSHA256,
+            locale,
+            text,
+            25
+        )
+        requireArabicAccess()
+        return hits
+    }
+
+    suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
+        val target = hit.layeredLocation ?: return null
+        val digest = hit.searchDigest ?: return null
+        if ((hit.searchDeadline ?: 0.0) <= System.currentTimeMillis()) return null
+        if (arabicRevoked) return null
+        val authorized = installation.canOpenSearchResult(
+            selection.arabic.manifest.collectionId,
+            selection.arabic.access.manifestSHA256,
+            locale,
+            digest
+        )
+        return target.takeIf { authorized && !arabicRevoked }
     }
 
     suspend fun location(target: Map<String, String>): LayeredPassageLocation? {

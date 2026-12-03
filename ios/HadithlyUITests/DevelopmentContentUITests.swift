@@ -21,6 +21,41 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testPinnedBukhariSearchOpensTheExactDownloadedPassage() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1")
+        let app = launch(seedEnglish: true)
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let download = app.buttons["settings.offline.bukhari.translation"]
+        reveal(download, in: app)
+        if download.label == "Download translation" {
+            download.tap()
+            let finished = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", "Update translation"), object: download)
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 75), .completed)
+        }
+        app.terminate()
+
+        let reader = openReader(collection: "bukhari", seedEnglish: true)
+        defer { reader.terminate() }
+        openReaderMenu(in: reader)
+        reader.buttons["reader.menu.search"].tap()
+        let field = reader.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("6857")
+        let result = reader.buttons["reader.search.result.0"]
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
+        XCTAssertTrue(result.label.contains("6857"))
+        result.tap()
+        let landing = reader.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "6857")).firstMatch
+        XCTAssertTrue(landing.waitForExistence(timeout: 20))
+    }
+
     func testRussianEditionAttribution() {
         let app = openReader()
         openReaderMenu(in: app)
