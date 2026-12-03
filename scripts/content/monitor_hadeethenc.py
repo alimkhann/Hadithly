@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 import tempfile
+from email.utils import parsedate_to_datetime
 from hashlib import file_digest, sha256
 from http.client import HTTPException
 from pathlib import Path
@@ -23,6 +24,8 @@ class FixedPublisherOrigin(HTTPRedirectHandler):
 
 
 def valid_url(url, locale):
+    if not re.fullmatch(r"[a-z]{2,3}", locale):
+        return False
     parsed = urlsplit(url)
     return (parsed.scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment) == (
         "https", "hadeethenc.com", f"/downloads/sqlite/{locale}.sqlite.zip", "", "",
@@ -46,6 +49,19 @@ def checked_headers(response):
         for name in ("ETag", "Last-Modified")
         if (value := response.headers.get(name)) and len(value) <= 512 and not re.search(r"[\x00-\x1f\x7f]", value)
     }
+
+
+def retry_deadline(error, now):
+    if not isinstance(error, HTTPError) or error.code not in (429, 503):
+        return now
+    header = (error.headers.get("Retry-After") or "").strip()
+    if re.fullmatch(r"[0-9]{1,10}", header):
+        return now + int(header)
+    try:
+        deadline = parsedate_to_datetime(header)
+        return int(deadline.timestamp()) if deadline.tzinfo is not None else now
+    except (ValueError, OverflowError, OSError):
+        return now
 
 
 def fetch_archive(opener, url, locale, directory, validators, limit):
@@ -80,16 +96,16 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                     member = archive.getinfo(f"{locale}.sqlite")
                     if member.file_size < 16 or member.file_size > limit * 32:
                         raise ValueError("Unexpected SQLite member size")
-                    with archive.open(member) as sqlite:
-                        if sqlite.read(16) != b"SQLite format 3\x00":
-                            raise ValueError("Publisher ZIP did not contain SQLite")
                 receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
+                HadeethEnc.load(directory, locale, {**receipt, "file": pending.name})
+                receipt["databaseVerified"] = True
                 candidate = directory / f"{receipt['sha256']}.sqlite.zip"
-                if candidate.exists():
-                    if candidate.stat().st_size != total or sha256(candidate.read_bytes()).hexdigest() != receipt["sha256"]:
+                try:
+                    candidate.hardlink_to(pending)
+                except FileExistsError:
+                    if (candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != total
+                            or sha256(candidate.read_bytes()).hexdigest() != receipt["sha256"]):
                         raise ValueError("Existing immutable archive does not match its receipt")
-                else:
-                    pending.replace(candidate)
                 return receipt, candidate
             finally:
                 pending.unlink(missing_ok=True)
@@ -123,9 +139,12 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
 def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
         raise ValueError("Invalid trusted publisher pin")
+    root = root.resolve(strict=True)
     directory = root / locale
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, exist_ok=True)
     state = directory / "observation.json"
+    if directory.is_symlink() or directory.resolve() != directory or state.is_symlink():
+        raise ValueError("Publisher observations must stay inside the private output directory")
     previous = json.loads(state.read_bytes()) if state.exists() else {}
     if previous.get("url") != pin["url"] or previous.get("pinSHA256") != pin["sha256"]:
         previous = {}
@@ -135,8 +154,9 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     archive_sha = previous.get("sha256")
     archive = directory / f"{archive_sha}.sqlite.zip"
     previous_valid = (
-        isinstance(archive_sha, str) and re.fullmatch(r"[0-9a-f]{64}", archive_sha) and archive.is_file()
-        and archive.stat().st_size == previous.get("bytes")
+        previous.get("databaseVerified") is True
+        and isinstance(archive_sha, str) and re.fullmatch(r"[0-9a-f]{64}", archive_sha) and archive.is_file()
+        and not archive.is_symlink() and archive.stat().st_size == previous.get("bytes")
     )
     if previous_valid:
         with archive.open("rb") as archived:
@@ -148,15 +168,16 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
         receipt, candidate = fetch_archive(
             request, pin["url"], locale, directory, previous.get("validators", {}) if previous_valid else {}, limit,
         )
-    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, KeyError) as error:
+    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, KeyError, sqlite3.Error) as error:
         failures = previous.get("failures", 0) + 1
         result = {**previous, **base, "status": "unavailable", "failures": failures,
-                  "retryAfter": now + 60 * 2 ** min(failures, 6), "error": type(error).__name__}
+                  "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_deadline(error, now)),
+                  "error": type(error).__name__}
         atomic_receipt(state, result)
         return result
     not_modified = receipt is None
     if not_modified:
-        receipt = {key: previous[key] for key in ("sha256", "bytes", "validators")}
+        receipt = {key: previous[key] for key in ("sha256", "bytes", "validators", "databaseVerified")}
         candidate = archive
     result = {**base, **receipt, "status": "pinned" if receipt["sha256"] == pin["sha256"] else "review-required",
               "conditionalNotModified": not_modified, "archive": candidate.name}

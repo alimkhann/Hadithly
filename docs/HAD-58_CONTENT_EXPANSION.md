@@ -134,17 +134,21 @@ for the exact scope of a proposed release.
 ## Check the publisher for updates
 
 Run the monitor against a private directory. It reuses the established pins
-for Arabic, English, Russian, Japanese, Urdu and Chinese.
+for Arabic, English, Russian, Japanese, Urdu and Chinese. Pass `--inventory`
+with the approved schema 3 inventory to monitor every usable locale in that build.
+Pass `--baseline-dir` with the verified pinned archives to compare source records
+when the publisher changes an archive.
 
 ```sh
 python3 -B scripts/content/monitor_hadeethenc.py "$out" --locale ar
 ```
 
-Each observation records the archive digest, supported HTTP validators and the
-next retry time when a fetch fails. A changed verified SQLite ZIP becomes a
-separate candidate. Keep the pinned release active while comparing source
-revisions, alignment, replacement and withdrawal. The monitor changes no
-release pointers and runs only when invoked.
+The monitor validates the full SQLite database before retaining an archive and
+its HTTP validators. It records the digest and next retry time, honoring the
+publisher's `Retry-After` deadline for throttled or unavailable requests. A
+changed archive becomes a separate candidate. Keep the pinned release active
+while comparing source revisions, alignment, replacement and withdrawal. The
+monitor changes no release pointers and runs only when invoked.
 
 ## Stage and switch catalog releases
 
