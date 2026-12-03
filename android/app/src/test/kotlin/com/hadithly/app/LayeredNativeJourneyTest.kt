@@ -17,6 +17,7 @@ import kotlin.system.measureTimeMillis
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -77,6 +78,57 @@ class LayeredNativeJourneyTest {
             )
             store.refresh("en")
             assertTrue(store.isLayeredCollection("synthetic-corpus"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun reopensARealSamtCanonicalPositionWithoutNetwork() = runBlocking {
+        assumeTrue(
+            "Requires the pinned local Samt Muwatta edition",
+            System.getenv("HAD66_REAL_SAMT") == "1"
+        )
+        val client = checkNotNull(LayeredContentClient.local("http://127.0.0.1:18756"))
+        val disconnected = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val root = Files.createTempDirectory("samt-canonical-replay").toFile()
+        try {
+            val selection = checkNotNull(client.selection("samt-muwatta-malik", "ar"))
+            assertEquals(1903, selection.arabic.manifest.passageCount)
+            val installation = LayeredInstallation(root, "0.1.0")
+            installation.install(
+                selection,
+                "ar",
+                client::artifact,
+                client::check,
+                client::reviewedAliases
+            )
+            val initial = LayeredReaderSession(selection, installation, client, "0.1.0")
+            val read = initial.page("volume-2", 1).items.single()
+            assertNull(read.layeredLegacyAnchor)
+
+            val reopened = LayeredReaderSession(
+                selection,
+                LayeredInstallation(root, "0.1.0"),
+                disconnected,
+                "0.1.0",
+                installed = true
+            )
+            val address = mapOf("canonicalId" to read.canonicalId)
+            val target = reopened.location(address, volumeHint = read.volumeId)
+            assertNotNull(target)
+            val volume = checkNotNull(target).volumeId
+            assertEquals("volume-2", volume)
+            assertEquals(
+                read.canonicalId,
+                reopened.page(volume, 0, target).items.single().canonicalId
+            )
+            assertNull(
+                reopened.location(
+                    address + ("canonicalId" to "unknown-canonical-id"),
+                    volumeHint = volume
+                )
+            )
         } finally {
             root.deleteRecursively()
         }

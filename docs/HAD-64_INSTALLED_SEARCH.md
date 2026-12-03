@@ -90,13 +90,19 @@ python3 scripts/run-android-ui-tests.py --serial emulator-5554 \
   --class 'com.hadithly.app.DevelopmentContentJourneyTest#pinnedBukhariSearchOpensTheExactDownloadedPassage'
 ```
 
-On the iPhone 18 Pro simulator with iOS 27.0, the real Bukhari data-path
-run built Arabic and English indexes and ran the first exact query in
-6.10 s. The indexes occupied 11,411,456 bytes. Warm queries were 11.47 ms
-p50 and 15.11 ms p95. The cold Reader data open was 4.29 s. The 100 offline
-page reads were 0.33 ms p50 and 0.54 ms p95. The English authorization
-denial removed its index and rejected the old English hit. The Arabic
-edition still returned exact reference 6857.
+| Real Bukhari replay | Index build and first query | Index bytes | Warm query p50 / p95 | Cold Reader data open | 100 offline page reads p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| iPhone 18 Pro simulator, iOS 27.0 | 4.99 s | 11,411,456 | 9.99 / 13.35 ms | 1.87 s | 0.31 / 0.54 ms |
+| Pixel 7 emulator, Android 16 on Linux | 8.05 s | 11,436,032 | 13.95 / 18.24 ms | 7.04 s | 0.48 / 0.56 ms |
+| Android 16 emulator on Mac | 4.58 s | 11,436,032 | 8.97 / 11.69 ms | 4.94 s | 0.45 / 0.65 ms |
+
+Both Readers opened real reference 6857 in volume 92. Its English
+translation is missing in the published edition. The English authorization
+denial removed its index and rejected the old English hit. The installed
+Arabic edition still returned 6857. The rendered Android journey also
+reopened reviewed reference 1 from its link, guest Saved, and Today’s
+Continue after a process restart in airplane mode. Contents opened the
+installed second volume offline at reference 8.
 
 Keep source data and receipts in the private artifact directory. Record
 index build plus first query, warm query percentiles, index bytes, cold

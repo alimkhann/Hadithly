@@ -117,6 +117,40 @@ extension LayeredContentTests {
         XCTAssertTrue(store.isLayeredCollection("synthetic-corpus"))
     }
 
+    func testReopensARealSamtCanonicalPositionWithoutNetwork() async throws {
+        guard ProcessInfo.processInfo.environment["HAD66_REAL_SAMT"] == "1" else {
+            throw XCTSkip("Requires the pinned local Samt Muwatta edition")
+        }
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18756")))
+        let disconnected = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selected = try await client.selection(collection: "samt-muwatta-malik", locale: "ar")
+        let selection = try XCTUnwrap(selected)
+        XCTAssertEqual(selection.arabic.manifest.passageCount, 1_903)
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+        try await installation.install(
+            selection, locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+        let initial = LayeredReaderSession(
+            selection: selection, installation: installation, client: client, appVersion: "0.1.0")
+        let read = try await initial.page(volume: "volume-2", index: 1)
+        let passage = try XCTUnwrap(read.items.first)
+        XCTAssertNil(passage.layeredLegacyAnchor)
+
+        let reopened = LayeredReaderSession(
+            selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+            client: disconnected, appVersion: "0.1.0", installed: true)
+        let found = try await reopened.location(
+            target: ["canonicalId": passage.canonicalId], volumeHint: passage.volumeId)
+        let target = try XCTUnwrap(found)
+        XCTAssertEqual(target.volumeId, "volume-2")
+        let page = try await reopened.page(volume: target.volumeId, index: 0, target: target)
+        XCTAssertEqual(page.items.first?.canonicalId, passage.canonicalId)
+        let unknown = try await reopened.location(
+            target: ["canonicalId": "unknown-canonical-id"], volumeHint: target.volumeId)
+        XCTAssertNil(unknown)
+    }
+
     func testReadsInstallsAndReopensTheIsolatedSyntheticCorpus() async throws {
         let url = try fixtureURL()
         let client = try XCTUnwrap(LayeredContentClient(localAPI: url))

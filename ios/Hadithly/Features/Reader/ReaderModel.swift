@@ -966,7 +966,10 @@ final class ReaderModel {
                     "collectionSlug": position?.collectionSlug ?? collectionSlug, "providerHadithId": number,
                 ]
             }
-            guard let target = try? await candidate.location(target: address) else { return nil }
+            guard
+                let target = try? await candidate.location(
+                    target: address, volumeHint: openPosition?.volumeId ?? openVolumeId)
+            else { return nil }
             firstLayeredTarget = target
         }
         let outline = try await candidate.outline()
