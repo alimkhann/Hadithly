@@ -18,6 +18,7 @@ import {
 import { orderSunnahNowVolume } from "./lib/sunnahNow";
 import { isRTLLocale } from "./lib/preferences";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
+import { isLocalContentBackend } from "./lib/developmentContent";
 
 export const hadithInput = v.object({
   provider: providerValidator,
@@ -523,6 +524,9 @@ export const resolveCanonicalLink = query({
             .eq("providerHadithId", route.providerHadithId),
         )
         .unique();
+      // Publisher Saved anchors are reached through the authorized content manifest.
+      if (candidate?.provider === "local_dump" && candidate.collectionSlug === "hadeethenc-pilot" &&
+        candidate.arabicText === "" && !isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) continue;
       if (candidate) {
         hadith = candidate;
         break;
