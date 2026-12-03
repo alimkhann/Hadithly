@@ -67,10 +67,10 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection. Both native Offline Stores delegate reads and installs to the layered content components. Loopback transports support local Debug verification. Hosted delivery requires a verified account and an exact grant, and the apps store catalog metadata and installed objects separately for each deployment and account. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. Reader entry loads the first outline shard per volume. Contents loads the selected volume's outline and one summary per outline shard. Staging and offline Arabic installation both derive heading counts and first-passage locations from verified Arabic rows. Online reading resolves reviewed legacy identities in windows of 32 passages for Saved and Continue. The Arabic installer fetches reviewed references in pages of 32 and stores a local index for exact links and ordinary reading offline. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts.
 
-When an authorized installation lacks a reviewed alias for a canonical Saved or
-Continue target, the Reader resolves the exact ID from its verified Arabic
-shard indexes. It checks the saved volume first. Legacy references still require
-their reviewed mapping.
+When an authorized installation lacks a reviewed alias for a canonical Continue
+target, the Reader resolves the exact ID from its verified Arabic shard indexes.
+It checks the saved volume first. Saved and legacy references still use their
+reviewed mappings.
 
 The [R2 release origin](../scripts/content/r2-release-origin.mjs) streams schema
 2 pack bytes and serves checksum-addressed index and chunk objects. Convex
