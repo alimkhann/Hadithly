@@ -323,6 +323,7 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
   const hash = base.shards[0].pack.sha256;
   let corrupt = false;
   let missing = false;
+  let wrongLength = false;
   const origin = vi.spyOn(globalThis, "fetch").mockImplementation(async (request, options) => {
     const url = new URL(request instanceof Request ? request.url : request);
     const digest = url.pathname.split("/").at(-1)?.replace(/\.json$/, "");
@@ -331,10 +332,11 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect(url.pathname).toBe(`/fixture-content/corpus/v3/by-hash/${digest}.json`);
     expect(options?.redirect ?? (request instanceof Request && request.redirect)).toBe("error");
     expect(request instanceof Request && request.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    expect(request instanceof Request && request.headers.get("Accept-Encoding")).toBe("identity");
     if (!receipt || missing && digest === hash) return new Response(null, { status: 404 });
     const bytes = Uint8Array.from(await artifacts.read(receipt));
     if (corrupt && digest === hash) bytes[0] ^= 1;
-    return new Response(bytes, { headers: { "Content-Length": String(bytes.length) } });
+    return new Response(bytes, { headers: wrongLength ? { "Content-Length": String(bytes.length + 1) } : {} });
   });
   try {
     const { sha256: manifestSHA256 } = await layerManifestReceipt(base);
@@ -346,6 +348,9 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     await expect(t.action(admin.stageLayer, { manifest: base, grantId, objects })).rejects.toThrow("MISSING_LAYER_OBJECT");
     expect(await t.query(admin.reusableObjects, { digests: [hash] })).toEqual([]);
     corrupt = false;
+    wrongLength = true;
+    await expect(t.action(admin.stageLayer, { manifest: base, grantId, objects })).rejects.toThrow("MISSING_LAYER_OBJECT");
+    wrongLength = false;
     const releaseId = await t.action(admin.stageLayer, { manifest: base, grantId, objects });
     const activation = { releaseId, expectedActiveManifestSHA256: null };
     await expect(t.mutation(admin.activateLayer, activation)).rejects.toThrow("LAYER_R2_ACTIVATION_UNAVAILABLE");

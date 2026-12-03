@@ -22,8 +22,11 @@ export function layeredR2Available(): boolean {
 }
 
 async function readExact(response: Response, size: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (response.status !== 200 || !response.body || response.headers.get("Content-Length") !== String(size) ||
-    response.headers.has("Content-Encoding")) {
+  const length = response.headers.get("Content-Length");
+  const encoding = response.headers.get("Content-Encoding");
+  // Convex can omit Content-Length for a decoded stream. The signed receipt bounds the read.
+  if (response.status !== 200 || !response.body || length !== null && length !== String(size) ||
+    encoding !== null && encoding !== "identity") {
     await response.body?.cancel();
     return null;
   }
@@ -57,7 +60,7 @@ export async function readLayeredR2({ sha256, byteSize }: ArtifactReceipt): Prom
   });
   try {
     const response = await client.fetch(`${config.endpoint}/${keyPrefix}/${sha256}.json`, {
-      redirect: "error", signal: AbortSignal.timeout(10_000),
+      redirect: "error", headers: { "Accept-Encoding": "identity" }, signal: AbortSignal.timeout(10_000),
     });
     const data = await readExact(response, byteSize);
     if (!data) return null;
