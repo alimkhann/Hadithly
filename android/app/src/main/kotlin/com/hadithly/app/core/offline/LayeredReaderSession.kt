@@ -12,6 +12,7 @@ import com.hadithly.app.core.data.ReadingPositionAnchor
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,7 +25,7 @@ internal class LayeredReaderSession(
     private val appVersion: String,
     private val installed: Boolean = false
 ) {
-    enum class AccessState { AUTHORIZED, TRANSLATION_UNAVAILABLE, ARABIC_UNAVAILABLE }
+    enum class Denial { SEARCH_TRANSLATION, TRANSLATION, ARABIC }
 
     private data class CachedShard(
         val digest: String,
@@ -49,7 +50,7 @@ internal class LayeredReaderSession(
     private val translationIndexes = mutableMapOf<String, List<LayeredIndexEntry>>()
     private val reviewedWindows = mutableMapOf<String, ReviewWindow>()
     private var translationLocale = selection.translation?.manifest?.locale
-    private var translationLayer = selection.translation
+    @Volatile private var translationLayer = selection.translation
     private var checkedTranslation = selection.translation != null
 
     @Volatile private var arabicRevoked = false
@@ -79,62 +80,86 @@ internal class LayeredReaderSession(
         translationLayer?.access?.expiresAt?.takeIf { translationLocale == locale }
     }
 
-    suspend fun refreshAccess(locale: String): AccessState {
-        if (runCatching(
-                client::requireCurrentAccount
-            ).isFailure
-        ) {
-            return AccessState.ARABIC_UNAVAILABLE
+    suspend fun refreshAccess(
+        locale: String, check: CheckLayeredAccess = client::check, onDenial: (Denial) -> Unit
+    ) {
+        if (runCatching(::requireArabicAccess).isFailure) {
+            onDenial(Denial.ARABIC)
+            return
         }
-        if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
-            return AccessState.ARABIC_UNAVAILABLE
-        }
+        val collection = selection.arabic.manifest.collectionId
         val base = selection.arabic.access.manifestSHA256
-        val pack = mutex.withLock {
-            translationLayer?.access?.manifestSHA256?.takeIf {
-                translationLocale ==
-                    locale
-            }
-        }
-        val result = client.check(base, pack)
-        val state = mutex.withLock {
-            if (result?.arabic?.manifestSHA256 != base ||
-                !result.arabic.allowsReading(System.currentTimeMillis())
-            ) {
-                arabicRevoked = true
-                arabicShards.clear()
-                translatedShard = null
-                reviewedWindows.clear()
-                AccessState.ARABIC_UNAVAILABLE
-            } else if (pack != null && (
-                    result.translation?.manifestSHA256 != pack ||
-                        !result.translation.allowsReading(System.currentTimeMillis())
-                    )
-            ) {
-                if (translationLayer?.access?.manifestSHA256 == pack) {
-                    translationLayer = null
-                    translatedShard = null
-                    translationIndexes.clear()
-                }
-                AccessState.TRANSLATION_UNAVAILABLE
-            } else {
-                AccessState.AUTHORIZED
-            }
-        }
-        try {
-            installation.recordAuthorization(
-                selection.arabic.manifest.collectionId,
-                locale,
-                base,
-                pack,
-                result
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
+        val installedPack = try {
+            installation.active(collection, locale)
+                ?.takeIf { it.arabic.access.manifestSHA256 == base }
+                ?.translation?.access?.manifestSHA256
         } catch (_: IOException) {
-            // The current session has already dropped the denied layer.
+            null
         }
-        return state
+        val renderedPack = mutex.withLock {
+            translationLayer?.access?.manifestSHA256?.takeIf { translationLocale == locale }
+        }
+        val pack = renderedPack ?: installedPack
+        if (!recheckAccess(locale, pack, check, onDenial)) return
+        if (installedPack != null && installedPack != pack) recheckAccess(locale, installedPack, check, onDenial)
+    }
+
+    private suspend fun recheckAccess(
+        locale: String, pack: String?, check: CheckLayeredAccess, onDenial: (Denial) -> Unit
+    ): Boolean {
+        val collection = selection.arabic.manifest.collectionId
+        val base = selection.arabic.access.manifestSHA256
+        val result = check(base, pack)
+        val arabicAllowed = result?.arabic?.manifestSHA256 == base &&
+            result.arabic.allowsReading(System.currentTimeMillis())
+        val denied = when {
+            !arabicAllowed -> base
+            pack != null && (result.translation?.manifestSHA256 != pack ||
+                !result.translation.allowsReading(System.currentTimeMillis())) -> pack
+            else -> null
+        }
+        if (denied == null) {
+            recordAuthorization(collection, locale, base, pack, result)
+        } else {
+            installation.markDenied(denied)
+            val rendered = translationLayer
+            val denial = when {
+                !arabicAllowed -> Denial.ARABIC
+                rendered?.manifest?.locale == locale && rendered.access.manifestSHA256 == denied -> Denial.TRANSLATION
+                else -> Denial.SEARCH_TRANSLATION
+            }
+            onDenial(denial)
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (!arabicAllowed) {
+                        revokeArabic()
+                    } else if (translationLayer?.access?.manifestSHA256 == denied) {
+                        translationLayer = null
+                        translatedShard = null
+                        translationIndexes.clear()
+                    }
+                }
+                recordAuthorization(collection, locale, base, pack, result)
+            }
+        }
+        return arabicAllowed
+    }
+
+    private suspend fun recordAuthorization(
+        collection: String, locale: String, base: String, pack: String?, result: LayeredInstalledAccess?
+    ) {
+        try {
+            installation.recordAuthorization(collection, locale, base, pack, result)
+        } catch (_: IOException) {
+            // The denied digest is already unavailable in memory.
+        }
+    }
+
+    private fun revokeArabic() {
+        arabicRevoked = true
+        arabicShards.clear()
+        translatedShard = null
+        reviewedWindows.clear()
     }
 
     suspend fun outline(): CollectionOutlineResult = withContext(Dispatchers.IO) {
@@ -266,7 +291,7 @@ internal class LayeredReaderSession(
             25
         )
         requireArabicAccess()
-        return hits
+        return hits.filter { it.searchDigest?.let(installation::isDenied) == false }
     }
 
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
@@ -280,7 +305,7 @@ internal class LayeredReaderSession(
             locale,
             digest
         )
-        return target.takeIf { authorized && runCatching(::requireArabicAccess).isSuccess }
+        return target.takeIf { authorized && !installation.isDenied(digest) && runCatching(::requireArabicAccess).isSuccess }
     }
 
     suspend fun location(
@@ -453,7 +478,9 @@ internal class LayeredReaderSession(
                 if (locale == "ar") return@withLock null
                 requireArabicAccess()
                 val layer = translationLayer(locale) ?: return@withLock null
-                if (!layer.access.allowsReading(System.currentTimeMillis())) return@withLock null
+                if (installation.isDenied(layer.access.manifestSHA256) ||
+                    !layer.access.allowsReading(System.currentTimeMillis())
+                ) return@withLock null
                 for (shard in layer.manifest.shards) {
                     if (shard.volumeId != volume || shard.arabicIndexSHA256 != arabicIndex) continue
                     val index = translationIndexes[shard.index.sha256] ?: run {
@@ -475,7 +502,9 @@ internal class LayeredReaderSession(
                         false
                     )
                     requireArabicAccess()
-                    if (!layer.access.allowsReading(System.currentTimeMillis())) {
+                    if (installation.isDenied(layer.access.manifestSHA256) ||
+                        !layer.access.allowsReading(System.currentTimeMillis())
+                    ) {
                         return@withLock null
                     }
                     val edition = layer.manifest.edition
@@ -561,7 +590,9 @@ internal class LayeredReaderSession(
 
     private fun requireArabicAccess() {
         client.requireCurrentAccount()
-        if (arabicRevoked || !selection.arabic.access.allowsReading(System.currentTimeMillis())) {
+        if (arabicRevoked || installation.isDenied(selection.arabic.access.manifestSHA256) ||
+            !selection.arabic.access.allowsReading(System.currentTimeMillis())
+        ) {
             throw IOException("Layered access expired")
         }
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// One Reader session pins an Arabic revision. Only a deliberate reopen chooses a newer base.
 actor LayeredReaderSession {
-    enum AccessState { case authorized, translationUnavailable, arabicUnavailable }
+    enum Denial { case searchTranslation, translation, arabic }
 
     private struct CachedShard {
         let digest: String
@@ -80,37 +80,65 @@ actor LayeredReaderSession {
         translationLocale == locale ? translationLayer?.access.expiresAt : nil
     }
 
-    func refreshAccess(locale: String) async throws -> AccessState {
-        if (try? await client.requireCurrentAccount()) == nil { return .arabicUnavailable }
-        if arabicRevoked || !selection.arabic.access.allowsReading(at: Date()) { return .arabicUnavailable }
+    func refreshAccess(
+        locale: String, check: LayeredInstallation.Check? = nil, onDenial: @MainActor @Sendable (Denial) -> Void
+    ) async throws {
+        guard (try? await requireArabicAccess()) != nil else {
+            await onDenial(.arabic)
+            return
+        }
+        let collection = selection.arabic.manifest.collectionId
         let base = selection.arabic.access.manifestSHA256
-        let pack = translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil
-        let result = try await client.check(arabicDigest: base, translationDigest: pack)
-        guard !Task.isCancelled else { throw CancellationError() }
+        let installedSelection = try? await installation.active(collection: collection, locale: locale)
+        let installedPack =
+            installedSelection?.arabic.access.manifestSHA256 == base
+            ? installedSelection?.translation?.access.manifestSHA256 : nil
+        let renderedPack = translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil
+        let pack = renderedPack ?? installedPack
+        let check = check ?? client.check
+        guard try await recheckAccess(locale: locale, pack: pack, check: check, onDenial: onDenial) else { return }
+        if let installedPack, installedPack != pack {
+            _ = try await recheckAccess(locale: locale, pack: installedPack, check: check, onDenial: onDenial)
+        }
+    }
 
-        let state: AccessState
-        if result?.arabic.manifestSHA256 != base || result?.arabic.allowsReading(at: Date()) != true {
-            arabicRevoked = true
-            arabicShards.removeAll()
-            translatedShard = nil
-            reviewedWindows.removeAll()
-            state = .arabicUnavailable
+    private func recheckAccess(
+        locale: String, pack: String?, check: LayeredInstallation.Check,
+        onDenial: @MainActor @Sendable (Denial) -> Void
+    ) async throws -> Bool {
+        let collection = selection.arabic.manifest.collectionId
+        let base = selection.arabic.access.manifestSHA256
+        let result = try await check(base, pack)
+        try Task.checkCancellation()
+        let arabicAllowed =
+            result?.arabic.manifestSHA256 == base && result?.arabic.allowsReading(at: Date()) == true
+        if !arabicAllowed {
+            installation.markDenied(base)
+            revokeArabic()
+            await onDenial(.arabic)
         } else if let pack,
             result?.translation?.manifestSHA256 != pack || result?.translation?.allowsReading(at: Date()) != true
         {
-            if translationLayer?.access.manifestSHA256 == pack {
+            installation.markDenied(pack)
+            if translationLocale == locale && translationLayer?.access.manifestSHA256 == pack {
                 translationLayer = nil
                 translatedShard = nil
                 translationIndexes.removeAll()
+                await onDenial(.translation)
+            } else {
+                await onDenial(.searchTranslation)
             }
-            state = .translationUnavailable
-        } else {
-            state = .authorized
         }
         _ = try? await installation.recordAuthorization(
-            collection: selection.arabic.manifest.collectionId, locale: locale, arabicDigest: base,
-            translationDigest: pack, access: result)
-        return state
+            collection: collection, locale: locale, arabicDigest: base, translationDigest: pack, access: result)
+        return arabicAllowed
+    }
+
+    private func revokeArabic() {
+        arabicRevoked = true
+        arabicShards.removeAll()
+        translatedShard = nil
+        reviewedWindows.removeAll()
     }
 
     func outline() async throws -> CollectionOutlineResult {
@@ -228,7 +256,10 @@ actor LayeredReaderSession {
                 arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
             (try? await requireArabicAccess()) != nil
         else { return [] }
-        return [installed.arabic.manifest.locale, installed.translation?.manifest.locale].compactMap { $0 }
+        return [installed.arabic, installed.translation].compactMap { layer in
+            guard let layer, !installation.isDenied(layer.access.manifestSHA256) else { return nil }
+            return layer.manifest.locale
+        }
     }
 
     func search(_ text: String, locale: String, limit: Int) async throws -> [EnglishSearchResult] {
@@ -237,19 +268,20 @@ actor LayeredReaderSession {
             collection: selection.arabic.manifest.collectionId, arabicDigest: selection.arabic.access.manifestSHA256,
             locale: locale, text: text, limit: limit)
         try await requireArabicAccess()
-        return hits
+        return hits.filter { $0.searchDigest.map(installation.isDenied) == false }
     }
 
     func searchLocation(_ hit: EnglishSearchResult, locale: String) async -> LayeredPassageLocation? {
         guard (try? await requireArabicAccess()) != nil,
-            let target = hit.layeredLocation, let deadline = hit.searchDeadline,
+            let target = hit.layeredLocation, let digest = hit.searchDigest, let deadline = hit.searchDeadline,
             deadline > Date.now.timeIntervalSince1970 * 1000,
             let installed = try? await installation.searchSelection(
                 collection: selection.arabic.manifest.collectionId,
                 arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
             (try? await requireArabicAccess()) != nil,
-            hit.searchDigest == installed.arabic.access.manifestSHA256
-                || hit.searchDigest == installed.translation?.access.manifestSHA256
+            !installation.isDenied(digest),
+            digest == installed.arabic.access.manifestSHA256
+                || digest == installed.translation?.access.manifestSHA256
         else { return nil }
         return target
     }
@@ -442,7 +474,8 @@ actor LayeredReaderSession {
             translationIndexes.removeAll()
             translatedShard = nil
         }
-        guard let layer, layer.access.allowsReading(at: Date()) else { return nil }
+        guard let layer, layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
+        else { return nil }
         guard let arabicIndex = hadith.layeredArabicIndexSHA256 else { return nil }
         for shard in layer.manifest.shards where shard.volumeId == volume && shard.arabicIndexSHA256 == arabicIndex {
             let index: [LayeredIndexEntry]
@@ -460,7 +493,7 @@ actor LayeredReaderSession {
                 content.bytes, entry: content.index[row],
                 endOfPack: row == content.index.count - 1, isArabic: false)
             try await requireArabicAccess()
-            guard layer.access.allowsReading(at: Date()),
+            guard layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256),
                 translationLayer?.access.manifestSHA256 == layer.access.manifestSHA256
             else { return nil }
             let edition = layer.manifest.edition
@@ -507,7 +540,9 @@ actor LayeredReaderSession {
 
     private func requireArabicAccess() async throws {
         try await client.requireCurrentAccount()
-        guard !arabicRevoked, selection.arabic.access.allowsReading(at: Date()) else {
+        guard !arabicRevoked, !installation.isDenied(selection.arabic.access.manifestSHA256),
+            selection.arabic.access.allowsReading(at: Date())
+        else {
             throw LayeredContentError.expired
         }
     }

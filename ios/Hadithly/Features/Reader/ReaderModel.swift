@@ -119,26 +119,24 @@ final class ReaderModel {
         curatedAccessTask?.cancel()
         let locale = language
         curatedAccessTask = Task { [weak self] in
-            let result: LayeredReaderSession.AccessState
             do {
-                result = try await session.refreshAccess(locale: locale)
+                try await session.refreshAccess(locale: locale) { [weak self] denial in
+                    guard let self, layeredSession === session else { return }
+                    if denial == .arabic {
+                        closeCuratedReading()
+                    } else if language == locale {
+                        layeredSearchRevision += 1
+                        if denial == .translation {
+                            translationTask?.cancel()
+                            translations = [:]
+                        }
+                    }
+                }
             } catch  where Task.isCancelled || isLayeredNetworkUnavailable(error) {
                 return
             } catch {
-                result = .arabicUnavailable
-            }
-            guard let self, !Task.isCancelled, layeredSession === session else { return }
-            switch result {
-            case .arabicUnavailable:
+                guard let self, layeredSession === session else { return }
                 closeCuratedReading()
-            case .translationUnavailable:
-                if language == locale {
-                    layeredSearchRevision += 1
-                    translationTask?.cancel()
-                    translations = [:]
-                }
-            case .authorized:
-                break
             }
         }
     }

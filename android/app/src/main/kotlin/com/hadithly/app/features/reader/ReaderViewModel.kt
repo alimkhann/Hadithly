@@ -131,25 +131,23 @@ class ReaderViewModel(
         val locale = _state.value.language
         curatedAccessJob?.cancel()
         curatedAccessJob = viewModelScope.launch {
-            val state = try {
-                session.refreshAccess(locale)
+            try {
+                session.refreshAccess(locale) { denial ->
+                    if (layeredSession !== session) return@refreshAccess
+                    if (denial == LayeredReaderSession.Denial.ARABIC) {
+                        closeCuratedReading()
+                    } else if (_state.value.language == locale) {
+                        _layeredSearchRevision.update { it + 1 }
+                        if (denial == LayeredReaderSession.Denial.TRANSLATION) {
+                            translationJob?.cancel()
+                            _state.update { it.copy(translations = emptyMap()) }
+                        }
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (isLayeredNetworkUnavailable(error)) return@launch
-                LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE
-            }
-            if (layeredSession !== session) return@launch
-            when (state) {
-                LayeredReaderSession.AccessState.ARABIC_UNAVAILABLE -> closeCuratedReading()
-                LayeredReaderSession.AccessState.TRANSLATION_UNAVAILABLE -> {
-                    if (_state.value.language == locale) {
-                        _layeredSearchRevision.update { it + 1 }
-                        translationJob?.cancel()
-                        _state.update { it.copy(translations = emptyMap()) }
-                    }
-                }
-                LayeredReaderSession.AccessState.AUTHORIZED -> Unit
+                if (layeredSession === session && !isLayeredNetworkUnavailable(error)) closeCuratedReading()
             }
         }
     }

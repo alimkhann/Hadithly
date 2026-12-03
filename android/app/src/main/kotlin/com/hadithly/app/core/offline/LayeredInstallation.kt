@@ -1,6 +1,7 @@
 package com.hadithly.app.core.offline
 
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import java.io.File
@@ -8,6 +9,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -38,7 +41,13 @@ internal class LayeredInstallation(
     private val objects = File(root, "objects")
     private val changes = Mutex()
     private val recordWrites = Mutex()
-    private val deniedDigests = mutableSetOf<String>()
+    private val deniedDigests = ConcurrentHashMap.newKeySet<String>()
+
+    fun isDenied(digest: String): Boolean = digest in deniedDigests
+
+    fun markDenied(digest: String) {
+        deniedDigests.add(digest)
+    }
 
     @Serializable
     private data class Edition(
@@ -58,8 +67,10 @@ internal class LayeredInstallation(
 
     suspend fun active(collection: String, locale: String?): LayeredSelection? =
         withContext(Dispatchers.IO) {
-            read(collection)?.active?.selection(locale, now())?.also {
-                it.validate(collection, locale, appVersion, now())
+            recordWrites.withLock {
+                readableSelection(read(collection)?.active, locale)?.also {
+                    it.validate(collection, locale, appVersion, now())
+                }
             }
         }
 
@@ -70,10 +81,18 @@ internal class LayeredInstallation(
     ): LayeredSelection? {
         val edition = read(collection)?.active
         pruneSearch(collection, edition)
-        val selected = edition?.selection(locale, now()) ?: return null
+        val selected = readableSelection(edition, locale) ?: return null
         if (selected.arabic.access.manifestSHA256 != arabicDigest) return null
         selected.validate(collection, locale, appVersion, now())
         return selected
+    }
+
+    private fun readableSelection(edition: Edition?, locale: String?): LayeredSelection? {
+        val selected = edition?.selection(locale, now()) ?: return null
+        if (selected.arabic.access.manifestSHA256 in deniedDigests) return null
+        return selected.copy(translation = selected.translation?.takeUnless {
+            it.access.manifestSHA256 in deniedDigests
+        })
     }
 
     suspend fun searchCoverage(
@@ -86,7 +105,7 @@ internal class LayeredInstallation(
                 searchSelection(collection, arabicDigest, locale) ?: return@withLock emptyList()
             listOfNotNull(
                 selection.arabic.manifest.locale,
-                selection.translation?.manifest?.locale
+                selection.translation?.takeUnless { isDenied(it.access.manifestSHA256) }?.manifest?.locale
             )
         }
     }
@@ -112,74 +131,96 @@ internal class LayeredInstallation(
         limit: Int
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
         recordWrites.withLock {
+            if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return@withLock emptyList()
             val selection = searchSelection(collection, arabicDigest, locale)
                 ?: throw IOException("Collection is not installed")
-            val base = selection.arabic
-            val results = mutableListOf<EnglishSearchResult>()
-            val seen = mutableSetOf<String>()
-            searchIndex(base).use { arabic ->
-                fun append(hits: List<LayeredSearchIndex.Hit>, layer: AuthorizedLayer) {
-                    for (hit in hits) {
-                        if (results.size == limit) break
-                        if (hit.id in seen) continue
-                        val inArabic = layer.manifest.kind == "base"
-                        val target = if (inArabic) hit else arabic.location(hit.id) ?: continue
-                        val shard = base.manifest.shards.getOrNull(target.shard) ?: continue
-                        if (target.row !in 0 until shard.count) continue
-                        val location = LayeredPassageLocation(
-                            target.id,
-                            target.shard,
-                            target.row,
-                            shard.index.sha256,
-                            shard.volumeId
-                        )
-                        val reference = hit.reference.ifEmpty { base.manifest.collectionName }
-                        val deadline = minOf(base.access.expiresAt, layer.access.expiresAt)
-                        results.add(
-                            EnglishSearchResult(
-                                hadithId = hit.id,
-                                canonicalId = hit.id,
-                                collectionSlug = collection,
-                                providerHadithId = hit.id,
-                                referenceDisplay = reference,
-                                snippet = hit.snippet,
-                                layeredLocation = location,
-                                searchSource = layer.manifest.edition.publisher,
-                                searchDigest = layer.access.manifestSHA256,
-                                searchDeadline = deadline
-                            )
-                        )
-                        seen.add(hit.id)
-                    }
+            try {
+                search(selection, collection, text, limit)
+            } catch (_: SQLiteDatabaseCorruptException) {
+                for (layer in listOfNotNull(selection.arabic, selection.translation)) {
+                    SQLiteDatabase.deleteDatabase(searchFile(layer))
                 }
-                val translation = selection.translation
-                translation?.let { searchIndex(it) }.use { translated ->
-                    if (translated != null && translation != null) {
-                        append(translated.exact(text, limit), translation)
-                    }
-                    if (results.size < limit) append(arabic.exact(text, limit), base)
-                    if (results.isEmpty()) {
-                        if (translated != null && translation != null) {
-                            append(translated.lexical(text, limit), translation)
-                        }
-                        if (results.size < limit) append(arabic.lexical(text, limit), base)
-                    }
-                }
+                search(selection, collection, text, limit)
             }
-            ensureActive()
-            val checkedAt = now()
-            if (!base.access.allowsReading(checkedAt)) {
-                throw IOException("Collection authorization expired")
-            }
-            results.filter { (it.searchDeadline ?: 0.0) > checkedAt }
         }
+    }
+
+    private suspend fun search(
+        selection: LayeredSelection,
+        collection: String,
+        text: String,
+        limit: Int
+    ): List<EnglishSearchResult> {
+        val base = selection.arabic
+        val results = mutableListOf<EnglishSearchResult>()
+        val seen = mutableSetOf<String>()
+        searchIndex(base).use { arabic ->
+            fun append(hits: List<LayeredSearchIndex.Hit>, layer: AuthorizedLayer) {
+                for (hit in hits) {
+                    if (results.size == limit) break
+                    if (hit.id in seen) continue
+                    val inArabic = layer.manifest.kind == "base"
+                    val target = if (inArabic) hit else arabic.location(hit.id) ?: continue
+                    val shard = base.manifest.shards.getOrNull(target.shard) ?: continue
+                    if (target.row !in 0 until shard.count) continue
+                    val location = LayeredPassageLocation(
+                        target.id,
+                        target.shard,
+                        target.row,
+                        shard.index.sha256,
+                        shard.volumeId
+                    )
+                    val reference = hit.reference.ifEmpty { base.manifest.collectionName }
+                    val deadline = minOf(base.access.expiresAt, layer.access.expiresAt)
+                    results.add(
+                        EnglishSearchResult(
+                            hadithId = hit.id,
+                            canonicalId = hit.id,
+                            collectionSlug = collection,
+                            providerHadithId = hit.id,
+                            referenceDisplay = reference,
+                            snippet = hit.snippet,
+                            layeredLocation = location,
+                            searchSource = layer.manifest.edition.publisher,
+                            searchDigest = layer.access.manifestSHA256,
+                            searchDeadline = deadline
+                        )
+                    )
+                    seen.add(hit.id)
+                }
+            }
+            val translation = selection.translation
+            translation?.let { searchIndex(it) }.use { translated ->
+                if (translated != null && translation != null) {
+                    append(translated.exact(text, limit), translation)
+                }
+                if (results.size < limit) append(arabic.exact(text, limit), base)
+                if (results.isEmpty()) {
+                    if (translated != null && translation != null) {
+                        append(translated.lexical(text, limit), translation)
+                    }
+                    if (results.size < limit) append(arabic.lexical(text, limit), base)
+                }
+            }
+        }
+        coroutineContext.ensureActive()
+        val checkedAt = now()
+        if (!base.access.allowsReading(checkedAt)) {
+            throw IOException("Collection authorization expired")
+        }
+        return results.filter { (it.searchDeadline ?: 0.0) > checkedAt && it.searchDigest?.let(::isDenied) == false }
     }
 
     private val searchRoot: File get() = File(root, "search-v1")
 
+    private fun searchFile(layer: AuthorizedLayer): File = File(
+        File(searchRoot, layer.manifest.collectionId),
+        "${layer.access.manifestSHA256}.sqlite"
+    )
+
     private suspend fun searchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
-        val directory = File(searchRoot, layer.manifest.collectionId)
-        val file = File(directory, "${layer.access.manifestSHA256}.sqlite")
+        val file = searchFile(layer)
+        val directory = requireNotNull(file.parentFile)
         if (!file.exists()) {
             directory.mkdirs()
             val temporary = File(directory, "building")
@@ -201,12 +242,13 @@ internal class LayeredInstallation(
     private fun pruneSearch(collection: String, active: Edition?) {
         val checkedAt = now()
         val keep = mutableSetOf<String>()
-        if (active != null && active.arabic.access.allowsReading(checkedAt)) {
+        if (active != null && active.arabic.access.allowsReading(checkedAt) &&
+            active.arabic.access.manifestSHA256 !in deniedDigests
+        ) {
             keep.add("${active.arabic.access.manifestSHA256}.sqlite")
             for (layer in active.translations.values) {
-                if (layer.access.allowsReading(
-                        checkedAt
-                    )
+                if (layer.access.allowsReading(checkedAt) &&
+                    layer.access.manifestSHA256 !in deniedDigests
                 ) {
                     keep.add("${layer.access.manifestSHA256}.sqlite")
                 }
@@ -392,11 +434,13 @@ internal class LayeredInstallation(
 
             val active = renewed(current.active)
             val previous = renewed(current.previous)
+            if (refreshedArabic == null || translationDigest != null && refreshedTranslation == null) {
+                pruneSearch(collection, active)
+            }
             if (active == null &&
                 previous == null
             ) {
                 Files.deleteIfExists(recordFile(collection).toPath())
-                pruneSearch(collection, null)
             } else {
                 write(Releases(active, previous), collection)
             }
@@ -524,7 +568,9 @@ internal class LayeredInstallation(
     ): LayeredPassageLocation? = withContext(Dispatchers.IO) {
         if (!LayeredContent.isId(id)) return@withContext null
         recordWrites.withLock {
-            val selection = active(arabic.manifest.collectionId, null) ?: return@withLock null
+            val collection = arabic.manifest.collectionId
+            val selection = readableSelection(read(collection)?.active, null) ?: return@withLock null
+            selection.validate(collection, null, appVersion, now())
             val installed = selection.arabic
             if (installed.access.manifestSHA256 !=
                 arabic.access.manifestSHA256

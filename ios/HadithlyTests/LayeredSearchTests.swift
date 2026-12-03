@@ -15,7 +15,8 @@ final class LayeredSearchTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1" else {
             throw XCTSkip("Run against the owner-local pinned Sunnah.now registry on port 18754")
         }
-        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        let endpoint = ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI_URL"] ?? "http://127.0.0.1:18754"
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: endpoint)))
         let offline = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -82,6 +83,13 @@ final class LayeredSearchTests: XCTestCase {
 
         let english = try await reader.search("intentions", locale: "en", limit: 25)
         let englishHit = try XCTUnwrap(english.first { $0.searchDigest == translation.access.manifestSHA256 })
+        let englishLocation = await reader.searchLocation(englishHit, locale: "en")
+        let englishAnchor = try XCTUnwrap(englishLocation)
+        let englishPage = try await reader.page(volume: englishAnchor.volumeId, index: 0, target: englishAnchor)
+        let englishPassage = try XCTUnwrap(englishPage.items.first)
+        XCTAssertEqual(englishPassage.canonicalId, englishHit.canonicalId)
+        let englishText = try await reader.translation(for: englishPassage, locale: "en")
+        XCTAssertTrue(try XCTUnwrap(englishText).translation.lowercased().contains("intentions"))
         let queryTimes = try await measureQueries(reader, clock: clock)
         var pageTimes: [Duration] = []
         for index in 1...100 {
@@ -92,6 +100,34 @@ final class LayeredSearchTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(
             at: root.appendingPathComponent("search-v1/bukhari"), includingPropertiesForKeys: [.fileSizeKey])
         let bytes = try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+        let translationIndex = root.appendingPathComponent(
+            "search-v1/bukhari/\(translation.access.manifestSHA256).sqlite")
+        try Data("Corrupt derived search database".utf8).write(to: translationIndex)
+        let recovered = try await reader.search("intentions", locale: "en", limit: 25)
+        XCTAssertEqual(
+            recovered.first { $0.searchDigest == translation.access.manifestSHA256 }?.canonicalId,
+            englishHit.canonicalId)
+
+        try await verifyDenialBeforeCanceledCheck(selection, installation: reopened, client: client)
+
+        let installedReceipt = root.appendingPathComponent("bukhari.json")
+        let originalReceipt = try Data(contentsOf: installedReceipt)
+        let fileManager = FileManager.default
+        try fileManager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        defer { try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path) }
+        do {
+            _ = try await reopened.recordAuthorization(
+                collection: "bukhari", locale: "en", arabicDigest: base.manifestSHA256,
+                translationDigest: translation.access.manifestSHA256, access: .init(arabic: base, translation: nil))
+            XCTFail("Expected the receipt replacement to fail")
+        } catch {
+            XCTAssertEqual(try Data(contentsOf: installedReceipt), originalReceipt)
+        }
+        let deniedLocation = await reader.searchLocation(englishHit, locale: "en")
+        XCTAssertNil(deniedLocation)
+        let deniedCoverage = await reader.searchCoverage(locale: "en")
+        XCTAssertEqual(deniedCoverage, ["ar"])
+        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
 
         _ = try await reopened.recordAuthorization(
             collection: "bukhari", locale: "en", arabicDigest: base.manifestSHA256,
@@ -100,10 +136,7 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertNil(withdrawnLocation)
         let afterWithdrawal = await reader.searchCoverage(locale: "en")
         XCTAssertEqual(afterWithdrawal, ["ar"])
-        XCTAssertFalse(
-            FileManager.default.fileExists(
-                atPath: root.appendingPathComponent("search-v1/bukhari/\(translation.access.manifestSHA256).sqlite")
-                    .path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: translationIndex.path))
         let retained = try await reader.search("6857", locale: "en", limit: 25)
         XCTAssertEqual(retained.first?.canonicalId, hit.canonicalId)
 
@@ -112,6 +145,39 @@ final class LayeredSearchTests: XCTestCase {
             "HAD64_REAL ios buildAndFirstQuery=\(buildTime) bytes=\(bytes) queryP50=\(queryTimes[9]) "
                 + "queryP95=\(queryTimes[18]) coldReader=\(coldTime) offline100P50=\(turns[49]) "
                 + "offline100P95=\(turns[94])")
+    }
+
+    @MainActor
+    private func verifyDenialBeforeCanceledCheck(
+        _ selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient
+    ) async throws {
+        let installed = try XCTUnwrap(selection.translation)
+        let rendered = LayeredAccess(
+            manifestSHA256: String(repeating: "f", count: 64), expiresAt: installed.access.expiresAt)
+        let renderedSelection = LayeredSelection(
+            arabic: selection.arabic, arabicContentSHA256: selection.arabicContentSHA256,
+            translation: AuthorizedLayer(manifest: installed.manifest, access: rendered),
+            artifactPath: selection.artifactPath)
+        let reader = LayeredReaderSession(
+            selection: renderedSelection, installation: installation, client: client, appVersion: "0.1.0")
+        var denials: [LayeredReaderSession.Denial] = []
+        let check: LayeredInstallation.Check = { base, digest in
+            XCTAssertEqual(base, selection.arabic.access.manifestSHA256)
+            if digest == rendered.manifestSHA256 {
+                return .init(arabic: selection.arabic.access, translation: nil)
+            }
+            XCTAssertEqual(digest, installed.access.manifestSHA256)
+            XCTAssertTrue(installation.isDenied(rendered.manifestSHA256))
+            throw CancellationError()
+        }
+        do {
+            try await reader.refreshAccess(locale: "en", check: check) { denials.append($0) }
+            XCTFail("Expected the secondary check to be canceled")
+        } catch is CancellationError {
+            XCTAssertEqual(denials, [.translation])
+        }
+        let coverage = await reader.searchCoverage(locale: "en")
+        XCTAssertEqual(coverage, ["ar", "en"])
     }
 
     private func measureQueries(_ reader: LayeredReaderSession, clock: ContinuousClock) async throws -> [Duration] {

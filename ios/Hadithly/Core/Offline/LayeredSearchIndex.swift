@@ -11,9 +11,16 @@ struct LayeredSearchIndex {
         let snippet: String
     }
 
-    private enum Failure: Error {
+    enum Failure: Error {
         case open(Int32)
         case statement(Int32, String)
+
+        var corrupt: Bool {
+            switch self {
+            case .open(let code), .statement(let code, _):
+                [SQLITE_CORRUPT, SQLITE_NOTADB].contains(code & 0xFF)
+            }
+        }
     }
     private enum Binding {
         case integer(Int)
@@ -115,8 +122,10 @@ struct LayeredSearchIndex {
         try run("COMMIT")
     }
 
+    static let maxQueryBytes = 1024
+
     func exact(_ text: String, limit: Int) throws -> [Hit] {
-        guard text.utf8.count <= 1024 else { return [] }
+        guard text.utf8.count <= Self.maxQueryBytes else { return [] }
         return try hits(
             """
             SELECT id, shard, row, reference, preview FROM aliases
@@ -125,7 +134,7 @@ struct LayeredSearchIndex {
     }
 
     func lexical(_ text: String, limit: Int) throws -> [Hit] {
-        guard text.utf8.count <= 1024 else { return [] }
+        guard text.utf8.count <= Self.maxQueryBytes else { return [] }
         let terms = Self.terms(text)
         guard !terms.isEmpty else { return [] }
         return try hits(
