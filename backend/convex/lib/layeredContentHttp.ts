@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import { httpAction } from "../_generated/server";
 import { LAYERED_ARTIFACT_PATH } from "./layeredRelease";
+import { readLayeredR2 } from "./layeredR2";
 
 export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
   const headers = new Headers({ "Cache-Control": "private, no-store", "Vary": "Authorization" });
@@ -13,7 +14,8 @@ export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
     arabicManifestSHA256, layerManifestSHA256, sha256,
   });
   if (!artifact || artifact.authorizedUntil <= Date.now()) return denied();
-  const blob = await ctx.storage.get(artifact.storageId);
+  const fromR2 = "storage" in artifact ? await readLayeredR2(artifact) : null;
+  const blob = "storageId" in artifact ? await ctx.storage.get(artifact.storageId) : fromR2 && new Blob([fromR2]);
   if (!blob || blob.size !== artifact.byteSize || artifact.authorizedUntil <= Date.now()) return denied();
   const etag = `"${sha256}"`;
   headers.set("ETag", etag);
