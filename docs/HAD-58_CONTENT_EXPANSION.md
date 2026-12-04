@@ -125,12 +125,30 @@ Arabic source categories determine the Contents order.
 The inventory identifies quarantined or absent entries. Punjabi remains on hold
 because its current SQLite and pinned CSV editions differ.
 
-Hosted schema 3 and native publisher-detail rendering still require acceptance.
-The strict Android schema 3 decoder needs the optional publisher details field
-before it can read these layers. An archive date identifies a snapshot when an
-upstream publisher version is unavailable.
+Both native readers decode and display the optional publisher details. Complete
+signed-in native acceptance in the canonical hosted environments. An archive
+date identifies a snapshot when an upstream publisher version is unavailable.
 Use the existing HadeethEnc terms and the [pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
 for the exact scope of a proposed release.
+
+## Check the publisher for updates
+
+Run the monitor against a private directory. It reuses the established pins
+for Arabic, English, Russian, Japanese, Urdu and Chinese. Pass `--inventory`
+with the approved schema 3 inventory to monitor every usable locale in that build.
+Pass `--baseline-dir` with the verified pinned archives to compare source records
+when the publisher changes an archive.
+
+```sh
+python3 -B scripts/content/monitor_hadeethenc.py "$out" --locale ar
+```
+
+The monitor validates the SQLite database and the required edition columns before retaining an archive and
+its HTTP validators. It records the digest and next retry time, honoring the
+publisher's `Retry-After` deadline for throttled or unavailable requests. A
+changed archive becomes a separate candidate. Keep the pinned release active
+while comparing source revisions, alignment, replacement and withdrawal. The
+monitor changes no release pointers and runs only when invoked.
 
 ## Stage and switch catalog releases
 
