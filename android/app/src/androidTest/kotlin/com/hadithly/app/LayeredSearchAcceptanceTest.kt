@@ -134,7 +134,7 @@ class LayeredSearchAcceptanceTest {
                 installation,
                 unavailable,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             assertEquals(97, offline.outline().volumes.size)
             val first = offline.page("volume-1", 0).items.single()
@@ -187,8 +187,13 @@ class LayeredSearchAcceptanceTest {
                 client::reviewedAliases
             )
             val reopened = LayeredInstallation(root, "0.1.0")
-            val reader =
-                LayeredReaderSession(selection, reopened, offline, "0.1.0", installed = true)
+            val reader = LayeredReaderSession(
+                selection,
+                reopened,
+                offline,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             assertEquals(listOf("ar", "en"), reader.searchCoverage("en"))
 
             val reviewed = mapOf(

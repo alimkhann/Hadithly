@@ -14,6 +14,10 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -26,8 +30,9 @@ internal class LayeredReaderSession(
     private val installation: LayeredInstallation,
     private val client: LayeredContentClient,
     private val appVersion: String,
-    private val installed: Boolean = false
+    private val source: Source = Source.REMOTE
 ) {
+    enum class Source { REMOTE, REAUTHORIZED_INSTALL, OFFLINE_RECEIPT }
     enum class Denial { SEARCH_TRANSLATION, TRANSLATION, ARABIC }
 
     private data class CachedShard(
@@ -520,14 +525,14 @@ internal class LayeredReaderSession(
                 installation.installedCanonicalLocation(it, selection.arabic, volumeHint)
             }
 
-        val cachedPosition = if (installed) installedLocation() else null
+        val cachedPosition = if (source == Source.OFFLINE_RECEIPT) installedLocation() else null
         val position = cachedPosition ?: try {
             client.locate(selection.arabic.access.manifestSHA256, target)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
             if (!isLayeredNetworkUnavailable(error)) throw error
-            if (installed) null else installedLocation()
+            if (source == Source.OFFLINE_RECEIPT) null else installedLocation()
         } ?: return null
         requireArabicAccess()
         val shard =
@@ -616,7 +621,7 @@ internal class LayeredReaderSession(
         val start = row / count * count
         val key = "${loaded.digest}:$start"
         val access = selection.arabic.access
-        val window = if (installed) {
+        val window = if (source == Source.OFFLINE_RECEIPT) {
             ReviewWindow.Offline
         } else {
             reviewedWindows[key] ?: run {
@@ -766,8 +771,23 @@ internal class LayeredReaderSession(
         } else {
             translatedShard?.takeIf { it.digest == shard.index.sha256 }?.let { return it }
         }
-        val indexed = index ?: LayeredContent.index(artifact(shard.index, layer), shard)
-        val result = CachedShard(shard.index.sha256, indexed, artifact(shard.pack, layer))
+        val result = if (arabic && index == null && source == Source.REMOTE) {
+            coroutineScope {
+                val pack = async { artifact(shard.pack, layer) }
+                val indexed = LayeredContent.index(artifact(shard.index, layer), shard)
+                CachedShard(shard.index.sha256, indexed, pack.await())
+            }
+        } else {
+            val indexed = index ?: LayeredContent.index(artifact(shard.index, layer), shard)
+            CachedShard(shard.index.sha256, indexed, artifact(shard.pack, layer))
+        }
+        requireArabicAccess()
+        currentCoroutineContext().ensureActive()
+        if (installation.isDenied(layer.manifestSHA256) ||
+            !layer.allowsReading(System.currentTimeMillis())
+        ) {
+            throw IOException("Layered access expired")
+        }
         if (arabic) {
             if (arabicShards.size == 2) arabicShards.remove(arabicShards.keys.first())
             arabicShards[result.digest] = result

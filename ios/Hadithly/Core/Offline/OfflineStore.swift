@@ -469,9 +469,15 @@ final class OfflineStore {
         try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
         try await layeredClient.requireCurrentAccount()
         guard layeredClient.permits(selection.arabic.access) else { return nil }
+        let source: LayeredReaderSession.Source
+        if usingOfflineReceipt {
+            source = .offlineReceipt
+        } else {
+            source = authorized == nil ? .remote : .reauthorizedInstall
+        }
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
-            installed: usingOfflineReceipt)
+            source: source)
     }
 
     private func refreshRetainedLayeredCollections() async {

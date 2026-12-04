@@ -112,7 +112,7 @@ class LayeredNativeJourneyTest {
                 LayeredInstallation(root, "0.1.0"),
                 disconnected,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             val address = mapOf("canonicalId" to read.canonicalId)
             val target = reopened.location(address, volumeHint = read.volumeId)
@@ -255,8 +255,13 @@ class LayeredNativeJourneyTest {
             val reopened = LayeredInstallation(root, "0.1.0")
             val disconnected = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
             val installed = checkNotNull(reopened.active(slug, "ru"))
-            val local =
-                LayeredReaderSession(installed, reopened, disconnected, "0.1.0", installed = true)
+            val local = LayeredReaderSession(
+                installed,
+                reopened,
+                disconnected,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             val offlineStarted = System.nanoTime()
             local.outline()
             val firstOffline = local.page("volume-1", 0)

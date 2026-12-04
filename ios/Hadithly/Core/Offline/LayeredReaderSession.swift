@@ -2,6 +2,7 @@ import Foundation
 
 /// One Reader session pins an Arabic revision. Only a deliberate reopen chooses a newer base.
 actor LayeredReaderSession {
+    enum Source { case remote, reauthorizedInstall, offlineReceipt }
     enum Denial { case searchTranslation, translation, arabic }
 
     private struct CachedShard {
@@ -22,7 +23,7 @@ actor LayeredReaderSession {
     private let installation: LayeredInstallation
     private let client: LayeredContentClient
     private let appVersion: String
-    private let installed: Bool
+    private let source: Source
     private var indexesByVolume: [String: [Int]]
     private var headings: [String: VolumeHeadings] = [:]
     private var firstHeadingLoads: [String: Task<[LayeredHeading], Error>] = [:]
@@ -42,13 +43,13 @@ actor LayeredReaderSession {
 
     init(
         selection: LayeredSelection, installation: LayeredInstallation, client: LayeredContentClient,
-        appVersion: String, installed: Bool = false
+        appVersion: String, source: Source = .remote
     ) {
         self.selection = selection
         self.installation = installation
         self.client = client
         self.appVersion = appVersion
-        self.installed = installed
+        self.source = source
         indexesByVolume = Dictionary(grouping: selection.arabic.manifest.shards.indices) {
             selection.arabic.manifest.shards[$0].volumeId
         }
@@ -464,12 +465,12 @@ actor LayeredReaderSession {
             return try await installation.installedCanonicalLocation(
                 id, arabic: selection.arabic, volumeHint: volumeHint)
         }
-        var location = installed ? try await installedLocation() : nil
+        var location = source == .offlineReceipt ? try await installedLocation() : nil
         if location == nil {
             do {
                 location = try await client.locate(arabicDigest: selection.arabic.access.manifestSHA256, target: target)
             } catch  where isLayeredNetworkUnavailable(error) {
-                if !installed { location = try await installedLocation() }
+                if source != .offlineReceipt { location = try await installedLocation() }
             }
         }
         guard var location else { return nil }
@@ -547,7 +548,7 @@ actor LayeredReaderSession {
         let key = "\(loaded.digest):\(start)"
         let access = selection.arabic.access
         let identity: ReviewWindow
-        if installed {
+        if source == .offlineReceipt {
             identity = .offline
         } else if let known = reviewedWindows[key] {
             identity = known
@@ -671,14 +672,25 @@ actor LayeredReaderSession {
             return cached
         }
         if !arabic, let translatedShard, translatedShard.digest == shard.index.sha256 { return translatedShard }
-        let indexed: [LayeredIndexEntry]
-        if let index {
-            indexed = index
+        let result: CachedShard
+        if arabic && index == nil && source == .remote {
+            async let pack = object(shard.pack, layer)
+            let indexed = try LayeredContent.index(await object(shard.index, layer), shard: shard)
+            result = try await CachedShard(digest: shard.index.sha256, index: indexed, bytes: pack)
         } else {
-            indexed = try LayeredContent.index(await object(shard.index, layer), shard: shard)
+            let indexed: [LayeredIndexEntry]
+            if let index {
+                indexed = index
+            } else {
+                indexed = try LayeredContent.index(await object(shard.index, layer), shard: shard)
+            }
+            let bytes = try await object(shard.pack, layer)
+            result = CachedShard(digest: shard.index.sha256, index: indexed, bytes: bytes)
         }
-        let bytes = try await object(shard.pack, layer)
-        let result = CachedShard(digest: shard.index.sha256, index: indexed, bytes: bytes)
+        try await requireArabicAccess()
+        try Task.checkCancellation()
+        guard layer.allowsReading(at: Date()), !installation.isDenied(layer.manifestSHA256)
+        else { throw LayeredContentError.expired }
         if arabic {
             if !arabicShards.contains(where: { $0.digest == result.digest }) {
                 if arabicShards.count == 2 { arabicShards.removeFirst() }

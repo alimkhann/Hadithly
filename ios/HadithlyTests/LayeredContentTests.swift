@@ -55,7 +55,8 @@ final class LayeredContentTests: XCTestCase {
         }
         let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
         let offline = LayeredReaderSession(
-            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0", installed: true)
+            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0",
+            source: .offlineReceipt)
         let volumes = try await offline.outline().volumes
         XCTAssertEqual(volumes.count, 97)
         let page = try await offline.page(volume: "volume-1", index: 0)
@@ -203,7 +204,7 @@ extension LayeredContentTests {
 
         let reopened = LayeredReaderSession(
             selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
-            client: disconnected, appVersion: "0.1.0", installed: true)
+            client: disconnected, appVersion: "0.1.0", source: .offlineReceipt)
         let found = try await reopened.location(
             target: ["canonicalId": passage.canonicalId], volumeHint: passage.volumeId)
         let target = try XCTUnwrap(found)
@@ -323,7 +324,7 @@ extension LayeredContentTests {
         let retained = try await reopened.active(collection: slug, locale: "ru")
         let local = LayeredReaderSession(
             selection: try XCTUnwrap(retained), installation: reopened, client: disconnected, appVersion: "0.1.0",
-            installed: true
+            source: .offlineReceipt
         )
         let offlineBegan = ProcessInfo.processInfo.systemUptime
         _ = try await local.outline()

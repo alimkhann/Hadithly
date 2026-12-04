@@ -101,7 +101,7 @@ final class LayeredSearchTests: XCTestCase {
             check: client.check, reviews: client.reviewedAliases)
         let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
         let reader = LayeredReaderSession(
-            selection: selection, installation: reopened, client: offline, appVersion: "0.1.0", installed: true)
+            selection: selection, installation: reopened, client: offline, appVersion: "0.1.0", source: .offlineReceipt)
         let coverage = await reader.searchCoverage(locale: "en")
         XCTAssertEqual(coverage, ["ar", "en"])
 
