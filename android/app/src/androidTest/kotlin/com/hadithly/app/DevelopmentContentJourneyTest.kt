@@ -38,6 +38,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
@@ -208,6 +209,100 @@ class DevelopmentContentJourneyTest {
                 compose.onAllNodes(landing, useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
+        }
+    }
+
+    @Test fun pinnedBukhariPrefetchWarmsExactEdges() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
+        val app = compose.activity.application as HadithlyApplication
+        val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "prefetch")
+            .toFile()
+        try {
+            val store = OfflineStore(root, layeredLocalApi = BuildConfig.CONVEX_URL)
+            runBlocking { store.refreshContentCatalog() }
+            check(store.isLayeredCollection("bukhari"))
+            for ((volume, expected) in listOf(
+                "volume-1" to "sunnah-now-bukhari-1",
+                "volume-92" to "sunnah-now-bukhari-6785"
+            )) {
+                lateinit var model: ReaderViewModel
+                var started = 0L
+                compose.runOnIdle {
+                    started = System.currentTimeMillis()
+                    model = ReaderViewModel(
+                        app,
+                        "bukhari",
+                        volume,
+                        null,
+                        null,
+                        ReaderTargetSource.COLLECTION,
+                        offlineStore = store,
+                        hasDefaultNetwork = { true }
+                    )
+                }
+                try {
+                    compose.waitUntil(10_000) {
+                        model.currentPageHadiths().firstOrNull()?.canonicalId == expected
+                    }
+                    val foreground = System.currentTimeMillis()
+                    SystemClock.sleep(1500)
+                    val state = model.state.value
+                    Log.i(
+                        "HAD73_PREFETCH",
+                        "volume=$volume started=$started foreground=$foreground " +
+                            "finished=${System.currentTimeMillis()} " +
+                            "adjacentCompletions=${state.preparedCacheRevision}"
+                    )
+                    assertEquals(expected, model.currentPageHadiths().first().canonicalId)
+                    if (volume == "volume-1") {
+                        assertEquals(0, state.preparedCacheRevision)
+                        for (reference in 2..7) {
+                            compose.waitUntil(10_000) {
+                                compose.runOnIdle {
+                                    val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                    neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                        "sunnah-now-bukhari-$reference"
+                                }
+                            }
+                            compose.runOnIdle { model.onPageSettled(reference - 1) }
+                            compose.waitUntil(10_000) {
+                                model.currentPageHadiths().firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-$reference"
+                            }
+                        }
+                        compose.waitUntil(10_000) {
+                            compose.runOnIdle {
+                                val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-8"
+                            }
+                        }
+                        compose.runOnIdle {
+                            val next = checkNotNull(model.preparedNeighbor(ReaderPageTurn.NEXT))
+                            check(model.commitPreparedNeighbor(next))
+                            assertEquals(
+                                "sunnah-now-bukhari-8",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                            val previous = checkNotNull(
+                                model.preparedNeighbor(ReaderPageTurn.PREVIOUS)
+                            )
+                            check(model.commitPreparedNeighbor(previous))
+                            assertEquals(
+                                "sunnah-now-bukhari-7",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                        }
+                    }
+                } finally {
+                    compose.runOnIdle {
+                        model.closeReaderSession()
+                        model.viewModelScope.cancel()
+                    }
+                }
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 
