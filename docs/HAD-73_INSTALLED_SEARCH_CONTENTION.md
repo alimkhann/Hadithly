@@ -48,7 +48,9 @@ search for `intentions` finds an English match. The replay verifies that a
 previous-format Arabic index rebuilds and still resolves the exact printed
 reference. It then fills the derived cache near its 96 MiB limit with an
 unrelated collection entry and removes the English index to force a rebuild.
-The selected Arabic index survives eviction.
+The selected Arabic index survives eviction. An Android control with only
+the cache-recency update removed failed that assertion. The same pinned
+fixture passed with the update restored.
 While the English rebuild runs, it records the translation denial even
 when replacing the installed receipt fails. The in-flight query cannot
 return an English hit or publish that index. A subsequent Arabic result
