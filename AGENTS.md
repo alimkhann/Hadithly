@@ -5,8 +5,8 @@
   unblocked issue. Use the same issue from claim through verified integration.
 - Use the approved GPT model and one primary agent. Delegate only when requested
   or required. Isolate writers and device runs, then verify their work personally.
-- Read the [code guide](docs/CODE_GUIDE.md) before changing code and the
-  [design contract](DESIGN.md) before changing UI. Update the
+- Use the [code guide](docs/CODE_GUIDE.md) for project conventions and checks.
+  Read the [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
 - Keep core corpus reading and downloads free, including for signed-out
   readers. Optional subscriptions cover additional features. Private reading time,
@@ -27,9 +27,8 @@
   changes, destructive operations, spending, or production deployment.
 - Keep routine HAD updates within the private workspace. Send external
   messages only when authorized.
-- Keep payloads platform-neutral. Verify affected journeys and platforms.
-  Run targeted regressions for routine changes and both apps for shared behavior.
-  Use the [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
-  Reproduce defects before editing and repeat the same journey for performance
-  or cost changes.
+- Keep payloads platform-neutral. Verify affected journeys and platforms with the
+  [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
+  Reproduce defects before editing. Repeat the same journey for performance or
+  cost changes.
 - Keep Relay out of Hadithly work.
