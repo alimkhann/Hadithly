@@ -162,11 +162,12 @@ device's graphics implementation affect the timing.
 
 ### Frame timing with data already loaded
 
-The Android frame probe performs three vertical drags on one preloaded long
-Arabic passage. It made one page request for the original load and none
-during the drags. On the 60 Hz SwiftShader emulator, 49 of 98 reported
-frames met or exceeded their deadlines. Frame durations were 66 ms at the
-median and 150 ms at p95. This isolates loaded rendering on the emulator.
+The Android frame probe performs three vertical drags on an existing
+synthetic fixture with a preloaded long Arabic passage. It made one page
+request for the original load and none during the drags. On the 60 Hz
+SwiftShader emulator, 49 of 98 frames reached or exceeded their measured
+frame-duration budgets. Measured durations were 66 ms at the median and
+150 ms at p95. This isolates loaded rendering on the emulator.
 
 The original probe read the asynchronously saved scroll position too early.
 Both screenshots showed that the page had scrolled, while the probe
