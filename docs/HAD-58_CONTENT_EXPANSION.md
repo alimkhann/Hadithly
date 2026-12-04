@@ -146,8 +146,10 @@ python3 -B scripts/content/monitor_hadeethenc.py "$out" --locale ar
 Each publisher request and archive validation runs under a 90-second deadline.
 The monitor validates the SQLite database and the required edition columns before
 retaining an archive and its HTTP validators. It records the digest and next retry time, honoring the
-publisher's `Retry-After` deadline for throttled or unavailable requests. A
-changed archive becomes a separate candidate. Keep the pinned release active
+publisher's `Retry-After` deadline for throttled or unavailable requests. Pass
+`--min-interval-seconds` to limit polling for each exact locale and source pin.
+An early invocation keeps the existing observation and reports when the next
+check can run. A changed archive becomes a separate candidate. Keep the pinned release active
 while comparing source revisions, alignment, replacement and withdrawal. The
 monitor changes no release pointers and runs only when invoked.
 

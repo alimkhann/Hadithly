@@ -227,7 +227,7 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
     }
 
 
-def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None):
+def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None, minimum_interval=0):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
         raise ValueError("Invalid trusted publisher pin")
     root = root.resolve(strict=True)
@@ -238,12 +238,12 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         flock(descriptor, LOCK_EX)
-        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory)
+        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval)
     finally:
         os.close(descriptor)
 
 
-def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory):
+def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval):
     state = directory / "observation.json"
     if state.is_symlink():
         raise ValueError("Publisher observations must stay inside the private output directory")
@@ -253,6 +253,10 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     now = int(time() if observed_at is None else observed_at)
     if previous and previous.get("retryAfter", 0) > now:
         return {"locale": locale, "status": "backoff", "retryAfter": previous["retryAfter"]}
+    if previous and minimum_interval:
+        next_check = previous["observedAt"] + minimum_interval
+        if next_check > now:
+            return {"locale": locale, "status": "not-due", "nextCheckAt": next_check}
     archive_sha = previous.get("sha256")
     archive = directory / f"{archive_sha}.sqlite.zip"
     previous_valid = (
@@ -306,7 +310,11 @@ def main():
     parser.add_argument("--locale", action="append", help="One or more existing pinned exact locales")
     parser.add_argument("--baseline-dir", type=Path, help="Verified pinned archives for the source revision comparison")
     parser.add_argument("--inventory", type=Path, help="An approved schema 3 build inventory of usable exact locales")
+    parser.add_argument("--min-interval-seconds", type=int, default=0,
+                        help="Minimum time between polls of each exact locale and source pin")
     args = parser.parse_args()
+    if args.min_interval_seconds < 0:
+        parser.error("--min-interval-seconds must be nonnegative")
     if args.inventory:
         inventory = json.loads(args.inventory.read_bytes())
         pins = {
@@ -326,7 +334,8 @@ def main():
         parser.error("Choose an output path outside all Git worktrees")
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     for locale in locales:
-        result = poll(locale, pins[locale], output, baseline_directory=args.baseline_dir)
+        result = poll(locale, pins[locale], output, baseline_directory=args.baseline_dir,
+                      minimum_interval=args.min_interval_seconds)
         print(json.dumps(result, ensure_ascii=False), flush=True)
 
 

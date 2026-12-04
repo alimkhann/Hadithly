@@ -193,6 +193,27 @@ class MonitorTest(unittest.TestCase):
                 self.assertEqual(poll("ar", pin(b""), root, opener=response, observed_at=999)["status"], "backoff")
                 self.assertEqual(len(response.requests), 1)
 
+    def test_configured_poll_interval_preserves_receipt_and_conditional_request(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = archive_with_rows(
+                root, "id INTEGER, current INTEGER, hadeeth, title, grade, attribution, explanation, reference, version",
+                (1, 1, "Arabic", "Title", "Grade", "Credit", "Explanation", "Reference", "1.0"),
+            )
+            publisher = Publisher(archive)
+            source = pin(archive)
+            receipt = poll("ar", source, root, opener=publisher, observed_at=100, minimum_interval=900)
+            self.assertEqual(receipt["status"], "pinned")
+            state = root / "ar" / "observation.json"
+            retained = state.read_bytes()
+            early = poll("ar", source, root, opener=publisher, observed_at=999, minimum_interval=900)
+            self.assertEqual(early, {"locale": "ar", "status": "not-due", "nextCheckAt": 1000})
+            self.assertEqual(state.read_bytes(), retained)
+            self.assertEqual(len(publisher.requests), 1)
+            due = poll("ar", source, root, opener=publisher, observed_at=1000, minimum_interval=900)
+            self.assertTrue(due["conditionalNotModified"])
+            self.assertEqual(len(publisher.requests), 2)
+
     def test_same_edition_polls_serialize_before_honoring_retry_after(self):
         started = Event()
         release = Event()
