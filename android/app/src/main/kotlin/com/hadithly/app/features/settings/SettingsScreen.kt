@@ -751,7 +751,11 @@ private fun OfflineCollectionRow(
             is OfflineCollectionStatus.Queued -> status.progress.takeIf { it > 0 }
             else -> null
         }
-        if (fraction != null) {
+        if (layered && status is OfflineCollectionStatus.Verifying) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress")
+            )
+        } else if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction.toFloat() },
                 modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress"),
@@ -760,7 +764,8 @@ private fun OfflineCollectionRow(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (layered) {
                 when (status) {
-                    is OfflineCollectionStatus.Downloading -> TextButton(
+                    is OfflineCollectionStatus.Downloading,
+                    OfflineCollectionStatus.Verifying -> TextButton(
                         onClick = { store.pauseLayered(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.pause")
                     ) { Text(nativeText("Pause"), color = colors.accent) }

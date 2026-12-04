@@ -199,7 +199,7 @@ struct TodayView: View {
 
     private var continueReadingSection: some View {
         ContinueReadingRail(
-            entries: Array(library.progress.prefix(3)), showsTitle: true, readerEntry: readerEntry.namespace
+            entries: library.progress, showsTitle: true, readerEntry: readerEntry.namespace
         ) { entry, hadith in
             readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
         }

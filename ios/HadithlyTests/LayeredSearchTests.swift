@@ -1,9 +1,19 @@
 import Foundation
+import SQLite3
 import XCTest
 
 @testable import Hadithly
 
 final class LayeredSearchTests: XCTestCase {
+    private func setLegacyIndexVersion(_ file: URL) {
+        var database: OpaquePointer?
+        let opened = sqlite3_open_v2(file.path, &database, SQLITE_OPEN_READWRITE, nil)
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(opened, SQLITE_OK)
+        guard opened == SQLITE_OK else { return }
+        XCTAssertEqual(sqlite3_exec(database, "PRAGMA user_version = 1", nil, nil, nil), SQLITE_OK)
+    }
+
     func testArabicMarksAndCJKSearchTerms() {
         XCTAssertEqual(LayeredSearchIndex.terms("السَّلَامُ عَلَيْكُمْ"), "السلام عليكم")
         XCTAssertEqual(LayeredSearchIndex.terms("慈悲・ＡＢＣ"), "慈 悲 abc")
@@ -219,6 +229,14 @@ final class LayeredSearchTests: XCTestCase {
         let bytes = try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
         let translationIndex = root.appendingPathComponent(
             "search-v1/bukhari/\(translation.access.manifestSHA256).sqlite")
+        let arabicIndex = translationIndex.deletingLastPathComponent()
+            .appendingPathComponent(base.manifestSHA256 + ".sqlite")
+        setLegacyIndexVersion(arabicIndex)
+        let printed = try await reader.search("6857", locale: "ar", limit: 2, referencesOnly: true)
+        XCTAssertEqual(printed.map(\.canonicalId), [hit.canonicalId])
+        let migrated = try LayeredSearchIndex(file: arabicIndex)
+        XCTAssertTrue(try migrated.supportsPrintedReferences())
+        migrated.close()
         try Data("Corrupt derived search database".utf8).write(to: translationIndex)
         let recovered = try await reader.search("intentions", locale: "en", limit: 25)
         XCTAssertEqual(
@@ -230,7 +248,6 @@ final class LayeredSearchTests: XCTestCase {
         let fileManager = FileManager.default
         try fileManager.removeItem(at: translationIndex)
         let searchDirectory = translationIndex.deletingLastPathComponent()
-        let arabicIndex = searchDirectory.appendingPathComponent(base.manifestSHA256 + ".sqlite")
         let unusedIndex = searchDirectory.appendingPathComponent("unused.sqlite")
         try Data().write(to: unusedIndex)
         let filler = try FileHandle(forWritingTo: unusedIndex)

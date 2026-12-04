@@ -1,5 +1,6 @@
 package com.hadithly.app
 
+import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
@@ -334,6 +335,13 @@ class LayeredSearchAcceptanceTest {
             }.sorted()
             val searchDirectory = File(root, "search-v1/bukhari")
             val bytes = searchDirectory.listFiles().orEmpty().sumOf { it.length() }
+            val arabicIndex = File(searchDirectory, "${base.manifestSHA256}.sqlite")
+            SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READWRITE)
+                .use { it.version = 1 }
+            val printed = reader.search("6857", "ar", referencesOnly = true)
+            assertEquals(hit.canonicalId, printed.single().canonicalId)
+            SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READONLY)
+                .use { assertEquals(2, it.version) }
             val translationIndex =
                 File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
             translationIndex.writeText("Corrupt derived search database")
@@ -372,7 +380,6 @@ class LayeredSearchAcceptanceTest {
             assertEquals(listOf("ar", "en"), renderedReader.searchCoverage("en"))
 
             assertTrue(translationIndex.delete())
-            val arabicIndex = File(searchDirectory, "${base.manifestSHA256}.sqlite")
             val unusedIndex = File(searchDirectory, "unused.sqlite")
             RandomAccessFile(unusedIndex, "rw").use { it.setLength(94L * 1024 * 1024) }
             assertTrue(arabicIndex.setLastModified(1_000))
