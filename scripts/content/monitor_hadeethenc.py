@@ -10,6 +10,7 @@ from email.utils import parsedate_to_datetime
 from fcntl import LOCK_EX, flock
 from hashlib import file_digest, sha256
 from http.client import HTTPException
+from multiprocessing import get_context
 from pathlib import Path
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
@@ -26,6 +27,14 @@ ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
 UNSUPPORTED_ARCHIVE_FLAGS = (1 << 0) | (1 << 5) | (1 << 6)
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
+FETCH_FAILURES = (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error)
+
+
+class PublisherFetchFailure(Exception):
+    def __init__(self, kind, retry_at):
+        super().__init__(kind)
+        self.kind = kind
+        self.retry_at = retry_at
 
 
 class FixedPublisherOrigin(HTTPRedirectHandler):
@@ -72,6 +81,19 @@ def retry_deadline(error, now):
         return int(deadline.timestamp()) if deadline.tzinfo is not None else now
     except (ValueError, OverflowError, OSError):
         return now
+
+
+def retain_archive(source, directory, receipt):
+    candidate = directory / f"{receipt['sha256']}.sqlite.zip"
+    try:
+        candidate.hardlink_to(source)
+    except FileExistsError:
+        if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != receipt["bytes"]:
+            raise ValueError("Existing immutable archive does not match its receipt")
+        with candidate.open("rb") as archived:
+            if file_digest(archived, "sha256").hexdigest() != receipt["sha256"]:
+                raise ValueError("Existing immutable archive does not match its receipt")
+    return candidate
 
 
 def fetch_archive(opener, url, locale, directory, validators, limit):
@@ -124,16 +146,53 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                     raise ValueError("Publisher archive is missing required edition columns or records")
                 receipt["databaseVerified"] = True
                 receipt["editionColumnsVerified"] = True
-                candidate = directory / f"{receipt['sha256']}.sqlite.zip"
-                try:
-                    candidate.hardlink_to(pending)
-                except FileExistsError:
-                    if (candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != total
-                            or sha256(candidate.read_bytes()).hexdigest() != receipt["sha256"]):
-                        raise ValueError("Existing immutable archive does not match its receipt")
-                return receipt, candidate
+                return receipt, retain_archive(pending, directory, receipt)
             finally:
                 pending.unlink(missing_ok=True)
+
+
+def publisher_fetch_worker(sender, url, locale, scratch, validators, limit, observed_at):
+    try:
+        opener = build_opener(FixedPublisherOrigin())
+        receipt, _ = fetch_archive(opener, url, locale, scratch, validators, limit)
+        sender.send((receipt, None))
+    except FETCH_FAILURES as error:
+        sender.send((None, (type(error).__name__, retry_deadline(error, observed_at))))
+    finally:
+        sender.close()
+
+
+def fetch_with_deadline(url, locale, directory, validators, limit, observed_at, *,
+                        worker=publisher_fetch_worker, seconds=FETCH_SECONDS):
+    with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory) as temporary:
+        scratch = Path(temporary)
+        context = get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        process = context.Process(target=worker, args=(sender, url, locale, scratch, validators, limit, observed_at))
+        deadline = monotonic() + seconds
+        try:
+            process.start()
+            sender.close()
+            if not receiver.poll(max(0, deadline - monotonic())):
+                raise TimeoutError("Publisher archive exceeded the fetch deadline")
+            try:
+                receipt, failure = receiver.recv()
+            except EOFError as error:
+                raise PublisherFetchFailure("PublisherFetchExited", observed_at) from error
+        finally:
+            receiver.close()
+            sender.close()
+            if process.pid is not None:
+                if process.is_alive():
+                    process.kill()
+                process.join()
+            process.close()
+        if failure is not None:
+            raise PublisherFetchFailure(*failure)
+        if receipt is None:
+            return None, None
+        verified = scratch / f"{receipt['sha256']}.sqlite.zip"
+        return receipt, retain_archive(verified, directory, receipt)
 
 
 def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_receipt):
@@ -198,18 +257,22 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     if previous_valid:
         with archive.open("rb") as archived:
             previous_valid = file_digest(archived, "sha256").hexdigest() == archive_sha
-    request = opener or build_opener(FixedPublisherOrigin())
     limit = max(2 * pin["bytes"], 1024 * 1024)
     base = {"locale": locale, "url": pin["url"], "pinSHA256": pin["sha256"], "observedAt": now}
+    validators = previous.get("validators", {}) if previous_valid else {}
     try:
-        receipt, candidate = fetch_archive(
-            request, pin["url"], locale, directory, previous.get("validators", {}) if previous_valid else {}, limit,
-        )
-    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error) as error:
+        if opener is None:
+            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit, now)
+        else:
+            receipt, candidate = fetch_archive(opener, pin["url"], locale, directory, validators, limit)
+    except (*FETCH_FAILURES, PublisherFetchFailure) as error:
         failures = previous.get("failures", 0) + 1
+        if isinstance(error, PublisherFetchFailure):
+            kind, retry_at = error.kind, error.retry_at
+        else:
+            kind, retry_at = type(error).__name__, retry_deadline(error, now)
         result = {**previous, **base, "status": "unavailable", "failures": failures,
-                  "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_deadline(error, now)),
-                  "error": type(error).__name__}
+                  "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_at), "error": kind}
         atomic_receipt(state, result)
         return result
     not_modified = receipt is None

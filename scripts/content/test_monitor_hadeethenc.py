@@ -12,11 +12,12 @@ from hashlib import sha256
 from pathlib import Path
 from struct import pack_into
 from threading import Event
+from time import monotonic, sleep
 from unittest.mock import patch
 from urllib.error import HTTPError
 from zipfile import ZipFile
 
-from monitor_hadeethenc import poll
+from monitor_hadeethenc import fetch_with_deadline, poll
 
 
 class Publisher:
@@ -68,7 +69,23 @@ def archive_with_rows(directory, columns, values, locale="ar"):
     return archive_with(database.read_bytes(), locale)
 
 
+def stalled_publisher(_sender, _url, _locale, scratch, _validators, _limit, _observed_at):
+    (scratch / "partial.sqlite.zip").write_bytes(b"partial")
+    sleep(30)
+
+
 class MonitorTest(unittest.TestCase):
+    def test_fetch_worker_stops_even_when_the_publisher_never_returns_headers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            started = monotonic()
+            with self.assertRaises(TimeoutError):
+                fetch_with_deadline(
+                    pin(b"")["url"], "ar", directory, {}, 1024, 100, worker=stalled_publisher, seconds=1,
+                )
+            self.assertLess(monotonic() - started, 10)
+            self.assertEqual(list(directory.iterdir()), [])
+
     def test_publisher_validators_require_full_database_validation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
