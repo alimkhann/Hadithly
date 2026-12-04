@@ -214,14 +214,14 @@ before committing the receipt follow the existing installation contract.
 
 | Arabic edition | Android serial → paired, s | iPhone serial → paired, s | Retained object bytes |
 | --- | ---: | ---: | ---: |
-| Fawaz Arabic Nawawi | 0.29 → 0.22 | 0.22 → 0.14 | 63,223 |
-| Sunnah.now Bukhari | 23.78 → 16.68 | 17.10 → 14.64 | 11,708,393 |
-| HadeethEnc Arabic | 2.64 → 1.94 | 4.77 → 3.68 | 21,940,112 |
-| Samt Ibn Abi Shaybah | 16.19 → 10.01 | 18.20 → 14.75 | 27,516,053 |
+| Fawaz Arabic Nawawi | 0.29 → 0.22 | 0.17 → 0.15 | 63,223 |
+| Sunnah.now Bukhari | 23.78 → 16.68 | 15.86 → 12.13 | 11,708,393 |
+| HadeethEnc Arabic | 2.64 → 1.94 | 4.22 → 3.66 | 21,940,112 |
+| Samt Ibn Abi Shaybah | 16.19 → 10.01 | 17.08 → 12.85 | 27,516,053 |
 
-These are individual fresh installs on the same local registry. The iPhone
-control used Xcode 27 and the iPhone candidate used 27.2. The Android control
-and candidate used the same toolchain. The fault replay finishes and verifies
+These are individual fresh installs on the same local registry. Both iPhone
+builds used Xcode 27.2 and the same iOS 27.0 simulator. The Android control
+and candidate also used the same toolchain. The fault replay finishes and verifies
 a translation pack, interrupts its index, and checks that the existing
 authorized English installation still opens. The retry reuses the verified
 pack, making 31 requests where the first complete translation install takes 32.
