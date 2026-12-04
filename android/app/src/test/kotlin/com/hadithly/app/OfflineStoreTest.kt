@@ -441,7 +441,8 @@ class OfflineStoreTest {
         val (store, root) = makeStore(
             transport, server,
             anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:2"),
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+            // Keep commands and download activation on one dispatcher, as in the app.
+            scope = this,
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil { store.recordFor("bukhari").activeBase != null }
