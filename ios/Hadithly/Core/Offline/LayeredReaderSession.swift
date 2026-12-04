@@ -728,7 +728,8 @@ actor LayeredReaderSession {
     ) -> ReaderHadith {
         let base = selection.arabic.manifest
         let edition = base.edition
-        let grade = passage.grades?.first
+        let grades = passage.grades ?? []
+        let grade = grades.count == 1 ? grades.first : nil
         let authenticity = ReaderAuthenticity(
             kind: grade == nil ? "unverified" : "source_grade", normalizedGrade: grade?.grade,
             claimScope: grade == nil ? "none" : "hadith", sourceLabel: grade?.label ?? edition.editionId,
@@ -744,7 +745,8 @@ actor LayeredReaderSession {
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
-            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails
+            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails,
+            layeredGrades: grades
         )
     }
 }

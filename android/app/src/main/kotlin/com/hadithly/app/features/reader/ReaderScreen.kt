@@ -3294,6 +3294,7 @@ internal fun HadithHeader(
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
     val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
+    val hasMultipleGrades = (hadith.layeredGrades?.size ?: 0) > 1
     val gradeLabel = if (claim.claimScope == "collection") {
         com.hadithly.app.core.preferences.authenticityText(
             claim.claimScope,
@@ -3310,10 +3311,13 @@ internal fun HadithHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clickable(onClick = onShowSource)
+                .clickable(
+                    onClickLabel = nativeText("Shows source details"),
+                    onClick = onShowSource
+                )
                 .testTag("reader.hadithLabel")
                 .semantics {
-                    contentDescription = "$heading, $gradeLabel"
+                    contentDescription = if (hasMultipleGrades) heading else "$heading, $gradeLabel"
                 },
         ) {
             Box(
@@ -3395,25 +3399,47 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
                 color = colors.textPrimary,
                 modifier = Modifier.testTag("reader.arabicEdition")
             )
-            Text(edition.sourceUrl, fontSize = 12.sp, color = colors.interactive)
+            LayeredSourceCitation(edition.sourceUrl)
         }
-        Text(
-            text = hadith.authenticity.sourceName,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = com.hadithly.app.core.preferences.authenticityText(hadith.authenticity.claimScope, hadith.authenticity.normalizedGrade, hadith.authenticity.sourceName),
-            fontSize = 13.sp,
-            color = colors.textSecondary,
-        )
-        if (hadith.authenticity.sourceUrl.isNotBlank()) {
+        val grades = hadith.layeredGrades.orEmpty()
+        if (grades.isEmpty()) {
+            val claim = hadith.authenticity
             Text(
-                text = hadith.authenticity.sourceUrl,
-                fontSize = 12.sp,
-                color = colors.interactive,
+                text = claim.sourceName,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
             )
+            Text(
+                text = com.hadithly.app.core.preferences.authenticityText(
+                    claim.claimScope,
+                    claim.normalizedGrade,
+                    claim.sourceName
+                ),
+                fontSize = 13.sp,
+                color = colors.textSecondary
+            )
+            if (claim.sourceUrl.isNotBlank()) {
+                Text(claim.sourceUrl, fontSize = 12.sp, color = colors.interactive)
+            }
+        } else {
+            grades.forEachIndexed { index, grade ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.testTag("reader.sourceSheet.grade.$index")
+                ) {
+                    Text(
+                        grade.authority,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                    Text(grade.label, fontSize = 13.sp, color = colors.textSecondary)
+                    if (grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl) {
+                        LayeredSourceCitation(grade.sourceUrl)
+                    }
+                }
+            }
         }
         hadith.layeredPublisherDetails?.let { LayeredPublisherSourceDetails(it) }
         translation?.let {
@@ -3422,6 +3448,22 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
             TranslationSourceDetails(it, showsTranslation = false)
             it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
         }
+    }
+}
+
+@Composable
+private fun LayeredSourceCitation(sourceUrl: String) {
+    val colors = LocalHadithlyColors.current
+    if (com.hadithly.app.core.offline.LayeredContent.isSourceUrl(sourceUrl)) {
+        val uriHandler = LocalUriHandler.current
+        Text(
+            text = sourceUrl,
+            fontSize = 12.sp,
+            color = colors.interactive,
+            modifier = Modifier.clickable { runCatching { uriHandler.openUri(sourceUrl) } }
+        )
+    } else {
+        Text(sourceUrl, fontSize = 12.sp, color = colors.textSecondary)
     }
 }
 

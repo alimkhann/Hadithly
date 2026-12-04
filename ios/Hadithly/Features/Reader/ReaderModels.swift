@@ -51,6 +51,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     let layeredArabicEdition: LayeredEdition?
     let layeredLegacyAnchor: ReadingPositionAnchor?
     let layeredPublisherDetails: LayeredPublisherDetails?
+    let layeredGrades: [LayeredPassage.Grade]?
 
     var id: String { _id }
 
@@ -82,7 +83,8 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         layeredArabicIndexSHA256: String? = nil,
         layeredArabicEdition: LayeredEdition? = nil,
         layeredLegacyAnchor: ReadingPositionAnchor? = nil,
-        layeredPublisherDetails: LayeredPublisherDetails? = nil
+        layeredPublisherDetails: LayeredPublisherDetails? = nil,
+        layeredGrades: [LayeredPassage.Grade]? = nil
     ) {
         self._id = _id
         self.provider = provider
@@ -104,6 +106,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.layeredArabicEdition = layeredArabicEdition
         self.layeredLegacyAnchor = layeredLegacyAnchor
         self.layeredPublisherDetails = layeredPublisherDetails
+        self.layeredGrades = layeredGrades
     }
 }
 

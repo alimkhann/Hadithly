@@ -1,5 +1,6 @@
 package com.hadithly.app.core.data
 
+import com.hadithly.app.core.offline.LayeredPassageGrade
 import com.hadithly.app.core.preferences.ReaderPreferences
 import kotlinx.serialization.Serializable
 
@@ -52,7 +53,8 @@ data class ReaderHadith(
     val layeredArabicIndexSHA256: String? = null,
     val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
     val layeredLegacyAnchor: ReadingPositionAnchor? = null,
-    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
+    val layeredGrades: List<LayeredPassageGrade>? = null
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String

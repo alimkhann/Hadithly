@@ -328,20 +328,20 @@ internal data class LayeredPassage(
     val printedNumbers: List<PrintedNumber>,
     val bookId: String? = null,
     val chapterId: String? = null,
-    val grades: List<Grade>? = null,
+    val grades: List<LayeredPassageGrade>? = null,
     val publisherDetails: LayeredPublisherDetails? = null
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)
-
-    @Serializable
-    data class Grade(
-        val grade: String,
-        val label: String,
-        val authority: String,
-        val sourceUrl: String
-    )
 }
+
+@Serializable
+data class LayeredPassageGrade(
+    val grade: String,
+    val label: String,
+    val authority: String,
+    val sourceUrl: String
+)
 
 internal object LayeredContent {
     val json = Json
