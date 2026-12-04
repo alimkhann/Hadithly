@@ -146,13 +146,13 @@ The Android 16 emulator opened Fawaz Arabic Nawawi and Samt Ibn Abi Shaybah
 from Library on the approved local registry. The probe checks displayed
 Arabic against distinct excerpts from the first 11 verified source passages.
 It times the collection tap through visible text and ten actual horizontal
-swipes. Time includes animation, Compose test synchronization and polling.
+swipes with Slide selected. Time includes animation, Compose test synchronization and polling.
 PSS samples include the instrumentation process.
 
 | Edition | Tap to visible Arabic, ms | Ten turns p50/p95, ms | Before/after PSS, KiB |
 | --- | ---: | ---: | ---: |
-| Fawaz Arabic Nawawi | 766 | 384 / 846 | 328,608 / 317,597 |
-| Samt Ibn Abi Shaybah | 809 | 349 / 725 | 340,551 / 315,988 |
+| Fawaz Arabic Nawawi | 733 | 366 / 741 | 329,167 / 309,280 |
+| Samt Ibn Abi Shaybah | 583 | 251 / 445 | 312,646 / 316,917 |
 
 These are single runs on one emulator. With the port 18762 real-edition
 registry, run `DevelopmentContentJourneyTest#rendersPreparedFawazEdition`
