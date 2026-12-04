@@ -121,6 +121,7 @@ class ReaderViewModel(
     private var developmentManifest: OfflineManifest? = null
     private val isLayeredCandidate: Boolean get() = offlineStore.isLayeredCollection(collectionSlug)
     private var layeredSession: LayeredReaderSession? = null
+    private var layeredPages: ReaderPageContentStore? = null
     private var firstLayeredTarget: LayeredPassageLocation? = null
     val isLayeredReading: Boolean get() = layeredSession != null
     private val _layeredSearchRevision = MutableStateFlow(0)
@@ -212,34 +213,24 @@ class ReaderViewModel(
                 it.offlineAccessUntil == null
             }?.locales?.map { it.locale }
         }
-    private val sharedLegacyPages = pageStore?.takeUnless { isDevelopmentContent || isLayeredCandidate }
-    private val sessionPages by lazy {
-        ReaderPageContentStore { request ->
-            val layered = layeredSession
-            if (layered != null) {
-                val target = request.target?.let { number ->
-                    firstLayeredTarget?.takeIf { it.canonicalId == number }
-                        ?: layered.location(mapOf("canonicalId" to number))
-                        ?: throw java.io.IOException("Layered passage unavailable")
+    private val entryPages =
+        pageStore?.takeUnless { isDevelopmentContent || isLayeredCandidate }
+            ?: ReaderPageContentStore { request ->
+                if (isDevelopmentContent) {
+                    val manifest =
+                        developmentManifest
+                            ?: throw java.io.IOException("Content manifest unavailable")
+                    offlineStore.developmentPage(
+                        manifest,
+                        request.volume,
+                        request.index,
+                        request.target
+                    )
+                } else {
+                    pageLoader(request.volume, request.index, request.target)
                 }
-                layered.page(request.volume, request.index, target)
-            } else if (isDevelopmentContent) {
-                val manifest =
-                    developmentManifest
-                        ?: throw java.io.IOException("Content manifest unavailable")
-                offlineStore.developmentPage(
-                    manifest,
-                    request.volume,
-                    request.index,
-                    request.target
-                )
-            } else {
-                pageLoader(request.volume, request.index, request.target)
-            }
-        }.also { it.beginReading() }
-    }
-    private val pageStore: ReaderPageContentStore
-        get() = if (layeredSession == null) sharedLegacyPages ?: sessionPages else sessionPages
+            }.also { it.beginReading() }
+    private val pageStore: ReaderPageContentStore get() = layeredPages ?: entryPages
 
     private val measurement = com.hadithly.app.core.analytics.ReaderMeasurement()
     private var usedOfflineForEntry = false
@@ -996,10 +987,9 @@ class ReaderViewModel(
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
         curatedAccountJob?.cancel()
-        if (layeredSession != null) {
-            _layeredSearchRevision.update { it + 1 }
-            pageStore.clear()
-        }
+        if (layeredSession != null) _layeredSearchRevision.update { it + 1 }
+        layeredPages?.clear()
+        layeredPages = null
         layeredSession = null
         firstLayeredTarget = null
         _state.update { state ->
@@ -1052,6 +1042,14 @@ class ReaderViewModel(
         }
         val outline = candidate.outline(firstLayeredTarget?.volumeId ?: openVolumeId)
         layeredSession = candidate
+        layeredPages = ReaderPageContentStore { request ->
+            val target = request.target?.let { number ->
+                firstLayeredTarget?.takeIf { it.canonicalId == number }
+                    ?: candidate.location(mapOf("canonicalId" to number))
+                    ?: throw java.io.IOException("Layered passage unavailable")
+            }
+            candidate.page(request.volume, request.index, target)
+        }.also { it.beginReading() }
         curatedAccessDeadlineJob?.cancel()
         curatedAccessDeadlineJob = viewModelScope.launch {
             delay((candidate.deadline - System.currentTimeMillis()).toLong().coerceAtLeast(0))
@@ -1069,6 +1067,8 @@ class ReaderViewModel(
                 return@launch
             }
             try {
+                layeredPages?.clear()
+                layeredPages = null
                 layeredSession = null
                 firstLayeredTarget = null
                 val result = openLayeredOutline() ?: if (isDevelopmentContent) {
