@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">Okuma sayfası yüklenemedi</string>
     <string name="reader_opening_empty_outline">Bu koleksiyonda kullanılabilir cilt yok</string>
     <string name="reader_opening_empty_page">Bu sayfada hadis yok</string>
+    <string name="reader_search_online">Çevrimiçi</string>
 </resources>

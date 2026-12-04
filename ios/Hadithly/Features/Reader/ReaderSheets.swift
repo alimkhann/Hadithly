@@ -906,7 +906,7 @@ struct ReaderSearchSheet: View {
     let collectionSlug: String
     let collectionName: String
     var searchesFawazNumbers = false
-    var downloadedCoverage: (() async -> [String])? = nil
+    var layeredCoverage: (() async -> LayeredReaderSession.SearchCoverage)? = nil
     let search: (String) async throws -> [EnglishSearchResult]
     let onOpen: (EnglishSearchResult) async -> Void
 
@@ -921,8 +921,9 @@ struct ReaderSearchSheet: View {
     @State private var didFail = false
     @State private var generation = 0
     @State private var searchPresented = true
-    @State private var coverage: [String]?
-    private var searchesDownloads: Bool { downloadedCoverage != nil }
+    @State private var coverage: LayeredReaderSession.SearchCoverage?
+    private var searchesLayered: Bool { layeredCoverage != nil }
+    private var hasNoCoverage: Bool { coverage?.hasNoIndexes == true }
     private var searchDeadline: Double? { results.rows.compactMap(\.searchDeadline).min() }
     @State private var searchTask: Task<Void, Never>?
 
@@ -937,12 +938,11 @@ struct ReaderSearchSheet: View {
             onClose: { dismiss() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                if let coverage, !coverage.isEmpty {
-                    Text(coverage.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(palette.textSecondary)
+                if let coverage {
+                    if !coverage.downloaded.isEmpty { coverageLine("Offline", locales: coverage.downloaded) }
+                    if !coverage.online.isEmpty { coverageLine("Online", locales: coverage.online) }
                 }
-                if coverage == [] {
+                if hasNoCoverage {
                     QuietEmptyState(
                         title: "Search this collection", message: "Download this collection to search its text.",
                         symbol: "arrow.down.circle"
@@ -971,23 +971,34 @@ struct ReaderSearchSheet: View {
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
         .task {
-            if let downloadedCoverage { coverage = await downloadedCoverage() }
+            if let layeredCoverage { coverage = await layeredCoverage() }
         }
         .task(id: searchDeadline) {
             guard let searchDeadline else { return }
             let remaining = max(0.001, searchDeadline / 1000 - Date.now.timeIntervalSince1970)
             do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
             results.rows.removeAll { ($0.searchDeadline ?? .infinity) <= Date.now.timeIntervalSince1970 * 1000 }
-            if let downloadedCoverage { coverage = await downloadedCoverage() }
+            if let layeredCoverage { coverage = await layeredCoverage() }
         }
         .onChange(of: query) { _, _ in scheduleSearch() }
         .searchable(
             text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
-            prompt: searchesDownloads
-                ? "Search downloaded text" : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
+            prompt: searchesLayered
+                ? (coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
+                    ? "Search this collection" : "Search downloaded text")
+                : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
         )
         .onSubmit(of: .search) { scheduleSearch() }
         .onDisappear { searchTask?.cancel() }
+    }
+
+    private func coverageLine(_ title: LocalizedStringKey, locales: [String]) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+            Text(locales.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
+        }
+        .font(.caption)
+        .foregroundStyle(palette.textSecondary)
     }
 
     private var resultsList: some View {
@@ -1000,9 +1011,11 @@ struct ReaderSearchSheet: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
                                 palette.textPrimary)
-                            Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
-                                .font(.subheadline)
-                                .lineLimit(3)
+                            if !result.snippet.isEmpty {
+                                Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
+                                    .font(.subheadline)
+                                    .lineLimit(3)
+                            }
                             if let source = result.searchSource {
                                 Text(source).font(.caption).foregroundStyle(palette.textSecondary)
                             }
@@ -1013,7 +1026,7 @@ struct ReaderSearchSheet: View {
                     .listRowBackground(Color.clear)
                     .accessibilityLabel(
                         Text(
-                            verbatim: (searchesFawazNumbers || searchesDownloads)
+                            verbatim: (searchesFawazNumbers || searchesLayered)
                                 ? result.referenceDisplay
                                 : AppLocalization.format(
                                     "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
@@ -1023,7 +1036,7 @@ struct ReaderSearchSheet: View {
             } header: {
                 let count = results.rows.count.formatted(.number.locale(locale))
                 Text(
-                    searchesDownloads
+                    searchesLayered
                         ? count
                         : searchesFawazNumbers
                             ? "Fawaz numbers (\(count))"
@@ -1059,7 +1072,7 @@ struct ReaderSearchSheet: View {
     private var loadingState: some View {
         ContentSkeleton(
             kind: .rows,
-            label: searchesDownloads
+            label: searchesLayered
                 ? "Searching…" : searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
         )
         .padding(.vertical, 12)
@@ -1069,7 +1082,7 @@ struct ReaderSearchSheet: View {
     private var hintState: some View {
         QuietEmptyState(
             title: "Search this collection",
-            message: searchesDownloads
+            message: searchesLayered
                 ? "Find a word, phrase, or printed number."
                 : searchesFawazNumbers
                     ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
@@ -1089,7 +1102,7 @@ struct ReaderSearchSheet: View {
         VStack {
             QuietEmptyState(
                 title: "Search is unavailable",
-                message: searchesDownloads
+                message: searchesLayered
                     ? "You can keep reading." : "Try again when you are connected. You can keep reading.",
                 symbol: "wifi.exclamationmark")
             Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, 24)
@@ -1101,7 +1114,7 @@ struct ReaderSearchSheet: View {
         generation += 1
         let current = generation
         let text = query
-        guard coverage != [], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !hasNoCoverage, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             isLoading = false
             didFail = false
             results = ("", [])
@@ -1120,9 +1133,13 @@ struct ReaderSearchSheet: View {
                 guard !Task.isCancelled, current == generation else { return }
                 results = ("", [])
                 didFail = true
-                if let downloadedCoverage { coverage = await downloadedCoverage() }
             }
             isLoading = false
+            if let layeredCoverage, didFail || coverage?.onlineUnavailable == true {
+                let refreshed = await layeredCoverage()
+                guard !Task.isCancelled, current == generation else { return }
+                coverage = refreshed
+            }
         }
     }
 }

@@ -131,6 +131,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -214,6 +215,7 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.PageDirection
@@ -1169,7 +1171,7 @@ private fun ReadingView(
                     ReaderSearchSheet(
                         onDismiss = { showSearch = false },
                         search = { query -> viewModel.searchEnglish(query) },
-                        downloadedCoverage = viewModel::searchCoverage.takeIf {
+                        layeredCoverage = viewModel::searchCoverage.takeIf {
                             viewModel.isLayeredReading
                         },
                         onNavigate = { result ->
@@ -4631,20 +4633,22 @@ internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
     onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
-    downloadedCoverage: (suspend () -> List<String>)? = null
+    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(EnglishSearchBatch("", emptyList())) }
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
-    var coverage by remember { mutableStateOf<List<String>?>(null) }
+    var searchAttempt by remember { mutableIntStateOf(0) }
+    var coverage by remember { mutableStateOf<LayeredReaderSession.SearchCoverage?>(null) }
     val scope = rememberCoroutineScope()
-    val searchesDownloads = downloadedCoverage != null
+    val searchesLayered = layeredCoverage != null
+    val hasNoCoverage = coverage?.hasNoIndexes == true
     val searchDeadline = results.rows.mapNotNull { it.searchDeadline }.minOrNull()
 
-    LaunchedEffect(searchesDownloads) {
-        coverage = downloadedCoverage?.invoke()
+    LaunchedEffect(searchesLayered) {
+        coverage = layeredCoverage?.invoke()
     }
     LaunchedEffect(searchDeadline) {
         if (searchDeadline != null) {
@@ -4654,13 +4658,13 @@ internal fun ReaderSearchSheet(
                     (it.searchDeadline ?: Double.POSITIVE_INFINITY) > System.currentTimeMillis()
                 }
             )
-            coverage = downloadedCoverage?.invoke()
+            coverage = layeredCoverage?.invoke()
         }
     }
-    LaunchedEffect(query, coverage?.isEmpty()) {
+    LaunchedEffect(query, hasNoCoverage, searchAttempt) {
         val text = query
         unavailable = false
-        if (text.isBlank() || coverage?.isEmpty() == true) {
+        if (text.isBlank() || hasNoCoverage) {
             results = EnglishSearchBatch("", emptyList())
             searching = false
             return@LaunchedEffect
@@ -4674,9 +4678,11 @@ internal fun ReaderSearchSheet(
         } catch (_: Exception) {
             results = EnglishSearchBatch("", emptyList())
             unavailable = true
-            coverage = downloadedCoverage?.invoke()
         }
         searching = false
+        if (unavailable || coverage?.onlineUnavailable == true) {
+            coverage = layeredCoverage?.invoke()
+        }
     }
 
     Column(
@@ -4698,7 +4704,12 @@ internal fun ReaderSearchSheet(
             placeholder = {
                 Text(
                     nativeText(
-                        if (searchesDownloads) "Search downloaded text" else "Search English text"
+                        when {
+                            !searchesLayered -> "Search English text"
+                            coverage?.online?.isNotEmpty() == true ||
+                                coverage?.onlineUnavailable == true -> "Search this collection"
+                            else -> "Search downloaded text"
+                        }
                     ),
                     color = colors.textSecondary
                 )
@@ -4722,17 +4733,20 @@ internal fun ReaderSearchSheet(
                 .testTag("reader.search.field")
         )
         val displayLocale = LocalConfiguration.current.locales[0]
-        coverage?.takeIf { it.isNotEmpty() }?.let { locales ->
-            Text(
-                locales.joinToString(" · ") {
+        coverage?.let { supported ->
+            for ((title, locales) in listOf(
+                nativeText("Offline") to supported.downloaded,
+                stringResource(R.string.reader_search_online) to supported.online
+            )) {
+                if (locales.isEmpty()) continue
+                val languages = locales.joinToString(" · ") {
                     java.util.Locale.forLanguageTag(it).getDisplayName(displayLocale)
-                },
-                color = colors.textSecondary,
-                fontSize = 12.sp
-            )
+                }
+                Text("$title · $languages", color = colors.textSecondary, fontSize = 12.sp)
+            }
         }
         when {
-            coverage?.isEmpty() == true -> com.hadithly.app.core.theme.QuietEmptyState(
+            hasNoCoverage -> com.hadithly.app.core.theme.QuietEmptyState(
                 "Search this collection",
                 "Download this collection to search its text.",
                 Icons.Filled.Search,
@@ -4749,13 +4763,14 @@ internal fun ReaderSearchSheet(
                 )
             }
 
-            unavailable -> Box(
-                contentAlignment = Alignment.Center,
+            unavailable -> Column(
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 Text(
                     nativeText(
-                        if (searchesDownloads) {
+                        if (searchesLayered) {
                             "Search is unavailable"
                         } else {
                             "Search is unavailable offline."
@@ -4764,11 +4779,14 @@ internal fun ReaderSearchSheet(
                     fontSize = 13.sp,
                     color = colors.textSecondary
                 )
+                if (searchesLayered) {
+                    TextButton(onClick = { searchAttempt++ }) { Text(nativeText("Try again")) }
+                }
             }
 
             query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState(
                 "Search this collection",
-                if (searchesDownloads) {
+                if (searchesLayered) {
                     "Find a word, phrase, or printed number."
                 } else {
                     "Find a word or phrase in the available English text."
@@ -4793,7 +4811,7 @@ internal fun ReaderSearchSheet(
                     displayLocale
                 ).format(results.rows.size)
                 Text(
-                    if (searchesDownloads) count else nativeText("Sunnah.now English (%@)", count),
+                    if (searchesLayered) count else nativeText("Sunnah.now English (%@)", count),
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier.testTag("reader.search.section")

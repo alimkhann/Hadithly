@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">Não foi possível carregar a página de leitura</string>
     <string name="reader_opening_empty_outline">Não há volumes disponíveis nesta coleção</string>
     <string name="reader_opening_empty_page">Não há hádices disponíveis nesta página</string>
+    <string name="reader_search_online">On-line</string>
 </resources>

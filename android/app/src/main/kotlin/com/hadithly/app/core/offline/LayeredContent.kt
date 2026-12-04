@@ -478,6 +478,36 @@ internal data class LayeredLocalePage(val items: List<Coverage>, val next: Strin
 }
 
 @Serializable
+internal data class LayeredHostedSearch(
+    val index: Index,
+    val access: LayeredAccess,
+    val locale: String,
+    val publisher: String
+) {
+    @Serializable
+    data class Index(
+        val searchSchemaVersion: Int,
+        val manifestSHA256: String,
+        val indexSHA256: String,
+        val byteSize: Int,
+        val chunks: List<LayeredArtifact>
+    ) {
+        fun validate() {
+            val block = 2 * 1024 * 1024
+            require(
+                searchSchemaVersion == 1 && LayeredContent.isDigest(manifestSHA256) &&
+                    LayeredContent.isDigest(indexSHA256) && byteSize in 4096..(32 * 1024 * 1024) &&
+                    chunks.size == (byteSize + block - 1) / block &&
+                    chunks.withIndex().all { (offset, chunk) ->
+                        chunk.isValid(block) &&
+                            chunk.byteSize == minOf(block, byteSize - offset * block)
+                    }
+            ) { "Invalid hosted search index" }
+        }
+    }
+}
+
+@Serializable
 data class LayeredPassageLocation(
     val canonicalId: String,
     val shard: Int,

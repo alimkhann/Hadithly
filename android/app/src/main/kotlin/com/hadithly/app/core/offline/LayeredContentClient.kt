@@ -2,8 +2,7 @@ package com.hadithly.app.core.offline
 
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -23,8 +22,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 internal fun isLayeredNetworkUnavailable(error: Throwable?): Boolean =
-    error is ConnectException || error is NoRouteToHostException ||
-        error is InterruptedIOException || error is UnknownHostException
+    error is SocketException || error is InterruptedIOException || error is UnknownHostException
 
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
@@ -119,6 +117,34 @@ internal class LayeredContentClient private constructor(
             put("arabicManifestSHA256", arabicDigest)
             put("outlineShard", outlineShard)
         }
+
+    suspend fun searchIndexes(
+        arabic: LayeredAccess,
+        translation: String?,
+        locale: String
+    ): List<LayeredHostedSearch> {
+        val rows = query<List<LayeredHostedSearch>>("getLayeredSearchIndexes", 8192) {
+            put("arabicManifestSHA256", arabic.manifestSHA256)
+            if (translation != null) put("translationManifestSHA256", translation)
+            put("locale", locale)
+        }
+        require(
+            rows.size <= 2 && rows.map(LayeredHostedSearch::locale).distinct().size == rows.size
+        )
+        for (row in rows) {
+            row.index.validate()
+            val digest = row.access.manifestSHA256
+            require(
+                permits(row.access) && row.access.allowsReading(System.currentTimeMillis()) &&
+                    digest == row.index.manifestSHA256 && when (row.locale) {
+                        "ar" -> digest == arabic.manifestSHA256
+                        locale -> translation == null || translation == digest
+                        else -> false
+                    }
+            ) { "Hosted search data does not match the selected edition" }
+        }
+        return rows
+    }
 
     suspend fun artifact(
         receipt: LayeredArtifact,

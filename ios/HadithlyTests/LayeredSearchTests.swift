@@ -11,6 +11,54 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertEqual(LayeredSearchIndex.terms("\" OR *"), "or")
     }
 
+    func testPinnedBukhariHostedSearchBeforeInstall() async throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] else {
+            throw XCTSkip("Requires the isolated pinned Bukhari search registry")
+        }
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: endpoint)))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let unavailableClient = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let candidate = try await client.selection(collection: "bukhari", locale: "en")
+        let edition = try XCTUnwrap(candidate)
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let reader = LayeredReaderSession(
+            selection: edition, installation: installation, client: client, appVersion: "0.1.0")
+        let unavailableReader = LayeredReaderSession(
+            selection: edition, installation: installation, client: unavailableClient, appVersion: "0.1.0")
+        let unavailable = await unavailableReader.combinedSearchCoverage(locale: "en")
+        XCTAssertTrue(unavailable.onlineUnavailable)
+        XCTAssertFalse(unavailable.hasNoIndexes)
+        let coverage = await reader.combinedSearchCoverage(locale: "en")
+        XCTAssertFalse(coverage.onlineUnavailable)
+        XCTAssertEqual(coverage.downloaded, [])
+        XCTAssertEqual(coverage.online, ["ar", "en"])
+        let outline = try await reader.outline()
+        XCTAssertFalse(outline.volumes.isEmpty)
+        let matches = try await reader.search("intentions", locale: "en", limit: 25)
+        let hit = try XCTUnwrap(matches.first { $0.canonicalId == "sunnah-now-bukhari-1" })
+        XCTAssertEqual(hit.searchDigest, edition.translation?.access.manifestSHA256)
+        XCTAssertEqual(hit.referenceDisplay, "1")
+        let descriptors = try await client.searchIndexes(arabic: edition.arabic.access, translation: nil, locale: "en")
+        let englishIndex = try XCTUnwrap(descriptors.first { $0.locale == "en" })
+        let cached = root.appendingPathComponent("search-v1/_hosted/\(englishIndex.index.indexSHA256).sqlite")
+        var corrupt = try Data(contentsOf: cached)
+        corrupt[0] ^= 1
+        try corrupt.write(to: cached)
+        let recovered = try await reader.search("intentions", locale: "en", limit: 25)
+        XCTAssertTrue(recovered.contains { $0.canonicalId == hit.canonicalId })
+        XCTAssertEqual(LayeredContent.digest(try Data(contentsOf: cached)), englishIndex.index.indexSHA256)
+        let target = await reader.searchLocation(hit, locale: "en")
+        let anchor = try XCTUnwrap(target)
+        let page = try await reader.page(volume: anchor.volumeId, index: 0, target: anchor)
+        let passage = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(passage.canonicalId, hit.canonicalId)
+        let translation = try await reader.translation(for: passage, locale: "en")
+        XCTAssertTrue(try XCTUnwrap(translation).translation.lowercased().contains("intentions"))
+        let retained = try await installation.active(collection: "bukhari", locale: "en")
+        XCTAssertNil(retained)
+    }
+
     func testPinnedBukhariSearchAndIndependentWithdrawal() async throws {
         guard ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1" else {
             throw XCTSkip("Run against the owner-local pinned Sunnah.now registry on port 18754")

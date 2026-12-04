@@ -9,6 +9,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,7 @@ internal class LayeredInstallation(
     private val objects = File(root, "objects")
     private val changes = Mutex()
     private val recordWrites = Mutex()
+    private val hostedSearchLock = Mutex()
     private val deniedDigests = ConcurrentHashMap.newKeySet<String>()
 
     fun isDenied(digest: String): Boolean = digest in deniedDigests
@@ -222,6 +224,96 @@ internal class LayeredInstallation(
         }
     }
 
+    suspend fun hostedSearch(
+        edition: LayeredHostedSearch,
+        arabic: LayeredAccess,
+        text: String,
+        limit: Int,
+        fetch: FetchLayeredArtifact
+    ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        hostedSearchLock.withLock {
+            val descriptor = edition.index
+            descriptor.validate()
+            val directory = File(searchRoot, "_hosted")
+            if (!directory.mkdirs() &&
+                !directory.isDirectory
+            ) {
+                throw IOException("Search cache unavailable")
+            }
+            val file = File(directory, "${descriptor.indexSHA256}.sqlite")
+            repeat(2) { attempt ->
+                if (!verifiedHostedIndex(file, descriptor)) {
+                    val staging = Files.createTempFile(directory.toPath(), "search-", ".partial")
+                    try {
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        Files.newOutputStream(staging).use { writer ->
+                            for (chunk in descriptor.chunks) {
+                                coroutineContext.ensureActive()
+                                if (isDenied(edition.access.manifestSHA256) ||
+                                    !edition.access.allowsReading(now())
+                                ) {
+                                    throw IOException("Layered access expired")
+                                }
+                                val data = fetch(chunk, arabic, edition.access)
+                                chunk.verify(data)
+                                writer.write(data)
+                                digest.update(data)
+                            }
+                        }
+                        if (digest.digest().joinToString("") { "%02x".format(it) } !=
+                            descriptor.indexSHA256
+                        ) {
+                            throw IOException("Invalid hosted search digest")
+                        }
+                        Files.move(
+                            staging,
+                            file.toPath(),
+                            StandardCopyOption.ATOMIC_MOVE,
+                            StandardCopyOption.REPLACE_EXISTING
+                        )
+                    } finally {
+                        Files.deleteIfExists(staging)
+                    }
+                }
+                coroutineContext.ensureActive()
+                if (isDenied(edition.access.manifestSHA256) ||
+                    !edition.access.allowsReading(now())
+                ) {
+                    throw IOException("Layered access expired")
+                }
+                file.setLastModified(now())
+                trimSearchCache()
+                try {
+                    return@withLock LayeredSearchIndex(file).use {
+                        it.portableMatches(text, edition.locale, limit)
+                    }
+                } catch (error: SQLiteDatabaseCorruptException) {
+                    if (attempt != 0) throw error
+                    SQLiteDatabase.deleteDatabase(file)
+                }
+            }
+            throw IOException("Hosted search database unavailable")
+        }
+    }
+
+    private fun verifiedHostedIndex(file: File, descriptor: LayeredHostedSearch.Index): Boolean {
+        if (file.length() != descriptor.byteSize.toLong()) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0
+        file.inputStream().use { reader ->
+            val buffer = ByteArray(128 * 1024)
+            var read = reader.read(buffer)
+            while (read > 0) {
+                size += read
+                if (size > descriptor.byteSize) return false
+                digest.update(buffer, 0, read)
+                read = reader.read(buffer)
+            }
+        }
+        return size == descriptor.byteSize &&
+            digest.digest().joinToString("") { "%02x".format(it) } == descriptor.indexSHA256
+    }
+
     private val searchRoot: File get() = File(root, "search-v1")
 
     private fun searchFile(layer: AuthorizedLayer): File = File(
@@ -271,8 +363,14 @@ internal class LayeredInstallation(
     }
 
     private fun trimSearchCache() {
-        val files = searchRoot.walkTopDown().filter {
-            it.isFile && it.extension == "sqlite"
+        val partialDeadline = now() - 15 * 60 * 1000
+        val files = searchRoot.walkTopDown().filter { file ->
+            if (file.isFile && file.extension == "partial" &&
+                file.lastModified() < partialDeadline
+            ) {
+                file.delete()
+            }
+            file.isFile && file.extension == "sqlite"
         }.toList()
         var size = files.sumOf { it.length() }
         for (file in files.sortedBy { it.lastModified() }) {

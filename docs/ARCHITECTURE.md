@@ -55,9 +55,12 @@ normalized search text, and resolves results through the Arabic edition's
 exact canonical location. Exact printed aliases precede text matches. Searches
 do not read Saved, Continue, or any other private activity.
 
-A schema 3 search uses the local indexes while the Reader is online or offline.
-A schema 3 collection without an active install shows the download prompt.
-The existing online coverage remains cached English for legacy Sunnah.now.
+The schema 3 Reader uses installed indexes without a network request. Missing
+installed locales can use explicitly registered portable indexes. Search shows
+online and offline language coverage. The native session verifies the exact
+edition grant before using a hosted index and before resolving an online hit.
+The shared cache contains verified, disposable SQLite files. Cached legacy
+Sunnah.now English still uses its existing query.
 
 ## Owner-private Fawaz Preview
 

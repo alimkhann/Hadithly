@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">Tidak dapat memuat halaman bacaan</string>
     <string name="reader_opening_empty_outline">Tidak ada jilid yang tersedia dalam koleksi ini</string>
     <string name="reader_opening_empty_page">Tidak ada hadis di halaman ini</string>
+    <string name="reader_search_online">Daring</string>
 </resources>

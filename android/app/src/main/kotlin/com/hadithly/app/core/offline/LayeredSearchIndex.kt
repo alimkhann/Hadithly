@@ -126,6 +126,67 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         )
     }
 
+    fun portableMatches(text: String, locale: String, limit: Int): List<Pair<String, String>> {
+        val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).trim()
+        if (normalized.isEmpty() || normalized.toByteArray().size > MAX_QUERY_BYTES ||
+            normalized.codePointCount(0, normalized.length) > 256
+        ) {
+            return emptyList()
+        }
+        val fields = "id.canonicalId, " +
+            "COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
+        val explicit = normalized.split(':', limit = 2)
+        val scoped = explicit.size == 2
+        val args = (if (scoped) listOf(explicit[1], explicit[0]) else explicit) + limit.toString()
+        val aliases = portableRows(
+            "SELECT $fields FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? " +
+                (if (scoped) "AND a.scheme=? " else "") +
+                "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
+            args.toTypedArray()
+        )
+        if (aliases.isNotEmpty()) return aliases
+        val language = locale.substringBefore('-')
+        val cjk = language == "ja" || language == "zh"
+        val lowered = normalized.lowercase(Locale.ROOT)
+        val base = if (language in setOf("ar", "fa", "ps", "ur")) key(lowered) else lowered
+        val codePoints = base.codePoints().toArray()
+        val singleCharacter = cjk && codePoints.size == 1 && portableCjk(codePoints.single())
+        val column = if (singleCharacter) "characters" else "tokens"
+        val expression = if (singleCharacter) base else portableTerms(codePoints, cjk)
+        if (expression.isEmpty()) return emptyList()
+        return portableRows(
+            "SELECT $fields FROM lexical JOIN passages id ON id.ordinal=lexical.docid " +
+                "WHERE $column MATCH ? ORDER BY id.ordinal LIMIT ?",
+            arrayOf("\"$expression\"", limit.toString())
+        )
+    }
+
+    private fun portableRows(sql: String, args: Array<String>): List<Pair<String, String>> =
+        db.rawQuery(sql, args).use { rows ->
+            buildList {
+                while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1))
+            }
+        }
+
+    private fun portableTerms(scalars: IntArray, cjk: Boolean): String = buildString {
+        for ((index, code) in scalars.withIndex()) {
+            if (cjk && portableCjk(code)) {
+                val hasPrevious = index > 0 && portableCjk(scalars[index - 1])
+                val hasNext = index + 1 < scalars.size && portableCjk(scalars[index + 1])
+                if (!hasPrevious || hasNext) {
+                    append(' ')
+                    appendCodePoint(code)
+                    if (hasNext) appendCodePoint(scalars[index + 1])
+                    append(' ')
+                }
+            } else if (Character.isLetterOrDigit(code) || isMark(code)) {
+                appendCodePoint(code)
+            } else {
+                append(' ')
+            }
+        }
+    }.trim().replace(spaces, " ")
+
     fun location(id: String): Hit? = hits(
         "SELECT id, shard, row, reference, preview FROM passages WHERE id = ?",
         arrayOf(id)
@@ -150,6 +211,9 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
     companion object {
         const val MAX_QUERY_BYTES = 1024
         private val spaces = Regex(" +")
+
+        private fun portableCjk(code: Int): Boolean =
+            code in 0x3041..0x30FF || code in 0x3400..0x9FFF || code in 0x20000..0x2FA1F
 
         private fun isMark(code: Int): Boolean = when (Character.getType(code)) {
             Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
