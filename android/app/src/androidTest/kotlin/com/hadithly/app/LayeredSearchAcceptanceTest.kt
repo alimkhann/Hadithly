@@ -337,7 +337,14 @@ class LayeredSearchAcceptanceTest {
             val bytes = searchDirectory.listFiles().orEmpty().sumOf { it.length() }
             val arabicIndex = File(searchDirectory, "${base.manifestSHA256}.sqlite")
             SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READWRITE)
-                .use { it.version = 1 }
+                .use {
+                    it.execSQL("DROP TABLE aliases")
+                    it.execSQL(
+                        "CREATE TABLE aliases (label TEXT, ordinal INTEGER, " +
+                            "PRIMARY KEY(label, ordinal)) WITHOUT ROWID"
+                    )
+                    it.version = 1
+                }
             val printed = reader.search("6857", "ar", referencesOnly = true)
             assertEquals(hit.canonicalId, printed.single().canonicalId)
             SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READONLY)

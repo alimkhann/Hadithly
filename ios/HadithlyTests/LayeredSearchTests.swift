@@ -11,7 +11,12 @@ final class LayeredSearchTests: XCTestCase {
         defer { sqlite3_close(database) }
         XCTAssertEqual(opened, SQLITE_OK)
         guard opened == SQLITE_OK else { return }
-        XCTAssertEqual(sqlite3_exec(database, "PRAGMA user_version = 1", nil, nil, nil), SQLITE_OK)
+        let legacySchema = """
+            DROP TABLE aliases;
+            CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID;
+            PRAGMA user_version = 1;
+            """
+        XCTAssertEqual(sqlite3_exec(database, legacySchema, nil, nil, nil), SQLITE_OK)
     }
 
     func testArabicMarksAndCJKSearchTerms() {
