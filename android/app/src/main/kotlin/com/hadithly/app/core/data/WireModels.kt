@@ -100,7 +100,9 @@ data class OutlineVolume(
     val chapters: List<OutlineChapter> = emptyList(),
     val minProviderHadithId: String? = null,
     val maxProviderHadithId: String? = null
-)
+) {
+    val displayTitle: String get() = title.ifEmpty { volumeId }
+}
 
 /** Source label ranges take precedence over counts from older outlines. */
 internal fun volumeIdForProviderReference(

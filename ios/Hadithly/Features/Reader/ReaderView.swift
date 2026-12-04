@@ -439,6 +439,9 @@ environment.readerExperience.pageTransition == .fastFade
             openingView(recovery: (failure, model.retryOpening))
         case .reading:
             readingView(model)
+                .task(id: model.selectedVolumeId) {
+                    if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
+                }
         }
     }
 
@@ -1962,7 +1965,7 @@ struct ReaderPageView: View {
     private var selectedVolume: OutlineVolume? { context.volume }
 
     private var volumeCornerText: String? {
-        let title = localizedVolumeCornerTitle(context.volume.title, preferences: preferences, locale: locale)
+        let title = localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }

@@ -141,6 +141,18 @@ final class ReaderModel {
         }
     }
 
+    func loadLayeredVolumeTitle(_ volumeId: String, cachedOnly: Bool = false) async {
+        guard let session = layeredSession,
+            volumes.first(where: { $0.volumeId == volumeId })?.title == "",
+            let title = try? await session.volumeTitle(volumeId, cachedOnly: cachedOnly),
+            !Task.isCancelled, layeredSession === session,
+            let index = volumes.firstIndex(where: { $0.volumeId == volumeId })
+        else { return }
+        let volume = volumes[index]
+        volumes[index] = OutlineVolume(
+            volumeId: volumeId, title: title, hadithCount: volume.hadithCount, chapters: volume.chapters)
+    }
+
     func loadLayeredContents(_ volumeId: String) async {
         guard let session = layeredSession, let volume = volumes.first(where: { $0.volumeId == volumeId }),
             volume.chapters == nil
@@ -151,7 +163,8 @@ final class ReaderModel {
                 let index = volumes.firstIndex(where: { $0.volumeId == volumeId })
             else { return }
             volumes[index] = OutlineVolume(
-                volumeId: volume.volumeId, title: volume.title, hadithCount: volume.hadithCount, chapters: chapters
+                volumeId: volume.volumeId, title: volumes[index].title, hadithCount: volume.hadithCount,
+                chapters: chapters
             )
         } catch {
             // The volume can still open at its first passage when section loading fails.
@@ -816,7 +829,7 @@ final class ReaderModel {
 
     var currentVolumeTitle: String? {
         guard let selectedVolumeId else { return nil }
-        return volumes.first { $0.volumeId == selectedVolumeId }?.title
+        return volumes.first { $0.volumeId == selectedVolumeId }?.displayTitle
     }
 
     var hasPreviousPage: Bool { pageIndex > 0 }
@@ -970,7 +983,7 @@ final class ReaderModel {
             else { return nil }
             firstLayeredTarget = target
         }
-        let outline = try await candidate.outline()
+        let outline = try await candidate.outline(openingAt: firstLayeredTarget?.volumeId ?? openVolumeId)
         layeredSession = candidate
         pageStore.clear()
         curatedAccessDeadlineTask?.cancel()
@@ -1805,6 +1818,7 @@ final class ReaderModel {
                 if (try? await self.fetchReaderPage(0, volumeId: volumeId)) != nil,
                    generation == self.warmingGeneration, !Task.isCancelled {
                     self.preparedPageRevision += 1
+                    await self.loadLayeredVolumeTitle(volumeId, cachedOnly: true)
                 }
             }
         }

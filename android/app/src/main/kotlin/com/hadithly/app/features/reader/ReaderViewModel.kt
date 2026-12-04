@@ -156,6 +156,26 @@ class ReaderViewModel(
         }
     }
 
+    suspend fun loadLayeredVolumeTitle(volumeId: String, cachedOnly: Boolean = false) {
+        val session = layeredSession ?: return
+        if (_state.value.volumes.firstOrNull { it.volumeId == volumeId }?.title != "") return
+        val title = try {
+            session.volumeTitle(volumeId, cachedOnly) ?: return
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        if (layeredSession !== session) return
+        _state.update { state ->
+            state.copy(
+                volumes = state.volumes.map { volume ->
+                    if (volume.volumeId == volumeId) volume.copy(title = title) else volume
+                }
+            )
+        }
+    }
+
     suspend fun loadLayeredContents(volumeId: String) {
         val session = layeredSession ?: return
         val volume = _state.value.volumes.firstOrNull { it.volumeId == volumeId } ?: return
@@ -781,7 +801,9 @@ class ReaderViewModel(
             ?: collectionSlug
 
     fun currentVolumeTitle(): String? =
-        _state.value.volumes.firstOrNull { it.volumeId == _state.value.selectedVolumeId }?.title
+        _state.value.volumes.firstOrNull {
+            it.volumeId == _state.value.selectedVolumeId
+        }?.displayTitle
 
     fun totalPages(): Int? = _state.value.pages.lastOrNull()?.totalPagesInt?.takeIf { it > 0 }
 
@@ -1025,7 +1047,7 @@ class ReaderViewModel(
                 return null
             }
         }
-        val outline = candidate.outline()
+        val outline = candidate.outline(firstLayeredTarget?.volumeId ?: openVolumeId)
         layeredSession = candidate
         curatedAccessDeadlineJob?.cancel()
         curatedAccessDeadlineJob = viewModelScope.launch {
@@ -1537,6 +1559,7 @@ class ReaderViewModel(
                 try {
                     fetchPage(volume, 0)
                     _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
+                    loadLayeredVolumeTitle(volume, cachedOnly = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

@@ -25,9 +25,11 @@ actor LayeredReaderSession {
     private let installed: Bool
     private var indexesByVolume: [String: [Int]]
     private var headings: [String: VolumeHeadings] = [:]
+    private var firstHeadingLoads: [String: Task<[LayeredHeading], Error>] = [:]
+    private var activeTitleLoads = 0
+    private var titleWaiters: [CheckedContinuation<Void, Never>] = []
     private var chapterLists: [String: [OutlineChapter]] = [:]
     private var headingLandings: [String: LayeredPassageLocation] = [:]
-    private var volumes: [OutlineVolume] = []
     private var arabicShards: [CachedShard] = []
     private var translatedShard: CachedShard?
     private var translationIndexes: [String: [LayeredIndexEntry]] = [:]
@@ -154,31 +156,73 @@ actor LayeredReaderSession {
 
     private func revokeArabic() {
         arabicRevoked = true
+        for task in firstHeadingLoads.values { task.cancel() }
         arabicShards.removeAll()
         translatedShard = nil
         reviewedWindows.removeAll()
     }
 
-    func outline() async throws -> CollectionOutlineResult {
+    func outline(openingAt preferredVolume: String? = nil) async throws -> CollectionOutlineResult {
         try await requireArabicAccess()
-        if volumes.isEmpty {
-            var seen = Set<String>()
-            var collected: [OutlineVolume] = []
-            for shard in selection.arabic.manifest.outline ?? [] {
-                let volume = shard.volumeId
-                guard seen.insert(volume).inserted else { continue }
-                let sections = try await volumeHeadings(volume, expand: false)
-                guard let title = sections.first?.title else { throw LayeredContentError.invalidArtifact }
-                let count = indexesByVolume[volume, default: []].reduce(0) {
-                    $0 + selection.arabic.manifest.shards[$1].count
-                }
-                collected.append(OutlineVolume(volumeId: volume, title: title, hadithCount: count))
-            }
-            try await requireArabicAccess()
-            guard Set(indexesByVolume.keys).isSubset(of: seen) else { throw LayeredContentError.invalidArtifact }
-            volumes = collected
+        var seen = Set<String>()
+        let ids = (selection.arabic.manifest.outline ?? []).map(\.volumeId).filter { seen.insert($0).inserted }
+        let shards = selection.arabic.manifest.shards
+        guard Set(indexesByVolume.keys).isSubset(of: seen) else { throw LayeredContentError.invalidArtifact }
+        let opening =
+            preferredVolume.flatMap { seen.contains($0) ? $0 : nil }
+            ?? ids.first { indexesByVolume[$0] != nil }
+        let title: String
+        if let opening {
+            title = try await volumeHeadings(opening, expand: false).first?.title ?? ""
+        } else {
+            title = ""
         }
-        return CollectionOutlineResult(volumes: volumes)
+        try await requireArabicAccess()
+        return CollectionOutlineResult(
+            volumes: ids.map { volume in
+                OutlineVolume(
+                    volumeId: volume, title: volume == opening ? title : "",
+                    hadithCount: indexesByVolume[volume, default: []].reduce(0) { $0 + shards[$1].count })
+            })
+    }
+
+    func volumeTitle(_ volume: String, cachedOnly: Bool) async throws -> String? {
+        try await requireArabicAccess()
+        if let title = headings[volume]?.rows.first?.title { return title }
+        if cachedOnly { return nil }
+        if activeTitleLoads < 4 {
+            activeTitleLoads += 1
+        } else {
+            await withCheckedContinuation { titleWaiters.append($0) }
+        }
+        defer {
+            if titleWaiters.isEmpty {
+                activeTitleLoads -= 1
+            } else {
+                titleWaiters.removeFirst().resume()
+            }
+        }
+        try Task.checkCancellation()
+        if let title = headings[volume]?.rows.first?.title { return title }
+        guard let shard = selection.arabic.manifest.outline?.first(where: { $0.volumeId == volume }),
+            let first = try await firstVolumeHeadings(shard).first,
+            first.kind == .volume, first.id == volume
+        else { throw LayeredContentError.invalidArtifact }
+        try await requireArabicAccess()
+        return first.title
+    }
+
+    private func firstVolumeHeadings(_ shard: LayeredManifest.OutlineShard) async throws -> [LayeredHeading] {
+        let volume = shard.volumeId
+        if let task = firstHeadingLoads[volume] { return try await task.value }
+        try Task.checkCancellation()
+        let task = Task {
+            let data = try await object(shard.object, selection.arabic.access)
+            return try LayeredContent.headings(data, shard: shard)
+        }
+        firstHeadingLoads[volume] = task
+        defer { firstHeadingLoads[volume] = nil }
+        return try await task.value
     }
 
     private func volumeHeadings(_ volume: String, expand: Bool) async throws -> [LayeredHeading] {
@@ -191,8 +235,15 @@ actor LayeredReaderSession {
         var book: String?
         for (index, shard) in shards.prefix(requested).enumerated() {
             let decoded: [LayeredHeading]
-            if index == 0, let first = headings[volume]?.rows {
-                decoded = first
+            if index == 0 {
+                if let first = headings[volume]?.rows {
+                    decoded = first
+                } else if let task = firstHeadingLoads[volume] {
+                    decoded = try await task.value
+                } else {
+                    let data = try await object(shard.object, selection.arabic.access)
+                    decoded = try LayeredContent.headings(data, shard: shard)
+                }
             } else {
                 let data = try await object(shard.object, selection.arabic.access)
                 decoded = try LayeredContent.headings(data, shard: shard)
@@ -212,6 +263,8 @@ actor LayeredReaderSession {
             }
         }
         try await requireArabicAccess()
+        try Task.checkCancellation()
+        if let cached = headings[volume], cached.complete { return cached.rows }
         if headings[volume] == nil, headings.count >= 4, let oldest = headings.keys.first {
             headings.removeValue(forKey: oldest)
         }
