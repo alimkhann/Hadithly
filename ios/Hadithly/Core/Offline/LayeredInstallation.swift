@@ -103,24 +103,28 @@ actor LayeredInstallation {
     }
 
     func search(
-        collection: String, arabicDigest: String, locale: String, text: String, limit: Int
+        collection: String, arabicDigest: String, locale: String, text: String, limit: Int, referencesOnly: Bool = false
     ) throws -> [EnglishSearchResult] {
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         guard let selection = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
         else { throw Failure.denied }
         do {
-            return try search(selection: selection, collection: collection, text: text, limit: limit)
+            return try search(
+                selection: selection, collection: collection, text: text, limit: limit, referencesOnly: referencesOnly
+            )
         } catch let error as LayeredSearchIndex.Failure where error.corrupt {
             for layer in [selection.arabic, selection.translation].compactMap({ $0 }) {
                 let file = searchFile(layer)
                 if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
             }
-            return try search(selection: selection, collection: collection, text: text, limit: limit)
+            return try search(
+                selection: selection, collection: collection, text: text, limit: limit, referencesOnly: referencesOnly
+            )
         }
     }
 
     private func search(
-        selection: LayeredSelection, collection: String, text: String, limit: Int
+        selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool
     ) throws -> [EnglishSearchResult] {
         let base = selection.arabic
         let arabic = try searchIndex(for: base)
@@ -151,8 +155,10 @@ actor LayeredInstallation {
         if let translated, let translation = selection.translation {
             try append(translated.exact(text, limit: limit), from: translation)
         }
-        if results.count < limit { try append(arabic.exact(text, limit: limit), from: base) }
-        if results.isEmpty {
+        if results.count < limit {
+            try append(arabic.exact(text, limit: limit, referencesOnly: referencesOnly), from: base)
+        }
+        if !referencesOnly && results.isEmpty {
             if let translated, let translation = selection.translation {
                 try append(translated.lexical(text, limit: limit), from: translation)
             }
@@ -167,7 +173,8 @@ actor LayeredInstallation {
     }
 
     func hostedSearch(
-        _ edition: LayeredHostedSearch, arabic: LayeredAccess, text: String, limit: Int, fetch: @escaping Fetch
+        _ edition: LayeredHostedSearch, arabic: LayeredAccess, text: String, limit: Int,
+        referencesOnly: Bool = false, fetch: @escaping Fetch
     ) async throws -> [(id: String, reference: String)] {
         let descriptor = edition.index
         try descriptor.validate()
@@ -189,7 +196,8 @@ actor LayeredInstallation {
             do {
                 let database = try LayeredSearchIndex(file: index)
                 defer { database.close() }
-                return try database.portableMatches(text, locale: edition.locale, limit: limit)
+                return try database.portableMatches(
+                    text, locale: edition.locale, limit: limit, referencesOnly: referencesOnly)
             } catch let error as LayeredSearchIndex.Failure where error.corrupt && attempt == 0 {
                 try fs.removeItem(at: index)
             }
@@ -270,6 +278,11 @@ actor LayeredInstallation {
         let file = searchFile(layer)
         let directory = file.deletingLastPathComponent()
         let fs = FileManager.default
+        if fs.fileExists(atPath: file.path) {
+            let existing = try LayeredSearchIndex(file: file)
+            defer { existing.close() }
+            if try !existing.supportsPrintedReferences() { try fs.removeItem(at: file) }
+        }
         if !fs.fileExists(atPath: file.path) {
             try fs.createDirectory(at: directory, withIntermediateDirectories: true)
             let temporary = directory.appendingPathComponent("building")

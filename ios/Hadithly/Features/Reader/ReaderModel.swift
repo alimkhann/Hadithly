@@ -1442,12 +1442,31 @@ final class ReaderModel {
     }
 
     func jumpToLayeredReference(_ number: String) async -> Bool {
-        guard let session = layeredSession, ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug),
-            let location = try? await session.location(target: [
-                "kind": "legacy", "provider": "sunnah_now", "collectionSlug": collectionSlug,
-                "providerHadithId": number,
-            ]), !Task.isCancelled, layeredSession === session
-        else { return false }
+        guard let session = layeredSession, !number.isEmpty, !number.utf8.contains(0) else { return false }
+        let legacy: LayeredPassageLocation?
+        if ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug) {
+            do {
+                legacy = try await session.location(target: [
+                    "kind": "legacy", "provider": "sunnah_now", "collectionSlug": collectionSlug,
+                    "providerHadithId": number,
+                ])
+            } catch {
+                return false
+            }
+        } else {
+            legacy = nil
+        }
+        let location: LayeredPassageLocation?
+        if let legacy {
+            location = legacy
+        } else if let hits = try? await session.search(number, locale: "ar", limit: 2, referencesOnly: true),
+            hits.count == 1
+        {
+            location = await session.searchLocation(hits[0], locale: "ar")
+        } else {
+            location = nil
+        }
+        guard let location, !Task.isCancelled, layeredSession === session else { return false }
         openLayeredLocation(location)
         return true
     }
