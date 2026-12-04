@@ -144,6 +144,82 @@ struct LayeredSearchIndex {
             """, [.text("\"\(terms)\""), .integer(limit)])
     }
 
+    func portableMatches(_ text: String, locale: String, limit: Int) throws -> [(id: String, reference: String)] {
+        let normalized = text.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty, normalized.utf8.count <= Self.maxQueryBytes, normalized.unicodeScalars.count <= 256
+        else { return [] }
+        let resultColumns = "id.canonicalId, COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
+        let explicit = normalized.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        let label = explicit.count == 2 ? String(explicit[1]) : normalized
+        let aliases = try portableRows(
+            "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
+                + (explicit.count == 2 ? "AND a.scheme=? " : "") + "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
+            [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
+        if !aliases.isEmpty { return aliases }
+        let language = locale.split(separator: "-").first ?? ""
+        let cjk = language == "ja" || language == "zh"
+        let lowered = normalized.lowercased()
+        let base = ["ar", "fa", "ps", "ur"].contains(language) ? Self.key(lowered) : lowered
+        let column: String
+        let expression: String
+        if cjk, base.unicodeScalars.count == 1, let scalar = base.unicodeScalars.first, Self.portableCJK(scalar) {
+            column = "characters"
+            expression = base
+        } else {
+            column = "tokens"
+            expression = Self.portableTerms(base, cjk: cjk)
+        }
+        guard !expression.isEmpty else { return [] }
+        return try portableRows(
+            "SELECT \(resultColumns) FROM lexical JOIN passages id ON id.ordinal=lexical.docid "
+                + "WHERE \(column) MATCH ? ORDER BY id.ordinal LIMIT ?",
+            [.text("\"\(expression)\""), .integer(limit)])
+    }
+
+    private static func portableCJK(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x3041...0x30FF, 0x3400...0x9FFF, 0x20000...0x2FA1F: true
+        default: false
+        }
+    }
+
+    private static func portableTerms(_ text: String, cjk: Bool) -> String {
+        let scalars = Array(text.unicodeScalars)
+        var normalized = ""
+        for i in scalars.indices {
+            let scalar = scalars[i]
+            if cjk && portableCJK(scalar) {
+                let hasPrevious = i > 0 && portableCJK(scalars[i - 1])
+                let hasNext = i + 1 < scalars.count && portableCJK(scalars[i + 1])
+                if !hasPrevious || hasNext {
+                    normalized += " " + String(scalar) + (hasNext ? String(scalars[i + 1]) : "") + " "
+                }
+            } else if CharacterSet.alphanumerics.contains(scalar) || CharacterSet.nonBaseCharacters.contains(scalar) {
+                normalized.unicodeScalars.append(scalar)
+            } else {
+                normalized += " "
+            }
+        }
+        return normalized.split(separator: " ").joined(separator: " ")
+    }
+
+    private func portableRows(_ sql: String, _ values: [Binding]) throws -> [(id: String, reference: String)] {
+        try statement(sql) { query in
+            try bind(query, values)
+            var matches: [(String, String)] = []
+            var code = sqlite3_step(query)
+            while code == SQLITE_ROW {
+                guard let id = sqlite3_column_text(query, 0), let reference = sqlite3_column_text(query, 1) else {
+                    throw Failure.statement(SQLITE_CORRUPT, "Missing portable search result fields")
+                }
+                matches.append((String(cString: id), String(cString: reference)))
+                code = sqlite3_step(query)
+            }
+            guard code == SQLITE_DONE else { throw databaseFailure() }
+            return matches
+        }
+    }
+
     func location(for id: String) throws -> Hit? {
         try hits("SELECT id, shard, row, reference, preview FROM passages WHERE id = ?", [.text(id)]).first
     }

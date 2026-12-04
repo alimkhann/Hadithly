@@ -21,6 +21,48 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testPinnedBukhariOnlineSearchOpensReaderBeforeInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] != nil)
+        let app = launch(seedEnglish: true)
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let collection = app.descendants(matching: .any)["settings.offline.bukhari.row"].firstMatch
+        let download = collection.buttons["settings.offline.bukhari.download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
+        XCTAssertEqual(download.label, "Download Arabic")
+        app.tabBars.buttons["Library"].tap()
+        let row = app.buttons["library.collection.bukhari"]
+        reveal(row, in: app)
+        row.tap()
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 15))
+        let passage = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "6857")).firstMatch
+        XCTAssertFalse(passage.exists)
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.search"].tap()
+        XCTAssertTrue(app.staticTexts["Online"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Offline"].exists)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("6857")
+        let result = app.buttons["reader.search.result.0"]
+        XCTAssertTrue(result.waitForExistence(timeout: 25))
+        XCTAssertTrue(result.label.contains("6857"))
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        result.tap()
+        let searchClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !field.exists && !result.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [searchClosed], timeout: 15), .completed)
+        XCTAssertTrue(passage.waitForExistence(timeout: 20))
+    }
+
     func testPinnedBukhariSearchOpensTheExactDownloadedPassage() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1")
         let app = launch(seedEnglish: true)

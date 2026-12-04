@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -24,6 +25,7 @@ actor LayeredInstallation {
     private let availableBytes: @Sendable (URL) -> Int64?
     private let now: @Sendable () -> Date
     private var changing = false
+    private var hostedDownloads: [String: Task<Void, Error>] = [:]
     private let deniedDigests = OSAllocatedUnfairLock(initialState: Set<String>())
 
     nonisolated func isDenied(_ digest: String) -> Bool {
@@ -164,6 +166,96 @@ actor LayeredInstallation {
         }
     }
 
+    func hostedSearch(
+        _ edition: LayeredHostedSearch, arabic: LayeredAccess, text: String, limit: Int, fetch: @escaping Fetch
+    ) async throws -> [(id: String, reference: String)] {
+        let descriptor = edition.index
+        try descriptor.validate()
+        let directory = searchRoot.appendingPathComponent("_hosted", isDirectory: true)
+        try prepareDirectories()
+        let fs = FileManager.default
+        try fs.createDirectory(at: directory, withIntermediateDirectories: true)
+        let index = directory.appendingPathComponent(descriptor.indexSHA256 + ".sqlite")
+        for attempt in 0..<2 {
+            if try !verifiedHostedIndex(index, descriptor: descriptor) {
+                try await downloadHostedIndex(edition, arabic: arabic, destination: index, fetch: fetch)
+            }
+            try Task.checkCancellation()
+            guard !isDenied(edition.access.manifestSHA256), edition.access.allowsReading(at: now()) else {
+                throw Failure.denied
+            }
+            try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: index.path)
+            trimSearchCache()
+            do {
+                let database = try LayeredSearchIndex(file: index)
+                defer { database.close() }
+                return try database.portableMatches(text, locale: edition.locale, limit: limit)
+            } catch let error as LayeredSearchIndex.Failure where error.corrupt && attempt == 0 {
+                try fs.removeItem(at: index)
+            }
+        }
+        throw LayeredContentError.invalidArtifact
+    }
+
+    private func downloadHostedIndex(
+        _ edition: LayeredHostedSearch, arabic: LayeredAccess, destination: URL, fetch: @escaping Fetch
+    ) async throws {
+        let key = edition.index.indexSHA256
+        if let pending = hostedDownloads[key] { return try await pending.value }
+        let task = Task { try await writeHostedIndex(edition, arabic: arabic, destination: destination, fetch: fetch) }
+        hostedDownloads[key] = task
+        defer { hostedDownloads[key] = nil }
+        try await task.value
+    }
+
+    private func writeHostedIndex(
+        _ edition: LayeredHostedSearch, arabic: LayeredAccess, destination: URL, fetch: Fetch
+    ) async throws {
+        let fs = FileManager.default
+        let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".partial")
+        guard
+            fs.createFile(
+                atPath: staging.path, contents: nil, attributes: [.protectionKey: FileProtectionType.complete])
+        else { throw LayeredContentError.invalidArtifact }
+        defer { try? fs.removeItem(at: staging) }
+        let writer = try FileHandle(forWritingTo: staging)
+        defer { try? writer.close() }
+        var digest = SHA256()
+        for chunk in edition.index.chunks {
+            guard !isDenied(edition.access.manifestSHA256), edition.access.allowsReading(at: now()) else {
+                throw Failure.denied
+            }
+            let data = try await fetch(chunk, arabic, edition.access)
+            try chunk.verify(data)
+            try writer.write(contentsOf: data)
+            digest.update(data: data)
+        }
+        try writer.close()
+        guard Self.digestString(digest.finalize()) == edition.index.indexSHA256 else {
+            throw LayeredContentError.invalidArtifact
+        }
+        if fs.fileExists(atPath: destination.path) { try fs.removeItem(at: destination) }
+        try fs.moveItem(at: staging, to: destination)
+    }
+
+    private func verifiedHostedIndex(_ file: URL, descriptor: LayeredHostedSearch.Index) throws -> Bool {
+        guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == descriptor.byteSize else { return false }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        var count = 0
+        while let bytes = try handle.read(upToCount: 128 * 1024), !bytes.isEmpty {
+            count += bytes.count
+            if count > descriptor.byteSize { return false }
+            hash.update(data: bytes)
+        }
+        return count == descriptor.byteSize && Self.digestString(hash.finalize()) == descriptor.indexSHA256
+    }
+
+    private static func digestString(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
     private var searchRoot: URL { root.appendingPathComponent("search-v1", isDirectory: true) }
 
     private func searchDirectory(_ collection: String) -> URL {
@@ -221,9 +313,13 @@ actor LayeredInstallation {
         let files =
             fs.enumerator(at: searchRoot, includingPropertiesForKeys: keys)?.compactMap { item in
                 (item as? URL).flatMap { url -> (URL, Int, Date)? in
-                    guard url.pathExtension == "sqlite", let values = try? url.resourceValues(forKeys: Set(keys))
-                    else { return nil }
-                    return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
+                    guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+                    let modified = values.contentModificationDate ?? .distantPast
+                    if url.pathExtension == "partial", modified < now().addingTimeInterval(-15 * 60) {
+                        try? fs.removeItem(at: url)
+                    }
+                    guard url.pathExtension == "sqlite" else { return nil }
+                    return (url, values.fileSize ?? 0, modified)
                 }
             } ?? []
         var size = files.reduce(0) { $0 + $1.1 }

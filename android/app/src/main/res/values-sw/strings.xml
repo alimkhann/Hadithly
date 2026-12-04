@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">Imeshindikana kupakia ukurasa wa kusoma</string>
     <string name="reader_opening_empty_outline">Hakuna juzuu zinazopatikana katika mkusanyo huu</string>
     <string name="reader_opening_empty_page">Hakuna hadithi za Mtume zinazopatikana kwenye ukurasa huu</string>
+    <string name="reader_search_online">Mtandaoni</string>
 </resources>

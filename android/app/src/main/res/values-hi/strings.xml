@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">पढ़ने का पृष्ठ लोड नहीं हो सका</string>
     <string name="reader_opening_empty_outline">इस संग्रह का कोई खंड उपलब्ध नहीं है</string>
     <string name="reader_opening_empty_page">इस पृष्ठ पर कोई हदीस उपलब्ध नहीं है</string>
+    <string name="reader_search_online">ऑनलाइन</string>
 </resources>

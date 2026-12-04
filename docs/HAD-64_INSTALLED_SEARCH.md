@@ -26,19 +26,29 @@ activity.
 
 ## Coverage and cost
 
-Online schema 3 Readers use the same installed index when they have the
-edition. Without an install, Search prompts for a download. Legacy Sunnah.now
-continues to use the existing cached English query. Installed schema 3 search
-adds zero Convex calls and zero CDN bytes to a search on a warm or cold index.
+Schema 3 Readers use the installed index when they have the authorized
+edition. A search with both selected layers installed needs no Convex calls
+or network bytes. For a missing installed layer, Search checks for a separately
+registered index for the exact edition. Hosted results require a live grant,
+and the sheet identifies online and offline language coverage. Legacy Sunnah.now
+continues to use its existing cached English query.
+
+The portable database belongs to the same 96 MiB disposable cache. Its
+ordered blocks each carry a size and digest. The client verifies the
+assembled digest and keeps these files separate from offline installations.
+Confirmed search-only withdrawal invalidates the open results. Offline Arabic
+can still serve independently authorized results if its hosted translation
+loses network access.
 
 The Mac authoring comparison used six pinned HadeethEnc editions spanning
 11,079 rows. Portable contentless FTS4 sidecars totalled 8,921,088 bytes and
 matched on repeat. A one-time transfer of all six sidecars would add that
 amount of delivery before any queries. Serving only selected locales or
 volume shards can reduce transfer, with request and index-coverage overhead.
-Hosted sidecar costs and usefulness still require an actual user-journey
-measurement. Neither hosted sidecars nor another service are required by the
-installed search implementation. [Authoring comparison](https://github.com/alimkhann/Hadithly/pull/74)
+The pinned real Bukhari Arabic and English indexes took six requests and
+10,838,016 delivered bytes on the isolated corpus route. The figures measure
+artifact transfer. Canonical cloud usage and CDN costs still require a
+hosted acceptance run. [Authoring comparison](https://github.com/alimkhann/Hadithly/pull/74)
 
 ## HadeethEnc measurements
 

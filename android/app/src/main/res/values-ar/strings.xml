@@ -130,4 +130,5 @@
     <string name="reader_opening_page_failed">تعذّر تحميل صفحة القراءة</string>
     <string name="reader_opening_empty_outline">لا تتوفر أي مجلدات لهذه المجموعة</string>
     <string name="reader_opening_empty_page">لا تتوفر أي أحاديث في هذه الصفحة</string>
+    <string name="reader_search_online">متصل بالإنترنت</string>
 </resources>

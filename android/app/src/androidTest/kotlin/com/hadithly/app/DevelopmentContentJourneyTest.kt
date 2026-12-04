@@ -133,6 +133,42 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    @Test fun pinnedBukhariOnlineSearchOpensReaderBeforeInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18768")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus("bukhari"))
+        assertTrue(!app.offline.hasLayeredTranslation("bukhari", "en"))
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, "bukhari", 0)
+        waitFor("reader.arabic")
+        val landing =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("6857", substring = true)
+        compose.onNode(landing, useUnmergedTree = true).assertDoesNotExist()
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.search").performClick()
+        waitFor("reader.search.field")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(
+                "Online",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("reader.search.field").performTextReplacement("6857")
+        val result = "reader.search.result.sunnah-now-bukhari-6857"
+        compose.waitUntil(25_000) {
+            compose.onAllNodesWithTag(result).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(result).performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(
+                    landing,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun pinnedBukhariSearchOpensTheExactDownloadedPassage() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
         val app = compose.activity.application as HadithlyApplication

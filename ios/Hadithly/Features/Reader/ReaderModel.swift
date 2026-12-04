@@ -1516,8 +1516,9 @@ final class ReaderModel {
         }
     }
 
-    func searchCoverage() async -> [String] {
-        await layeredSession?.searchCoverage(locale: language) ?? []
+    func searchCoverage() async -> LayeredReaderSession.SearchCoverage {
+        await layeredSession?.combinedSearchCoverage(locale: language)
+            ?? .init(downloaded: [], online: [], onlineUnavailable: false)
     }
 
     func searchReader(text: String) async throws -> [EnglishSearchResult] {
@@ -1527,10 +1528,12 @@ final class ReaderModel {
 
     func openSearchResult(_ hit: EnglishSearchResult) async -> Bool {
         guard let session = layeredSession else {
-            return hit.layeredLocation == nil && jumpToReference(hit.providerHadithId)
+            return hit.searchDigest == nil && hit.layeredLocation == nil && jumpToReference(hit.providerHadithId)
         }
-        guard let location = await session.searchLocation(hit, locale: language),
-            !Task.isCancelled, layeredSession === session
+        let searchRevision = layeredSearchRevision
+        let locale = language
+        guard let location = await session.searchLocation(hit, locale: locale),
+            !Task.isCancelled, layeredSession === session, layeredSearchRevision == searchRevision, language == locale
         else { return false }
         openLayeredLocation(location)
         return true

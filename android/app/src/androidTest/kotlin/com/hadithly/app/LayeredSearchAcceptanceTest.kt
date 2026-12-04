@@ -3,6 +3,7 @@ package com.hadithly.app
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
@@ -22,6 +23,57 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredSearchAcceptanceTest {
+    @Test fun pinnedBukhariHostedSearchBeforeInstall(): Unit = runBlocking {
+        assumeTrue(
+            "Requires the isolated pinned Bukhari search registry",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18768"
+        )
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(context.cacheDir.toPath(), "hosted-search").toFile()
+        try {
+            val edition = checkNotNull(client.selection("bukhari", "en"))
+            val installation = LayeredInstallation(root, "0.1.0")
+            val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+            val unavailable = LayeredReaderSession(edition, installation, offline, "0.1.0")
+                .combinedSearchCoverage("en")
+            assertTrue(unavailable.onlineUnavailable)
+            assertFalse(unavailable.hasNoIndexes)
+            val reader = LayeredReaderSession(edition, installation, client, "0.1.0")
+            val coverage = reader.combinedSearchCoverage("en")
+            assertFalse(coverage.onlineUnavailable)
+            assertEquals(emptyList<String>(), coverage.downloaded)
+            assertEquals(listOf("ar", "en"), coverage.online)
+            val hit = reader.search("intentions", "en").first {
+                it.canonicalId ==
+                    "sunnah-now-bukhari-1"
+            }
+            assertEquals(edition.translation?.access?.manifestSHA256, hit.searchDigest)
+            assertEquals("1", hit.referenceDisplay)
+            val descriptor = client.searchIndexes(edition.arabic.access, null, "en").first {
+                it.locale ==
+                    "en"
+            }
+            val cache = File(root, "search-v1/_hosted/${descriptor.index.indexSHA256}.sqlite")
+            val corrupt = cache.readBytes()
+            corrupt[0] = (corrupt[0].toInt() xor 1).toByte()
+            cache.writeBytes(corrupt)
+            assertTrue(reader.search("intentions", "en").any { it.canonicalId == hit.canonicalId })
+            assertEquals(descriptor.index.indexSHA256, LayeredContent.digest(cache.readBytes()))
+            val location = checkNotNull(reader.searchLocation(hit, "en"))
+            val passage = reader.page(location.volumeId, 0, location).items.single()
+            assertEquals(hit.canonicalId, passage.canonicalId)
+            assertTrue(
+                checkNotNull(
+                    reader.translation(passage, "en")
+                ).translation.contains("intentions", ignoreCase = true)
+            )
+            assertNull(installation.active("bukhari", "en"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun pinnedBukhariSearchAndIndependentWithdrawal(): Unit = runBlocking {
         assumeTrue(
             "Run against the owner-local pinned Sunnah.now registry",

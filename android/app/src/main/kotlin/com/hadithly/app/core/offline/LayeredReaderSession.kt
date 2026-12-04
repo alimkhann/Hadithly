@@ -10,6 +10,7 @@ import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPositionAnchor
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -55,6 +56,7 @@ internal class LayeredReaderSession(
     private var checkedTranslation = selection.translation != null
 
     @Volatile private var arabicRevoked = false
+    private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
 
     val deadline: Double get() = selection.arabic.access.expiresAt
 
@@ -107,7 +109,23 @@ internal class LayeredReaderSession(
         if (installedPack != null &&
             installedPack != pack
         ) {
-            recheckAccess(locale, installedPack, check, onDenial)
+            if (!recheckAccess(locale, installedPack, check, onDenial)) return
+        }
+        val shown = hostedSearchDigests[locale].orEmpty()
+        if (shown.isNotEmpty()) {
+            val available = try {
+                hostedSearchIndexes(locale).map { it.access.manifestSHA256 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (isLayeredNetworkUnavailable(error)) return
+                requireArabicAccess()
+                emptyList()
+            }
+            if (!available.containsAll(shown)) {
+                hostedSearchDigests.remove(locale)
+                onDenial(Denial.SEARCH_TRANSLATION)
+            }
         }
     }
 
@@ -299,24 +317,142 @@ internal class LayeredReaderSession(
         return coverage.takeIf { runCatching(::requireArabicAccess).isSuccess }.orEmpty()
     }
 
+    data class SearchCoverage(
+        val downloaded: List<String>,
+        val online: List<String>,
+        val onlineUnavailable: Boolean = false
+    ) {
+        val hasNoIndexes: Boolean
+            get() = !onlineUnavailable && downloaded.isEmpty() && online.isEmpty()
+    }
+
+    suspend fun combinedSearchCoverage(locale: String): SearchCoverage {
+        val downloaded = searchCoverage(locale)
+        if (locale in downloaded &&
+            "ar" in downloaded
+        ) {
+            return SearchCoverage(downloaded, emptyList())
+        }
+        val sources = try {
+            hostedSearchIndexes(locale)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return SearchCoverage(
+            downloaded,
+            sources.orEmpty().map { it.locale }.filterNot(downloaded::contains),
+            onlineUnavailable = sources == null
+        )
+    }
+
+    private suspend fun hostedSearchIndexes(locale: String): List<LayeredHostedSearch> {
+        requireArabicAccess()
+        val rendered = translationLayer
+        val exact = rendered?.takeIf { it.manifest.locale == locale }?.access?.manifestSHA256
+        val rows = client.searchIndexes(selection.arabic.access, exact, locale)
+        requireArabicAccess()
+        return rows.filterNot { installation.isDenied(it.access.manifestSHA256) }
+    }
+
     suspend fun search(text: String, locale: String): List<EnglishSearchResult> {
         requireArabicAccess()
-        val hits = installation.search(
-            selection.arabic.manifest.collectionId,
-            selection.arabic.access.manifestSHA256,
-            locale,
-            text,
-            25
-        )
+        if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return emptyList()
+        val base = selection.arabic
+        val collection = base.manifest.collectionId
+        val installedLocales = searchCoverage(locale)
+        val local = if (installedLocales.isEmpty()) {
+            emptyList()
+        } else {
+            installation.search(
+                collection,
+                base.access.manifestSHA256,
+                locale,
+                text,
+                25
+            )
+        }
+        val hosted = mutableListOf<EnglishSearchResult>()
+        if (locale !in installedLocales || "ar" !in installedLocales) {
+            val sources = try {
+                hostedSearchIndexes(locale)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (installedLocales.isEmpty()) throw error
+                requireArabicAccess()
+                return local.filter { it.searchDigest?.let(installation::isDenied) == false }
+            }
+            for (edition in sources.asReversed()) {
+                if (edition.locale in installedLocales) continue
+                val entries = try {
+                    installation.hostedSearch(edition, base.access, text, 25, client::artifact)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (installedLocales.isEmpty() ||
+                        !isLayeredNetworkUnavailable(error)
+                    ) {
+                        throw error
+                    }
+                    break
+                }
+                val deadline =
+                    minOf(
+                        edition.access.expiresAt,
+                        (System.currentTimeMillis() + 30_000).toDouble()
+                    )
+                for ((id, reference) in entries) {
+                    hosted.add(
+                        EnglishSearchResult(
+                            hadithId = id,
+                            canonicalId = id,
+                            collectionSlug = collection,
+                            providerHadithId = id,
+                            referenceDisplay = reference.ifEmpty {
+                                base.manifest.collectionName
+                            },
+                            snippet = "",
+                            searchSource = edition.publisher,
+                            searchDigest = edition.access.manifestSHA256,
+                            searchDeadline = deadline
+                        )
+                    )
+                }
+            }
+            hostedSearchDigests[locale] = hosted.mapNotNull { it.searchDigest }.toSet()
+        }
         requireArabicAccess()
-        return hits.filter { it.searchDigest?.let(installation::isDenied) == false }
+        return (hosted + local).filter { it.searchDigest?.let(installation::isDenied) == false }
+            .distinctBy { it.canonicalId }.take(25)
     }
 
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
-        val target = hit.layeredLocation ?: return null
         val digest = hit.searchDigest ?: return null
-        if ((hit.searchDeadline ?: 0.0) <= System.currentTimeMillis()) return null
+        if ((hit.searchDeadline ?: 0.0) <= System.currentTimeMillis() ||
+            installation.isDenied(digest)
+        ) {
+            return null
+        }
         if (runCatching(::requireArabicAccess).isFailure) return null
+        val target = hit.layeredLocation
+        if (target == null) {
+            return try {
+                val authorized = hostedSearchIndexes(locale).any {
+                    it.access.manifestSHA256 ==
+                        digest
+                }
+                if (!authorized) return null
+                location(mapOf("canonicalId" to hit.canonicalId))?.takeIf {
+                    it.canonicalId == hit.canonicalId && !installation.isDenied(digest)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
         val authorized = installation.canOpenSearchResult(
             selection.arabic.manifest.collectionId,
             selection.arabic.access.manifestSHA256,

@@ -393,6 +393,32 @@ struct LayeredLocalePage: Decodable, Sendable {
     let next: String?
 }
 
+struct LayeredHostedSearch: Decodable, Sendable {
+    struct Index: Decodable, Sendable {
+        let searchSchemaVersion: Int
+        let manifestSHA256: String
+        let indexSHA256: String
+        let byteSize: Int
+        let chunks: [LayeredArtifact]
+
+        func validate() throws {
+            let block = 2 * 1024 * 1024
+            guard searchSchemaVersion == 1, LayeredContent.isDigest(manifestSHA256),
+                LayeredContent.isDigest(indexSHA256), (4096...(32 * 1024 * 1024)).contains(byteSize),
+                chunks.count == (byteSize + block - 1) / block,
+                chunks.enumerated().allSatisfy({ offset, chunk in
+                    chunk.isValid(limit: block) && chunk.byteSize == min(block, byteSize - offset * block)
+                })
+            else { throw LayeredContentError.invalidArtifact }
+        }
+    }
+
+    let index: Index
+    let access: LayeredAccess
+    let locale: String
+    let publisher: String
+}
+
 struct LayeredPassageLocation: Codable, Equatable, Sendable {
     let canonicalId: String
     let shard: Int
@@ -542,6 +568,28 @@ struct LayeredContentClient: Sendable {
             return nil
         }
         return access
+    }
+
+    func searchIndexes(arabic: LayeredAccess, translation: String?, locale: String) async throws
+        -> [LayeredHostedSearch]
+    {
+        var arguments = argumentsForVersion
+        arguments["arabicManifestSHA256"] = arabic.manifestSHA256
+        if let translation { arguments["translationManifestSHA256"] = translation }
+        arguments["locale"] = locale
+        let rows: [LayeredHostedSearch] = try await query("getLayeredSearchIndexes", arguments: arguments, limit: 8192)
+        guard rows.count <= 2, Set(rows.map(\.locale)).count == rows.count else {
+            throw LayeredContentError.invalidArtifact
+        }
+        for row in rows {
+            try row.index.validate()
+            guard permits(row.access), row.access.allowsReading(at: .now),
+                row.access.manifestSHA256 == row.index.manifestSHA256,
+                row.locale == "ar" ? row.access.manifestSHA256 == arabic.manifestSHA256 : row.locale == locale,
+                row.locale == "ar" || translation == nil || translation == row.access.manifestSHA256
+            else { throw LayeredContentError.invalidArtifact }
+        }
+        return rows
     }
 
     func localeCoverage(arabicDigest: String, after: String?) async throws -> LayeredLocalePage {

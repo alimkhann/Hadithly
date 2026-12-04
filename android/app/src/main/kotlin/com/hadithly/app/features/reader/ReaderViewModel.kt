@@ -1570,17 +1570,25 @@ class ReaderViewModel(
         if (pages != state.pages) _state.update { it.copy(pages = pages) }
     }
 
-    internal suspend fun searchCoverage(): List<String> =
-        layeredSession?.searchCoverage(_state.value.language).orEmpty()
+    internal suspend fun searchCoverage(): LayeredReaderSession.SearchCoverage =
+        layeredSession?.combinedSearchCoverage(_state.value.language)
+            ?: LayeredReaderSession.SearchCoverage(emptyList(), emptyList())
 
     suspend fun searchEnglish(text: String): List<EnglishSearchResult> =
         layeredSession?.search(text, _state.value.language) ?: searchLoader(text)
 
     internal suspend fun openSearchResult(result: EnglishSearchResult): Boolean {
         val session = layeredSession
-            ?: return result.layeredLocation == null && navigateToSearchResult(result)
-        val location = session.searchLocation(result, _state.value.language) ?: return false
-        if (layeredSession !== session) return false
+            ?: return result.searchDigest == null && result.layeredLocation == null &&
+                navigateToSearchResult(result)
+        val revision = _layeredSearchRevision.value
+        val locale = _state.value.language
+        val location = session.searchLocation(result, locale) ?: return false
+        if (layeredSession !== session || _layeredSearchRevision.value != revision ||
+            _state.value.language != locale
+        ) {
+            return false
+        }
         firstLayeredTarget = location
         jumpToHadith(location.volumeId, location.canonicalId)
         return true

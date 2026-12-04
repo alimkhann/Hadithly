@@ -379,7 +379,7 @@ environment.readerExperience.pageTransition == .fastFade
                         collectionSlug: model.collectionSlug,
                         collectionName: model.collectionName,
                         searchesFawazNumbers: model.isLocalPreview,
-                        downloadedCoverage: model.isLayeredReading ? { await model.searchCoverage() } : nil,
+                        layeredCoverage: model.isLayeredReading ? { await model.searchCoverage() } : nil,
                         search: { text in try await model.searchReader(text: text) },
                         onOpen: { result in
                             if await model.openSearchResult(result) { showSearch = false }
@@ -588,7 +588,9 @@ environment.readerExperience.pageTransition == .fastFade
                     SavedUndoBanner(notice: notice, onExpire: {
                         if readerUndoNotice?.id == notice.id { readerUndoNotice = nil }
                     })
-                } else if !model.isLocalPreview, environment.readerExperience.showsActionHint {
+                } else if !showReaderMenu, !readerModalPresented,
+                    !model.isLocalPreview, environment.readerExperience.showsActionHint
+                {
                     HStack(spacing: 12) {
                         Text("Touch and hold a hadith to bookmark, add a note or share.").font(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
