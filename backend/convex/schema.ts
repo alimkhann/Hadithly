@@ -730,6 +730,7 @@ export default defineSchema({
   }),
   contentReleases: defineTable({
     ...contentReleaseFields,
+    renewedFromGrantId: v.optional(v.id("contentReleaseGrants")),
     publishedAt: v.optional(v.number()),
     withdrawnAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
