@@ -89,6 +89,10 @@ The action verifies the R2 bytes again before the atomic pointer switch.
 Measure Convex transaction, outbound transfer and R2 object activity against
 the available quotas before adding editions.
 
+## Renew an expired private QA grant
+
+Use `layeredContentAdmin:renewExpiredLayerGrant` with the exact manifest SHA-256, the expected prior grant ID and a new expiry within 24 hours. This copies the prior account and verified license, and refuses revoked grants and withdrawn releases. The renewed release is dormant. Run the ordinary scoped activation to verify the same stored artifacts and schedule the new expiry. Clients that saw the earlier expiry must establish a fresh Reader session before the renewed acceptance run.
+
 ## Sunnah.now migration candidates
 
 Use the seven archive files from the [HAD-41 snapshot](evidence/HAD-41/README.md#reproduce-the-audit).

@@ -88,6 +88,38 @@ function asset(arabic: string, edition: string, object: string) {
   return `/content/layered/${arabic}/${edition}/${object}`;
 }
 
+test("renews an expired private grant for the same immutable edition without reactivating it", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const expiry = fixtureTime + 5_000;
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
+  await f.publish(base.id);
+  const ownerView = t.withIdentity(owner);
+  const args = { ...wire, collectionId: f.base.collectionId, locale: "ar" };
+  expect(await ownerView.query(reader.getLayeredManifest, args)).not.toBeNull();
+  const renewal = { manifestSHA256: base.sha256, expectedGrantId: base.grantId, expiresAt: expiry + 10_000 };
+  await expect(t.mutation(admin.renewExpiredLayerGrant, renewal)).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
+  vi.setSystemTime(expiry + 1);
+  await t.mutation(admin.expireLayer, { releaseId: base.id });
+  expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
+  const grantId = await t.mutation(admin.renewExpiredLayerGrant, renewal);
+  expect(grantId).not.toBe(base.grantId);
+  expect(await t.mutation(admin.renewExpiredLayerGrant, renewal)).toBe(grantId);
+  expect(await ownerView.query(reader.getLayeredManifest, args)).toBeNull();
+  await t.mutation(admin.expireLayer, { releaseId: base.id });
+  await f.publish(base.id);
+  expect(await ownerView.query(reader.getLayeredManifest, args)).toMatchObject({
+    arabic: { access: { manifestSHA256: base.sha256, expiresAt: renewal.expiresAt } },
+  });
+  expect(await t.query(reader.getLayeredManifest, args)).toBeNull();
+  expect(await t.withIdentity(other).query(reader.getLayeredManifest, args)).toBeNull();
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  vi.setSystemTime(renewal.expiresAt + 1);
+  await expect(t.mutation(admin.renewExpiredLayerGrant, {
+    ...renewal, expectedGrantId: grantId, expiresAt: renewal.expiresAt + 5_000,
+  })).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
+});
+
 test("serves heading counts and exact landings one authorized outline shard at a time", async () => {
   const t = deployment();
   const f = await fixture(t);
