@@ -7,7 +7,7 @@ import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
 import { layerObjects } from "./lib/layeredRelease";
-import { layerManifestReceipt } from "./lib/layeredContent";
+import { describeArtifact, layerManifestReceipt } from "./lib/layeredContent";
 import type { LayerManifest } from "./lib/layeredContentContract";
 import {
   buildArabic, buildTranslation, FixtureArtifacts, fixtureTime, syntheticVolumes, verifiedLicense,
@@ -118,6 +118,70 @@ test("renews an expired private grant for the same immutable edition without rea
   await expect(t.mutation(admin.renewExpiredLayerGrant, {
     ...renewal, expectedGrantId: grantId, expiresAt: renewal.expiresAt + 5_000,
   })).rejects.toThrow("LAYER_GRANT_NOT_RENEWABLE");
+});
+
+test("delivers a verified search index only with its exact grant and withdraws it independently", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const expiry = fixtureTime + 5_000;
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
+  const bytes = new Uint8Array(4_096);
+  bytes.set(new TextEncoder().encode("SQLite format 3\x00"));
+  const receipt = await describeArtifact(bytes);
+  const storageId = await t.run(ctx => ctx.storage.store(new Blob([bytes])));
+  const index = {
+    searchSchemaVersion: 1 as const, manifestSHA256: base.sha256, indexSHA256: receipt.sha256,
+    byteSize: receipt.byteSize, chunks: [receipt],
+  };
+  const permissionRef = "https://publisher.example/permissions#search";
+  const objects = [{ ...receipt, storageId }];
+  const stageIndex = internal.layeredSearchAdmin.stageIndex;
+  const approve = internal.layeredContent.approveLayeredSearch;
+  await expect(t.action(stageIndex, { index, objects })).rejects.toThrow("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  await t.mutation(approve, { index, permissionRef });
+  const wrongIndex = { ...index, indexSHA256: "0".repeat(64) };
+  await expect(t.action(stageIndex, { index: wrongIndex, objects })).rejects.toThrow("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  await expect(t.mutation(internal.layeredContent.commitLayeredSearch, { index: wrongIndex }))
+    .rejects.toThrow("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  await t.action(stageIndex, { index, objects });
+  await t.action(stageIndex, { index, objects: [] });
+  const args = { ...wire, arabicManifestSHA256: base.sha256 };
+  const authorized = t.withIdentity(owner);
+  const target = asset(base.sha256, base.sha256, receipt.sha256);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  await f.publish(base.id);
+  const views = await authorized.query(reader.getLayeredSearchIndexes, args);
+  expect(views).toMatchObject([{ index, locale: "ar", access: { protectedAccountSubject: owner.subject } }]);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "en" })).toEqual(views);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "ENG" })).toEqual([]);
+  expect(await t.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect(await t.withIdentity(other).query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect((await t.fetch(target)).status).toBe(404);
+  expect((await t.withIdentity(other).fetch(target)).status).toBe(404);
+  const response = await authorized.fetch(target, { headers: { Range: "bytes=0-15" } });
+  expect(response.status).toBe(206);
+  expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
+  expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes.slice(0, 16));
+  vi.setSystemTime(expiry + 1);
+  await t.mutation(admin.renewExpiredLayerGrant, {
+    manifestSHA256: base.sha256, expectedGrantId: base.grantId, expiresAt: expiry + 10_000,
+  });
+  await f.publish(base.id);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect((await authorized.fetch(target)).status).toBe(404);
+  await expect(t.action(stageIndex, { index, objects: [] })).rejects.toThrow("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  await t.mutation(approve, { index, permissionRef });
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  await t.action(stageIndex, { index, objects: [] });
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toMatchObject([{ index }]);
+  expect((await authorized.fetch(target)).status).toBe(200);
+  await t.mutation(internal.layeredContent.withdrawLayeredSearch, { digest: base.sha256 });
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect((await authorized.fetch(target)).status).toBe(404);
+  const passage = f.base.shards[0].pack.sha256;
+  expect((await authorized.fetch(asset(base.sha256, base.sha256, passage))).status).toBe(200);
+  await expect(t.action(stageIndex, { index, objects: [] }))
+    .rejects.toThrow("WITHDRAWN_LAYERED_SEARCH_INDEX");
 });
 
 test("serves heading counts and exact landings one authorized outline shard at a time", async () => {

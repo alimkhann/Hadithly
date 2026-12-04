@@ -93,6 +93,17 @@ the available quotas before adding editions.
 
 Use `layeredContentAdmin:renewExpiredLayerGrant` with the exact manifest SHA-256, the expected prior grant ID and a new expiry within 24 hours. This copies the prior account and verified license, and refuses revoked grants and withdrawn releases. The renewed release is dormant. Run the ordinary scoped activation to verify the same stored artifacts and schedule the new expiry. Clients that saw the earlier expiry must establish a fresh Reader session before the renewed acceptance run.
 
+## Portable exact-edition search indexes
+
+Register a derived search index against the exact layer manifest that supplied its source text. The operator first runs the existing staging command with `--search-index`, `--approve-search-manifest` and `--search-permission`. It rebuilds the approved edition from its verified corpus shards, checks the SQLite integrity and edition metadata, and requires the exact derived digest. That step records the digest, current grant and publisher permission evidence. A separate invocation with `--search-index` stages bytes against that approval. A search index is immutable for that layer. Download uses the existing artifact endpoint and the same Arabic and translation grants. Search-only withdrawal leaves ordinary Reader artifacts accessible.
+
+One index can contain up to 32 MiB, delivered in blocks of at most 2 MiB. The receipt records the full index digest and ordered block digests. Clients can verify each block and the assembled file before opening it read-only. The registry checks access by exact digest and does not add a Search lookup to ordinary passage requests. An index can only be discovered through a separate search selection request.
+
+After renewing a corpus grant, rerun the approval command with the same
+verified search receipt and permission reference. Run the staging command
+again to verify the stored blocks against the renewed grant. A withdrawn
+index stays withdrawn.
+
 ## Sunnah.now migration candidates
 
 Use the seven archive files from the [HAD-41 snapshot](evidence/HAD-41/README.md#reproduce-the-audit).

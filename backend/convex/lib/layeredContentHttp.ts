@@ -20,7 +20,7 @@ export const deliverLayeredArtifact = httpAction(async (ctx, request) => {
   const etag = `"${sha256}"`;
   headers.set("ETag", etag);
   headers.set("Accept-Ranges", "bytes");
-  headers.set("Content-Type", "application/json");
+  headers.set("Content-Type", artifact.binary ? "application/octet-stream" : "application/json");
   if (request.headers.get("If-None-Match") === etag) return new Response(null, { status: 304, headers });
   const rangeHeader = request.headers.get("Range");
   if (rangeHeader && (!request.headers.has("If-Range") || request.headers.get("If-Range") === etag)) {

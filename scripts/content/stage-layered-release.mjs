@@ -11,6 +11,9 @@ import { promisify } from "node:util";
 const { values } = parseArgs({ options: {
   backend: { type: "string" },
   manifest: { type: "string" },
+  "search-index": { type: "string" },
+  "search-permission": { type: "string" },
+  "approve-search-manifest": { type: "string" },
   grant: { type: "string" },
   "arabic-release": { type: "string" },
   review: { type: "string" },
@@ -19,7 +22,7 @@ const { values } = parseArgs({ options: {
   "existing-r2": { type: "boolean" },
 } });
 const digest = /^[a-f0-9]{64}$/;
-const limits = { manifest: 131_072, pack: 2_097_152, index: 131_072, outline: 262_144, review: 8_388_608 };
+const limits = { manifest: 131_072, pack: 2_097_152, index: 131_072, outline: 262_144, review: 8_388_608, search: 32 * 1024 * 1024 };
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 class StagingInputError extends Error {}
 
@@ -54,7 +57,7 @@ async function localRegistry(project, require) {
   return { cloud, run: (method, args) => operator.function(method, undefined, args), putObject: null };
 }
 
-async function hostedRegistry(project, require, deployment, cloud, existingR2) {
+async function hostedRegistry(project, require, deployment, cloud, existingR2, operatorAction, allowUpload = true) {
   const hostname = /^(https:\/\/([a-z0-9-]+)(?:\.[a-z0-9-]+)?\.convex\.cloud)$/.exec(cloud);
   if (!hostname || hostname[2] !== deployment) {
     throw new StagingInputError("Cloud Development or pre-release Production requires an exact deployment name and URL");
@@ -64,7 +67,7 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
     HADITHLY_LAYERED_R2_UPLOAD_ACCESS_KEY_ID: accessKeyId, HADITHLY_LAYERED_R2_UPLOAD_SECRET_ACCESS_KEY: secretAccessKey,
     HADITHLY_LAYERED_R2_UPLOAD_SESSION_TOKEN: sessionToken,
   } = process.env;
-  if (!existingR2 && (!account || !/^[a-f0-9]{32}$/.test(account) || !bucket ||
+  if (allowUpload && !existingR2 && (!account || !/^[a-f0-9]{32}$/.test(account) || !bucket ||
     !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket) || !accessKeyId || !secretAccessKey)) {
     throw new StagingInputError("Configure the intended private R2 bucket and a scoped upload credential");
   }
@@ -79,7 +82,7 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
     return JSON.parse(result.stdout.trim() || "null");
   };
   const spec = await convex("function-spec");
-  if (spec?.url !== cloud || !spec.functions?.some(func => func.identifier === "layeredContentAdmin.js:stageLayer")) {
+  if (spec?.url !== cloud || !spec.functions?.some(func => func.identifier === operatorAction)) {
     throw new StagingInputError("Hosted registry does not match the selected deployment and schema 3 operator API");
   }
   // A valid manifest and its receipts can exceed Linux's limit for a single argument.
@@ -99,6 +102,7 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
       return JSON.parse(reply.trim() || "null");
     },
   };
+  if (!allowUpload) return registry;
   if (existingR2) {
     return { ...registry, putObject: (_body, receipt) => ({ object: { ...receipt, storage: "r2" }, created: false }) };
   }
@@ -107,7 +111,7 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
   const origin = `https://${account}.r2.cloudflarestorage.com/${bucket}/corpus/v3/by-hash/`;
   return {
     ...registry,
-    putObject: async (body, receipt, previouslyRegistered) => {
+    putObject: async (body, receipt, previouslyRegistered, contentType = "application/json") => {
       const url = origin + receipt.sha256 + ".json";
       const object = { ...receipt, storage: "r2" };
       if (previouslyRegistered) {
@@ -125,7 +129,7 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
       }
       const response = await client.fetch(url, {
         method: "PUT", body, redirect: "error", signal: AbortSignal.timeout(30_000),
-        headers: { "If-None-Match": "*", "Content-Type": "application/json" },
+        headers: { "If-None-Match": "*", "Content-Type": contentType },
         aws: { allHeaders: true },
       });
       await response.body?.cancel();
@@ -133,6 +137,99 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2) {
       return { object, created: response.ok };
     },
   };
+}
+
+async function upload(cloud, run, body, receipt, contentType = "application/json") {
+  const url = new URL(await run("contentReleases:prepareSavedReferenceUpload", {}));
+  if (url.origin !== cloud || url.pathname !== "/api/storage/upload" || url.username || url.password) {
+    throw new StagingInputError("Upload URL is outside the selected Convex storage endpoint");
+  }
+  const response = await fetch(url, {
+    method: "POST", body, headers: { "Content-Type": contentType },
+    redirect: "error", signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new StagingInputError("Convex storage upload failed");
+  const { storageId } = await response.json();
+  if (typeof storageId !== "string") throw new StagingInputError("Convex storage returned an invalid receipt");
+  return { ...receipt, storageId };
+}
+
+function requireTarget(deployment, cloudURL, existingR2) {
+  if (!!deployment !== !!cloudURL || existingR2 && !deployment) {
+    throw new StagingInputError("Provide both --deployment and --cloud-url for hosted staging");
+  }
+}
+
+async function stageSearch() {
+  const { backend, "search-index": directory, "search-permission": permissionRef,
+    "approve-search-manifest": approvalSource, deployment,
+    "cloud-url": cloudURL, "existing-r2": existingR2 } = values;
+  if (!backend || !directory || !!approvalSource !== !!permissionRef ||
+    values.manifest || values.grant || values["arabic-release"] || values.review) {
+    throw new StagingInputError("Provide --backend and --search-index. Approval also requires --approve-search-manifest and --search-permission.");
+  }
+  requireTarget(deployment, cloudURL, existingR2);
+  const source = resolve(directory);
+  const receipt = JSON.parse(await boundedFile(join(source, "receipt.json"), limits.index));
+  const bytes = await boundedFile(join(source, "search.sqlite"), limits.search);
+  if (receipt.searchSchemaVersion !== 1 || !digest.test(receipt.manifestSHA256) ||
+    receipt.byteSize !== bytes.length || sha256(bytes) !== receipt.indexSHA256 ||
+    !bytes.subarray(0, 16).equals(Buffer.from("SQLite format 3\x00"))) {
+    throw new StagingInputError("Search index does not match its exact edition receipt");
+  }
+  const chunks = [];
+  const contents = new Map();
+  for (let start = 0; start < bytes.length; start += limits.pack) {
+    const block = bytes.subarray(start, start + limits.pack);
+    const sha256Hex = sha256(block);
+    chunks.push({ sha256: sha256Hex, byteSize: block.length });
+    contents.set(sha256Hex, block);
+  }
+  const index = { searchSchemaVersion: 1, manifestSHA256: receipt.manifestSHA256,
+    indexSHA256: receipt.indexSHA256, byteSize: bytes.length, chunks };
+  const project = await realpath(backend);
+  const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), "../../backend/package.json"));
+  const { cloud, run, putObject } = deployment
+    ? await hostedRegistry(project, require, deployment, cloudURL, existingR2,
+      "layeredSearchAdmin.js:stageIndex", !approvalSource)
+    : await localRegistry(project, require);
+  if (approvalSource) {
+    if (existingR2) throw new StagingInputError("Search approval verifies local source bytes");
+    const evidence = new URL(permissionRef);
+    if (evidence.protocol !== "https:" || evidence.username || evidence.password || evidence.search ||
+      permissionRef.length > 1024 || permissionRef !== permissionRef.trim()) {
+      throw new StagingInputError("Search approval requires an HTTPS permission reference");
+    }
+    const verify = fileURLToPath(new URL("./verify_layered_search.py", import.meta.url));
+    const expected = JSON.stringify({ manifestSHA256: index.manifestSHA256,
+      indexSHA256: index.indexSHA256, byteSize: index.byteSize });
+    await promisify(execFile)("python3", ["-B", verify, resolve(approvalSource), expected], { timeout: 180_000 });
+    await run("layeredContent:approveLayeredSearch", { index, permissionRef });
+    process.stdout.write(JSON.stringify({ approved: true, manifestSHA256: index.manifestSHA256,
+      indexSHA256: index.indexSHA256 }) + "\n");
+    return;
+  }
+  await run("layeredContent:checkLayeredSearchApproval", { index });
+  const existing = await run("layeredContentAdmin:reusableObjects", { digests: [...contents.keys()] });
+  const known = new Map(existing.map(object => [object.sha256, object]));
+  const objects = [];
+  let uploadedObjects = 0;
+  for (const [sha256Hex, block] of contents) {
+    const reusable = known.get(sha256Hex);
+    if (reusable && (!putObject || existingR2 || reusable.storage !== "r2")) continue;
+    const chunk = { sha256: sha256Hex, byteSize: block.length };
+    if (putObject) {
+      const { object, created } = await putObject(block, chunk, reusable !== undefined, "application/octet-stream");
+      objects.push(object);
+      if (created) uploadedObjects += 1;
+    } else {
+      objects.push(await upload(cloud, run, block, chunk, "application/octet-stream"));
+      uploadedObjects += 1;
+    }
+  }
+  await run("layeredSearchAdmin:stageIndex", { index, objects });
+  process.stdout.write(JSON.stringify({ manifestSHA256: index.manifestSHA256,
+    indexSHA256: index.indexSHA256, uploadedObjects, chunks: index.chunks.length }) + "\n");
 }
 
 async function stage() {
@@ -157,11 +254,10 @@ async function stage() {
 
   const project = await realpath(backend);
   const require = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), "../../backend/package.json"));
-  if (!!deployment !== !!cloudURL || existingR2 && !deployment) {
-    throw new StagingInputError("Provide both --deployment and --cloud-url for hosted staging");
-  }
+  requireTarget(deployment, cloudURL, existingR2);
   const { cloud, run, putObject } = deployment
-    ? await hostedRegistry(project, require, deployment, cloudURL, existingR2) : await localRegistry(project, require);
+    ? await hostedRegistry(project, require, deployment, cloudURL, existingR2, "layeredContentAdmin.js:stageLayer")
+    : await localRegistry(project, require);
   const admin = (method, args) => run("layeredContentAdmin:" + method, args);
   if (!await admin("checkStagingGrant", { manifest, manifestSHA256, grantId: grant })) {
     throw new StagingInputError("The approved grant does not authorize this exact manifest");
@@ -186,21 +282,6 @@ async function stage() {
   const staged = await admin("reusableObjects", { digests: [...receipts.keys()] });
   const known = new Map(staged.map(object => [object.sha256, object]));
 
-  async function upload(body, receipt) {
-    const url = new URL(await run("contentReleases:prepareSavedReferenceUpload", {}));
-    if (url.origin !== cloud || url.pathname !== "/api/storage/upload" || url.username || url.password) {
-      throw new StagingInputError("Upload URL is outside the selected Convex storage endpoint");
-    }
-    const response = await fetch(url, {
-      method: "POST", body, headers: { "Content-Type": "application/json" },
-      redirect: "error", signal: AbortSignal.timeout(30_000),
-    });
-    if (!response.ok) throw new StagingInputError("Convex storage upload failed");
-    const { storageId } = await response.json();
-    if (typeof storageId !== "string") throw new StagingInputError("Convex storage returned an invalid receipt");
-    return { ...receipt, storageId };
-  }
-
   let reviewReceipt;
   let reviewUpload;
   if (review) {
@@ -222,11 +303,11 @@ async function stage() {
       objects.push(object);
       if (created) uploadedObjects += 1;
     } else {
-      objects.push(await upload(file, receipt));
+      objects.push(await upload(cloud, run, file, receipt));
       uploadedObjects += 1;
     }
   }
-  if (reviewUpload) reviewReceipt = await upload(reviewUpload.data, reviewUpload.receipt);
+  if (reviewUpload) reviewReceipt = await upload(cloud, run, reviewUpload.data, reviewUpload.receipt);
   const releaseId = await admin("stageLayer", { manifest, grantId: grant, objects,
     ...(arabicReleaseId ? { arabicReleaseId, reviewReceipt } : {}) });
   process.stdout.write(JSON.stringify({
@@ -236,7 +317,8 @@ async function stage() {
 }
 
 try {
-  await stage();
+  if (values["search-index"] || values["search-permission"] || values["approve-search-manifest"]) await stageSearch();
+  else await stage();
 } catch (error) {
   process.stderr.write((error instanceof StagingInputError
     ? error.message : "Schema 3 staging failed. Check the selected Convex operator log.") + "\n");

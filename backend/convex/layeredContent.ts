@@ -1,6 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import { v } from "convex/values";
-import { internalQuery, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { findPointer } from "./contentReleases";
 import { layerManifestValidator } from "./lib/layeredContentContract";
@@ -8,9 +8,11 @@ import { addressKey, corpusAddress, type CorpusAddress } from "./lib/layeredCont
 import { canonicalizeLocaleTag } from "./lib/preferences";
 import {
   CORPUS_ID, LAYERED_ARTIFACT_PATH, SHA256, layerAccess, layeredHeadingSummary, layerObjects,
-  layeredContentEnabled, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer, r2LayerObject,
+  layeredContentEnabled, layeredGrant, layeredHostedAccountOnly, locatorBucket, passageLocation, readableLayer, r2LayerObject,
   storedLayerObject,
 } from "./lib/layeredRelease";
+import { type LayeredSearchIndex, layeredSearchIndex, requireSearchPermissionRef, validateLayeredSearchIndex } from "./lib/layeredSearch";
+import { canonicalJson } from "./lib/offlineDumps";
 
 export function findLayer(ctx: QueryCtx, digest: string) {
   return ctx.db.query("layeredContentReleases")
@@ -207,24 +209,148 @@ export const getLayeredContents = query({
   },
 });
 
+function findLayeredSearch(ctx: QueryCtx, digest: string) {
+  return ctx.db.query("layeredContentSearchIndexes")
+    .withIndex("by_manifest", q => q.eq("index.manifestSHA256", digest)).unique();
+}
+
+async function searchStageGrant(ctx: QueryCtx, digest: string) {
+  if (!layeredContentEnabled() || !SHA256.test(digest)) return null;
+  const layer = await findLayer(ctx, digest);
+  return layer && await layeredGrant(ctx, layer, Date.now()) ? layer.grantId : null;
+}
+
+async function requireApprovedSearch(ctx: QueryCtx, index: LayeredSearchIndex) {
+  validateLayeredSearchIndex(index);
+  const grantId = await searchStageGrant(ctx, index.manifestSHA256);
+  if (!grantId) throw new Error("LAYERED_SEARCH_GRANT_MISMATCH");
+  const approval = await findLayeredSearch(ctx, index.manifestSHA256);
+  if (approval?.withdrawnAt !== undefined) throw new Error("WITHDRAWN_LAYERED_SEARCH_INDEX");
+  if (!approval || approval.grantId !== grantId || canonicalJson(approval.index) !== canonicalJson(index)) {
+    throw new Error("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  }
+  return approval;
+}
+
+export const approveLayeredSearch = internalMutation({
+  args: { index: layeredSearchIndex, permissionRef: v.string() }, returns: v.null(),
+  handler: async (ctx, { index, permissionRef }) => {
+    validateLayeredSearchIndex(index);
+    requireSearchPermissionRef(permissionRef);
+    const grantId = await searchStageGrant(ctx, index.manifestSHA256);
+    if (!grantId) throw new Error("LAYERED_SEARCH_GRANT_MISMATCH");
+    const prior = await findLayeredSearch(ctx, index.manifestSHA256);
+    if (prior?.withdrawnAt !== undefined) throw new Error("WITHDRAWN_LAYERED_SEARCH_INDEX");
+    if (!prior) await ctx.db.insert("layeredContentSearchIndexes", { index, grantId, permissionRef });
+    else if (canonicalJson(prior.index) !== canonicalJson(index) || prior.permissionRef !== permissionRef) {
+      throw new Error("IMMUTABLE_LAYERED_SEARCH_INDEX");
+    } else if (prior.grantId !== grantId) {
+      await ctx.db.patch("layeredContentSearchIndexes", prior._id, { grantId, stagedAt: undefined });
+    }
+    return null;
+  },
+});
+
+export const checkLayeredSearchApproval = internalQuery({
+  args: { index: layeredSearchIndex }, returns: v.null(),
+  handler: async (ctx, { index }) => {
+    await requireApprovedSearch(ctx, index);
+    return null;
+  },
+});
+
+export const commitLayeredSearch = internalMutation({
+  args: { index: layeredSearchIndex }, returns: v.null(),
+  handler: async (ctx, { index }) => {
+    const approved = await requireApprovedSearch(ctx, index);
+    for (const chunk of index.chunks) {
+      if ((await findLayerObject(ctx, chunk.sha256))?.byteSize !== chunk.byteSize) {
+        throw new Error("LAYERED_SEARCH_CHUNK_UNAVAILABLE");
+      }
+    }
+    if (approved.stagedAt === undefined) {
+      await ctx.db.patch("layeredContentSearchIndexes", approved._id, { stagedAt: Date.now() });
+    }
+    return null;
+  },
+});
+
+export const withdrawLayeredSearch = internalMutation({
+  args: { digest: v.string() }, returns: v.null(),
+  handler: async (ctx, { digest }) => {
+    if (!layeredContentEnabled()) throw new Error("LAYERED_CONTENT_DISABLED");
+    if (!SHA256.test(digest)) throw new Error("INVALID_LAYERED_SEARCH_INDEX");
+    const existing = await findLayeredSearch(ctx, digest);
+    if (existing && existing.withdrawnAt === undefined) {
+      await ctx.db.patch("layeredContentSearchIndexes", existing._id, { withdrawnAt: Date.now() });
+    }
+    return null;
+  },
+});
+
+const selectableSearchIndex = v.object({
+  index: layeredSearchIndex, access: layerAccess, locale: v.string(), publisher: v.string(),
+});
+export const getLayeredSearchIndexes = query({
+  args: {
+    schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()),
+    locale: v.optional(v.string()),
+  },
+  returns: v.array(selectableSearchIndex),
+  handler: async (ctx, { arabicManifestSHA256, translationManifestSHA256, locale }) => {
+    if (locale !== undefined && canonicalizeLocaleTag(locale) !== locale) return [];
+    const selection = await readInstalledLayers(ctx, arabicManifestSHA256, translationManifestSHA256);
+    if (!selection) return [];
+    const base = selection.arabic.release;
+    let translation = selection.translation;
+    if (!translationManifestSHA256 && locale && locale !== "ar") {
+      const pointer = await findLayeredLocale(ctx, base.manifest.collectionId, base.arabicContentSHA256, locale);
+      const layer = await loaded(ctx, pointer?.releaseId);
+      if (layer && isTranslation(layer, base)) {
+        translation = await readableLayer(ctx, layer, await ctx.auth.getUserIdentity(), Date.now());
+      }
+    }
+    const indexes = [];
+    for (const layer of [selection.arabic, translation]) {
+      if (!layer || layer.release.manifest.kind === "pack" && locale && layer.release.manifest.locale !== locale) continue;
+      const registered = await findLayeredSearch(ctx, layer.release.manifestSHA256);
+      if (registered?.stagedAt !== undefined && registered.withdrawnAt === undefined &&
+        registered.grantId === layer.release.grantId) indexes.push({
+        index: registered.index,
+        access: { ...layer.access, expiresAt: Math.min(selection.arabic.access.expiresAt, layer.access.expiresAt) },
+        locale: layer.release.manifest.locale,
+        publisher: layer.release.manifest.edition.publisher,
+      });
+    }
+    return indexes;
+  },
+});
+
 export const authorizeLayeredArtifact = internalQuery({
   args: { arabicManifestSHA256: v.string(), layerManifestSHA256: v.string(), sha256: v.string() },
   returns: v.union(v.null(),
-    v.object({ ...storedLayerObject.fields, authorizedUntil: v.number() }),
-    v.object({ ...r2LayerObject.fields, authorizedUntil: v.number() })),
+    v.object({ ...storedLayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) }),
+    v.object({ ...r2LayerObject.fields, authorizedUntil: v.number(), binary: v.optional(v.literal(true)) })),
   handler: async (ctx, { arabicManifestSHA256, layerManifestSHA256, sha256 }) => {
     if (!SHA256.test(sha256)) return null;
     const baseObject = arabicManifestSHA256 === layerManifestSHA256;
     const access = await readInstalledLayers(ctx, arabicManifestSHA256, baseObject ? undefined : layerManifestSHA256);
     const layer = baseObject ? access?.arabic : access?.translation;
-    const receipt = layer && layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
-    if (!access || !layer || !receipt) return null;
+    if (!access || !layer) return null;
+    const corpusObject = layerObjects(layer.release.manifest).find(object => object.sha256 === sha256);
+    const search = corpusObject ? null : await findLayeredSearch(ctx, layerManifestSHA256);
+    const searchObject = search?.stagedAt !== undefined && search.withdrawnAt === undefined &&
+      search.grantId === layer.release.grantId
+      ? search.index.chunks.find(object => object.sha256 === sha256) : undefined;
+    const receipt = corpusObject ?? searchObject;
+    if (!receipt) return null;
     const object = await findLayerObject(ctx, sha256);
     if (!object || object.byteSize !== receipt.byteSize) return null;
     return {
       ...receipt,
       ...("storage" in object ? { storage: object.storage } : { storageId: object.storageId }),
       authorizedUntil: Math.min(layer.access.expiresAt, access.arabic.access.expiresAt),
+      ...(corpusObject ? {} : { binary: true as const }),
     };
   },
 });
