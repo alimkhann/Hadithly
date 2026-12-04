@@ -99,6 +99,11 @@ Register a derived search index against the exact layer manifest that supplied i
 
 One index can contain up to 32 MiB, delivered in blocks of at most 2 MiB. The receipt records the full index digest and ordered block digests. Clients can verify each block and the assembled file before opening it read-only. The registry checks access by exact digest and does not add a Search lookup to ordinary passage requests. An index can only be discovered through a separate search selection request.
 
+After renewing a corpus grant, rerun the approval command with the same
+verified search receipt and permission reference. Run the staging command
+again to verify the stored blocks against the renewed grant. A withdrawn
+index stays withdrawn.
+
 ## Sunnah.now migration candidates
 
 Use the seven archive files from the [HAD-41 snapshot](evidence/HAD-41/README.md#reproduce-the-audit).

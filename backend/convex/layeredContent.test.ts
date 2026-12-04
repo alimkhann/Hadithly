@@ -123,7 +123,8 @@ test("renews an expired private grant for the same immutable edition without rea
 test("delivers a verified search index only with its exact grant and withdraws it independently", async () => {
   const t = deployment();
   const f = await fixture(t);
-  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
+  const expiry = fixtureTime + 5_000;
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier, expiresAt: expiry });
   const bytes = new Uint8Array(4_096);
   bytes.set(new TextEncoder().encode("SQLite format 3\x00"));
   const receipt = await describeArtifact(bytes);
@@ -161,6 +162,19 @@ test("delivers a verified search index only with its exact grant and withdraws i
   expect(response.status).toBe(206);
   expect(response.headers.get("Content-Type")).toBe("application/octet-stream");
   expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes.slice(0, 16));
+  vi.setSystemTime(expiry + 1);
+  await t.mutation(admin.renewExpiredLayerGrant, {
+    manifestSHA256: base.sha256, expectedGrantId: base.grantId, expiresAt: expiry + 10_000,
+  });
+  await f.publish(base.id);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  expect((await authorized.fetch(target)).status).toBe(404);
+  await expect(t.action(stageIndex, { index, objects: [] })).rejects.toThrow("LAYERED_SEARCH_APPROVAL_MISMATCH");
+  await t.mutation(approve, { index, permissionRef });
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
+  await t.action(stageIndex, { index, objects: [] });
+  expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toMatchObject([{ index }]);
+  expect((await authorized.fetch(target)).status).toBe(200);
   await t.mutation(internal.layeredContent.withdrawLayeredSearch, { digest: base.sha256 });
   expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   expect((await authorized.fetch(target)).status).toBe(404);
