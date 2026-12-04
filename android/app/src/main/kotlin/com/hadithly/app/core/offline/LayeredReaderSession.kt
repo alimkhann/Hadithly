@@ -386,7 +386,12 @@ internal class LayeredReaderSession(
         return rows.filterNot { installation.isDenied(it.access.manifestSHA256) }
     }
 
-    suspend fun search(text: String, locale: String): List<EnglishSearchResult> {
+    suspend fun search(
+        text: String,
+        locale: String,
+        referencesOnly: Boolean = false
+    ): List<EnglishSearchResult> {
+        val limit = if (referencesOnly) 2 else 25
         requireArabicAccess()
         if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return emptyList()
         val base = selection.arabic
@@ -400,7 +405,8 @@ internal class LayeredReaderSession(
                 base.access.manifestSHA256,
                 locale,
                 text,
-                25
+                limit,
+                referencesOnly
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
@@ -417,7 +423,14 @@ internal class LayeredReaderSession(
             for (edition in sources.asReversed()) {
                 if (edition.locale in installedLocales) continue
                 val entries = try {
-                    installation.hostedSearch(edition, base.access, text, 25, client::artifact)
+                    installation.hostedSearch(
+                        edition,
+                        base.access,
+                        text,
+                        limit,
+                        referencesOnly,
+                        client::artifact
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -451,11 +464,13 @@ internal class LayeredReaderSession(
                     )
                 }
             }
-            hostedSearchDigests[locale] = hosted.mapNotNull { it.searchDigest }.toSet()
+            if (!referencesOnly) {
+                hostedSearchDigests[locale] = hosted.mapNotNull { it.searchDigest }.toSet()
+            }
         }
         requireArabicAccess()
         return (hosted + local).filter { it.searchDigest?.let(installation::isDenied) == false }
-            .distinctBy { it.canonicalId }.take(25)
+            .distinctBy { it.canonicalId }.take(limit)
     }
 
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
