@@ -203,7 +203,7 @@ def check_environment():
 
 def run_workflow_checks():
     env = check_environment()
-    run("python3", "scripts/test_local_ci.py", env=env)
+    run("python3", "-B", "scripts/test_local_ci.py", env=env)
     run(
         "uvx", "--from", "ruff==0.14.14", "ruff", "check", "--select", "E4,E7,E9,F,I",
         "scripts/local-ci.py", "scripts/test_local_ci.py", env=env,
