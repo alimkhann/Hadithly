@@ -134,6 +134,34 @@ storage. The smallest and largest editions both have an opening outline
 budget of one object. The full immutable byte set defines the ceiling for a
 fresh verified Arabic install's retained content objects.
 
+## Small and large native editions
+
+The Android 16 x86-64 emulator used an isolated Linux loopback registry.
+It registered the previously approved owner-local manifests for four editions
+and matched their Arabic artifact receipts to the prepared copies. Five fresh
+Reader sessions per edition opened the exact first source passage, then
+repeated the page in the same session. A separate fresh install was reopened
+with the artifact endpoint unavailable. The offline turn sample includes
+42 consecutive pages for Fawaz and 100 for each larger edition. Search timing
+starts before the first installed Arabic query and includes building its index.
+
+| Edition | Cold open before → after, median ms | Warm after, median ms | Offline open before → after, ms | Offline turn p95 after, ms | Index build and first query after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 212 → 154 | 1.89 | 11.6 → 14.5 | 1.98 | 96 ms |
+| Sunnah.now Bukhari | 6,641 → 142 | 0.90 | 124.1 → 3.8 | 0.96 | 4.35 s |
+| HadeethEnc Arabic | 196 → 144 | 0.99 | 41.0 → 37.2 | 1.12 | 2.42 s |
+| Samt Ibn Abi Shaybah | 1,671 → 126 | 0.56 | 130.6 → 34.7 | 0.71 | 10.83 s |
+
+The control used `2a699b51`. The candidate includes the lazy outline and
+paired remote shard changes. This exercise uses local Linux transport and is
+separate from the native replay against the Mac loopback registry. Fresh
+installation remained a separate cost, taking 0.30 s for Fawaz, 24.16 s for
+Bukhari, 2.59 s for HadeethEnc and 16.68 s for Samt on the candidate. Its
+installed object directory retained 63,223, 11,708,393, 21,940,112 and
+27,516,053 bytes, respectively. This measured directory includes verified
+local heading summaries. The Arabic-only search index measured 86,016 bytes
+for Fawaz and 20,103,168 bytes for Samt, within the existing 32 MiB budget.
+
 ## Paired remote Arabic shard reads
 
 A cold remote Arabic shard already has separately verified index and pack
