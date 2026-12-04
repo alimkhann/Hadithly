@@ -6,11 +6,14 @@ import os
 import re
 import sqlite3
 import tempfile
+from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 from fcntl import LOCK_EX, flock
 from hashlib import file_digest, sha256
 from http.client import HTTPException
+from multiprocessing import get_context
 from pathlib import Path
+from signal import SIGTERM, signal
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -26,6 +29,14 @@ ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
 UNSUPPORTED_ARCHIVE_FLAGS = (1 << 0) | (1 << 5) | (1 << 6)
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
+FETCH_FAILURES = (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error)
+
+
+class PublisherFetchFailure(Exception):
+    def __init__(self, kind, retry_at):
+        super().__init__(kind)
+        self.kind = kind
+        self.retry_at = retry_at
 
 
 class FixedPublisherOrigin(HTTPRedirectHandler):
@@ -72,6 +83,19 @@ def retry_deadline(error, now):
         return int(deadline.timestamp()) if deadline.tzinfo is not None else now
     except (ValueError, OverflowError, OSError):
         return now
+
+
+def retain_archive(source, directory, receipt):
+    candidate = directory / f"{receipt['sha256']}.sqlite.zip"
+    try:
+        candidate.hardlink_to(source)
+    except FileExistsError:
+        if candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != receipt["bytes"]:
+            raise ValueError("Existing immutable archive does not match its receipt")
+        with candidate.open("rb") as archived:
+            if file_digest(archived, "sha256").hexdigest() != receipt["sha256"]:
+                raise ValueError("Existing immutable archive does not match its receipt")
+    return candidate
 
 
 def fetch_archive(opener, url, locale, directory, validators, limit):
@@ -124,16 +148,58 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                     raise ValueError("Publisher archive is missing required edition columns or records")
                 receipt["databaseVerified"] = True
                 receipt["editionColumnsVerified"] = True
-                candidate = directory / f"{receipt['sha256']}.sqlite.zip"
-                try:
-                    candidate.hardlink_to(pending)
-                except FileExistsError:
-                    if (candidate.is_symlink() or not candidate.is_file() or candidate.stat().st_size != total
-                            or sha256(candidate.read_bytes()).hexdigest() != receipt["sha256"]):
-                        raise ValueError("Existing immutable archive does not match its receipt")
-                return receipt, candidate
+                return receipt, retain_archive(pending, directory, receipt)
             finally:
                 pending.unlink(missing_ok=True)
+
+
+def fetch_publisher_archive(url, locale, scratch, validators, limit):
+    return fetch_archive(build_opener(FixedPublisherOrigin()), url, locale, scratch, validators, limit)
+
+
+def publisher_fetch_worker(sender, fetch, url, locale, scratch, validators, limit):
+    tempfile.tempdir = str(scratch)
+    with sender:
+        try:
+            receipt, _ = fetch(url, locale, scratch, validators, limit)
+            sender.send((receipt, None))
+        except FETCH_FAILURES as error:
+            sender.send((None, (type(error).__name__, retry_deadline(error, int(time())))))
+
+
+def fetch_with_deadline(url, locale, directory, validators, limit, *,
+                        fetch=fetch_publisher_archive, seconds=FETCH_SECONDS):
+    with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory) as temporary:
+        scratch = Path(temporary)
+        context = get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        process = context.Process(
+            target=publisher_fetch_worker, args=(sender, fetch, url, locale, scratch, validators, limit),
+        )
+        deadline = monotonic() + seconds
+        try:
+            process.start()
+            sender.close()
+            if not receiver.poll(max(0, deadline - monotonic())):
+                raise TimeoutError("Publisher archive exceeded the fetch deadline")
+            try:
+                receipt, failure = receiver.recv()
+            except EOFError as error:
+                raise PublisherFetchFailure("PublisherFetchExited", int(time())) from error
+        finally:
+            receiver.close()
+            sender.close()
+            if process.pid is not None:
+                if process.is_alive():
+                    process.kill()
+                process.join()
+            process.close()
+        if failure is not None:
+            raise PublisherFetchFailure(*failure)
+        if receipt is None:
+            return None, None
+        verified = scratch / f"{receipt['sha256']}.sqlite.zip"
+        return receipt, retain_archive(verified, directory, receipt)
 
 
 def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_receipt):
@@ -161,7 +227,7 @@ def compare_revision(locale, baseline_directory, pin, candidate_path, candidate_
     }
 
 
-def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None):
+def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory=None, minimum_interval=0):
     if not valid_url(pin["url"], locale) or not re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]):
         raise ValueError("Invalid trusted publisher pin")
     root = root.resolve(strict=True)
@@ -172,21 +238,29 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         flock(descriptor, LOCK_EX)
-        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory)
+        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval)
     finally:
         os.close(descriptor)
 
 
-def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory):
+def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory, minimum_interval):
     state = directory / "observation.json"
     if state.is_symlink():
         raise ValueError("Publisher observations must stay inside the private output directory")
-    previous = json.loads(state.read_bytes()) if state.exists() else {}
-    if previous.get("url") != pin["url"] or previous.get("pinSHA256") != pin["sha256"]:
-        previous = {}
+    observation = json.loads(state.read_bytes()) if state.exists() else {}
+    if observation.get("url") != pin["url"]:
+        observation = {}
     now = int(time() if observed_at is None else observed_at)
-    if previous and previous.get("retryAfter", 0) > now:
-        return {"locale": locale, "status": "backoff", "retryAfter": previous["retryAfter"]}
+    retry_after = observation.get("retryAfter", 0)
+    next_check = observation.get("observedAt", 0) + minimum_interval if observation and minimum_interval else 0
+    if retry_after > now:
+        result = {"locale": locale, "status": "backoff", "retryAfter": retry_after}
+        if next_check > retry_after:
+            result["nextCheckAt"] = next_check
+        return result
+    if next_check > now:
+        return {"locale": locale, "status": "not-due", "nextCheckAt": next_check}
+    previous = observation if observation.get("pinSHA256") == pin["sha256"] else {}
     archive_sha = previous.get("sha256")
     archive = directory / f"{archive_sha}.sqlite.zip"
     previous_valid = (
@@ -198,18 +272,23 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     if previous_valid:
         with archive.open("rb") as archived:
             previous_valid = file_digest(archived, "sha256").hexdigest() == archive_sha
-    request = opener or build_opener(FixedPublisherOrigin())
     limit = max(2 * pin["bytes"], 1024 * 1024)
     base = {"locale": locale, "url": pin["url"], "pinSHA256": pin["sha256"], "observedAt": now}
+    validators = previous.get("validators", {}) if previous_valid else {}
     try:
-        receipt, candidate = fetch_archive(
-            request, pin["url"], locale, directory, previous.get("validators", {}) if previous_valid else {}, limit,
-        )
-    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error) as error:
-        failures = previous.get("failures", 0) + 1
+        if opener is None:
+            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit)
+        else:
+            receipt, candidate = fetch_archive(opener, pin["url"], locale, directory, validators, limit)
+    except (*FETCH_FAILURES, PublisherFetchFailure) as error:
+        failures = observation.get("failures", 0) + 1
+        failed_at = int(time()) if observed_at is None else observed_at
+        if isinstance(error, PublisherFetchFailure):
+            kind, retry_at = error.kind, error.retry_at
+        else:
+            kind, retry_at = type(error).__name__, retry_deadline(error, failed_at)
         result = {**previous, **base, "status": "unavailable", "failures": failures,
-                  "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_deadline(error, now)),
-                  "error": type(error).__name__}
+                  "retryAfter": max(failed_at + 60 * 2 ** min(failures, 6), retry_at), "error": kind}
         atomic_receipt(state, result)
         return result
     not_modified = receipt is None
@@ -235,7 +314,11 @@ def main():
     parser.add_argument("--locale", action="append", help="One or more existing pinned exact locales")
     parser.add_argument("--baseline-dir", type=Path, help="Verified pinned archives for the source revision comparison")
     parser.add_argument("--inventory", type=Path, help="An approved schema 3 build inventory of usable exact locales")
+    parser.add_argument("--min-interval-seconds", type=int, default=0,
+                        help="Minimum time between polls of each exact locale and publisher URL")
     args = parser.parse_args()
+    if args.min_interval_seconds < 0:
+        parser.error("--min-interval-seconds must be nonnegative")
     if args.inventory:
         inventory = json.loads(args.inventory.read_bytes())
         pins = {
@@ -255,9 +338,24 @@ def main():
         parser.error("Choose an output path outside all Git worktrees")
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     for locale in locales:
-        result = poll(locale, pins[locale], output, baseline_directory=args.baseline_dir)
+        result = poll(locale, pins[locale], output, baseline_directory=args.baseline_dir,
+                      minimum_interval=args.min_interval_seconds)
         print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
+def stop_on_sigterm(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+@contextmanager
+def graceful_termination():
+    previous = signal(SIGTERM, stop_on_sigterm)
+    try:
+        yield
+    finally:
+        signal(SIGTERM, previous)
+
+
 if __name__ == "__main__":
-    main()
+    with graceful_termination():
+        main()
