@@ -25,8 +25,8 @@
 
 ## Run the quality checks
 
-Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.0
-(build 27A266a), `jq`, and `rg`. Run `npm ci --prefix backend` to install the
+Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.2
+(build 27B52), `jq`, and `rg`. Run `npm ci --prefix backend` to install the
 versions in the lockfile. Use the checked-in Xcode project. Regenerate it with
 XcodeGen when sources or `ios/project.yml` change.
 
