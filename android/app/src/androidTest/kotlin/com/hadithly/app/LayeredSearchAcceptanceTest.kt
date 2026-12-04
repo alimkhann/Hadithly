@@ -59,6 +59,7 @@ class LayeredSearchAcceptanceTest {
                 installed = true
             )
             val volume = "volume-2"
+            val nextVolume = selection.arabic.manifest.shards.first { it.volumeId != volume }.volumeId
             val opening = reader.page(volume, 0)
             assertEquals("692e6bad-32ee-5b9a-b632-f30a2359e175", opening.items.single().canonicalId)
             fun building() = installedSearchIsBuilding(root, slug)
@@ -70,6 +71,10 @@ class LayeredSearchAcceptanceTest {
             assertEquals(2, reader.page(volume, 1).pageNumber)
             val pageTime = millisSince(pageStart)
             val stillBuildingAfterPage = building()
+            val coldVolumeStart = SystemClock.elapsedRealtimeNanos()
+            assertEquals(1, reader.page(nextVolume, 0).pageNumber)
+            val coldVolumeTime = millisSince(coldVolumeStart)
+            val stillBuildingAfterColdVolume = building()
             val refreshStart = SystemClock.elapsedRealtimeNanos()
             val refreshed = reopened.recordAuthorization(
                 slug,
@@ -96,12 +101,13 @@ class LayeredSearchAcceptanceTest {
             val result = search.await()
             Log.i(
                 "HAD73_SEARCH",
-                "android pageMs=$pageTime refreshMs=$refreshTime " +
+                "android pageMs=$pageTime coldVolumeMs=$coldVolumeTime refreshMs=$refreshTime " +
                     "withdrawMs=$withdrawalTime totalSearchMs=${millisSince(began)} " +
                     "buildingAfterPage=$stillBuildingAfterPage " +
                     "buildingAfterRefresh=$stillBuildingAfterRefresh"
             )
-            assertTrue("Cold indexing blocked the installed Reader", stillBuildingAfterPage)
+            assertTrue("Cold indexing blocked a cached Reader page", stillBuildingAfterPage)
+            assertTrue("Cold indexing blocked an uncached volume", stillBuildingAfterColdVolume)
             assertTrue("Cold indexing held the authorization refresh", stillBuildingAfterRefresh)
             assertTrue("Withdrawn search returned results", result.isFailure)
             assertFalse(building())
