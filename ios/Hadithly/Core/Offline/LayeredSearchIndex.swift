@@ -144,7 +144,9 @@ struct LayeredSearchIndex {
             """, [.text("\"\(terms)\""), .integer(limit)])
     }
 
-    func portableMatches(_ text: String, locale: String, limit: Int) throws -> [(id: String, reference: String)] {
+    func portableMatches(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) throws
+        -> [(id: String, reference: String)]
+    {
         let normalized = text.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty, normalized.utf8.count <= Self.maxQueryBytes, normalized.unicodeScalars.count <= 256
         else { return [] }
@@ -155,7 +157,7 @@ struct LayeredSearchIndex {
             "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
                 + (explicit.count == 2 ? "AND a.scheme=? " : "") + "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
             [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
-        if !aliases.isEmpty { return aliases }
+        if referencesOnly || !aliases.isEmpty { return aliases }
         let language = locale.split(separator: "-").first ?? ""
         let cjk = language == "ja" || language == "zh"
         let lowered = normalized.lowercased()

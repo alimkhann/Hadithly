@@ -126,7 +126,12 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         )
     }
 
-    fun portableMatches(text: String, locale: String, limit: Int): List<Pair<String, String>> {
+    fun portableMatches(
+        text: String,
+        locale: String,
+        limit: Int,
+        referencesOnly: Boolean = false
+    ): List<Pair<String, String>> {
         val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).trim()
         if (normalized.isEmpty() || normalized.toByteArray().size > MAX_QUERY_BYTES ||
             normalized.codePointCount(0, normalized.length) > 256
@@ -144,7 +149,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                 "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
             args.toTypedArray()
         )
-        if (aliases.isNotEmpty()) return aliases
+        if (referencesOnly || aliases.isNotEmpty()) return aliases
         val language = locale.substringBefore('-')
         val cjk = language == "ja" || language == "zh"
         val lowered = normalized.lowercase(Locale.ROOT)

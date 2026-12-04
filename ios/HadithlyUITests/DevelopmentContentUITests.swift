@@ -21,6 +21,31 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testPinnedHadeethEncContentsFindsAnExactPublisherReference() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_HEC_PUBLISHER_REFERENCE"] == "1")
+        continueAfterFailure = false
+        let app = openReader(collection: "hadeethenc-pilot", seedEnglish: true)
+        defer { app.terminate() }
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.contents"].tap()
+        let field = app.textFields["reader.contents.jump"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("2")
+        let go = app.buttons["reader.contents.jumpGo"]
+        go.tap()
+        XCTAssertTrue(app.staticTexts["This number has no reviewed link. Choose a section in Contents."]
+            .waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(XCUIKeyboardKey.delete.rawValue + "4303")
+        go.tap()
+        let contents = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [contents], timeout: 20), .completed)
+        let reference = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "4303")).firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 20))
+    }
+
     func testPinnedBukhariOnlineSearchOpensReaderBeforeInstall() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] != nil)
         let app = launch(seedEnglish: true)
