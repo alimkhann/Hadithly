@@ -155,7 +155,9 @@ actor LayeredInstallation {
         if let translated, let translation = selection.translation {
             try append(translated.exact(text, limit: limit), from: translation)
         }
-        if results.count < limit { try append(arabic.exact(text, limit: limit), from: base) }
+        if results.count < limit {
+            try append(arabic.exact(text, limit: limit, referencesOnly: referencesOnly), from: base)
+        }
         if !referencesOnly && results.isEmpty {
             if let translated, let translation = selection.translation {
                 try append(translated.lexical(text, limit: limit), from: translation)
@@ -276,6 +278,11 @@ actor LayeredInstallation {
         let file = searchFile(layer)
         let directory = file.deletingLastPathComponent()
         let fs = FileManager.default
+        if fs.fileExists(atPath: file.path) {
+            let existing = try LayeredSearchIndex(file: file)
+            defer { existing.close() }
+            if try !existing.supportsPrintedReferences() { try fs.removeItem(at: file) }
+        }
         if !fs.fileExists(atPath: file.path) {
             try fs.createDirectory(at: directory, withIntermediateDirectories: true)
             let temporary = directory.appendingPathComponent("building")

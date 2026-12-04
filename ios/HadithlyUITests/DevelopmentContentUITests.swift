@@ -30,12 +30,16 @@ final class DevelopmentContentUITests: XCTestCase {
         app.buttons["reader.menu.contents"].tap()
         let field = app.textFields["reader.contents.jump"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText("2")
         let go = app.buttons["reader.contents.jumpGo"]
+        let error = app.staticTexts["This number has no reviewed link. Choose a section in Contents."]
+        field.tap()
+        field.typeText("category-88:4303")
         go.tap()
-        XCTAssertTrue(app.staticTexts["This number has no reviewed link. Choose a section in Contents."]
-            .waitForExistence(timeout: 20))
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "category-88:4303".count) + "2")
+        go.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
         field.tap()
         field.typeText(XCUIKeyboardKey.delete.rawValue + "4303")
         go.tap()

@@ -1445,10 +1445,14 @@ final class ReaderModel {
         guard let session = layeredSession, !number.isEmpty else { return false }
         let legacy: LayeredPassageLocation?
         if ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug) {
-            legacy = try? await session.location(target: [
-                "kind": "legacy", "provider": "sunnah_now", "collectionSlug": collectionSlug,
-                "providerHadithId": number,
-            ])
+            do {
+                legacy = try await session.location(target: [
+                    "kind": "legacy", "provider": "sunnah_now", "collectionSlug": collectionSlug,
+                    "providerHadithId": number,
+                ])
+            } catch {
+                return false
+            }
         } else {
             legacy = nil
         }

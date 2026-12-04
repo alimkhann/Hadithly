@@ -206,7 +206,7 @@ internal class LayeredInstallation(
                 if (translated != null && translation != null) {
                     append(translated.exact(text, limit), translation)
                 }
-                if (results.size < limit) append(arabic.exact(text, limit), base)
+                if (results.size < limit) append(arabic.exact(text, limit, referencesOnly), base)
                 if (!referencesOnly && results.isEmpty()) {
                     if (translated != null && translation != null) {
                         append(translated.lexical(text, limit), translation)
@@ -327,6 +327,9 @@ internal class LayeredInstallation(
     private suspend fun searchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
         val file = searchFile(layer)
         val directory = requireNotNull(file.parentFile)
+        if (file.exists() && !LayeredSearchIndex(file).use { it.supportsPrintedReferences }) {
+            SQLiteDatabase.deleteDatabase(file)
+        }
         if (!file.exists()) {
             directory.mkdirs()
             val temporary = File(directory, "building")

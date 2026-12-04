@@ -25,6 +25,8 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
 
     override fun close() = db.close()
 
+    val supportsPrintedReferences: Boolean get() = db.version == 2
+
     suspend fun build(manifest: LayeredManifest, read: (LayeredArtifact) -> ByteArray) {
         db.pageSize = 4096
         db.maximumSize = 32L * 1024 * 1024
@@ -33,13 +35,14 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                 "row INTEGER, reference TEXT, preview TEXT)"
         )
         db.execSQL(
-            "CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID"
+            "CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER, " +
+                "PRIMARY KEY(printed, label, ordinal)) WITHOUT ROWID"
         )
         db.execSQL("CREATE VIRTUAL TABLE lexical USING fts4(terms, content='', tokenize=unicode61)")
         db.beginTransaction()
         try {
             db.compileStatement("INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)").use { insert ->
-                db.compileStatement("INSERT OR IGNORE INTO aliases VALUES (?, ?)").use { alias ->
+                db.compileStatement("INSERT OR IGNORE INTO aliases VALUES (?, ?, ?)").use { alias ->
                     db.compileStatement(
                         "INSERT INTO lexical(docid, terms) VALUES (?, ?)"
                     ).use { lexical ->
@@ -84,14 +87,19 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                                 lexical.bindString(2, terms(passage.text))
                                 lexical.executeInsert()
                                 for (number in passage.printedNumbers) {
+                                    alias.bindLong(1, 1)
+                                    alias.bindString(2, number.label)
+                                    alias.bindLong(3, ordinal)
+                                    alias.executeInsert()
                                     val labels = listOfNotNull(
                                         number.label,
                                         "${number.scheme}:${number.label}",
                                         passage.bookId?.let { "$it:${number.label}" }
                                     )
                                     for (label in labels) {
-                                        alias.bindString(1, key(label))
-                                        alias.bindLong(2, ordinal)
+                                        alias.bindLong(1, 0)
+                                        alias.bindString(2, key(label))
+                                        alias.bindLong(3, ordinal)
                                         alias.executeInsert()
                                     }
                                 }
@@ -100,18 +108,23 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
                     }
                 }
             }
+            db.version = 2
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
 
-    fun exact(text: String, limit: Int): List<Hit> {
+    fun exact(text: String, limit: Int, referencesOnly: Boolean = false): List<Hit> {
         if (text.toByteArray().size > MAX_QUERY_BYTES) return emptyList()
         return hits(
             "SELECT id, shard, row, reference, preview FROM aliases " +
-                "JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?",
-            arrayOf(key(text), limit.toString())
+                "JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?",
+            arrayOf(
+                if (referencesOnly) "1" else "0",
+                if (referencesOnly) text.trim() else key(text),
+                limit.toString()
+            )
         )
     }
 
@@ -132,7 +145,14 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         limit: Int,
         referencesOnly: Boolean = false
     ): List<Pair<String, String>> {
-        val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).trim()
+        val normalized = if (referencesOnly) {
+            text.trim()
+        } else {
+            Normalizer.normalize(
+                text,
+                Normalizer.Form.NFKC
+            ).trim()
+        }
         if (normalized.isEmpty() || normalized.toByteArray().size > MAX_QUERY_BYTES ||
             normalized.codePointCount(0, normalized.length) > 256
         ) {
@@ -140,7 +160,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         }
         val fields = "id.canonicalId, " +
             "COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
-        val explicit = normalized.split(':', limit = 2)
+        val explicit = if (referencesOnly) listOf(normalized) else normalized.split(':', limit = 2)
         val scoped = explicit.size == 2
         val args = (if (scoped) listOf(explicit[1], explicit[0]) else explicit) + limit.toString()
         val aliases = portableRows(

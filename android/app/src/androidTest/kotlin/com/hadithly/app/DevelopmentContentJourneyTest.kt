@@ -147,13 +147,14 @@ class DevelopmentContentJourneyTest {
         val field = "reader.contents.jump"
         val go = "reader.contents.go"
         waitFor(field)
-        compose.onNodeWithTag(field).performTextReplacement("2")
-        compose.onNodeWithTag(go).performClick()
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText(
-                "This number has no reviewed link. Choose a section in Contents."
-            )
-                .fetchSemanticsNodes().isNotEmpty()
+        for (input in listOf("category-88:4303", "2")) {
+            compose.onNodeWithTag(field).performTextReplacement(input)
+            compose.onNodeWithTag(go).performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithText(
+                    "This number has no reviewed link. Choose a section in Contents."
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
         }
         compose.onNodeWithTag(field).performTextReplacement("4303")
         compose.onNodeWithTag(go).performClick()
