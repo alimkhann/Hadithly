@@ -103,8 +103,18 @@ final class DevelopmentContentUITests: XCTestCase {
 
     func testPinnedRowadKazakhReaderAndOfflineInstall() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD60_ROWAD_KAZAKH"] == "1")
-        let app = launch(translationLocale: "kk")
+        continueAfterFailure = false
+        let app = launch()
         defer { app.terminate() }
+        var checkedCredit = false
+        defer {
+            if !checkedCredit {
+                let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                screen.name = "Rowad Kazakh Reader failure"
+                screen.lifetime = .keepAlways
+                add(screen)
+            }
+        }
         let collection = "fawaz-ara-nawawi"
         app.tabBars.buttons["Library"].tap()
         let libraryRow = app.buttons["library.collection.\(collection)"]
@@ -113,12 +123,27 @@ final class DevelopmentContentUITests: XCTestCase {
         libraryRow.tap()
         let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+        openReaderMenu(in: app)
+        let readerSettings = app.buttons["reader.menu.settings"]
+        XCTAssertTrue(readerSettings.waitForExistence(timeout: 10))
+        readerSettings.tap()
+        let translation = app.buttons["reader.settings.translation"]
+        reveal(translation, in: app)
+        translation.tap()
+        let languages = app.buttons["reader.translationLanguages"]
+        reveal(languages, in: app)
+        languages.tap()
+        let kazakh = app.buttons["reader.language.kk"]
+        reveal(kazakh, in: app)
+        kazakh.tap()
+        app.buttons["reader.settings.close"].tap()
         let credit = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
         reveal(credit, in: app)
         XCTAssertEqual(credit.label, "Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        checkedCredit = true
         app.terminate()
 
-        let settings = launch(translationLocale: "kk")
+        let settings = launch()
         defer { settings.terminate() }
         settings.tabBars.buttons["Settings"].tap()
         let storage = settings.buttons["settings.row.offlineStorage"]
@@ -408,16 +433,10 @@ final class DevelopmentContentUITests: XCTestCase {
         menu.tap()
     }
 
-    private func launch(
-        seedEnglish: Bool = false, offlineOverlayFixture: Bool = false, translationLocale: String? = nil
-    ) -> XCUIApplication {
+    private func launch(seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
-        if let translationLocale {
-            app.launchArguments += [
-                "-reader.preferences.v1", #"{"uiLocale":"en","translationLocale":"\#(translationLocale)"}"#,
-            ]
-        } else if seedEnglish {
+        if seedEnglish {
             app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
         }
         if offlineOverlayFixture {
