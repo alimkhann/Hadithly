@@ -134,7 +134,8 @@ internal class LayeredInstallation(
         arabicDigest: String,
         locale: String,
         text: String,
-        limit: Int
+        limit: Int,
+        referencesOnly: Boolean = false
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
         recordWrites.withLock {
             if (text.toByteArray().size >
@@ -145,12 +146,12 @@ internal class LayeredInstallation(
             val selection = searchSelection(collection, arabicDigest, locale)
                 ?: throw IOException("Collection is not installed")
             try {
-                search(selection, collection, text, limit)
+                search(selection, collection, text, limit, referencesOnly)
             } catch (_: SQLiteDatabaseCorruptException) {
                 for (layer in listOfNotNull(selection.arabic, selection.translation)) {
                     SQLiteDatabase.deleteDatabase(searchFile(layer))
                 }
-                search(selection, collection, text, limit)
+                search(selection, collection, text, limit, referencesOnly)
             }
         }
     }
@@ -159,7 +160,8 @@ internal class LayeredInstallation(
         selection: LayeredSelection,
         collection: String,
         text: String,
-        limit: Int
+        limit: Int,
+        referencesOnly: Boolean
     ): List<EnglishSearchResult> {
         val base = selection.arabic
         val results = mutableListOf<EnglishSearchResult>()
@@ -204,8 +206,8 @@ internal class LayeredInstallation(
                 if (translated != null && translation != null) {
                     append(translated.exact(text, limit), translation)
                 }
-                if (results.size < limit) append(arabic.exact(text, limit), base)
-                if (results.isEmpty()) {
+                if (results.size < limit) append(arabic.exact(text, limit, referencesOnly), base)
+                if (!referencesOnly && results.isEmpty()) {
                     if (translated != null && translation != null) {
                         append(translated.lexical(text, limit), translation)
                     }
@@ -229,6 +231,7 @@ internal class LayeredInstallation(
         arabic: LayeredAccess,
         text: String,
         limit: Int,
+        referencesOnly: Boolean = false,
         fetch: FetchLayeredArtifact
     ): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         hostedSearchLock.withLock {
@@ -285,7 +288,7 @@ internal class LayeredInstallation(
                 trimSearchCache()
                 try {
                     return@withLock LayeredSearchIndex(file).use {
-                        it.portableMatches(text, edition.locale, limit)
+                        it.portableMatches(text, edition.locale, limit, referencesOnly)
                     }
                 } catch (error: SQLiteDatabaseCorruptException) {
                     if (attempt != 0) throw error
@@ -324,6 +327,9 @@ internal class LayeredInstallation(
     private suspend fun searchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
         val file = searchFile(layer)
         val directory = requireNotNull(file.parentFile)
+        if (file.exists() && !LayeredSearchIndex(file).use { it.supportsPrintedReferences }) {
+            SQLiteDatabase.deleteDatabase(file)
+        }
         if (!file.exists()) {
             directory.mkdirs()
             val temporary = File(directory, "building")
