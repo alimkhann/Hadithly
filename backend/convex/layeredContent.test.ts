@@ -108,6 +108,22 @@ test("serves heading counts and exact landings one authorized outline shard at a
   expect(await ownerView.query(contents, args)).toBeNull();
 });
 
+test("rejects publisher metadata that native passages cannot decode", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  f.volumes[0].passages[0].publisherDetails = {
+    title: "Source title", explanation: "Source explanation", gradeLabel: "Source grade",
+    attribution: "Publisher", categories: [{ id: 4.5, title: "Category" }],
+  };
+  const malformed = await buildArabic(f.artifacts, f.volumes);
+  await expect(f.stage(malformed)).rejects.toThrow("publisher details integers");
+
+  f.volumes[0].passages[0].publisherDetails.categories[0].id = 4;
+  f.volumes[0].passages[0].publisherDetails.sourceUrl = "http://publisher.example/entry";
+  const insecure = await buildArabic(f.artifacts, f.volumes);
+  await expect(f.stage(insecure)).rejects.toThrow("publisher details source URL");
+});
+
 test("publishes an exact Arabic revision and serves only the authorized selected language", async () => {
   const t = deployment();
   const f = await fixture(t);

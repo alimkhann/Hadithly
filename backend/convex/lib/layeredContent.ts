@@ -191,6 +191,17 @@ async function readPassages<V extends PassageValidator>(
         !/[\u0000\ufffd]/.test(row.text),
       "passage",
     );
+    if (row.publisherDetails) {
+      const details = row.publisherDetails;
+      const numericFields = [
+        details.sourceOrder, details.arabicRevision, details.sourceCurrentFlag,
+        ...details.categories.flatMap(category => [category.id, category.parentId, category.order]),
+      ];
+      requireValid(numericFields.every(value =>
+        value === undefined || Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647
+      ), "publisher details integers");
+      requireValid(details.sourceUrl === undefined || https(details.sourceUrl), "publisher details source URL");
+    }
     requireValid(
       row.printedNumbers.length <= 16 &&
         row.printedNumbers.every(

@@ -487,8 +487,10 @@ internal class LayeredReaderSession(
                         translation = passage.text,
                         source = "official",
                         sourceLabel = attribution,
-                        sourceReferenceUrl = edition.sourceUrl,
-                        cached = true
+                        sourceReferenceUrl =
+                        passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
+                        cached = true,
+                        layeredPublisherDetails = passage.publisherDetails
                     )
                 }
                 null
@@ -608,7 +610,7 @@ internal class LayeredReaderSession(
             sourceLabel = grade?.label ?: edition.editionId,
             sourceName = grade?.authority ?: edition.publisher,
             sourceUrl =
-            grade?.sourceUrl ?: edition.sourceUrl,
+            grade?.sourceUrl ?: passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
             verificationMethod = if (grade == null) "unavailable" else "publisher"
         )
         val labels = passage.printedNumbers.joinToString(" / ") { it.label }
@@ -629,7 +631,8 @@ internal class LayeredReaderSession(
             authenticity = claim,
             layeredArabicIndexSHA256 = indexDigest,
             layeredArabicEdition = edition,
-            layeredLegacyAnchor = target?.legacyAnchor
+            layeredLegacyAnchor = target?.legacyAnchor,
+            layeredPublisherDetails = passage.publisherDetails
         )
     }
 }

@@ -3571,6 +3571,9 @@ struct HadithSourceSheet: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("reader.sourceSheet.url")
                     }
+                    if let details = hadith.layeredPublisherDetails {
+                        publisherDetails(details)
+                    }
                     if let translation {
                         Divider().overlay(palette.divider).padding(.vertical, 8)
                         Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
@@ -3578,6 +3581,9 @@ struct HadithSourceSheet: View {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
                         } else {
                             TranslationSourceDetails(translation: translation, showsTranslation: false)
+                        }
+                        if let details = translation.layeredPublisherDetails {
+                            publisherDetails(details)
                         }
                     }
                 }
@@ -3599,6 +3605,19 @@ struct HadithSourceSheet: View {
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
         .accessibilityIdentifier("reader.sourceSheet")
+    }
+
+    private func publisherDetails(_ details: LayeredPublisherDetails) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: details.title).font(.headline)
+            }
+            ForEach(Array(details.sourceLines.enumerated()), id: \.offset) { _, source in
+                Text(verbatim: source).font(.subheadline)
+            }
+        }
+        .foregroundStyle(palette.textPrimary)
+        .accessibilityIdentifier("reader.publisherDetails")
     }
 
     private var sourceURL: URL? {

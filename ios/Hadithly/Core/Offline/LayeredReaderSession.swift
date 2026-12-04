@@ -469,7 +469,9 @@ actor LayeredReaderSession {
                 translation: passage.text,
                 confidence: nil, riskFlags: [], glossaryNotes: [], source: "official",
                 sourceLabel: "\(edition.publisher) \(edition.editionId) · \(edition.revision)", aiModel: nil,
-                groundingUsed: false, citations: [], sourceReferenceUrl: edition.sourceUrl, cached: true
+                groundingUsed: false, citations: [],
+                sourceReferenceUrl: passage.publisherDetails?.sourceUrl ?? edition.sourceUrl, cached: true,
+                layeredPublisherDetails: passage.publisherDetails
             )
         }
         return nil
@@ -527,7 +529,8 @@ actor LayeredReaderSession {
         let authenticity = ReaderAuthenticity(
             kind: grade == nil ? "unverified" : "source_grade", normalizedGrade: grade?.grade,
             claimScope: grade == nil ? "none" : "hadith", sourceLabel: grade?.label ?? edition.editionId,
-            sourceName: grade?.authority ?? edition.publisher, sourceUrl: grade?.sourceUrl ?? edition.sourceUrl,
+            sourceName: grade?.authority ?? edition.publisher,
+            sourceUrl: grade?.sourceUrl ?? passage.publisherDetails?.sourceUrl ?? edition.sourceUrl,
             verificationMethod: grade == nil ? "unavailable" : "publisher"
         )
         let labels = passage.printedNumbers.map(\.label).joined(separator: " / ")
@@ -538,7 +541,7 @@ actor LayeredReaderSession {
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
-            layeredLegacyAnchor: target?.legacyAnchor
+            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails
         )
     }
 }

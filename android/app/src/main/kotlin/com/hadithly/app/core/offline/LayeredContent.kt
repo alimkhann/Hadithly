@@ -15,7 +15,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
@@ -267,6 +269,58 @@ internal data class LayeredHeading(
 }
 
 @Serializable
+data class LayeredPublisherDetails(
+    val title: String,
+    val explanation: String,
+    val gradeLabel: String,
+    val attribution: String,
+    val hints: String? = null,
+    val wordMeanings: String? = null,
+    val reference: String? = null,
+    val sourceUrl: String? = null,
+    val sourceOrder: Int? = null,
+    val arabicRevision: Int? = null,
+    val normalizedTitle: String? = null,
+    val normalizedText: String? = null,
+    val normalizedExplanation: String? = null,
+    val sourceCurrentFlag: Int? = null,
+    val categories: List<Category>
+) {
+    @Serializable
+    data class Category(
+        val id: Int,
+        val title: String,
+        val parentId: Int? = null,
+        val order: Int? = null
+    )
+
+    val sourceLines: List<String>
+        get() = (
+            listOfNotNull(gradeLabel, attribution, reference, explanation) +
+                publisherLines(hints) + publisherLines(wordMeanings)
+            ).filter { it.isNotBlank() }
+
+    private fun publisherLines(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val parsed = runCatching { LayeredContent.json.parseToJsonElement(raw) }.getOrNull()
+        if (parsed !is JsonArray) return listOf(raw)
+        return parsed.mapNotNull { value ->
+            when (value) {
+                is JsonPrimitive -> value.takeIf { it.isString }?.content
+                is JsonObject -> {
+                    val word = (value["word"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    val meaning = (value["meaning"] as? JsonPrimitive)?.takeIf {
+                        it.isString
+                    }?.content
+                    if (word == null || meaning == null) null else "$word — $meaning"
+                }
+                else -> null
+            }
+        }.takeIf { it.size == parsed.size } ?: listOf(raw)
+    }
+}
+
+@Serializable
 internal data class LayeredPassage(
     val canonicalId: String,
     val sourceRecordId: String,
@@ -274,7 +328,8 @@ internal data class LayeredPassage(
     val printedNumbers: List<PrintedNumber>,
     val bookId: String? = null,
     val chapterId: String? = null,
-    val grades: List<Grade>? = null
+    val grades: List<Grade>? = null,
+    val publisherDetails: LayeredPublisherDetails? = null
 ) {
     @Serializable
     data class PrintedNumber(val scheme: String, val label: String)

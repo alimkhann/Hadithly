@@ -84,11 +84,35 @@ export const outlineRows = v.array(
   ),
 );
 
+const publisherDetails = v.object({
+  title: v.string(),
+  explanation: v.string(),
+  gradeLabel: v.string(),
+  attribution: v.string(),
+  hints: v.optional(v.string()),
+  wordMeanings: v.optional(v.string()),
+  reference: v.optional(v.string()),
+  sourceUrl: v.optional(v.string()),
+  sourceOrder: v.optional(v.number()),
+  arabicRevision: v.optional(v.number()),
+  normalizedTitle: v.optional(v.string()),
+  normalizedText: v.optional(v.string()),
+  normalizedExplanation: v.optional(v.string()),
+  sourceCurrentFlag: v.optional(v.number()),
+  categories: v.array(v.object({
+    id: v.number(),
+    title: v.string(),
+    parentId: v.optional(v.number()),
+    order: v.optional(v.number()),
+  })),
+});
+
 const passageFields = {
   canonicalId: v.string(),
   sourceRecordId: v.string(),
   text: v.string(),
   printedNumbers: v.array(v.object({ scheme: v.string(), label: v.string() })),
+  publisherDetails: v.optional(publisherDetails),
 };
 export const arabicRows = v.array(
   v.object({
