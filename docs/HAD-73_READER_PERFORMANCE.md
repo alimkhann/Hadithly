@@ -160,6 +160,25 @@ and `DevelopmentContentJourneyTest#rendersPreparedSamtEdition`. Collect
 `HAD73_RENDER` logs. Warmed registry data, the render test process and the
 device's graphics implementation affect the timing.
 
+### Frame timing with data already loaded
+
+The Android frame probe performs three vertical drags on one preloaded long
+Arabic passage. It made one page request for the original load and none
+during the drags. On the 60 Hz SwiftShader emulator, 49 of 98 reported
+frames met or exceeded their deadlines. Frame durations were 66 ms at the
+median and 150 ms at p95. This isolates loaded rendering on the emulator.
+
+The original probe read the asynchronously saved scroll position too early.
+Both screenshots showed that the page had scrolled, while the probe
+reported zero movement. The fixed probe waits for the saved position
+after frame recording ends. It still requires movement over 100 pixels,
+the same page, and a single load.
+
+Run `ReaderScrollingPerformanceTest#loadedProductionReaderScrollingPerformance`
+on the guarded Android emulator. Pull
+`/data/local/tmp/reader-scroll-metrics.json` and pass it to
+`python3 scripts/check-reader-scroll-metrics.py --android-json`.
+
 ## Reader-adjacent database costs
 
 The legacy launch replay read 836 documents and 1,262,170 database bytes for
