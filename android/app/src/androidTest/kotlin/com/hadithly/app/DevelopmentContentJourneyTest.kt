@@ -2,6 +2,8 @@ package com.hadithly.app
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
@@ -169,6 +171,51 @@ class DevelopmentContentJourneyTest {
         }
         assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
         assertEdition("HadeethEnc.com hadeethenc-en · v1.25.0")
+    }
+
+    @Test fun pinnedVocalizedArabicReaderAndOfflineInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18778")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        val collection = "mhashim6-darimi"
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        compose.onNodeWithTag("tabs.library").performClick()
+        compose.waitUntil(20_000) {
+            app.offline.curatedCollections().any { it.first == collection }
+        }
+        val libraryIndex = app.offline.curatedCollections().indexOfFirst { it.first == collection }
+        assertTrue(libraryIndex >= 0)
+        openLibraryCollection(app, collection, libraryIndex)
+        waitFor("reader.arabic")
+        val vowelMark = Regex("[\\u064B-\\u0652]")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true)
+                .fetchSemanticsNodes().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)
+                        .orEmpty().any { vowelMark.containsMatchIn(it.text) }
+                }
+        }
+        val openingNumber =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("· 1,", substring = true)
+        compose.onNode(openingNumber, useUnmergedTree = true).performClick()
+        waitFor("reader.arabicEdition")
+        val publisher =
+            hasTestTag("reader.arabicEdition") and
+                hasText("mhashim6 Open Hadith Data", substring = true)
+        assertTrue(compose.onNode(publisher, useUnmergedTree = true).isDisplayed())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        openReaderMenu()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val storage = "settings.row.offlineStorage"
+        reveal(storage)
+        compose.onNodeWithTag(storage).performScrollTo().performClick()
+        val download = "settings.offline.$collection.download"
+        reveal(download, maximumSwipes = 32)
+        compose.onNodeWithTag(download).performScrollTo().performClick()
+        compose.waitUntil(90_000) {
+            app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
     }
 
     @Test fun pinnedBukhariOnlineSearchOpensReaderBeforeInstall() {

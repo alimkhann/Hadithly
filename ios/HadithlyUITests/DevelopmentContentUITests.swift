@@ -191,6 +191,39 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(row.buttons["Remove"].exists)
     }
 
+    func testPinnedVocalizedArabicReaderAndOfflineInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_VOCALIZED_ARABIC"] == "1")
+        continueAfterFailure = false
+        let collection = "mhashim6-darimi"
+        let app = openReader(collection: collection)
+        defer { app.terminate() }
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+        XCTAssertTrue(arabic.label.unicodeScalars.contains { (0x064B...0x0652).contains($0.value) })
+        let number = app.buttons["reader.hadithLabel"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 15))
+        number.tap()
+        let edition = app.staticTexts["reader.arabicEdition"]
+        XCTAssertTrue(edition.waitForExistence(timeout: 10))
+        XCTAssertTrue(edition.label.contains("mhashim6 Open Hadith Data"))
+        app.terminate()
+
+        let settings = launch()
+        defer { settings.terminate() }
+        settings.tabBars.buttons["Settings"].tap()
+        let storage = settings.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: settings)
+        storage.tap()
+        let row = settings.descendants(matching: .any)["settings.offline.\(collection).row"].firstMatch
+        reveal(row, in: settings)
+        let download = row.buttons["settings.offline.\(collection).download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 12))
+        reveal(download, in: settings)
+        XCTAssertEqual(download.label, "Download Arabic")
+        download.tap()
+        XCTAssertTrue(row.buttons["Remove"].waitForExistence(timeout: 90))
+    }
+
     func testRussianEditionAttribution() {
         let app = openReader()
         openReaderMenu(in: app)
