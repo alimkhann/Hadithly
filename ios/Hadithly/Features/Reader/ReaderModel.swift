@@ -1442,7 +1442,7 @@ final class ReaderModel {
     }
 
     func jumpToLayeredReference(_ number: String) async -> Bool {
-        guard let session = layeredSession, !number.isEmpty else { return false }
+        guard let session = layeredSession, !number.isEmpty, !number.utf8.contains(0) else { return false }
         let legacy: LayeredPassageLocation?
         if ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug) {
             do {

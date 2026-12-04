@@ -1303,7 +1303,7 @@ class ReaderViewModel(
 
     suspend fun jumpToLayeredReference(number: String): Boolean {
         val session = layeredSession ?: return false
-        if (number.isBlank()) return false
+        if (number.isBlank() || '\u0000' in number) return false
         val location = try {
             val legacy = if (CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) {
                 session.location(
