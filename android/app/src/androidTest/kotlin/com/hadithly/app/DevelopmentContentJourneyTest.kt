@@ -169,6 +169,32 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    @Test fun pinnedRowadKazakhReaderAndOfflineInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18748")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.runOnIdle { app.preferences.setTranslationLocale("kk") }
+        val collection = "fawaz-ara-nawawi"
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, collection, 0)
+        waitFor("reader.arabic")
+        assertEdition("Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        openReaderMenu()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val storage = "settings.row.offlineStorage"
+        reveal(storage)
+        compose.onNodeWithTag(storage).performScrollTo().performClick()
+        val download = "settings.offline.$collection.translation"
+        reveal(download)
+        assertTrue(!app.offline.hasLayeredTranslation(collection, "kk"))
+        compose.onNodeWithTag(download).performScrollTo().performClick()
+        compose.waitUntil(75_000) {
+            app.offline.hasLayeredTranslation(collection, "kk") &&
+                app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
+    }
+
     @Test fun pinnedBukhariSearchOpensTheExactDownloadedPassage() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
         val app = compose.activity.application as HadithlyApplication
