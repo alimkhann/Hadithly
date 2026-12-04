@@ -212,31 +212,34 @@ class ReaderViewModel(
                 it.offlineAccessUntil == null
             }?.locales?.map { it.locale }
         }
-    private val pageStore =
-        pageStore?.takeUnless { isDevelopmentContent || isLayeredCandidate }
-            ?: ReaderPageContentStore { request ->
-                val layered = layeredSession
-                if (layered != null) {
-                    val target = request.target?.let { number ->
-                        firstLayeredTarget?.takeIf { it.canonicalId == number }
-                            ?: layered.location(mapOf("canonicalId" to number))
-                            ?: throw java.io.IOException("Layered passage unavailable")
-                    }
-                    layered.page(request.volume, request.index, target)
-                } else if (isDevelopmentContent) {
-                    val manifest =
-                        developmentManifest
-                            ?: throw java.io.IOException("Content manifest unavailable")
-                    offlineStore.developmentPage(
-                        manifest,
-                        request.volume,
-                        request.index,
-                        request.target
-                    )
-                } else {
-                    pageLoader(request.volume, request.index, request.target)
+    private val sharedLegacyPages = pageStore?.takeUnless { isDevelopmentContent || isLayeredCandidate }
+    private val sessionPages by lazy {
+        ReaderPageContentStore { request ->
+            val layered = layeredSession
+            if (layered != null) {
+                val target = request.target?.let { number ->
+                    firstLayeredTarget?.takeIf { it.canonicalId == number }
+                        ?: layered.location(mapOf("canonicalId" to number))
+                        ?: throw java.io.IOException("Layered passage unavailable")
                 }
-            }.also { it.beginReading() }
+                layered.page(request.volume, request.index, target)
+            } else if (isDevelopmentContent) {
+                val manifest =
+                    developmentManifest
+                        ?: throw java.io.IOException("Content manifest unavailable")
+                offlineStore.developmentPage(
+                    manifest,
+                    request.volume,
+                    request.index,
+                    request.target
+                )
+            } else {
+                pageLoader(request.volume, request.index, request.target)
+            }
+        }.also { it.beginReading() }
+    }
+    private val pageStore: ReaderPageContentStore
+        get() = if (layeredSession == null) sharedLegacyPages ?: sessionPages else sessionPages
 
     private val measurement = com.hadithly.app.core.analytics.ReaderMeasurement()
     private var usedOfflineForEntry = false
