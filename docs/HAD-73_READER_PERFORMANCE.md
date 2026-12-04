@@ -180,6 +180,21 @@ on the guarded Android emulator. Pull
 `/data/local/tmp/reader-scroll-metrics.json` and pass it to
 `python3 scripts/check-reader-scroll-metrics.py --android-json`.
 
+Repeating the same test APK three times per graphics backend on the same
+API 36 Pixel 7 AVD produced these distributions. The app and test APKs,
+display size and density, gestures, and data fixture matched. The guest
+reported the RTX 3060 as its renderer in host graphics mode.
+
+| Android emulator renderer | Median of run medians | Median of run p95 | Frames at or over deadline |
+| --- | ---: | ---: | ---: |
+| SwiftShader software | 50 ms | 186 ms | 113 / 219 |
+| Host RTX 3060 | 27 ms | 66 ms | 55 / 389 |
+
+The first host run still had a 222 ms p95. All six runs passed movement
+and page assertions, recorded one data request, and reported zero lost
+frame reports. Renderer choice and run-to-run variability both affected
+the result. These runs keep a physical-phone frame budget open.
+
 ## Reader-adjacent database costs
 
 The legacy launch replay read 836 documents and 1,262,170 database bytes for
