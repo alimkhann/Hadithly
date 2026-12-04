@@ -150,7 +150,9 @@ test("delivers a verified search index only with its exact grant and withdraws i
   expect(await authorized.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   await f.publish(base.id);
   const views = await authorized.query(reader.getLayeredSearchIndexes, args);
-  expect(views).toMatchObject([{ index, access: { protectedAccountSubject: owner.subject } }]);
+  expect(views).toMatchObject([{ index, locale: "ar", access: { protectedAccountSubject: owner.subject } }]);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "en" })).toEqual(views);
+  expect(await authorized.query(reader.getLayeredSearchIndexes, { ...args, locale: "ENG" })).toEqual([]);
   expect(await t.query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   expect(await t.withIdentity(other).query(reader.getLayeredSearchIndexes, args)).toEqual([]);
   expect((await t.fetch(target)).status).toBe(404);

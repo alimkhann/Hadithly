@@ -242,8 +242,11 @@ export const approveLayeredSearch = internalMutation({
     const prior = await findLayeredSearch(ctx, index.manifestSHA256);
     if (prior?.withdrawnAt !== undefined) throw new Error("WITHDRAWN_LAYERED_SEARCH_INDEX");
     if (!prior) await ctx.db.insert("layeredContentSearchIndexes", { index, grantId, permissionRef });
-    else if (prior.grantId !== grantId || canonicalJson(prior.index) !== canonicalJson(index) ||
-      prior.permissionRef !== permissionRef) throw new Error("IMMUTABLE_LAYERED_SEARCH_INDEX");
+    else if (canonicalJson(prior.index) !== canonicalJson(index) || prior.permissionRef !== permissionRef) {
+      throw new Error("IMMUTABLE_LAYERED_SEARCH_INDEX");
+    } else if (prior.grantId !== grantId) {
+      await ctx.db.patch("layeredContentSearchIndexes", prior._id, { grantId, stagedAt: undefined });
+    }
     return null;
   },
 });
@@ -285,23 +288,39 @@ export const withdrawLayeredSearch = internalMutation({
   },
 });
 
-const selectableSearchIndex = v.object({ index: layeredSearchIndex, access: layerAccess });
+const selectableSearchIndex = v.object({
+  index: layeredSearchIndex, access: layerAccess, locale: v.string(), publisher: v.string(),
+});
 export const getLayeredSearchIndexes = query({
   args: {
     schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), translationManifestSHA256: v.optional(v.string()),
+    locale: v.optional(v.string()),
   },
   returns: v.array(selectableSearchIndex),
-  handler: async (ctx, { arabicManifestSHA256, translationManifestSHA256 }) => {
+  handler: async (ctx, { arabicManifestSHA256, translationManifestSHA256, locale }) => {
+    if (locale !== undefined && canonicalizeLocaleTag(locale) !== locale) return [];
     const selection = await readInstalledLayers(ctx, arabicManifestSHA256, translationManifestSHA256);
     if (!selection) return [];
+    const base = selection.arabic.release;
+    let translation = selection.translation;
+    if (!translationManifestSHA256 && locale && locale !== "ar") {
+      const pointer = await findLayeredLocale(ctx, base.manifest.collectionId, base.arabicContentSHA256, locale);
+      const layer = await loaded(ctx, pointer?.releaseId);
+      if (layer && isTranslation(layer, base)) {
+        translation = await readableLayer(ctx, layer, await ctx.auth.getUserIdentity(), Date.now());
+      }
+    }
     const indexes = [];
-    for (const layer of [selection.arabic, selection.translation]) {
-      if (!layer) continue;
+    for (const layer of [selection.arabic, translation]) {
+      if (!layer || layer.release.manifest.kind === "pack" && locale && layer.release.manifest.locale !== locale) continue;
       const registered = await findLayeredSearch(ctx, layer.release.manifestSHA256);
       if (registered?.stagedAt !== undefined && registered.withdrawnAt === undefined &&
-        registered.grantId === layer.release.grantId) indexes.push({ index: registered.index, access: {
-        ...layer.access, expiresAt: Math.min(selection.arabic.access.expiresAt, layer.access.expiresAt),
-      } });
+        registered.grantId === layer.release.grantId) indexes.push({
+        index: registered.index,
+        access: { ...layer.access, expiresAt: Math.min(selection.arabic.access.expiresAt, layer.access.expiresAt) },
+        locale: layer.release.manifest.locale,
+        publisher: layer.release.manifest.edition.publisher,
+      });
     }
     return indexes;
   },
