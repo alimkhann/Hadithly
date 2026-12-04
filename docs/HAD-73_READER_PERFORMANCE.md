@@ -140,11 +140,31 @@ or iOS's `LayeredContentTests.testPinnedBukhariWarmsOnlyTheAdjacentEdge`.
 The iOS test uses `TEST_RUNNER_HAD73_REAL_BUKHARI=1`, or additionally
 `TEST_RUNNER_HAD73_MULTI_EDITION=1` for the owner-local port 18762 registry.
 
+## Small and large rendered Android editions
+
+The Android 16 emulator opened Fawaz Arabic Nawawi and Samt Ibn Abi Shaybah
+from Library on the approved local registry. The probe checks displayed
+Arabic against distinct excerpts from the first 11 verified source passages.
+It times the collection tap through visible text and ten actual horizontal
+swipes. Time includes animation, Compose test synchronization and polling.
+PSS samples include the instrumentation process.
+
+| Edition | Tap to visible Arabic, ms | Ten turns p50/p95, ms | Before/after PSS, KiB |
+| --- | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 766 | 384 / 846 | 328,608 / 317,597 |
+| Samt Ibn Abi Shaybah | 809 | 349 / 725 | 340,551 / 315,988 |
+
+These are single runs on one emulator. With the port 18762 real-edition
+registry, run `DevelopmentContentJourneyTest#rendersPreparedFawazEdition`
+and `DevelopmentContentJourneyTest#rendersPreparedSamtEdition`. Collect
+`HAD73_RENDER` logs. Warmed registry data, the render test process and the
+device's graphics implementation affect the timing.
+
 ## Remaining acceptance
 
 Release-device frame timing and memory, physical-device timings, current
-hosted Convex reads and delivery bytes, and rendered replay for the small
-Fawaz and large Samt editions remain open. The [HAD-10 receipt](HAD-10_READER_COST_BASELINE.md)
+hosted Convex reads and delivery bytes, and iPhone rendered replay for the
+small Fawaz and large Samt editions remain open. The [HAD-10 receipt](HAD-10_READER_COST_BASELINE.md)
 describes the legacy database and relay traffic. The [HAD-64 receipt](HAD-64_INSTALLED_SEARCH.md)
 records index build time, storage and search latency. Neither receipt meters
 the new Reader path on the hosted deployment.

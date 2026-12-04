@@ -28,6 +28,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.LayeredContentClient
+import com.hadithly.app.core.offline.LayeredInstallation
+import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
@@ -57,6 +60,74 @@ import java.net.URL
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition("fawaz-ara-nawawi")
+
+    @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition("samt-ibnabishaybah")
+
+    private fun measureRenderedArabicEdition(slug: String) {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val app = compose.activity.application as HadithlyApplication
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        prepare(app)
+        compose.runOnIdle {
+            app.preferences.setTranslationLocale("ar")
+            app.preferences.setReadingDirection(ReadingDirection.LTR)
+        }
+        val referenceRoot = java.nio.file.Files.createTempDirectory(
+            app.cacheDir.toPath(),
+            "render-expected"
+        ).toFile()
+        val fragments = try {
+            runBlocking {
+                val selection = checkNotNull(client.selection(slug, "ar"))
+                val reader = LayeredReaderSession(
+                    selection,
+                    LayeredInstallation(referenceRoot, "0.1.0"),
+                    client,
+                    "0.1.0"
+                )
+                val volume = selection.arabic.manifest.shards.first().volumeId
+                (0..10).map { index ->
+                    val text = reader.page(volume, index).items.single().arabicText.trim()
+                    text.drop(text.length / 2).take(35)
+                }
+            }
+        } finally {
+            referenceRoot.deleteRecursively()
+        }
+        check(fragments.distinct().size == fragments.size)
+        fun rendered(index: Int) {
+            val node = hasTestTag("reader.arabic") and hasText(fragments[index], substring = true)
+            compose.waitUntil(20_000) {
+                val renderedNodes = compose.onAllNodes(node, useUnmergedTree = true)
+                renderedNodes.fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onNode(node, useUnmergedTree = true).isDisplayed()
+            }
+        }
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
+        compose.onNodeWithTag("tabs.library").performClick()
+        waitFor("library.layoutToggle")
+        val tag = "library.collection.$slug"
+        reveal(tag, maximumSwipes = 16)
+        val started = SystemClock.elapsedRealtime()
+        compose.onNodeWithTag(tag).performClick()
+        rendered(0)
+        val openMs = SystemClock.elapsedRealtime() - started
+        val beforePss = android.os.Debug.getPss()
+        val turns = (1..10).map { index ->
+            val turn = SystemClock.elapsedRealtime()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            rendered(index)
+            SystemClock.elapsedRealtime() - turn
+        }.sorted()
+        val afterPss = android.os.Debug.getPss()
+        Log.i(
+            "HAD73_RENDER",
+            "edition=$slug openMs=$openMs turnP50Ms=${turns[4]} turnP95Ms=${turns[9]} " +
+                "pssBeforeKiB=$beforePss pssAfterKiB=$afterPss"
+        )
+    }
 
     @Test fun layeredLibraryOpensReaderAndReviewedReference() {
         assumeTrue(
