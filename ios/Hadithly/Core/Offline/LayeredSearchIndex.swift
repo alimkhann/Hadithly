@@ -164,8 +164,11 @@ struct LayeredSearchIndex {
         guard !normalized.isEmpty, normalized.utf8.count <= Self.maxQueryBytes, normalized.unicodeScalars.count <= 256
         else { return [] }
         let resultColumns = "id.canonicalId, COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
-        let explicit = referencesOnly ? [normalized[...]] : normalized.split(
-            separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        let explicit =
+            referencesOnly
+            ? [normalized[...]]
+            : normalized.split(
+                separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         let label = explicit.count == 2 ? String(explicit[1]) : normalized
         let aliases = try portableRows(
             "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
