@@ -213,7 +213,9 @@ class DevelopmentContentJourneyTest {
     }
 
     @Test fun pinnedBukhariPrefetchWarmsExactEdges() {
-        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
+        assumeTrue(
+            BuildConfig.CONVEX_URL in setOf("http://127.0.0.1:18754", "http://127.0.0.1:18762")
+        )
         val app = compose.activity.application as HadithlyApplication
         val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "prefetch")
             .toFile()

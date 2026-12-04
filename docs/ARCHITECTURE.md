@@ -75,6 +75,10 @@ verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Layered Saved and Continue writes require reviewed
 legacy mappings, and legacy links resolve through those mappings.
 
+Layered Reader lookahead warms adjacent volumes as the reader approaches a
+boundary. It prepares the previous volume's last page or the next volume's
+first page through the same authorized page store used by an explicit turn.
+
 A private schema 2 release can bind one exact account or an explicit group of
 up to 16 verified account identities. The cohort's catalog membership index is
 written and cleared in the same transaction as the active release pointer.

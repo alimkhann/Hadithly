@@ -112,6 +112,34 @@ in both captures. The storage and database counters are local execution
 measurements. CDN transfer and hosted billing need a separate matched run.
 [Convex usage fields](https://docs.convex.dev/platform-apis/track-usage)
 
+## Adjacent-volume lookahead
+
+The Reader warms the exact previous or next layered volume edge once the
+reader is within two pages. It skips edges already in the prepared page
+cache. On iPhone and Android, cached sequential turns from Bukhari 1 through
+7 warmed the exact next page. The tests followed the prepared pages through
+Bukhari 7 → 8 → 7.
+
+Against the real Bukhari loopback fixture, the Android probe created a fresh
+Reader at volume 1 and another at volume 92. The logged window ends 1.5 s
+after each exact first passage appears. This exploratory comparison covers
+one opening per volume and build.
+
+| Two cold opens and lookahead | Eager adjacent warming | Boundary warming |
+| --- | ---: | ---: |
+| Artifact HTTP requests | 21 | 13 |
+| Stored artifact bytes read | 654,639 | 332,503 |
+| Artifact-authorization DB documents read | 88 | 64 |
+| Artifact-authorization DB I/O bytes | 903,387 | 659,853 |
+
+The transport and database figures come from local completion logs.
+The two-opening sample supports the request and byte comparison. Foreground
+latency needs a larger matched sample. Reproduce the exact edge
+check with Android's `DevelopmentContentJourneyTest.pinnedBukhariPrefetchWarmsExactEdges`
+or iOS's `LayeredContentTests.testPinnedBukhariWarmsOnlyTheAdjacentEdge`.
+The iOS test uses `TEST_RUNNER_HAD73_REAL_BUKHARI=1`, or additionally
+`TEST_RUNNER_HAD73_MULTI_EDITION=1` for the owner-local port 18762 registry.
+
 ## Remaining acceptance
 
 Release-device frame timing and memory, physical-device timings, current
