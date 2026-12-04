@@ -380,7 +380,8 @@ class LayeredSearchAcceptanceTest {
             assertEquals(listOf("ar", "en"), renderedReader.searchCoverage("en"))
 
             assertTrue(translationIndex.delete())
-            val unusedIndex = File(searchDirectory, "unused.sqlite")
+            val unusedIndex = File(root, "search-v1/unused/unused.sqlite")
+            assertTrue(requireNotNull(unusedIndex.parentFile).mkdirs())
             RandomAccessFile(unusedIndex, "rw").use { it.setLength(94L * 1024 * 1024) }
             assertTrue(arabicIndex.setLastModified(1_000))
             assertTrue(unusedIndex.setLastModified(2_000))

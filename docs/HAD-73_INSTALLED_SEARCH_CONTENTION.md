@@ -38,9 +38,11 @@ receipt](HAD-64_INSTALLED_SEARCH.md) for complete index build samples.
 ## Bilingual withdrawal and cache reuse
 
 Both clients open Bukhari 6857 from the installed index and verify that a
-search for `intentions` finds an English match. The replay fills the
-derived cache near its 96 MiB limit and removes the English index to force
-a rebuild. It verifies that the selected Arabic index survives eviction.
+search for `intentions` finds an English match. The replay verifies that a
+previous-format Arabic index rebuilds and still resolves the exact printed
+reference. It then fills the derived cache near its 96 MiB limit with an
+unrelated collection entry and removes the English index to force a rebuild.
+The selected Arabic index survives eviction.
 While the English rebuild runs, it records the translation denial even
 when replacing the installed receipt fails. The in-flight query cannot
 return an English hit or publish that index. A subsequent Arabic result
