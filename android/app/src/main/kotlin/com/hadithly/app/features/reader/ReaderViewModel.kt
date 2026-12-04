@@ -1060,6 +1060,10 @@ class ReaderViewModel(
 
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
+            layeredPages?.clear()
+            layeredPages = null
+            layeredSession = null
+            firstLayeredTarget = null
             if (!isDevelopmentContent && !isLayeredCandidate && !hasDefaultNetwork()) {
                 if (!useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
@@ -1067,10 +1071,6 @@ class ReaderViewModel(
                 return@launch
             }
             try {
-                layeredPages?.clear()
-                layeredPages = null
-                layeredSession = null
-                firstLayeredTarget = null
                 val result = openLayeredOutline() ?: if (isDevelopmentContent) {
                     val published = offlineStore.publishedReaderManifest(collectionSlug)
                     val available = if (published != null ||
