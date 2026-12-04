@@ -74,6 +74,76 @@ class LayeredSearchAcceptanceTest {
         }
     }
 
+    @Test fun pinnedBukhariReaderOpenAndDeferredContents(): Unit = runBlocking {
+        assumeTrue(
+            "Requires the owner-local pinned Sunnah.now registry",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18754"
+        )
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val selection = checkNotNull(client.selection("bukhari", "ar"))
+        assertEquals(7277, selection.arabic.manifest.passageCount)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(
+            context.cacheDir.toPath(),
+            "layered-reader-open"
+        ).toFile()
+        try {
+            val installation = LayeredInstallation(root, "0.1.0")
+            repeat(5) { trial ->
+                val reader = LayeredReaderSession(selection, installation, client, "0.1.0")
+                val start = SystemClock.elapsedRealtimeNanos()
+                val volumes = reader.outline().volumes
+                val first = reader.page("volume-1", 0)
+                val cold = millisSince(start)
+                assertEquals("sunnah-now-bukhari-1", first.items.single().canonicalId)
+                assertEquals(97, volumes.size)
+                val titled = volumes.filter { it.title.isNotEmpty() }.map { it.volumeId }
+                assertEquals(listOf("volume-1"), titled)
+
+                val warmStart = SystemClock.elapsedRealtimeNanos()
+                reader.outline()
+                reader.page("volume-1", 0)
+                val warm = millisSince(warmStart)
+
+                val contentsStart = SystemClock.elapsedRealtimeNanos()
+                val chapters = reader.contents("volume-2")
+                val heading = chapters.first { it.firstProviderHadithId == "sunnah-now-bukhari-8" }
+                val address = mapOf("canonicalId" to heading.firstProviderHadithId)
+                val target = checkNotNull(reader.location(address))
+                val jumped = reader.page("volume-2", 0, target)
+                assertEquals("sunnah-now-bukhari-8", jumped.items.single().canonicalId)
+                Log.i(
+                    "HAD73_OUTLINE",
+                    "android trial=${trial + 1} coldMs=$cold warmMs=$warm " +
+                        "contentsJumpMs=${millisSince(contentsStart)}"
+                )
+            }
+
+            // Only the opening volume's artifacts are available to this session.
+            val objects = File(root, "objects").apply { mkdirs() }
+            val base = selection.arabic
+            val outline = checkNotNull(base.manifest.outline).first()
+            val shard = base.manifest.shards.first()
+            for (receipt in listOf(outline.`object`, shard.index, shard.pack)) {
+                val bytes = client.artifact(receipt, base.access, base.access)
+                File(objects, receipt.sha256).writeBytes(bytes)
+            }
+            val unavailable = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+            val offline = LayeredReaderSession(
+                selection,
+                installation,
+                unavailable,
+                "0.1.0",
+                installed = true
+            )
+            assertEquals(97, offline.outline().volumes.size)
+            val first = offline.page("volume-1", 0).items.single()
+            assertEquals("sunnah-now-bukhari-1", first.canonicalId)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     @Test fun pinnedBukhariSearchAndIndependentWithdrawal(): Unit = runBlocking {
         assumeTrue(
             "Run against the owner-local pinned Sunnah.now registry",

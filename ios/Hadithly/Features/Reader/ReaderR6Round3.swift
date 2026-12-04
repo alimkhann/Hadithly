@@ -283,7 +283,7 @@ enum ReaderVolumeHeaderTitle {
                 translationVisible: translationVisible
             )
         }
-        return volume.title
+        return volume.displayTitle
     }
 }
 

@@ -407,6 +407,7 @@ struct CollectionOutlineSheet: View {
                                 .multilineTextAlignment(.leading)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .listRowBackground(palette.surface)
+                                .task(id: volume.volumeId) { await model.loadLayeredVolumeTitle(volume.volumeId) }
                             }
                         }
                     }

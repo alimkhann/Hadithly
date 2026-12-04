@@ -188,6 +188,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     let chapters: [OutlineChapter]?
 
     var id: String { volumeId }
+    var displayTitle: String { title.isEmpty ? volumeId : title }
 
     init(
         volumeId: String,

@@ -1,0 +1,98 @@
+# HAD-73 Reader performance
+
+## Opening outline
+
+The schema 3 manifest already gives Reader the ordered volume IDs and exact
+passage counts. Previously, opening a collection loaded the first outline
+shard of every volume serially to get its source title. The Reader now loads
+that shard for the opening volume. Contents resolves the titles of visible
+volumes and loads the exact heading destinations when a volume expands. A
+volume ID provides the label while its source title loads. The existing
+neighbor prefetch can supply a verified title without another request.
+
+The rows below use the existing prepared Arabic artifacts. The comparison
+verifies the byte count and SHA-256 of each first outline shard before reading
+its volume heading. The byte counts cover outline bodies only. The baseline
+counts the initial outline step and excludes a possible refetch if the opening
+volume's headings were evicted before the first page.
+
+| Edition | Passages | Volumes | Serial requests | Serial body bytes | Lazy requests | Lazy default-open body bytes | Compact summary bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sunnah.now Bukhari v0.1.1 | 7,277 | 97 | 97 | 641,883 | 1 | 715 | 5,039 |
+| Samt Ibn Abi Shaybah | 40,757 | 20 | 20 | 876,474 | 1 | 45,370 | 1,285 |
+| Fawaz Arabic Bukhari | 7,580 | 1 | 1 | 6,559 | 1 | 6,559 | 64 |
+| Fawaz Arabic Nawawi | 42 | 1 | 1 | 171 | 1 | 171 | 62 |
+| HadeethEnc Arabic | 3,581 | 1 | 1 | 33,609 | 1 | 33,609 | 66 |
+
+Four-way parallel loading would reduce the maximum serial dependency chain
+to 25 waves for Bukhari and five for Samt. It would still issue all of the
+requests and transfer every first outline body. The compact summary column
+is the measured size of rendering just the volume ID, source title and count
+as JSON. A summary could make Contents labels immediate and reduce late title
+requests. It would require an authorized delivery and compatibility decision.
+Reader still uses the selected volume's source outline for chapter text and
+heading destinations, so substituting the compact summary for that fetch
+would require a separate measurement.
+
+Repeat the artifact comparison with the existing prepared manifests identified
+by the original inventories. Keep the files and raw reports on owner-controlled
+storage.
+
+```sh
+python3 scripts/content/measure_layered_outline.py \
+  "Bukhari=$BUKHARI_ARABIC_MANIFEST" "Samt=$SAMT_ARABIC_MANIFEST" \
+  "Fawaz=$FAWAZ_ARABIC_MANIFEST" "HadeethEnc=$HADEETHENC_ARABIC_MANIFEST"
+```
+
+## Native benchmark and regression
+
+Use the real Bukhari registry documented in [HAD-64](HAD-64_INSTALLED_SEARCH.md#real-bukhari-replay).
+Run both clients against the verified 7,277-passage Arabic edition. Each trial
+creates a new Reader session with empty client caches and reuses it for the
+warm read. The first passage is Bukhari 1. The Contents jump expands volume 2
+and follows its heading to the exact Bukhari 8. The timing begins after manifest
+selection and ends at the native data model. It excludes rendering, animation,
+prefetch from the UI, and harness polling. The regression also checks that the
+default volume can open when only its own verified objects are available.
+The opening outline budget is one outline object regardless of volume count.
+
+On iOS use the retained iPhone 18 Pro simulator and the `LA2Verification`
+scheme with `TEST_RUNNER_HAD73_REAL_BUKHARI=1`. Select
+`HadithlyTests/LayeredContentTests/testPinnedBukhariReaderOpenAndDeferredContents`.
+On Android use the matching guarded emulator:
+
+```sh
+python3 scripts/run-android-ui-tests.py --serial emulator-5554 \
+  --class 'com.hadithly.app.LayeredSearchAcceptanceTest#pinnedBukhariReaderOpenAndDeferredContents'
+```
+
+Collect the `HAD73_OUTLINE` lines from the native test logs. Five trials give
+a median and an observed range. Use a larger release-like sample on fixed
+devices for a p95 latency budget.
+
+Five paired trials on the Android 16 x86-64 emulator compared main
+`2a699b51` with the lazy outline candidate using the same Mac loopback
+registry through SSH. The registry stayed warm. Each app trial started
+with a new Reader session; the device and operating-system caches stayed warm.
+
+| Android data journey | Baseline median (range) | Candidate median (range) |
+| --- | ---: | ---: |
+| Cold Reader open | 6,499 ms (6,354–6,755) | 214 ms (158–235) |
+| Same-session warm open | 1.26 ms (0.59–1.57) | 2.47 ms (2.36–2.64) |
+| Exact Contents jump | 248 ms (195–283) | 242 ms (227–261) |
+
+The cold data path was about 30× faster in this replay. A separate installed
+search and withdrawal replay passed the exact jump to volume 92 and recorded
+100 offline reads at 0.50/0.82 ms p50/p95 with the candidate, compared with
+0.49/0.55 ms in the baseline run. These are single emulator runs. The warm
+difference is about 1.2 ms and the current sample is too small to set a
+release budget from it.
+
+## Remaining acceptance
+
+Release-device frame timing and memory, physical-device timings, current
+hosted Convex reads and delivery bytes, and rendered replay for the small
+Fawaz and large Samt editions remain open. The [HAD-10 receipt](HAD-10_READER_COST_BASELINE.md)
+describes the legacy database and relay traffic. The [HAD-64 receipt](HAD-64_INSTALLED_SEARCH.md)
+records index build time, storage and search latency. Neither receipt meters
+the new Reader path on the hosted deployment.
