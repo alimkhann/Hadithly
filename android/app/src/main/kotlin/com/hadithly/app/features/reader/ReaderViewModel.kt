@@ -1306,16 +1306,22 @@ class ReaderViewModel(
 
     suspend fun jumpToLayeredReference(number: String): Boolean {
         val session = layeredSession ?: return false
-        if (!CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) return false
+        if (number.isBlank() || '\u0000' in number) return false
         val location = try {
-            session.location(
-                mapOf(
-                    "kind" to "legacy",
-                    "provider" to "sunnah_now",
-                    "collectionSlug" to collectionSlug,
-                    "providerHadithId" to number
+            val legacy = if (CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) {
+                session.location(
+                    mapOf(
+                        "kind" to "legacy",
+                        "provider" to "sunnah_now",
+                        "collectionSlug" to collectionSlug,
+                        "providerHadithId" to number
+                    )
                 )
-            )
+            } else {
+                null
+            }
+            legacy ?: session.search(number, "ar", referencesOnly = true).singleOrNull()
+                ?.let { session.searchLocation(it, "ar") }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

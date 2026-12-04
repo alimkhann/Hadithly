@@ -133,6 +133,44 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    @Test fun pinnedHadeethEncContentsFindsAnExactPublisherReference() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18782")
+        val app = compose.activity.application as HadithlyApplication
+        val collection = "hadeethenc-pilot"
+        prepare(app)
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, collection, 0)
+        waitFor("reader.arabic")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        val field = "reader.contents.jump"
+        val go = "reader.contents.go"
+        waitFor(field)
+        for (input in listOf("category-88:4303", "2")) {
+            compose.onNodeWithTag(field).performTextReplacement(input)
+            compose.onNodeWithTag(go).performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithText(
+                    "This number has no reviewed link. Choose a section in Contents."
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        compose.onNodeWithTag(field).performTextReplacement("4303")
+        compose.onNodeWithTag(go).performClick()
+        val reference =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("4303", substring = true)
+        compose.waitUntil(25_000) {
+            compose.onAllNodesWithTag(field).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(
+                    reference,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        assertEdition("HadeethEnc.com hadeethenc-en · v1.25.0")
+    }
+
     @Test fun pinnedBukhariOnlineSearchOpensReaderBeforeInstall() {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18768")
         val app = compose.activity.application as HadithlyApplication

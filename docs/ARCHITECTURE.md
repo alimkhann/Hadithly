@@ -72,7 +72,10 @@ The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabi
 
 The Reader resolves an exact canonical target from an authorized installation's
 verified Arabic shard indexes when it has no cached reviewed alias. It checks
-the supplied volume first. Layered Saved and Continue writes require reviewed
+the supplied volume first. Contents checks reviewed legacy references first.
+It also accepts a unique printed reference from the active Arabic edition's
+verified installed or hosted index. Contents matches the original label exactly
+and leaves repeated labels unresolved. Layered Saved and Continue writes require reviewed
 legacy mappings, and legacy links resolve through those mappings.
 
 A private schema 2 release can bind one exact account or an explicit group of
