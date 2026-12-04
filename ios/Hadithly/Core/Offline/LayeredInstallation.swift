@@ -387,7 +387,8 @@ actor LayeredInstallation {
             }
             for (index, shard) in base.manifest.shards.enumerated() {
                 let rows = try await verifyShard(
-                    shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch, verified: verifyProgress)
+                    shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch, verified: verifyProgress
+                )
                 for (row, passage) in rows.enumerated() {
                     let position = LayeredHeadingSummary.Position(
                         canonicalId: passage.canonicalId, shard: index, row: row)
