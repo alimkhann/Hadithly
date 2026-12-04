@@ -420,6 +420,44 @@ async function activationCandidate(ctx: QueryCtx, releaseId: Id<"layeredContentR
   return { release, grant, r2: [...r2.values()].sort((left, right) => left.sha256.localeCompare(right.sha256)) };
 }
 
+export const renewExpiredLayerGrant = internalMutation({
+  args: {
+    manifestSHA256: v.string(), expectedGrantId: v.id("contentReleaseGrants"), expiresAt: v.number(),
+  },
+  returns: v.id("contentReleaseGrants"),
+  handler: async (ctx, { manifestSHA256, expectedGrantId, expiresAt }) => {
+    requireLayeredContent();
+    const now = Date.now();
+    if (!SHA256.test(manifestSHA256) || !Number.isSafeInteger(expiresAt) ||
+      expiresAt <= now || expiresAt - now > 24 * 60 * 60 * 1000) throw new Error("INVALID_LAYER_RENEWAL");
+    const release = await findLayer(ctx, manifestSHA256);
+    const prior = await ctx.db.get("contentReleaseGrants", expectedGrantId);
+    if (!release || release.withdrawnAt !== undefined || !prior || prior.revokedAt !== undefined ||
+      !("kind" in prior.scope) || prior.scope.manifestSHA256 !== manifestSHA256 ||
+      prior.scope.audience.kind !== "account" || prior.scope.expiresAt > now) {
+      throw new Error("LAYER_GRANT_NOT_RENEWABLE");
+    }
+    if (release.grantId !== expectedGrantId) {
+      const current = await layeredGrant(ctx, release, now);
+      if (current?.expiresAt === expiresAt && canonicalJson(current.audience) === canonicalJson(prior.scope.audience)) {
+        return release.grantId;
+      }
+      throw new Error("LAYER_GRANT_CHANGED");
+    }
+    const grantId = await ctx.db.insert("contentReleaseGrants", {
+      licenseId: prior.licenseId, scope: { ...prior.scope, expiresAt },
+    });
+    if (!await layeredGrant(ctx, { ...release, expiredAt: undefined, grantId }, now)) {
+      throw new Error("INVALID_LAYER_RIGHTS");
+    }
+    const pointer = await layerPointer(ctx, release);
+    if (pointer.releaseId === release._id) await pointer.set();
+    await ctx.db.patch("layeredContentReleases", release._id, { grantId, expiredAt: undefined, publishedAt: undefined });
+    await recordMetrics(ctx, "renewExpiredGrant");
+    return grantId;
+  },
+});
+
 export const activationR2Objects = internalQuery({
   args: { releaseId: v.id("layeredContentReleases") },
   returns: v.array(registeredLayerObject),
