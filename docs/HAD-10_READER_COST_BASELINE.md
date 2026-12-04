@@ -87,7 +87,12 @@ on one document per page to force query cache misses. Compare the Today
 payload and the query completion records. The regression test exercises the
 normal action with an eligible passage beyond a full ineligible page. A
 scratch mutation that stopped after page one failed this test because the
-action returned no passage. The internal page limits are 1,024 records and 4 MiB before any retry for a
-smaller page. These local results measure internal serialization and bound
-individual database reads. Hosted usage, spending, and device rendering have
+action returned no passage. Each page asks Convex to read up to 1,024
+records or 4 MiB. The document that crosses the byte threshold can also
+count toward usage. A separate synthetic test with eight large documents
+forced real incomplete pages. Using the scanned row count to resize the
+first retry cut the selection from 11 queries and 39,865,631 bytes to
+three queries and 9,342,201 bytes. The selected payload digest matched.
+These local results measure internal serialization and bound individual
+database reads. Hosted usage, spending, and device rendering have
 separate acceptance checks. [Convex transaction limits](https://docs.convex.dev/production/state/limits#transactions)

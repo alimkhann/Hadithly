@@ -100,7 +100,7 @@ type DailyIo = Pick<ActionCtx, "runQuery" | "runMutation">;
 
 type DailyCandidate = Pick<CachedHadith, "_id" | "canonicalId" | "providerHadithId">;
 type DailyCandidatePage =
-  | { kind: "retrySmaller" }
+  | { kind: "retrySmaller"; pageSize: number }
   | { kind: "page"; cursor: string | null; candidates: DailyCandidate[] };
 
 async function pickCachedCandidate(
@@ -116,8 +116,8 @@ async function pickCachedCandidate(
       collectionSlug, cursor, pageSize,
     });
     if (response.kind === "retrySmaller") {
-      if (pageSize === 1) throw new Error("Daily candidate exceeds the read budget");
-      pageSize = Math.floor(pageSize / 2);
+      if (response.pageSize >= pageSize) throw new Error("Daily candidate exceeds the read budget");
+      pageSize = response.pageSize;
       continue;
     }
     candidates.push(...response.candidates);

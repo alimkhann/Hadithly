@@ -209,7 +209,7 @@ export const listDailyCandidates = internalQuery({
     pageSize: v.number(),
   },
   returns: v.union(
-    v.object({ kind: v.literal("retrySmaller") }),
+    v.object({ kind: v.literal("retrySmaller"), pageSize: v.number() }),
     v.object({
       kind: v.literal("page"),
       cursor: v.union(v.string(), v.null()),
@@ -235,7 +235,11 @@ export const listDailyCandidates = internalQuery({
         maximumRowsRead: args.pageSize,
         maximumBytesRead: 4 * 1024 * 1024,
       });
-    if (result.pageStatus === "SplitRequired") return { kind: "retrySmaller" } as const;
+    if (result.pageStatus === "SplitRequired") {
+      // The last scanned document can cross the byte limit.
+      const pageSize = Math.max(1, Math.min(args.pageSize - 1, result.page.length - 1));
+      return { kind: "retrySmaller", pageSize } as const;
+    }
     const candidates = result.page
       .filter((row) => isDailyEligible(cachedPassageAuthenticity(row)))
       .map((row) => ({
