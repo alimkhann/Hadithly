@@ -160,11 +160,36 @@ and `DevelopmentContentJourneyTest#rendersPreparedSamtEdition`. Collect
 `HAD73_RENDER` logs. Warmed registry data, the render test process and the
 device's graphics implementation affect the timing.
 
+## Reader-adjacent database costs
+
+The legacy launch replay read 836 documents and 1,262,170 database bytes for
+Daily selection with an empty selection cache. Its existing fallback still
+reads collections through `hadiths:listByCollection` to compute the
+canonical pick. The same replay read 1,248,100 database bytes for a legacy
+Reader volume. Schema 3 reduces the new Reader's artifact fan-out. The two
+legacy paths retain their original cost and use separate inputs.
+
+The signed-in compatibility Saved query read 77 documents and 50,878 database
+bytes for 25 bookmarks. Study usage frequency and owner-scoped cache reuse
+under HAD-10 before changing that access path. The probe used a locally
+verified test account and exercised the query with and without its
+credentials. [HAD-10 Reader cost baseline](HAD-10_READER_COST_BASELINE.md)
+
 ## Remaining acceptance
 
-Release-device frame timing and memory, physical-device timings, current
-hosted Convex reads and delivery bytes, and iPhone rendered replay for the
-small Fawaz and large Samt editions remain open. The [HAD-10 receipt](HAD-10_READER_COST_BASELINE.md)
-describes the legacy database and relay traffic. The [HAD-64 receipt](HAD-64_INSTALLED_SEARCH.md)
-records index build time, storage and search latency. Neither receipt meters
-the new Reader path on the hosted deployment.
+- Run the same pinned editions on release-like physical Android and iPhone
+  builds with fixed text sizes and motion settings. Measure the foreground
+  data path, time to visible text, actual frame deadlines and app-process
+  memory. Include a long bilingual page, fast turns, Reduced Motion and
+  cancellation. The simulator harness includes application overhead and
+  cannot set a physical-device frame or memory ceiling.
+  [HAD-12 native Reader traces](https://linear.app/hadithly/issue/HAD-12/measure-native-reader-scrolling-and-page-swipe-latency)
+- Repeat the fixed cold/warm, prefetch, installation and withdrawal journeys
+  against the approved Cloud Development and pre-release hosted artifacts
+  with the Mac corpus lane. Match exact manifest digests and collect Convex
+  database I/O, function/cache counts and R2 client transfer. The local
+  receipts contain logical bytes and local database activity.
+  [HAD-63 hosted delivery](https://linear.app/hadithly/issue/HAD-63/verify-hadeethenc-https-delivery-on-r2-with-measured-cost-and)
+- Record the rendered Fawaz and Samt observations on the retained iPhone
+  simulator. The [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records
+  complete index build, storage and search latency.
