@@ -386,7 +386,8 @@ internal class LayeredInstallation(
         locale: String?,
         fetch: FetchLayeredArtifact,
         check: CheckLayeredAccess,
-        reviews: (suspend (String, String?) -> LayeredReviewPage?)? = null
+        reviews: (suspend (String, String?) -> LayeredReviewPage?)? = null,
+        report: suspend (OfflineCollectionStatus) -> Unit = {}
     ) = withContext(Dispatchers.IO) {
         val collection = selection.arabic.manifest.collectionId
         selection.validate(collection, locale, appVersion, now())
@@ -399,25 +400,40 @@ internal class LayeredInstallation(
             }
             val current = read(collection)
             val base = selection.arabic
-            val missingArabic = missingBytes(listOf(base.manifest))
+            val missingArabic = missingObjects(base.manifest)
             val outline = base.manifest.outline.orEmpty()
             val digest = selection.arabicContentSHA256
-            val needsArabic = missingArabic > 0 || current?.active?.arabicContentSHA256 != digest ||
-                outline.indices.any { readContents(digest, it) == null }
-            val need = missingArabic + missingBytes(listOfNotNull(selection.translation?.manifest))
+            val needsArabic =
+                missingArabic.isNotEmpty() || current?.active?.arabicContentSHA256 != digest ||
+                    outline.indices.any { readContents(digest, it) == null }
+            val pending = missingArabic.toMutableSet()
+            selection.translation?.let { pending.addAll(missingObjects(it.manifest)) }
+            val need = pending.sumOf { it.byteSize.toLong() }
             val available = availableBytes(root)
             if (available != null && available < need + 8 * 1024 * 1024) {
                 throw IOException("Insufficient space for layered installation")
             }
 
+            var received = 0L
+            suspend fun verifyProgress(receipt: LayeredArtifact) {
+                if (pending.remove(receipt)) {
+                    received += receipt.byteSize
+                    report(OfflineCollectionStatus.Downloading(received.toDouble() / need))
+                }
+            }
+            if (need > 0) report(OfflineCollectionStatus.Downloading(0.0))
+
             if (needsArabic) {
                 val headings = outline.map { shard ->
                     val bytes = ensureObject(shard.`object`, base.access, base.access, fetch)
-                    LayeredContent.headings(bytes, shard)
+                    val decoded = LayeredContent.headings(bytes, shard)
+                    verifyProgress(shard.`object`)
+                    decoded
                 }
                 val summaries = mutableMapOf<String, MutableMap<String, LayeredHeadingSummary>>()
                 for ((index, shard) in base.manifest.shards.withIndex()) {
-                    val rows = verifyShard(shard, base.access, base.access, true, fetch)
+                    val rows =
+                        verifyShard(shard, base.access, base.access, true, fetch, ::verifyProgress)
                     val counts = summaries.getOrPut(shard.volumeId) { mutableMapOf() }
                     for ((row, passage) in rows.withIndex()) {
                         val first = LayeredHeadingSummary.Position(passage.canonicalId, index, row)
@@ -435,10 +451,18 @@ internal class LayeredInstallation(
             }
             selection.translation?.let { translation ->
                 for (shard in translation.manifest.shards) {
-                    verifyShard(shard, base.access, translation.access, false, fetch)
+                    verifyShard(
+                        shard,
+                        base.access,
+                        translation.access,
+                        false,
+                        fetch,
+                        ::verifyProgress
+                    )
                 }
             }
 
+            report(OfflineCollectionStatus.Verifying)
             if (reviews != null) cacheReviewedAliases(base, reviews)
             ensureActive()
             val access =
@@ -570,7 +594,7 @@ internal class LayeredInstallation(
                 selection.validate(collection, locale, appVersion, now())
                 val manifests =
                     listOfNotNull(selection.arabic.manifest, selection.translation?.manifest)
-                if (missingBytes(manifests) != 0L) return@withContext false
+                if (manifests.any { missingObjects(it).isNotEmpty() }) return@withContext false
                 val access = check(
                     selection.arabic.access.manifestSHA256,
                     selection.translation?.access?.manifestSHA256
@@ -934,12 +958,14 @@ internal class LayeredInstallation(
         base: LayeredAccess,
         layer: LayeredAccess,
         arabic: Boolean,
-        fetch: FetchLayeredArtifact
+        fetch: FetchLayeredArtifact,
+        verified: suspend (LayeredArtifact) -> Unit
     ): List<LayeredPassage> {
         val index = ensureObject(shard.index, base, layer, fetch)
         val entries = LayeredContent.index(index, shard)
+        verified(shard.index)
         val pack = ensureObject(shard.pack, base, layer, fetch)
-        return entries.mapIndexed { position, entry ->
+        val rows = entries.mapIndexed { position, entry ->
             LayeredContent.passage(
                 pack,
                 entry,
@@ -947,18 +973,18 @@ internal class LayeredInstallation(
                 arabic = arabic
             )
         }
+        verified(shard.pack)
+        return rows
     }
 
-    private fun missingBytes(manifests: List<LayeredManifest>): Long {
+    private fun missingObjects(manifest: LayeredManifest): Set<LayeredArtifact> {
         val receipts = mutableSetOf<LayeredArtifact>()
-        for (manifest in manifests) {
-            for (shard in manifest.shards) {
-                receipts.add(shard.index)
-                receipts.add(shard.pack)
-            }
-            manifest.outline.orEmpty().mapTo(receipts) { it.`object` }
+        for (shard in manifest.shards) {
+            receipts.add(shard.index)
+            receipts.add(shard.pack)
         }
-        return receipts.sumOf { if (stored(it) == null) it.byteSize.toLong() else 0L }
+        manifest.outline.orEmpty().mapTo(receipts) { it.`object` }
+        return receipts.filterTo(mutableSetOf()) { stored(it) == null }
     }
 
     private suspend fun ensureObject(
