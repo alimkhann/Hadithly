@@ -41,6 +41,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReaderPageTransition
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
@@ -61,11 +62,19 @@ import java.net.URL
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition("fawaz-ara-nawawi")
+    @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition(
+        "fawaz-ara-nawawi",
+        42,
+        "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+    )
 
-    @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition("samt-ibnabishaybah")
+    @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition(
+        "samt-ibnabishaybah",
+        40_757,
+        "692e6bad-32ee-5b9a-b632-f30a2359e175"
+    )
 
-    private fun measureRenderedArabicEdition(slug: String) {
+    private fun measureRenderedArabicEdition(slug: String, expectedCount: Int, firstIdentity: String) {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
         val app = compose.activity.application as HadithlyApplication
         val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
@@ -73,6 +82,8 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle {
             app.preferences.setTranslationLocale("ar")
             app.preferences.setReadingDirection(ReadingDirection.LTR)
+            app.preferences.setVisibility(arabic = true)
+            app.readerExperience.setPageTransition(ReaderPageTransition.SLIDE)
         }
         val referenceRoot = java.nio.file.Files.createTempDirectory(
             app.cacheDir.toPath(),
@@ -81,6 +92,7 @@ class DevelopmentContentJourneyTest {
         val fragments = try {
             runBlocking {
                 val selection = checkNotNull(client.selection(slug, "ar"))
+                assertEquals(expectedCount, selection.arabic.manifest.passageCount)
                 val reader = LayeredReaderSession(
                     selection,
                     LayeredInstallation(referenceRoot, "0.1.0"),
@@ -89,7 +101,9 @@ class DevelopmentContentJourneyTest {
                 )
                 val volume = selection.arabic.manifest.shards.first().volumeId
                 (0..10).map { index ->
-                    val text = reader.page(volume, index).items.single().arabicText.trim()
+                    val passage = reader.page(volume, index).items.single()
+                    if (index == 0) assertEquals(firstIdentity, passage.canonicalId)
+                    val text = passage.arabicText.trim()
                     text.drop(text.length / 2).take(35)
                 }
             }
