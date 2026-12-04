@@ -5,8 +5,23 @@ import json
 from pathlib import Path
 from uuid import uuid5
 
-from ingest import GRADES, HERE, IDENTITY_NAMESPACE, IDENTITY_REGISTER, SCALE_CONFIG, HadeethEnc, digest, encode
-from ingest_layered import arabic_content_digest, build_arabic, build_translation, private_output, require
+from ingest import (
+    GRADES,
+    HERE,
+    IDENTITY_NAMESPACE,
+    IDENTITY_REGISTER,
+    SCALE_CONFIG,
+    HadeethEnc,
+    digest,
+    encode,
+)
+from ingest_layered import (
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    private_output,
+    require,
+)
 
 AUDIT = HERE.parents[1] / "docs/evidence/HAD-41/coverage.json"
 COLLECTION_ID = "hadeethenc-pilot"

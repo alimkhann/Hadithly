@@ -176,7 +176,10 @@ data class StoredReaderTranslation(
     val sourceReferenceUrl: String? = null
 ) {
     fun readerTranslation() =
-        ReaderTranslation(_id, content, confidence, riskFlags, emptyList(), source, sourceLabel, aiModel, groundingUsed, citations, sourceReferenceUrl, true)
+        ReaderTranslation(
+            _id, content, confidence, riskFlags, emptyList(), source, sourceLabel, aiModel,
+            groundingUsed, citations, sourceReferenceUrl, true
+        )
 }
 
 @Serializable
