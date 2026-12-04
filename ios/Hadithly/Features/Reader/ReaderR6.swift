@@ -289,7 +289,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index > 0 {
             let neighbor = volumes[index - 1]
             previous = Pill(
-                label: neighbor.title,
+                label: neighbor.displayTitle,
                 target: .volumeLast(volumeId: neighbor.volumeId),
                 turn: .previous,
                 crossesVolume: true
@@ -308,7 +308,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index < volumes.count - 1 {
             let neighbor = volumes[index + 1]
             next = Pill(
-                label: neighbor.title,
+                label: neighbor.displayTitle,
                 target: .volumeFirst(volumeId: neighbor.volumeId),
                 turn: .next,
                 crossesVolume: true

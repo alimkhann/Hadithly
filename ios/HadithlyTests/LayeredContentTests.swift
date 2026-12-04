@@ -4,6 +4,64 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testPinnedBukhariReaderOpenAndDeferredContents() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
+            "Requires the owner-local pinned Sunnah.now registry")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        let selected = try await client.selection(collection: "bukhari", locale: "ar")
+        let selection = try XCTUnwrap(selected)
+        XCTAssertEqual(selection.arabic.manifest.passageCount, 7_277)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+
+        for trial in 1...5 {
+            let reader = LayeredReaderSession(
+                selection: selection, installation: installation, client: client, appVersion: "0.1.0")
+            let start = ProcessInfo.processInfo.systemUptime
+            let volumes = try await reader.outline().volumes
+            let first = try await reader.page(volume: "volume-1", index: 0)
+            let cold = elapsed(since: start)
+            XCTAssertEqual(first.items.first?.canonicalId, "sunnah-now-bukhari-1")
+            XCTAssertEqual(volumes.count, 97)
+            XCTAssertEqual(volumes.filter { !$0.title.isEmpty }.map(\.volumeId), ["volume-1"])
+
+            let warmStart = ProcessInfo.processInfo.systemUptime
+            _ = try await reader.outline()
+            _ = try await reader.page(volume: "volume-1", index: 0)
+            let warm = elapsed(since: warmStart)
+
+            let contentsStart = ProcessInfo.processInfo.systemUptime
+            let chapters = try await reader.contents(volume: "volume-2")
+            let heading = try XCTUnwrap(chapters.first { $0.firstProviderHadithId == "sunnah-now-bukhari-8" })
+            let resolved = try await reader.location(target: ["canonicalId": heading.firstProviderHadithId])
+            let target = try XCTUnwrap(resolved)
+            let jumped = try await reader.page(volume: "volume-2", index: 0, target: target)
+            XCTAssertEqual(jumped.items.first?.canonicalId, "sunnah-now-bukhari-8")
+            let jump = elapsed(since: contentsStart)
+            print("HAD73_OUTLINE ios trial=\(trial) coldMs=\(cold) warmMs=\(warm) contentsJumpMs=\(jump)")
+        }
+
+        // Only the opening volume's artifacts are available to this session.
+        let objects = root.appendingPathComponent("objects", isDirectory: true)
+        try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
+        let base = selection.arabic
+        let outline = try XCTUnwrap(base.manifest.outline?.first)
+        let shard = try XCTUnwrap(base.manifest.shards.first)
+        for receipt in [outline.object, shard.index, shard.pack] {
+            let data = try await client.artifact(receipt, arabic: base.access, layer: base.access)
+            try data.write(to: objects.appendingPathComponent(receipt.sha256))
+        }
+        let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let offline = LayeredReaderSession(
+            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0", installed: true)
+        let volumes = try await offline.outline().volumes
+        XCTAssertEqual(volumes.count, 97)
+        let page = try await offline.page(volume: "volume-1", index: 0)
+        XCTAssertEqual(page.items.first?.canonicalId, "sunnah-now-bukhari-1")
+    }
+
     func testOfflineReceiptFallbackRequiresAConnectivityFailure() {
         XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.notConnectedToInternet)))
         XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.cannotConnectToHost)))

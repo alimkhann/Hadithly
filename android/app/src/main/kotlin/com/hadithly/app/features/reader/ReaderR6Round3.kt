@@ -121,7 +121,7 @@ fun bookmarkPlacementTargets(
 fun volumeHeaderTitle(volume: OutlineVolume): String {
     volume.firstChapterTitle?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     volume.chapters.firstOrNull()?.title?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    return volume.title
+    return volume.displayTitle
 }
 
 /**

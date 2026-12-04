@@ -278,6 +278,12 @@ fun ReaderScreen(
         viewModel.resetTranslationRequestsForAccount()
         viewModel.refreshLayeredAuthorization()
     }
+    val isReading = state.phase == ReaderViewModel.Phase.Reading
+    LaunchedEffect(viewModel, state.selectedVolumeId, isReading) {
+        if (isReading) {
+            state.selectedVolumeId?.let { viewModel.loadLayeredVolumeTitle(it) }
+        }
+    }
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose { viewModel.endMeasurement(); viewModel.saveCurrentProgress() }
@@ -385,6 +391,11 @@ fun ReaderScreen(
                             showContents = false
                         },
                         loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
+                        loadVolumeTitle = if (layered) {
+                            { viewModel.loadLayeredVolumeTitle(it) }
+                        } else {
+                            null
+                        },
                         onSelectChapter = { volumeId, chapter ->
                             viewModel.selectChapter(volumeId, chapter)
                             showContents = false
@@ -1877,7 +1888,7 @@ private fun ReaderPage(
     // corner label and volume-edge pills keep `Volume N` untouched.
     val volumeStartTitle = selectedVolume?.let { volume ->
         val header = volumeHeaderTitle(volume)
-        if (header == volume.title) {
+        if (header == volume.displayTitle) {
             volumeTitleForDisplay(header, arabicOnly, localizedVolumeName)
         } else {
             header
@@ -2295,7 +2306,12 @@ internal object ReaderPagePills {
             hasPreviousPage -> Pill("Page $pageIndex", Target.Page(pageIndex - 1), ReaderPageTurn.PREVIOUS, false)
             atLoadedPage && volumeIndex > 0 -> {
                 val volume = volumes[volumeIndex - 1]
-                Pill(volume.title, Target.VolumeLast(volume.volumeId), ReaderPageTurn.PREVIOUS, true)
+                Pill(
+                    volume.displayTitle,
+                    Target.VolumeLast(volume.volumeId),
+                    ReaderPageTurn.PREVIOUS,
+                    true
+                )
             }
             else -> null
         }
@@ -2303,7 +2319,12 @@ internal object ReaderPagePills {
             hasNextPage -> Pill("Page ${pageIndex + 2}", Target.Page(pageIndex + 1), ReaderPageTurn.NEXT, false)
             atLoadedPage && volumeIndex >= 0 && volumeIndex < volumes.lastIndex -> {
                 val volume = volumes[volumeIndex + 1]
-                Pill(volume.title, Target.VolumeFirst(volume.volumeId), ReaderPageTurn.NEXT, true)
+                Pill(
+                    volume.displayTitle,
+                    Target.VolumeFirst(volume.volumeId),
+                    ReaderPageTurn.NEXT,
+                    true
+                )
             }
             else -> null
         }
@@ -4079,6 +4100,7 @@ internal fun ContentsSheet(
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
     loadVolumeContents: (suspend (String) -> Unit)? = null,
+    loadVolumeTitle: (suspend (String) -> Unit)? = null,
     onJumpToLayeredReference: (suspend (String) -> Boolean)? = null
 ) {
     val colors = LocalHadithlyColors.current
@@ -4186,6 +4208,9 @@ internal fun ContentsSheet(
             )
         }
         items(volumes, key = { it.volumeId }) { volume ->
+            LaunchedEffect(volume.volumeId, loadVolumeTitle != null) {
+                loadVolumeTitle?.invoke(volume.volumeId)
+            }
             val selected = volume.volumeId == selectedVolumeId
             val expanded = expandedVolumeId == volume.volumeId
             val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()

@@ -15,7 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /** One Reader session pins an Arabic revision. Only a deliberate reopen chooses a newer base. */
@@ -41,9 +43,9 @@ internal class LayeredReaderSession(
     private val shards = selection.arabic.manifest.shards
     private val indexesByVolume = shards.indices.groupBy { shards[it].volumeId }
     private val mutex = Mutex()
+    private val titleLoads = Semaphore(4)
     private data class VolumeHeadings(val rows: List<LayeredHeading>, val complete: Boolean)
     private val headings = linkedMapOf<String, VolumeHeadings>()
-    private var volumes = emptyList<OutlineVolume>()
     private val chapterLists = mutableMapOf<String, List<OutlineChapter>>()
     private val headingLandings = mutableMapOf<String, LayeredPassageLocation>()
     private val arabicShards = linkedMapOf<String, CachedShard>()
@@ -198,25 +200,53 @@ internal class LayeredReaderSession(
         reviewedWindows.clear()
     }
 
-    suspend fun outline(): CollectionOutlineResult = withContext(Dispatchers.IO) {
-        mutex.withLock {
+    suspend fun outline(openingAt: String? = null): CollectionOutlineResult =
+        withContext(Dispatchers.IO) {
             requireArabicAccess()
-            if (volumes.isEmpty()) {
-                val ids = selection.arabic.manifest.outline.orEmpty().map { it.volumeId }.distinct()
-                require(ids.containsAll(indexesByVolume.keys))
+            val ids = selection.arabic.manifest.outline.orEmpty().map { it.volumeId }.distinct()
+            val known = ids.toSet()
+            require(known.containsAll(indexesByVolume.keys))
+            val opening = openingAt?.takeIf { it in known }
+                ?: ids.firstOrNull { it in indexesByVolume }
+            val title = opening?.let { volume ->
+                mutex.withLock { volumeHeadings(volume, expand = false).first().title }
+            }.orEmpty()
+            requireArabicAccess()
+            CollectionOutlineResult(
                 volumes = ids.map { volume ->
-                    val sections = volumeHeadings(volume, expand = false)
-                    val count = indexesByVolume[volume].orEmpty().sumOf { shards[it].count }
                     OutlineVolume(
                         volumeId = volume,
-                        title = sections.first().title,
-                        hadithCount = count.toDouble()
+                        title = title.takeIf { volume == opening }.orEmpty(),
+                        hadithCount = indexesByVolume[volume].orEmpty().sumOf {
+                            shards[it].count
+                        }.toDouble()
                     )
                 }
-                requireArabicAccess()
-            }
-            CollectionOutlineResult(volumes = volumes)
+            )
         }
+
+    suspend fun volumeTitle(volume: String, cachedOnly: Boolean): String? =
+        withContext(Dispatchers.IO) {
+            val cached = cachedVolumeTitle(volume)
+            if (cached != null || cachedOnly) return@withContext cached
+            titleLoads.withPermit {
+                cachedVolumeTitle(volume)?.let { return@withPermit it }
+                val shard = selection.arabic.manifest.outline.orEmpty().first {
+                    it.volumeId == volume
+                }
+                val heading = LayeredContent.headings(
+                    artifact(shard.`object`, selection.arabic.access),
+                    shard
+                ).first()
+                require(heading.kind == LayeredHeading.Kind.VOLUME && heading.id == volume)
+                requireArabicAccess()
+                heading.title
+            }
+        }
+
+    private suspend fun cachedVolumeTitle(volume: String): String? = mutex.withLock {
+        requireArabicAccess()
+        headings[volume]?.rows?.firstOrNull()?.title
     }
 
     private suspend fun volumeHeadings(volume: String, expand: Boolean): List<LayeredHeading> {
