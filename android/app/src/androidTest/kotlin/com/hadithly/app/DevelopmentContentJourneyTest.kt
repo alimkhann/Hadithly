@@ -195,10 +195,13 @@ class DevelopmentContentJourneyTest {
                         .orEmpty().any { vowelMark.containsMatchIn(it.text) }
                 }
         }
-        val openingNumber = hasTestTag("reader.hadithLabel") and hasContentDescription("· 1,", substring = true)
+        val openingNumber =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("· 1,", substring = true)
         compose.onNode(openingNumber, useUnmergedTree = true).performClick()
         waitFor("reader.arabicEdition")
-        val publisher = hasTestTag("reader.arabicEdition") and hasText("mhashim6 Open Hadith Data", substring = true)
+        val publisher =
+            hasTestTag("reader.arabicEdition") and
+                hasText("mhashim6 Open Hadith Data", substring = true)
         assertTrue(compose.onNode(publisher, useUnmergedTree = true).isDisplayed())
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         openReaderMenu()
@@ -210,7 +213,9 @@ class DevelopmentContentJourneyTest {
         val download = "settings.offline.$collection.download"
         reveal(download, maximumSwipes = 32)
         compose.onNodeWithTag(download).performScrollTo().performClick()
-        compose.waitUntil(90_000) { app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active }
+        compose.waitUntil(90_000) {
+            app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
     }
 
     @Test fun pinnedBukhariOnlineSearchOpensReaderBeforeInstall() {
