@@ -114,9 +114,11 @@ actor LayeredInstallation {
 
         var retriedCorruption = false
         for _ in 0..<3 {
-            guard let selection = try searchSelection(
-                collection: collection, arabicDigest: arabicDigest, locale: locale
-            ) else {
+            guard
+                let selection = try searchSelection(
+                    collection: collection, arabicDigest: arabicDigest, locale: locale
+                )
+            else {
                 throw Failure.denied
             }
             let layers = [selection.arabic, selection.translation].compactMap { $0 }

@@ -20,20 +20,20 @@ refreshes the existing grant, and withdraws it while the builder is still
 active. It asserts that the canceled search returns no results or database,
 that subsequent Reader access is denied, and that staging is removed.
 
-| Native data path | Android control, ms | Android candidate, ms |
+| Native data path | Android control → candidate, ms | iPhone control → candidate, ms |
 | --- | ---: | ---: |
-| Same-volume page during index build | 1.36 | 1.00 |
-| Authorization refresh during index build | 11,080 | 11.62 |
-| Withdrawal during index build | After construction | 8.84 |
+| Same-volume Android page or uncached next-volume iPhone page | 1.36 → 1.00 | 7,006 → 26.08 |
+| Authorization refresh | 11,080 → 11.62 | 6,984 → 1.44 |
+| Withdrawal itself | 6.28 → 8.84 | 1.09 → 0.71 |
 
-The Android candidate returned from the aborted search after 49.65 ms. The
-iPhone 18 Pro simulator control measured 7.006 s for an uncached next-volume
-Reader page and 6.984 s for authorization refresh during the same index
-build. Its no-stale-results assertion failed on the control. These measurements
-cover native data operations after installation and exclude rendering and
-animation. The canceled operation timing does not measure full index
-construction. See the [four-edition Reader receipt](HAD-73_READER_PERFORMANCE.md)
-and [installed search receipt](HAD-64_INSTALLED_SEARCH.md) for that workload.
+The controls reached withdrawal only after the index finished. The iPhone
+control returned a search result first and failed the regression. The
+candidate reached withdrawal during indexing and returned from the aborted
+search after 49.65 ms on Android and 96.10 ms on iPhone. These are single
+native data-path replays after installation. They exclude rendering,
+animation and full index construction. See the [four-edition Reader
+receipt](HAD-73_READER_PERFORMANCE.md) and [installed search
+receipt](HAD-64_INSTALLED_SEARCH.md) for complete index build samples.
 
 ## Bilingual withdrawal and cache reuse
 
