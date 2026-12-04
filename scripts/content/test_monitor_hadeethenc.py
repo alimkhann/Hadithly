@@ -105,7 +105,7 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(list((root / "ar").glob("*.sqlite.zip")), [])
 
     def test_invalid_archive_member_records_backoff_without_aborting_the_poll(self):
-        for flag, compression in ((1, 0), (0, 99)):
+        for flag, compression in ((1, 0), (1 << 5, 0), (1 << 6, 0), (0, 99)):
             with self.subTest(flag=flag, compression=compression), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 archive = bytearray(archive_with(b"SQLite format 3" * 20))

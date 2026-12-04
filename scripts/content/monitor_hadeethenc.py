@@ -22,6 +22,8 @@ from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
 
 FETCH_SECONDS = 90
 ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
+# ZIP encryption, patched data and strong encryption flags.
+UNSUPPORTED_ARCHIVE_FLAGS = (1 << 0) | (1 << 5) | (1 << 6)
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
 
@@ -112,7 +114,7 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                 temp.flush()
                 with ZipFile(pending) as archive:
                     member = archive.getinfo(f"{locale}.sqlite")
-                    if (member.flag_bits & 1 or member.compress_type not in ARCHIVE_COMPRESSION
+                    if (member.flag_bits & UNSUPPORTED_ARCHIVE_FLAGS or member.compress_type not in ARCHIVE_COMPRESSION
                             or member.file_size < 16 or member.file_size > limit * 32):
                         raise ValueError("Unexpected SQLite archive member")
                 receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
