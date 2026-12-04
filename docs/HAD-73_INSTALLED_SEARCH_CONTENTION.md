@@ -35,6 +35,12 @@ animation and full index construction. See the [four-edition Reader
 receipt](HAD-73_READER_PERFORMANCE.md) and [installed search
 receipt](HAD-64_INSTALLED_SEARCH.md) for complete index build samples.
 
+A later Android replay against main's verified download progress and
+printed-reference changes also opened an uncached next volume during
+the build in 28.33 ms. The same run refreshed the grant in 22.32 ms and
+withdrew it in 5.15 ms. Both page reads and the refresh finished while
+the build was still active.
+
 ## Bilingual withdrawal and cache reuse
 
 Both clients open Bukhari 6857 from the installed index and verify that a
