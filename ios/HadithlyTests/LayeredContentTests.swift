@@ -337,6 +337,16 @@ extension LayeredContentTests {
             english, locale: "en", using: client, in: installation, measure: englishMeasure)
         let firstMeasurement = await englishMeasure.result
         XCTAssertEqual(firstMeasurement.requests, 66)
+        let progress = await englishMeasure.progress
+        let fractions = progress.compactMap { status -> Double? in
+            if case .downloading(let fraction) = status { return fraction }
+            return nil
+        }
+        XCTAssertEqual(fractions.count, firstMeasurement.requests + 1)
+        XCTAssertEqual(fractions.first, 0)
+        XCTAssertEqual(fractions.last, 1)
+        XCTAssertTrue(zip(fractions, fractions.dropFirst()).allSatisfy { $0.0 < $0.1 })
+        XCTAssertEqual(progress.last, .verifying)
 
         let selectedRussian = try await client.selection(
             collection: slug, locale: "ru", expectedArabicDigest: english.arabicContentSHA256)
@@ -469,6 +479,9 @@ extension LayeredContentTests {
 
     private actor DownloadMeasure {
         private(set) var result = (requests: 0, bytes: 0, layers: Set<String>())
+        private(set) var progress: [OfflineCollectionStatus] = []
+
+        func recordProgress(_ status: OfflineCollectionStatus) { progress.append(status) }
 
         func record(_ bytes: Int, digest: String) {
             result.requests += 1
@@ -488,7 +501,8 @@ extension LayeredContentTests {
                 let bytes = try await client.artifact(receipt, arabic: arabic, layer: layer)
                 await measure.record(bytes.count, digest: layer.manifestSHA256)
                 return bytes
-            }, check: client.check, reviews: client.reviewedAliases)
+            }, check: client.check, reviews: client.reviewedAliases,
+            report: { status in await measure.recordProgress(status) })
         return elapsed(since: start)
     }
 }
