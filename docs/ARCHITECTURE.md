@@ -70,6 +70,13 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection. Both native Offline Stores delegate reads and installs to the layered content components. Loopback transports support local Debug verification. Hosted delivery requires a verified account and an exact grant, and the apps store catalog metadata and installed objects separately for each deployment and account. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. Reader entry takes ordered volume IDs and passage counts from the verified Arabic manifest and loads the first outline shard only for the opening volume. Contents reads source titles as volume rows appear and loads headings and exact destinations for expanded volumes. Reader pages follow the outline for the volumes they access. Staging and offline Arabic installation both derive heading counts and first-passage locations from verified Arabic rows. Online reading resolves reviewed legacy identities in windows of 32 passages for Saved and Continue. The Arabic installer fetches reviewed references in pages of 32 and stores a local index for exact links and ordinary reading offline. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts. Hosted search index delivery uses the same exact-edition grants and private artifact route. Its metadata is fetched separately when searching so ordinary Reader requests retain their existing access pattern.
 
+Installed search serializes index builders separately from installation access
+updates. A cold builder uses verified local shard files and a temporary
+database. Authorization refresh and Reader access continue during the build.
+The installer rechecks the exact selection before publishing the derived
+index or returning results. A withdrawn translation can leave Arabic search
+available. A withdrawn Arabic edition loses both search and Reader access.
+
 The Reader resolves an exact canonical target from an authorized installation's
 verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Layered Saved and Continue writes require reviewed
