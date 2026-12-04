@@ -343,7 +343,8 @@ actor LayeredInstallation {
 
     /// Uncommitted artifacts can be reused after an interruption. Only committed receipts allow offline reading.
     func install(
-        _ selection: LayeredSelection, locale: String?, fetch: Fetch, check: Check, reviews: FetchReviews? = nil
+        _ selection: LayeredSelection, locale: String?, fetch: Fetch, check: Check, reviews: FetchReviews? = nil,
+        report: @Sendable (OfflineCollectionStatus) async -> Void = { _ in }
     ) async throws {
         let collection = selection.arabic.manifest.collectionId
         try selection.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
@@ -354,16 +355,27 @@ actor LayeredInstallation {
 
         let current = try read(collection)
         let base = selection.arabic
-        let missingArabic = try missingBytes([base.manifest])
+        let missingArabic = try missingObjects(base.manifest)
         let outline = base.manifest.outline ?? []
         let digest = selection.arabicContentSHA256
         let needsArabic =
-            missingArabic > 0 || current?.active?.arabicContentSHA256 != digest
+            !missingArabic.isEmpty || current?.active?.arabicContentSHA256 != digest
             || outline.indices.contains { contents(digest: digest, index: $0) == nil }
-        let need = missingArabic + (try missingBytes(selection.translation.map { [$0.manifest] } ?? []))
+        var pending = missingArabic
+        if let translation = selection.translation { pending.formUnion(try missingObjects(translation.manifest)) }
+        let need = pending.reduce(Int64(0)) { $0 + Int64($1.byteSize) }
         if let available = availableBytes(root), available < need + 8 * 1024 * 1024 {
             throw Failure.insufficientSpace
         }
+
+        var received: Int64 = 0
+        func verifyProgress(_ receipt: LayeredArtifact) async {
+            if pending.remove(receipt) != nil {
+                received += Int64(receipt.byteSize)
+                await report(.downloading(progress: Double(received) / Double(need)))
+            }
+        }
+        if need > 0 { await report(.downloading(progress: 0)) }
 
         if needsArabic {
             var headings: [[LayeredHeading]] = []
@@ -371,10 +383,12 @@ actor LayeredInstallation {
             for shard in outline {
                 let bytes = try await ensureObject(shard.object, base: base.access, layer: base.access, fetch: fetch)
                 headings.append(try LayeredContent.headings(bytes, shard: shard))
+                await verifyProgress(shard.object)
             }
             for (index, shard) in base.manifest.shards.enumerated() {
                 let rows = try await verifyShard(
-                    shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch)
+                    shard, base: base.access, layer: base.access, isArabic: true, fetch: fetch, verified: verifyProgress
+                )
                 for (row, passage) in rows.enumerated() {
                     let position = LayeredHeadingSummary.Position(
                         canonicalId: passage.canonicalId, shard: index, row: row)
@@ -396,9 +410,11 @@ actor LayeredInstallation {
         if let translation = selection.translation {
             for shard in translation.manifest.shards {
                 _ = try await verifyShard(
-                    shard, base: base.access, layer: translation.access, isArabic: false, fetch: fetch)
+                    shard, base: base.access, layer: translation.access, isArabic: false, fetch: fetch,
+                    verified: verifyProgress)
             }
         }
+        await report(.verifying)
         if let reviews { try await cacheReviewedAliases(for: base, fetch: reviews) }
 
         try Task.checkCancellation()
@@ -499,7 +515,7 @@ actor LayeredInstallation {
         defer { changing = false }
         try selection.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         let manifests = [selection.arabic.manifest] + (selection.translation.map { [$0.manifest] } ?? [])
-        guard try missingBytes(manifests) == 0,
+        guard try manifests.allSatisfy({ try missingObjects($0).isEmpty }),
             let access = try await check(
                 selection.arabic.access.manifestSHA256, selection.translation?.access.manifestSHA256)
         else { return false }
@@ -804,31 +820,28 @@ actor LayeredInstallation {
     }
 
     private func verifyShard(
-        _ shard: LayeredManifest.PassageShard, base: LayeredAccess, layer: LayeredAccess, isArabic: Bool, fetch: Fetch
+        _ shard: LayeredManifest.PassageShard, base: LayeredAccess, layer: LayeredAccess, isArabic: Bool, fetch: Fetch,
+        verified: (LayeredArtifact) async -> Void
     ) async throws -> [LayeredPassage] {
         let index = try await ensureObject(shard.index, base: base, layer: layer, fetch: fetch)
         let entries = try LayeredContent.index(index, shard: shard)
+        await verified(shard.index)
         let pack = try await ensureObject(shard.pack, base: base, layer: layer, fetch: fetch)
-        return try entries.enumerated().map { position, entry in
+        let rows = try entries.enumerated().map { position, entry in
             try LayeredContent.passage(
                 pack, entry: entry, endOfPack: position == entries.count - 1, isArabic: isArabic)
         }
+        await verified(shard.pack)
+        return rows
     }
 
-    private func missingBytes(_ manifests: [LayeredManifest]) throws -> Int64 {
-        var receipts = Set<LayeredArtifact>()
-        for manifest in manifests {
-            for shard in manifest.shards {
-                receipts.insert(shard.index)
-                receipts.insert(shard.pack)
-            }
-            receipts.formUnion(manifest.outline?.map(\.object) ?? [])
+    private func missingObjects(_ manifest: LayeredManifest) throws -> Set<LayeredArtifact> {
+        var receipts = Set(manifest.outline?.map(\.object) ?? [])
+        for shard in manifest.shards {
+            receipts.insert(shard.index)
+            receipts.insert(shard.pack)
         }
-        var total: Int64 = 0
-        for receipt in receipts where try stored(receipt) == nil {
-            total += Int64(receipt.byteSize)
-        }
-        return total
+        return try receipts.filter { try stored($0) == nil }
     }
 
     private func ensureObject(
