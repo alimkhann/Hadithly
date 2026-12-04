@@ -73,7 +73,7 @@ devices for a p95 latency budget.
 Five paired trials on the Android 16 x86-64 emulator compared main
 `2a699b51` with the lazy outline candidate using the same Mac loopback
 registry through SSH. The registry stayed warm. Each app trial started
-with a new Reader session; the device and operating-system caches stayed warm.
+with a new Reader session. The device and operating-system caches stayed warm.
 
 | Android data journey | Baseline median (range) | Candidate median (range) |
 | --- | ---: | ---: |
@@ -81,7 +81,17 @@ with a new Reader session; the device and operating-system caches stayed warm.
 | Same-session warm open | 1.26 ms (0.59–1.57) | 2.47 ms (2.36–2.64) |
 | Exact Contents jump | 248 ms (195–283) | 242 ms (227–261) |
 
-The cold data path was about 30× faster in the first candidate replay. The
+The iPhone 18 Pro simulator on iOS 27.0 used the same five-trial journey after
+restoring the pinned Sentry framework in the verification build cache.
+
+| iOS data journey | Baseline median (range) | Candidate median (range) |
+| --- | ---: | ---: |
+| Cold Reader open | 2,408 ms (2,188–3,748) | 65 ms (58–84) |
+| Same-session warm open | <1 ms | <1 ms |
+| Exact Contents jump | 137 ms (87–208) | 103 ms (57–106) |
+
+The iOS cold data path was about 37× faster. The Android cold data path was
+about 30× faster in the first candidate replay. The
 reviewed candidate rerun measured 224 ms cold, 1.55 ms warm, and 244 ms for
 the Contents jump. A separate installed search and withdrawal replay passed
 the exact jump to volume 92. Its 100 offline reads measured 0.48/0.54 ms
