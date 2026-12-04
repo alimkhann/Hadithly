@@ -983,7 +983,7 @@ internal class LayeredInstallation(
             )
         }
         verified(shard.pack)
-        return rows
+        rows
     }
 
     private fun missingObjects(manifest: LayeredManifest): Set<LayeredArtifact> {
