@@ -90,9 +90,11 @@ internal class LayeredInstallation(
     private fun readableSelection(edition: Edition?, locale: String?): LayeredSelection? {
         val selected = edition?.selection(locale, now()) ?: return null
         if (selected.arabic.access.manifestSHA256 in deniedDigests) return null
-        return selected.copy(translation = selected.translation?.takeUnless {
-            it.access.manifestSHA256 in deniedDigests
-        })
+        return selected.copy(
+            translation = selected.translation?.takeUnless {
+                it.access.manifestSHA256 in deniedDigests
+            }
+        )
     }
 
     suspend fun searchCoverage(
@@ -105,7 +107,9 @@ internal class LayeredInstallation(
                 searchSelection(collection, arabicDigest, locale) ?: return@withLock emptyList()
             listOfNotNull(
                 selection.arabic.manifest.locale,
-                selection.translation?.takeUnless { isDenied(it.access.manifestSHA256) }?.manifest?.locale
+                selection.translation?.takeUnless {
+                    isDenied(it.access.manifestSHA256)
+                }?.manifest?.locale
             )
         }
     }
@@ -131,7 +135,11 @@ internal class LayeredInstallation(
         limit: Int
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
         recordWrites.withLock {
-            if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return@withLock emptyList()
+            if (text.toByteArray().size >
+                LayeredSearchIndex.MAX_QUERY_BYTES
+            ) {
+                return@withLock emptyList()
+            }
             val selection = searchSelection(collection, arabicDigest, locale)
                 ?: throw IOException("Collection is not installed")
             try {
@@ -208,7 +216,10 @@ internal class LayeredInstallation(
         if (!base.access.allowsReading(checkedAt)) {
             throw IOException("Collection authorization expired")
         }
-        return results.filter { (it.searchDeadline ?: 0.0) > checkedAt && it.searchDigest?.let(::isDenied) == false }
+        return results.filter {
+            (it.searchDeadline ?: 0.0) > checkedAt &&
+                it.searchDigest?.let(::isDenied) == false
+        }
     }
 
     private val searchRoot: File get() = File(root, "search-v1")
@@ -434,7 +445,9 @@ internal class LayeredInstallation(
 
             val active = renewed(current.active)
             val previous = renewed(current.previous)
-            if (refreshedArabic == null || translationDigest != null && refreshedTranslation == null) {
+            if (refreshedArabic == null ||
+                translationDigest != null && refreshedTranslation == null
+            ) {
                 pruneSearch(collection, active)
             }
             if (active == null &&
@@ -569,7 +582,8 @@ internal class LayeredInstallation(
         if (!LayeredContent.isId(id)) return@withContext null
         recordWrites.withLock {
             val collection = arabic.manifest.collectionId
-            val selection = readableSelection(read(collection)?.active, null) ?: return@withLock null
+            val selection =
+                readableSelection(read(collection)?.active, null) ?: return@withLock null
             selection.validate(collection, null, appVersion, now())
             val installed = selection.arabic
             if (installed.access.manifestSHA256 !=

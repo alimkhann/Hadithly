@@ -147,7 +147,11 @@ class ReaderViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (layeredSession === session && !isLayeredNetworkUnavailable(error)) closeCuratedReading()
+                if (layeredSession === session &&
+                    !isLayeredNetworkUnavailable(error)
+                ) {
+                    closeCuratedReading()
+                }
             }
         }
     }

@@ -50,6 +50,7 @@ internal class LayeredReaderSession(
     private val translationIndexes = mutableMapOf<String, List<LayeredIndexEntry>>()
     private val reviewedWindows = mutableMapOf<String, ReviewWindow>()
     private var translationLocale = selection.translation?.manifest?.locale
+
     @Volatile private var translationLayer = selection.translation
     private var checkedTranslation = selection.translation != null
 
@@ -81,7 +82,9 @@ internal class LayeredReaderSession(
     }
 
     suspend fun refreshAccess(
-        locale: String, check: CheckLayeredAccess = client::check, onDenial: (Denial) -> Unit
+        locale: String,
+        check: CheckLayeredAccess = client::check,
+        onDenial: (Denial) -> Unit
     ) {
         if (runCatching(::requireArabicAccess).isFailure) {
             onDenial(Denial.ARABIC)
@@ -101,11 +104,18 @@ internal class LayeredReaderSession(
         }
         val pack = renderedPack ?: installedPack
         if (!recheckAccess(locale, pack, check, onDenial)) return
-        if (installedPack != null && installedPack != pack) recheckAccess(locale, installedPack, check, onDenial)
+        if (installedPack != null &&
+            installedPack != pack
+        ) {
+            recheckAccess(locale, installedPack, check, onDenial)
+        }
     }
 
     private suspend fun recheckAccess(
-        locale: String, pack: String?, check: CheckLayeredAccess, onDenial: (Denial) -> Unit
+        locale: String,
+        pack: String?,
+        check: CheckLayeredAccess,
+        onDenial: (Denial) -> Unit
     ): Boolean {
         val collection = selection.arabic.manifest.collectionId
         val base = selection.arabic.access.manifestSHA256
@@ -114,8 +124,10 @@ internal class LayeredReaderSession(
             result.arabic.allowsReading(System.currentTimeMillis())
         val denied = when {
             !arabicAllowed -> base
-            pack != null && (result.translation?.manifestSHA256 != pack ||
-                !result.translation.allowsReading(System.currentTimeMillis())) -> pack
+            pack != null && (
+                result.translation?.manifestSHA256 != pack ||
+                    !result.translation.allowsReading(System.currentTimeMillis())
+                ) -> pack
             else -> null
         }
         if (denied == null) {
@@ -123,9 +135,11 @@ internal class LayeredReaderSession(
         } else {
             installation.markDenied(denied)
             val rendered = translationLayer
+            val renderedDenied = rendered?.manifest?.locale == locale &&
+                rendered.access.manifestSHA256 == denied
             val denial = when {
                 !arabicAllowed -> Denial.ARABIC
-                rendered?.manifest?.locale == locale && rendered.access.manifestSHA256 == denied -> Denial.TRANSLATION
+                renderedDenied -> Denial.TRANSLATION
                 else -> Denial.SEARCH_TRANSLATION
             }
             onDenial(denial)
@@ -146,7 +160,11 @@ internal class LayeredReaderSession(
     }
 
     private suspend fun recordAuthorization(
-        collection: String, locale: String, base: String, pack: String?, result: LayeredInstalledAccess?
+        collection: String,
+        locale: String,
+        base: String,
+        pack: String?,
+        result: LayeredInstalledAccess?
     ) {
         try {
             installation.recordAuthorization(collection, locale, base, pack, result)
@@ -305,7 +323,10 @@ internal class LayeredReaderSession(
             locale,
             digest
         )
-        return target.takeIf { authorized && !installation.isDenied(digest) && runCatching(::requireArabicAccess).isSuccess }
+        return target.takeIf {
+            authorized && !installation.isDenied(digest) &&
+                runCatching(::requireArabicAccess).isSuccess
+        }
     }
 
     suspend fun location(
@@ -480,7 +501,9 @@ internal class LayeredReaderSession(
                 val layer = translationLayer(locale) ?: return@withLock null
                 if (installation.isDenied(layer.access.manifestSHA256) ||
                     !layer.access.allowsReading(System.currentTimeMillis())
-                ) return@withLock null
+                ) {
+                    return@withLock null
+                }
                 for (shard in layer.manifest.shards) {
                     if (shard.volumeId != volume || shard.arabicIndexSHA256 != arabicIndex) continue
                     val index = translationIndexes[shard.index.sha256] ?: run {

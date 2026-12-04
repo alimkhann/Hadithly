@@ -94,7 +94,11 @@ class LayeredSearchAcceptanceTest {
             val english = reader.search("intentions", "en")
             val englishHit = english.first { it.searchDigest == translation.access.manifestSHA256 }
             val englishAnchor = checkNotNull(reader.searchLocation(englishHit, "en"))
-            val englishPassage = reader.page(englishAnchor.volumeId, 0, englishAnchor).items.single()
+            val englishPassage = reader.page(
+                englishAnchor.volumeId,
+                0,
+                englishAnchor
+            ).items.single()
             assertEquals(englishHit.canonicalId, englishPassage.canonicalId)
             val englishText = checkNotNull(reader.translation(englishPassage, "en"))
             assertTrue(englishText.translation.contains("intentions", ignoreCase = true))
@@ -121,16 +125,24 @@ class LayeredSearchAcceptanceTest {
             }.sorted()
             val searchDirectory = File(root, "search-v1/bukhari")
             val bytes = searchDirectory.listFiles().orEmpty().sumOf { it.length() }
-            val translationIndex = File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
+            val translationIndex =
+                File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
             translationIndex.writeText("Corrupt derived search database")
             val recovered = reader.search("intentions", "en")
-            assertEquals(englishHit.canonicalId, recovered.first {
-                it.searchDigest == translation.access.manifestSHA256
-            }.canonicalId)
+            assertEquals(
+                englishHit.canonicalId,
+                recovered.first {
+                    it.searchDigest == translation.access.manifestSHA256
+                }.canonicalId
+            )
             val renderedDigest = "f".repeat(64)
-            val rendered = selection.copy(translation = translation.copy(access = translation.access.copy(
-                manifestSHA256 = renderedDigest
-            )))
+            val rendered = selection.copy(
+                translation = translation.copy(
+                    access = translation.access.copy(
+                        manifestSHA256 = renderedDigest
+                    )
+                )
+            )
             val renderedReader = LayeredReaderSession(rendered, reopened, client, "0.1.0")
             val denials = mutableListOf<LayeredReaderSession.Denial>()
             try {
@@ -156,7 +168,10 @@ class LayeredSearchAcceptanceTest {
             try {
                 try {
                     reopened.recordAuthorization(
-                        "bukhari", "en", base.manifestSHA256, translation.access.manifestSHA256,
+                        "bukhari",
+                        "en",
+                        base.manifestSHA256,
+                        translation.access.manifestSHA256,
                         LayeredInstalledAccess(base, null)
                     )
                     throw AssertionError("Expected the receipt replacement to fail")
