@@ -24,8 +24,9 @@ struct CollectionCover: View {
 
     private var image: UIImage? {
         guard showsArtwork,
+            let resource = CollectionCoverPalette.resource(for: position),
             let url = Bundle.main.url(
-                forResource: CollectionCoverPalette.resource(for: position),
+                forResource: resource,
                 withExtension: "png"
             )
         else { return nil }
@@ -63,8 +64,12 @@ struct CollectionCover: View {
 }
 
 private enum CollectionCoverPalette {
-    static func resource(for position: Int) -> String {
-        ["cover_bukhari", "cover_muslim", "cover_sunan_nasai", "cover_abu_dawood", "cover_tirmidhi", "cover_ibn_majah", "cover_mishkat"][safe: position - 1] ?? "cover_bukhari"
+    static func resource(for position: Int) -> String? {
+        let artwork = [
+            "cover_bukhari", "cover_muslim", "cover_sunan_nasai", "cover_abu_dawood",
+            "cover_tirmidhi", "cover_ibn_majah", "cover_mishkat",
+        ]
+        return artwork[safe: position - 1]
     }
 
     static func paper(for position: Int) -> Color {
