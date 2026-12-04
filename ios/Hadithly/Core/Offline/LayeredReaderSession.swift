@@ -362,7 +362,9 @@ actor LayeredReaderSession {
         return rows.filter { !installation.isDenied($0.access.manifestSHA256) }
     }
 
-    func search(_ text: String, locale: String, limit: Int) async throws -> [EnglishSearchResult] {
+    func search(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) async throws
+        -> [EnglishSearchResult]
+    {
         try await requireArabicAccess()
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         let base = selection.arabic
@@ -373,7 +375,7 @@ actor LayeredReaderSession {
             ? []
             : try await installation.search(
                 collection: collection, arabicDigest: base.access.manifestSHA256,
-                locale: locale, text: text, limit: limit)
+                locale: locale, text: text, limit: limit, referencesOnly: referencesOnly)
         var hits: [EnglishSearchResult] = []
         if !installedLocales.contains(locale) || !installedLocales.contains("ar") {
             let editions: [LayeredHostedSearch]
@@ -386,7 +388,7 @@ actor LayeredReaderSession {
                 let entries: [(id: String, reference: String)]
                 do {
                     entries = try await installation.hostedSearch(
-                        edition, arabic: base.access, text: text, limit: limit
+                        edition, arabic: base.access, text: text, limit: limit, referencesOnly: referencesOnly
                     ) { [client] receipt, arabic, layer in
                         try await client.artifact(receipt, arabic: arabic, layer: layer)
                     }
@@ -404,7 +406,9 @@ actor LayeredReaderSession {
                         searchDeadline: deadline)
                 }
             }
-            hostedSearchDigests[locale] = Set(hits.compactMap(\.searchDigest))
+            if !referencesOnly {
+                hostedSearchDigests[locale] = Set(hits.compactMap(\.searchDigest))
+            }
         }
         try await requireArabicAccess()
         var seen = Set<String>()

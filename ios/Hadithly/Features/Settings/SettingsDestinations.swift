@@ -621,15 +621,18 @@ struct OfflineCollectionRow: View {
         HStack(spacing: 12) {
             CollectionCover(position: position).frame(width: 40, height: 58)
             VStack(alignment: .leading, spacing: 6) {
-            Text(name).foregroundStyle(Theme.textPrimary)
-            Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
-            if case .downloading = status {
-                ProgressView(value: displayedProgress)
-                    .accessibilityIdentifier("settings.offline.\(slug).progress")
-            } else if case .queued(let fraction) = status, fraction > 0 {
-                ProgressView(value: displayedProgress)
-                    .accessibilityIdentifier("settings.offline.\(slug).progress")
-            }
+                Text(name).foregroundStyle(Theme.textPrimary)
+                Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
+                if layered && status == .verifying {
+                    ProgressView()
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                } else if case .downloading = status {
+                    ProgressView(value: layered ? fraction(status) : displayedProgress)
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                } else if case .queued(let fraction) = status, fraction > 0 {
+                    ProgressView(value: displayedProgress)
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                }
             }
             Spacer()
             Group {
@@ -688,7 +691,7 @@ struct OfflineCollectionRow: View {
     @ViewBuilder
     private func layeredButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
         switch status {
-        case .downloading:
+        case .downloading, .verifying:
             Button("Pause") { store.pauseLayered(slug) }
                 .accessibilityIdentifier("settings.offline.\(slug).pause")
         case .active(_, let updateAvailable, _):

@@ -103,6 +103,7 @@ class OfflineStore(
     var retainedLayeredCollections: List<Pair<String, String>> = emptyList()
         private set
     private val layeredRuns = mutableMapOf<String, Job>()
+    private val layeredProgress = mutableMapOf<String, OfflineCollectionStatus>()
 
     internal fun layeredAccountChanged() {
         val api = layeredHostedApi ?: return
@@ -116,6 +117,7 @@ class OfflineStore(
         layeredRollback.clear()
         retainedLayeredCollections = emptyList()
         layeredRuns.values.toList().forEach { it.cancel() }
+        layeredProgress.clear()
         layeredClient = null
         layeredInstallation = null
         layeredCatalogFile = null
@@ -609,13 +611,21 @@ class OfflineStore(
                     client::artifact,
                     client::check,
                     client::reviewedAliases
-                )
+                ) { status ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (layeredInstallation === installation && layeredScopeIsCurrent) {
+                            layeredProgress[slug] = status
+                            changed()
+                        }
+                    }
+                }
                 updateLayeredInstallStatus(slug, locale ?: "ar")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 lastError = "Could not download the selected edition."
             } finally {
+                layeredProgress.remove(slug)
                 layeredRuns.remove(slug)
                 changed()
             }
@@ -637,7 +647,10 @@ class OfflineStore(
 
     fun layeredStatus(slug: String): OfflineCollectionStatus {
         if (!layeredScopeIsCurrent) return OfflineCollectionStatus.NotInstalled
-        if (layeredRuns.containsKey(slug)) return OfflineCollectionStatus.Downloading(0.0)
+        if (layeredRuns.containsKey(slug)) {
+            return layeredProgress[slug]
+                ?: OfflineCollectionStatus.Verifying
+        }
         val installed = installedLayered[slug] ?: return OfflineCollectionStatus.NotInstalled
         val receipt = installed.arabic.access
         if (!receipt.allowsReading(

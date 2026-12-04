@@ -4,6 +4,7 @@ import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.sun.net.httpserver.HttpServer
@@ -205,6 +206,7 @@ class LayeredNativeJourneyTest {
             assertNull(lowSpace.active(slug, "en"))
 
             val downloaded = mutableListOf<String>()
+            val installProgress = mutableListOf<OfflineCollectionStatus>()
             var downloadedBytes = 0L
             suspend fun installEnglish() = installation.install(english, "en", {
                     receipt,
@@ -217,9 +219,17 @@ class LayeredNativeJourneyTest {
                         downloadedBytes += it.size
                     }
                 }
-            }, client::check, client::reviewedAliases)
+            }, client::check, client::reviewedAliases, report = { installProgress.add(it) })
             val firstInstallTime = measureTimeMillis { installEnglish() }
             assertEquals(66, downloaded.size)
+            val fractions = installProgress
+                .filterIsInstance<OfflineCollectionStatus.Downloading>()
+                .map { it.progress }
+            assertEquals(downloaded.size + 1, fractions.size)
+            assertEquals(0.0, fractions.first(), 0.0)
+            assertEquals(1.0, fractions.last(), 0.0)
+            assertTrue(fractions.zipWithNext().all { (before, after) -> after > before })
+            assertEquals(OfflineCollectionStatus.Verifying, installProgress.last())
             val firstInstallBytes = downloadedBytes
 
             val russian = checkNotNull(client.selection(slug, "ru", english.arabicContentSHA256))

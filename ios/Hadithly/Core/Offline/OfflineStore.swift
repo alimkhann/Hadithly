@@ -63,6 +63,7 @@ final class OfflineStore {
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
     private var layeredRuns: [String: Task<Void, Never>] = [:]
+    private var layeredProgress: [String: OfflineCollectionStatus] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
     private var layeredRollback = Set<String>()
     private(set) var retainedLayeredCollections: [(slug: String, name: String)] = []
@@ -158,6 +159,7 @@ final class OfflineStore {
         layeredRollback.removeAll()
         retainedLayeredCollections = []
         for task in layeredRuns.values { task.cancel() }
+        layeredProgress.removeAll()
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
@@ -532,13 +534,11 @@ final class OfflineStore {
         guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
             return .blocked(reason: "Another collection is downloading.")
         }
-        let key = Self.progressKey(slug: slug, kind: "base", locale: nil)
-        progress[key] = 0
         lastError = nil
         layeredRuns[slug] = Task {
             defer {
+                layeredProgress[slug] = nil
                 layeredRuns[slug] = nil
-                progress[key] = nil
             }
             do {
                 let old = try await layeredInstallation.active(collection: slug, locale: nil)
@@ -553,7 +553,9 @@ final class OfflineStore {
                 try await layeredInstallation.install(
                     selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check,
                     reviews: layeredClient.reviewedAliases
-                )
+                ) { [weak self] status in
+                    await self?.recordLayeredProgress(status, slug: slug, installation: layeredInstallation)
+                }
                 await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
             } catch is CancellationError {
                 return
@@ -566,6 +568,13 @@ final class OfflineStore {
         return .started
     }
 
+    private func recordLayeredProgress(
+        _ status: OfflineCollectionStatus, slug: String, installation: LayeredInstallation
+    ) {
+        guard layeredInstallation === installation, layeredScopeIsCurrent else { return }
+        layeredProgress[slug] = status
+    }
+
     func pauseLayered(_ slug: String) { layeredRuns[slug]?.cancel() }
 
     func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
@@ -576,7 +585,7 @@ final class OfflineStore {
 
     func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
         guard layeredScopeIsCurrent else { return .notInstalled }
-        if layeredRuns[slug] != nil { return .downloading(progress: 0) }
+        if layeredRuns[slug] != nil { return layeredProgress[slug] ?? .verifying }
         guard let installed = installedLayered[slug], installed.arabic.access.allowsReading(at: Date()) else {
             return .notInstalled
         }
