@@ -162,6 +162,24 @@ installed object directory retained 63,223, 11,708,393, 21,940,112 and
 local heading summaries. The Arabic-only search index measured 86,016 bytes
 for Fawaz and 20,103,168 bytes for Samt, within the existing 32 MiB budget.
 
+The iPhone 18 Pro simulator repeated the four-edition workload against the
+same Linux registry over SSH. This replay used the lazy outline Reader. Its
+installed object directory sizes matched Android for all four editions.
+
+| Edition | Cold open median, ms | Warm median, ms | Offline open, ms | Offline turn p95, ms | Index build and first query |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 131 | 0.39 | 2.8 | 0.71 | 36 ms |
+| Sunnah.now Bukhari | 117 | 0.50 | 2.3 | 0.54 | 3.13 s |
+| HadeethEnc Arabic | 409 | 1.05 | 19.2 | 0.48 | 1.13 s |
+| Samt Ibn Abi Shaybah | 213 | 0.34 | 28.3 | 0.24 | 7.20 s |
+
+The iPhone Samt index used 20,074,496 bytes. The four-edition native test host
+peaked at 398,848 KiB across 114 RSS samples. The Android instrumentation
+process measured 248,979 to 261,340 KiB PSS immediately before the installs
+and 250,473 to 257,044 KiB after the install, offline-read and search checks.
+These process samples include their harnesses. The separate rendered Reader
+sample below describes the UI path.
+
 ## Paired remote Arabic shard reads
 
 A cold remote Arabic shard already has separately verified index and pack
