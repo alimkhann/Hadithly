@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct LayeredInstalledAccess: Decodable, Sendable {
     let arabic: LayeredAccess
@@ -23,7 +24,15 @@ actor LayeredInstallation {
     private let availableBytes: @Sendable (URL) -> Int64?
     private let now: @Sendable () -> Date
     private var changing = false
-    private var deniedDigests = Set<String>()
+    private let deniedDigests = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    nonisolated func isDenied(_ digest: String) -> Bool {
+        deniedDigests.withLock { $0.contains(digest) }
+    }
+
+    nonisolated func markDenied(_ digest: String) {
+        _ = deniedDigests.withLock { $0.insert(digest) }
+    }
 
     init(
         root: URL,
@@ -64,7 +73,7 @@ actor LayeredInstallation {
     }
 
     func active(collection: String, locale: String?) throws -> LayeredSelection? {
-        guard let selection = try read(collection)?.active?.selection(locale: locale, now: now()) else { return nil }
+        guard let selection = readableSelection(try read(collection)?.active, locale: locale) else { return nil }
         try selection.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         return selection
     }
@@ -72,18 +81,45 @@ actor LayeredInstallation {
     func searchSelection(collection: String, arabicDigest: String, locale: String) throws -> LayeredSelection? {
         let edition = try read(collection)?.active
         pruneSearch(collection: collection, active: edition)
-        guard let selected = edition?.selection(locale: locale, now: now()),
+        guard let selected = readableSelection(edition, locale: locale),
             selected.arabic.access.manifestSHA256 == arabicDigest
         else { return nil }
         try selected.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         return selected
     }
 
+    private func readableSelection(_ edition: Edition?, locale: String?) -> LayeredSelection? {
+        guard let selected = edition?.selection(locale: locale, now: now()),
+            !isDenied(selected.arabic.access.manifestSHA256)
+        else { return nil }
+        if let translation = selected.translation, isDenied(translation.access.manifestSHA256) {
+            return LayeredSelection(
+                arabic: selected.arabic, arabicContentSHA256: selected.arabicContentSHA256, translation: nil,
+                artifactPath: selected.artifactPath)
+        }
+        return selected
+    }
+
     func search(
         collection: String, arabicDigest: String, locale: String, text: String, limit: Int
     ) throws -> [EnglishSearchResult] {
+        guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         guard let selection = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
         else { throw Failure.denied }
+        do {
+            return try search(selection: selection, collection: collection, text: text, limit: limit)
+        } catch let error as LayeredSearchIndex.Failure where error.corrupt {
+            for layer in [selection.arabic, selection.translation].compactMap({ $0 }) {
+                let file = searchFile(layer)
+                if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            }
+            return try search(selection: selection, collection: collection, text: text, limit: limit)
+        }
+    }
+
+    private func search(
+        selection: LayeredSelection, collection: String, text: String, limit: Int
+    ) throws -> [EnglishSearchResult] {
         let base = selection.arabic
         let arabic = try searchIndex(for: base)
         defer { arabic.close() }
@@ -123,7 +159,9 @@ actor LayeredInstallation {
         try Task.checkCancellation()
         let checkedAt = now()
         guard base.access.allowsReading(at: checkedAt) else { throw Failure.denied }
-        return results.filter { ($0.searchDeadline ?? 0) > checkedAt.timeIntervalSince1970 * 1000 }
+        return results.filter {
+            ($0.searchDeadline ?? 0) > checkedAt.timeIntervalSince1970 * 1000 && $0.searchDigest.map(isDenied) == false
+        }
     }
 
     private var searchRoot: URL { root.appendingPathComponent("search-v1", isDirectory: true) }
@@ -132,9 +170,13 @@ actor LayeredInstallation {
         searchRoot.appendingPathComponent(collection, isDirectory: true)
     }
 
+    private func searchFile(_ layer: AuthorizedLayer) -> URL {
+        searchDirectory(layer.manifest.collectionId).appendingPathComponent(layer.access.manifestSHA256 + ".sqlite")
+    }
+
     private func searchIndex(for layer: AuthorizedLayer) throws -> LayeredSearchIndex {
-        let directory = searchDirectory(layer.manifest.collectionId)
-        let file = directory.appendingPathComponent(layer.access.manifestSHA256 + ".sqlite")
+        let file = searchFile(layer)
+        let directory = file.deletingLastPathComponent()
         let fs = FileManager.default
         if !fs.fileExists(atPath: file.path) {
             try fs.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -158,9 +200,12 @@ actor LayeredInstallation {
         let directory = searchDirectory(collection)
         let fs = FileManager.default
         var keep = Set<String>()
-        if let active, active.arabic.access.allowsReading(at: now()) {
+        if let active, active.arabic.access.allowsReading(at: now()),
+            !isDenied(active.arabic.access.manifestSHA256)
+        {
             keep.insert(active.arabic.access.manifestSHA256 + ".sqlite")
-            for layer in active.translations.values where layer.access.allowsReading(at: now()) {
+            for layer in active.translations.values
+            where layer.access.allowsReading(at: now()) && !isDenied(layer.access.manifestSHA256) {
                 keep.insert(layer.access.manifestSHA256 + ".sqlite")
             }
         }
@@ -287,16 +332,16 @@ actor LayeredInstallation {
         let checkedAt = now()
         let refreshedArabic: LayeredAccess? = (access?.arabic).flatMap { value in
             value.manifestSHA256 == arabicDigest && value.allowsReading(at: checkedAt)
-                && !deniedDigests.contains(arabicDigest) ? value : nil
+                && !isDenied(arabicDigest) ? value : nil
         }
-        if refreshedArabic == nil { deniedDigests.insert(arabicDigest) }
+        if refreshedArabic == nil { markDenied(arabicDigest) }
         let refreshedTranslation: LayeredAccess?
         if refreshedArabic != nil, let digest = translationDigest {
             refreshedTranslation = (access?.translation).flatMap { value in
                 value.manifestSHA256 == digest && value.allowsReading(at: checkedAt)
-                    && !deniedDigests.contains(digest) ? value : nil
+                    && !isDenied(digest) ? value : nil
             }
-            if refreshedTranslation == nil { deniedDigests.insert(digest) }
+            if refreshedTranslation == nil { markDenied(digest) }
         } else {
             refreshedTranslation = nil
         }
@@ -324,9 +369,11 @@ actor LayeredInstallation {
 
         let active = renewed(current.active)
         let previous = renewed(current.previous)
+        if refreshedArabic == nil || translationDigest != nil && refreshedTranslation == nil {
+            pruneSearch(collection: collection, active: active)
+        }
         if active == nil && previous == nil {
             try FileManager.default.removeItem(at: recordURL(collection))
-            pruneSearch(collection: collection, active: nil)
         } else {
             try write(Releases(active: active, previous: previous), collection: collection)
         }
@@ -628,15 +675,15 @@ actor LayeredInstallation {
         _ selection: LayeredSelection, access: LayeredInstalledAccess, current: Edition?
     ) -> Edition? {
         guard access.arabic.manifestSHA256 == selection.arabic.access.manifestSHA256,
-            !deniedDigests.contains(access.arabic.manifestSHA256),
+            !isDenied(access.arabic.manifestSHA256),
             access.arabic.allowsReading(at: now())
         else { return nil }
         var translations =
             current?.arabicContentSHA256 == selection.arabicContentSHA256
-            ? current?.translations.filter { !deniedDigests.contains($0.value.access.manifestSHA256) } ?? [:] : [:]
+            ? current?.translations.filter { !isDenied($0.value.access.manifestSHA256) } ?? [:] : [:]
         if let requested = selection.translation {
             guard let confirmed = access.translation, confirmed.manifestSHA256 == requested.access.manifestSHA256,
-                !deniedDigests.contains(confirmed.manifestSHA256),
+                !isDenied(confirmed.manifestSHA256),
                 confirmed.allowsReading(at: now())
             else { return nil }
             translations[requested.manifest.locale] = AuthorizedLayer(manifest: requested.manifest, access: confirmed)

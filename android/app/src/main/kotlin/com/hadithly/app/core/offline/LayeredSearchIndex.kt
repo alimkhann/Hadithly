@@ -107,7 +107,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
     }
 
     fun exact(text: String, limit: Int): List<Hit> {
-        if (text.toByteArray().size > 1024) return emptyList()
+        if (text.toByteArray().size > MAX_QUERY_BYTES) return emptyList()
         return hits(
             "SELECT id, shard, row, reference, preview FROM aliases " +
                 "JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?",
@@ -116,7 +116,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
     }
 
     fun lexical(text: String, limit: Int): List<Hit> {
-        if (text.toByteArray().size > 1024) return emptyList()
+        if (text.toByteArray().size > MAX_QUERY_BYTES) return emptyList()
         val terms = terms(text)
         if (terms.isEmpty()) return emptyList()
         return hits(
@@ -147,16 +147,17 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
         }
     }
 
-    private companion object {
-        val spaces = Regex(" +")
+    companion object {
+        const val MAX_QUERY_BYTES = 1024
+        private val spaces = Regex(" +")
 
-        fun isMark(code: Int): Boolean = when (Character.getType(code)) {
+        private fun isMark(code: Int): Boolean = when (Character.getType(code)) {
             Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
             Character.ENCLOSING_MARK.toInt() -> true
             else -> false
         }
 
-        fun key(text: String): String = buildString {
+        private fun key(text: String): String = buildString {
             Normalizer.normalize(
                 text,
                 Normalizer.Form.NFKC
@@ -165,7 +166,7 @@ internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoClo
             }
         }.trim()
 
-        fun terms(text: String): String = buildString {
+        private fun terms(text: String): String = buildString {
             key(text).codePoints().forEach { code ->
                 when {
                     code in 0x3041..0x3096 || code in 0x309D..0x309F || code in 0x30A1..0x30FA ||
