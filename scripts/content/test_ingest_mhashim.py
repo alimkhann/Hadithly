@@ -1,5 +1,5 @@
-from io import BytesIO
 import unittest
+from io import BytesIO
 from zipfile import ZipFile
 
 from ingest_mhashim import project

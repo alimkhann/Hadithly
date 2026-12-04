@@ -2,8 +2,8 @@
 
 import argparse
 import csv
-from io import BytesIO, TextIOWrapper
 import json
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from zipfile import ZipFile
 
