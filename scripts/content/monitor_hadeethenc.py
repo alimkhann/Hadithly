@@ -15,11 +15,13 @@ from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
+from zlib import error as DecompressionError
 
 from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
 
 FETCH_SECONDS = 90
+ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
 
@@ -110,8 +112,9 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                 temp.flush()
                 with ZipFile(pending) as archive:
                     member = archive.getinfo(f"{locale}.sqlite")
-                    if member.file_size < 16 or member.file_size > limit * 32:
-                        raise ValueError("Unexpected SQLite member size")
+                    if (member.flag_bits & 1 or member.compress_type not in ARCHIVE_COMPRESSION
+                            or member.file_size < 16 or member.file_size > limit * 32):
+                        raise ValueError("Unexpected SQLite archive member")
                 receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
                 records, _ = HadeethEnc.load(directory, locale, {**receipt, "file": pending.name})
                 required = COMMON_COLUMNS | EDITION_COLUMNS["ar" if locale == "ar" else "translation"]
@@ -200,7 +203,7 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
         receipt, candidate = fetch_archive(
             request, pin["url"], locale, directory, previous.get("validators", {}) if previous_valid else {}, limit,
         )
-    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, KeyError, sqlite3.Error) as error:
+    except (URLError, TimeoutError, HTTPException, ValueError, BadZipFile, DecompressionError, KeyError, sqlite3.Error) as error:
         failures = previous.get("failures", 0) + 1
         result = {**previous, **base, "status": "unavailable", "failures": failures,
                   "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_deadline(error, now)),

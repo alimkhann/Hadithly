@@ -10,6 +10,7 @@ from email.utils import formatdate
 from fcntl import LOCK_EX, LOCK_NB, flock
 from hashlib import sha256
 from pathlib import Path
+from struct import pack_into
 from threading import Event
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -102,6 +103,19 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(result["status"], "unavailable")
             self.assertNotIn("validators", result)
             self.assertEqual(list((root / "ar").glob("*.sqlite.zip")), [])
+
+    def test_invalid_archive_member_records_backoff_without_aborting_the_poll(self):
+        for flag, compression in ((1, 0), (0, 99)):
+            with self.subTest(flag=flag, compression=compression), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                archive = bytearray(archive_with(b"SQLite format 3" * 20))
+                central_directory = archive.index(bytes((80, 75, 1, 2)))
+                pack_into("<HH", archive, central_directory + 8, flag, compression)
+                result = poll("ar", pin(archive), root, opener=Publisher(archive), observed_at=100)
+                self.assertEqual(result["status"], "unavailable")
+                self.assertEqual(result["error"], "ValueError")
+                self.assertGreater(result["retryAfter"], 100)
+                self.assertEqual(list((root / "ar").glob("*.sqlite.zip")), [])
 
     def test_locale_cannot_escape_the_private_root(self):
         with tempfile.TemporaryDirectory() as temp:
