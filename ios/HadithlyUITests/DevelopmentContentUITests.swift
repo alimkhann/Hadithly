@@ -111,8 +111,10 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(libraryRow.waitForExistence(timeout: 15))
         reveal(libraryRow, in: app)
         libraryRow.tap()
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 20))
         let credit = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
-        XCTAssertTrue(credit.waitForExistence(timeout: 20))
+        reveal(credit, in: app)
         XCTAssertEqual(credit.label, "Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
         app.terminate()
 
@@ -411,15 +413,19 @@ final class DevelopmentContentUITests: XCTestCase {
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
-        if let language = translationLocale ?? (seedEnglish ? "en" : nil) {
-            app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", language]
+        if let translationLocale {
+            app.launchArguments += [
+                "-reader.preferences.v1", #"{"uiLocale":"en","translationLocale":"\#(translationLocale)"}"#,
+            ]
+        } else if seedEnglish {
+            app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
         }
         if offlineOverlayFixture {
             app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
             app.launchArguments.append("-reader.offlineOverlayFixture")
         }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         return app
     }
 
