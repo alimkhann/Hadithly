@@ -1,5 +1,7 @@
 import type { AuthenticityClaim } from "./contentPolicy";
 
+export const DAILY_CANDIDATE_PAGE_SIZE = 1_024;
+
 export function isDailyEligible(claim: AuthenticityClaim | undefined): boolean {
   if (!claim) return false;
   switch (claim.kind) {
@@ -25,11 +27,19 @@ export function isDailyEligible(claim: AuthenticityClaim | undefined): boolean {
 export function chooseDailyCandidate<
   T extends { canonicalId: string; authenticity?: AuthenticityClaim },
 >(items: T[], localDate: string): T | null {
-  const eligible = items
-    .filter((item) => isDailyEligible(item.authenticity))
-    .sort((left, right) => left.canonicalId.localeCompare(right.canonicalId));
-  if (eligible.length === 0) return null;
-  return eligible[dateHash(localDate) % eligible.length] ?? null;
+  return chooseEligibleDailyCandidate(
+    items.filter((item) => isDailyEligible(item.authenticity)),
+    localDate,
+  );
+}
+
+export function chooseEligibleDailyCandidate<T extends { canonicalId: string }>(
+  items: readonly T[],
+  localDate: string,
+): T | null {
+  if (items.length === 0) return null;
+  const ordered = [...items].sort((left, right) => left.canonicalId.localeCompare(right.canonicalId));
+  return ordered[dateHash(localDate) % ordered.length] ?? null;
 }
 
 export function dailyCollectionOrder<T>(

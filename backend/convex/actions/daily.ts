@@ -18,7 +18,9 @@ import {
 import type { HadithProviderName } from "../lib/sunnahNow";
 import type { AuthenticityClaim } from "../lib/contentPolicy";
 import {
+  DAILY_CANDIDATE_PAGE_SIZE,
   chooseDailyCandidate,
+  chooseEligibleDailyCandidate,
   dailyCollectionOrder,
   isDailyEligible,
   localDateInTimezone,
@@ -96,6 +98,39 @@ type CachedHadith = {
 
 type DailyIo = Pick<ActionCtx, "runQuery" | "runMutation">;
 
+type DailyCandidate = Pick<CachedHadith, "_id" | "canonicalId" | "providerHadithId">;
+type DailyCandidatePage =
+  | { kind: "retrySmaller" }
+  | { kind: "page"; cursor: string | null; candidates: DailyCandidate[] };
+
+async function pickCachedCandidate(
+  io: DailyIo,
+  collectionSlug: string,
+  localDate: string,
+): Promise<DailyCandidate | null> {
+  const candidates: DailyCandidate[] = [];
+  let cursor: string | null = null;
+  let pageSize = DAILY_CANDIDATE_PAGE_SIZE;
+  for (;;) {
+    const response: DailyCandidatePage = await io.runQuery(internal.hadiths.listDailyCandidates, {
+      collectionSlug, cursor, pageSize,
+    });
+    if (response.kind === "retrySmaller") {
+      if (pageSize === 1) throw new Error("Daily candidate exceeds the read budget");
+      pageSize = Math.floor(pageSize / 2);
+      continue;
+    }
+    candidates.push(...response.candidates);
+    if (response.cursor === null) break;
+    if (response.cursor === cursor) throw new Error("Daily candidate page did not advance");
+    cursor = response.cursor;
+  }
+
+  // Preserve the historical order for any equivalent canonical strings.
+  candidates.sort((left, right) => Number(left.providerHadithId) - Number(right.providerHadithId));
+  return chooseEligibleDailyCandidate(candidates, localDate);
+}
+
 async function pickDailyHadith(
   io: DailyIo,
   timezone: string,
@@ -114,16 +149,12 @@ async function pickDailyHadith(
   }
 
   for (const slug of dailyCollectionOrder(DEFAULT_COLLECTION_ORDER, localDate)) {
-    const items = await io.runQuery(internal.hadiths.listByCollection, {
-      provider: "sunnah_now",
-      collectionSlug: slug,
-    });
-    const candidate = chooseDailyCandidate(items, localDate);
+    const candidate = await pickCachedCandidate(io, slug, localDate);
     if (candidate) {
       return await persistDailyCandidate(io, {
         localDate,
         timezone,
-        candidate,
+        hadithId: candidate._id,
       });
     }
   }
@@ -143,7 +174,7 @@ async function pickDailyHadith(
     }));
     const candidate = chooseDailyCandidate(candidates, localDate);
     return candidate
-      ? await persistDailyCandidate(io, { localDate, timezone, candidate })
+      ? await persistDailyCandidate(io, { localDate, timezone, hadithId: candidate._id })
       : null;
   } catch {
     return null;
@@ -155,13 +186,13 @@ async function persistDailyCandidate(
   input: {
     localDate: string;
     timezone: string;
-    candidate: CachedHadith;
+    hadithId: Id<"hadiths">;
   },
 ): Promise<CachedHadith | null> {
   const hadithId = await io.runMutation(internal.dailySelections.persist, {
     localDate: input.localDate,
     timezone: input.timezone,
-    hadithId: input.candidate._id,
+    hadithId: input.hadithId,
   });
   return await io.runQuery(internal.hadiths.getById, { hadithId });
 }
