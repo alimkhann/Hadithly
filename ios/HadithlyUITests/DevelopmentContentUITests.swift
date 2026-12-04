@@ -101,6 +101,40 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(landing.waitForExistence(timeout: 20))
     }
 
+    func testPinnedRowadKazakhReaderAndOfflineInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD60_ROWAD_KAZAKH"] == "1")
+        let app = launch(translationLocale: "kk")
+        defer { app.terminate() }
+        let collection = "fawaz-ara-nawawi"
+        app.tabBars.buttons["Library"].tap()
+        let libraryRow = app.buttons["library.collection.\(collection)"]
+        XCTAssertTrue(libraryRow.waitForExistence(timeout: 15))
+        reveal(libraryRow, in: app)
+        libraryRow.tap()
+        let credit = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
+        XCTAssertTrue(credit.waitForExistence(timeout: 20))
+        XCTAssertEqual(credit.label, "Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        app.terminate()
+
+        let settings = launch(translationLocale: "kk")
+        defer { settings.terminate() }
+        settings.tabBars.buttons["Settings"].tap()
+        let storage = settings.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: settings)
+        storage.tap()
+        let row = settings.descendants(matching: .any)["settings.offline.\(collection).row"].firstMatch
+        reveal(row, in: settings)
+        let download = row.buttons["settings.offline.\(collection).translation"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
+        reveal(download, in: settings)
+        XCTAssertEqual(download.label, "Download translation")
+        download.tap()
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Update translation"), object: download)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 75), .completed)
+        XCTAssertTrue(row.buttons["Remove"].exists)
+    }
+
     func testRussianEditionAttribution() {
         let app = openReader()
         openReaderMenu(in: app)
@@ -372,11 +406,13 @@ final class DevelopmentContentUITests: XCTestCase {
         menu.tap()
     }
 
-    private func launch(seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
+    private func launch(
+        seedEnglish: Bool = false, offlineOverlayFixture: Bool = false, translationLocale: String? = nil
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
-        if seedEnglish {
-            app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
+        if let language = translationLocale ?? (seedEnglish ? "en" : nil) {
+            app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", language]
         }
         if offlineOverlayFixture {
             app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
