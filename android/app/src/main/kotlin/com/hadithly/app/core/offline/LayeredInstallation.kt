@@ -48,7 +48,8 @@ internal class LayeredInstallation(
 
     private class SearchLayerWithdrawn : IOException("Installed search authorization withdrawn")
 
-    private class StaleSearchIndex(val layer: AuthorizedLayer) : IOException("Installed search migration required")
+    private class StaleSearchIndex(val layer: AuthorizedLayer) :
+        IOException("Installed search migration required")
 
     fun isDenied(digest: String): Boolean = digest in deniedDigests
 

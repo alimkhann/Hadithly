@@ -253,7 +253,8 @@ final class LayeredSearchTests: XCTestCase {
         let fileManager = FileManager.default
         try fileManager.removeItem(at: translationIndex)
         let unusedIndex = root.appendingPathComponent("search-v1/unused/unused.sqlite")
-        try fileManager.createDirectory(at: unusedIndex.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fileManager.createDirectory(
+            at: unusedIndex.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data().write(to: unusedIndex)
         let filler = try FileHandle(forWritingTo: unusedIndex)
         try filler.truncate(atOffset: 94 * 1024 * 1024)
