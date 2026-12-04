@@ -154,9 +154,7 @@ starts before the first installed Arabic query and includes building its index.
 
 The control used `2a699b51`. The candidate includes the lazy outline and
 paired remote shard changes. This exercise uses local Linux transport and is
-separate from the native replay against the Mac loopback registry. Fresh
-installation remained a separate cost, taking 0.30 s for Fawaz, 24.16 s for
-Bukhari, 2.59 s for HadeethEnc and 16.68 s for Samt on the candidate. Its
+separate from the native replay against the Mac loopback registry. The
 installed object directory retained 63,223, 11,708,393, 21,940,112 and
 27,516,053 bytes, respectively. This measured directory includes verified
 local heading summaries. The Arabic-only search index measured 86,016 bytes
@@ -206,6 +204,53 @@ assertion. The iPhone replay also opened exact Bukhari 6857 from installed
 search and rejected the withdrawn English layer while retaining Arabic access.
 Its 100 installed page reads measured 0.32/0.46 ms p50/p95. These are local
 data-path timings on a small sample of simulator runs.
+
+## Paired installation reads
+
+Both installers verify the same index and pack concurrently within one shard.
+They finish and validate that pair before advancing to another shard. Successful-install HTTP
+request counts, digest checks, verified bytes, and the authorization checks
+before committing the receipt follow the existing installation contract.
+
+| Arabic edition | Android serial → paired, s | iPhone serial → paired, s | Retained object bytes |
+| --- | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 0.29 → 0.22 | 0.22 → 0.14 | 63,223 |
+| Sunnah.now Bukhari | 23.78 → 16.68 | 17.10 → 14.64 | 11,708,393 |
+| HadeethEnc Arabic | 2.64 → 1.94 | 4.77 → 3.68 | 21,940,112 |
+| Samt Ibn Abi Shaybah | 16.19 → 10.01 | 18.20 → 14.75 | 27,516,053 |
+
+These are individual fresh installs on the same local registry. The iPhone
+control used Xcode 27 and the iPhone candidate used 27.2. The Android control
+and candidate used the same toolchain. The fault replay finishes and verifies
+a translation pack, interrupts its index, and checks that the existing
+authorized English installation still opens. The retry reuses the verified
+pack, making 31 requests where the first complete translation install takes 32.
+
+### Reproduce the four-edition regression
+
+Use a private loopback registry on port 18762 serving the approved Arabic
+manifests from the four-edition table. Load only the verified prepared
+artifact sets and retain the manifest hashes with the replay. The native
+fixtures assert each edition's count and exact first passage, one initial
+outline title, offline page identity and page turns with the network
+unavailable, the retained object ceilings above, and a 32 MiB ceiling for
+each installed Arabic search index.
+
+For iOS set `TEST_RUNNER_HAD73_MULTI_EDITION=1` on the simulator
+`LA2Verification` run and select
+`HadithlyTests/LayeredContentTests/testMeasureRepresentativeArabicReaderEditions`.
+On the guarded Android emulator, build with
+`CONVEX_URL=http://127.0.0.1:18762`, forward the isolated registry's loopback
+ports, and run this test.
+
+```sh
+python3 scripts/run-android-ui-tests.py --serial emulator-5554 \
+  --class 'com.hadithly.app.LayeredSearchAcceptanceTest#measureRepresentativeArabicReaderEditions'
+```
+
+Collect the `HAD73_CORPORA` lines. The latency distributions remain
+observations for this device and transport. The outline, storage, exact
+identity and offline criteria are independent of simulator load.
 
 ## Rendered simulator observations
 

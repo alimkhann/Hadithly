@@ -72,7 +72,9 @@ The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabi
 
 For a cold remote Arabic shard, the Reader session overlaps the verified index
 and pack reads and checks access again before publishing the joined cache
-entry. Installed shard reads use their verified local files.
+entry. Installed Reader shard reads use their verified local files. The
+installer verifies the index and pack together within one shard and completes
+their integrity checks before advancing to the next shard.
 
 The Reader resolves an exact canonical target from an authorized installation's
 verified Arabic shard indexes when it has no cached reviewed alias. It checks

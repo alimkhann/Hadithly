@@ -13,6 +13,8 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -935,11 +937,12 @@ internal class LayeredInstallation(
         layer: LayeredAccess,
         arabic: Boolean,
         fetch: FetchLayeredArtifact
-    ): List<LayeredPassage> {
+    ): List<LayeredPassage> = coroutineScope {
+        val packRead = async { ensureObject(shard.pack, base, layer, fetch) }
         val index = ensureObject(shard.index, base, layer, fetch)
         val entries = LayeredContent.index(index, shard)
-        val pack = ensureObject(shard.pack, base, layer, fetch)
-        return entries.mapIndexed { position, entry ->
+        val pack = packRead.await()
+        entries.mapIndexed { position, entry ->
             LayeredContent.passage(
                 pack,
                 entry,

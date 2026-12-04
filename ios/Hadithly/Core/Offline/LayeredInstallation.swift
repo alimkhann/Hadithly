@@ -793,9 +793,10 @@ actor LayeredInstallation {
     private func verifyShard(
         _ shard: LayeredManifest.PassageShard, base: LayeredAccess, layer: LayeredAccess, isArabic: Bool, fetch: Fetch
     ) async throws -> [LayeredPassage] {
+        async let packRead = ensureObject(shard.pack, base: base, layer: layer, fetch: fetch)
         let index = try await ensureObject(shard.index, base: base, layer: layer, fetch: fetch)
         let entries = try LayeredContent.index(index, shard: shard)
-        let pack = try await ensureObject(shard.pack, base: base, layer: layer, fetch: fetch)
+        let pack = try await packRead
         return try entries.enumerated().map { position, entry in
             try LayeredContent.passage(
                 pack, entry: entry, endOfPack: position == entries.count - 1, isArabic: isArabic)
