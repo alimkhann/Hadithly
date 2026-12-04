@@ -208,10 +208,30 @@ class MonitorTest(unittest.TestCase):
             retained = state.read_bytes()
             early = poll("ar", source, root, opener=publisher, observed_at=999, minimum_interval=900)
             self.assertEqual(early, {"locale": "ar", "status": "not-due", "nextCheckAt": 1000})
+            replacement = pin(b"another approved pin")
+            changed_pin = poll("ar", replacement, root, opener=publisher, observed_at=999, minimum_interval=900)
+            self.assertEqual(changed_pin, early)
             self.assertEqual(state.read_bytes(), retained)
             self.assertEqual(len(publisher.requests), 1)
             due = poll("ar", source, root, opener=publisher, observed_at=1000, minimum_interval=900)
             self.assertTrue(due["conditionalNotModified"])
+            self.assertEqual(len(publisher.requests), 2)
+
+    def test_pin_changes_preserve_publisher_backoff_and_report_the_later_interval(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            publisher = Publisher(b"", rejects=429, retry="120")
+            old_pin = pin(b"first")
+            new_pin = pin(b"second")
+            poll("ar", old_pin, root, opener=publisher, observed_at=100, minimum_interval=900)
+            backoff = poll("ar", new_pin, root, opener=publisher, observed_at=200, minimum_interval=900)
+            self.assertEqual(backoff, {"locale": "ar", "status": "backoff", "retryAfter": 220, "nextCheckAt": 1000})
+            early = poll("ar", new_pin, root, opener=publisher, observed_at=220, minimum_interval=900)
+            self.assertEqual(early, {"locale": "ar", "status": "not-due", "nextCheckAt": 1000})
+            self.assertEqual(len(publisher.requests), 1)
+            due = poll("ar", new_pin, root, opener=publisher, observed_at=1000, minimum_interval=900)
+            self.assertEqual(due["pinSHA256"], new_pin["sha256"])
+            self.assertEqual(due["failures"], 2)
             self.assertEqual(len(publisher.requests), 2)
 
     def test_same_edition_polls_serialize_before_honoring_retry_after(self):

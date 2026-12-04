@@ -247,16 +247,20 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     state = directory / "observation.json"
     if state.is_symlink():
         raise ValueError("Publisher observations must stay inside the private output directory")
-    previous = json.loads(state.read_bytes()) if state.exists() else {}
-    if previous.get("url") != pin["url"] or previous.get("pinSHA256") != pin["sha256"]:
-        previous = {}
+    observation = json.loads(state.read_bytes()) if state.exists() else {}
+    if observation.get("url") != pin["url"]:
+        observation = {}
     now = int(time() if observed_at is None else observed_at)
-    if previous and previous.get("retryAfter", 0) > now:
-        return {"locale": locale, "status": "backoff", "retryAfter": previous["retryAfter"]}
-    if previous and minimum_interval:
-        next_check = previous["observedAt"] + minimum_interval
-        if next_check > now:
-            return {"locale": locale, "status": "not-due", "nextCheckAt": next_check}
+    retry_after = observation.get("retryAfter", 0)
+    next_check = observation.get("observedAt", 0) + minimum_interval if observation and minimum_interval else 0
+    if retry_after > now:
+        result = {"locale": locale, "status": "backoff", "retryAfter": retry_after}
+        if next_check > retry_after:
+            result["nextCheckAt"] = next_check
+        return result
+    if next_check > now:
+        return {"locale": locale, "status": "not-due", "nextCheckAt": next_check}
+    previous = observation if observation.get("pinSHA256") == pin["sha256"] else {}
     archive_sha = previous.get("sha256")
     archive = directory / f"{archive_sha}.sqlite.zip"
     previous_valid = (
@@ -277,7 +281,7 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
         else:
             receipt, candidate = fetch_archive(opener, pin["url"], locale, directory, validators, limit)
     except (*FETCH_FAILURES, PublisherFetchFailure) as error:
-        failures = previous.get("failures", 0) + 1
+        failures = observation.get("failures", 0) + 1
         failed_at = int(time()) if observed_at is None else observed_at
         if isinstance(error, PublisherFetchFailure):
             kind, retry_at = error.kind, error.retry_at
@@ -311,7 +315,7 @@ def main():
     parser.add_argument("--baseline-dir", type=Path, help="Verified pinned archives for the source revision comparison")
     parser.add_argument("--inventory", type=Path, help="An approved schema 3 build inventory of usable exact locales")
     parser.add_argument("--min-interval-seconds", type=int, default=0,
-                        help="Minimum time between polls of each exact locale and source pin")
+                        help="Minimum time between polls of each exact locale and publisher URL")
     args = parser.parse_args()
     if args.min_interval_seconds < 0:
         parser.error("--min-interval-seconds must be nonnegative")
