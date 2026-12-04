@@ -442,7 +442,7 @@ class OfflineStoreTest {
             transport, server,
             anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:2"),
             // Keep commands and download activation on one dispatcher, as in the app.
-            scope = this,
+            scope = this
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
         waitUntil { store.recordFor("bukhari").activeBase != null }
