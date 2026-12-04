@@ -1,12 +1,17 @@
 import io
+import os
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from email.message import Message
 from email.utils import formatdate
+from fcntl import LOCK_EX, LOCK_NB, flock
 from hashlib import sha256
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 from urllib.error import HTTPError
 from zipfile import ZipFile
 
@@ -37,10 +42,10 @@ class Publisher:
         return response
 
 
-def archive_with(member):
+def archive_with(member, locale="ar"):
     buffer = io.BytesIO()
     with ZipFile(buffer, "w") as archive:
-        archive.writestr("ar.sqlite", member)
+        archive.writestr(f"{locale}.sqlite", member)
     return buffer.getvalue()
 
 
@@ -49,19 +54,27 @@ def pin(archive, locale="ar"):
             "bytes": len(archive), "sha256": sha256(archive).hexdigest()}
 
 
+def archive_with_rows(directory, columns, values, locale="ar"):
+    database = directory / "input.sqlite"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.executescript(f"""
+            CREATE TABLE hadeeths ({columns});
+            CREATE TABLE categories (id INTEGER);
+            CREATE TABLE category_hadeeth (id INTEGER, hadeeth_id INTEGER, category_id INTEGER);
+        """)
+        placeholders = ", ".join("?" for _ in values)
+        connection.execute(f"INSERT INTO hadeeths VALUES ({placeholders})", values)
+    return archive_with(database.read_bytes(), locale)
+
+
 class MonitorTest(unittest.TestCase):
     def test_publisher_validators_require_full_database_validation(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            database = root / "input.sqlite"
-            with closing(sqlite3.connect(database)) as connection:
-                connection.executescript("""
-                    CREATE TABLE hadeeths (id INTEGER, current INTEGER);
-                    CREATE TABLE categories (id INTEGER);
-                    CREATE TABLE category_hadeeth (id INTEGER, hadeeth_id INTEGER, category_id INTEGER);
-                    INSERT INTO hadeeths VALUES (1, 1);
-                """)
-            archive = archive_with(database.read_bytes())
+            archive = archive_with_rows(
+                root, "id INTEGER, current INTEGER, hadeeth, title, grade, attribution, explanation, reference, version",
+                (1, 1, "Arabic", "Title", "Grade", "Credit", "Explanation", "Reference", "1.0"),
+            )
             response = Publisher(archive)
             result = poll("ar", pin(archive), root, opener=response, observed_at=100)
             self.assertTrue(result["databaseVerified"])
@@ -70,6 +83,16 @@ class MonitorTest(unittest.TestCase):
             result = poll("ar", pin(archive), root, opener=response, observed_at=200)
             self.assertTrue(result["conditionalNotModified"])
             self.assertEqual(response.requests[1]["If-none-match"], '"publisher-revision"')
+
+    def test_rejects_verified_sqlite_without_required_edition_columns(self):
+        for locale, columns in (("ar", "id INTEGER, current INTEGER"), ("en", "id INTEGER, ar_version INTEGER")):
+            with self.subTest(locale=locale), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                archive = archive_with_rows(root, columns, (1, 1), locale)
+                result = poll(locale, pin(archive, locale), root, opener=Publisher(archive), observed_at=100)
+                self.assertEqual(result["status"], "unavailable")
+                self.assertNotIn("validators", result)
+                self.assertEqual(list((root / locale).glob("*.sqlite.zip")), [])
 
     def test_valid_file_header_does_not_confirm_database_integrity(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -103,6 +126,47 @@ class MonitorTest(unittest.TestCase):
                 self.assertEqual(result["retryAfter"], 1000)
                 self.assertEqual(poll("ar", pin(b""), root, opener=response, observed_at=999)["status"], "backoff")
                 self.assertEqual(len(response.requests), 1)
+
+    def test_same_edition_polls_serialize_before_honoring_retry_after(self):
+        started = Event()
+        release = Event()
+
+        class BusyPublisher(Publisher):
+            def open(self, request, timeout):
+                started.set()
+                if not release.wait(10):
+                    raise AssertionError("Publisher test did not release the initial request")
+                return super().open(request, timeout)
+
+        with tempfile.TemporaryDirectory() as temp, ThreadPoolExecutor(max_workers=2) as workers:
+            root = Path(temp)
+            publisher = BusyPublisher(b"", rejects=429, retry="900")
+            first = workers.submit(poll, "ar", pin(b""), root, opener=publisher, observed_at=100)
+            try:
+                self.assertTrue(started.wait(10))
+                descriptor = os.open(root / "ar", os.O_RDONLY)
+                try:
+                    with self.assertRaises(BlockingIOError):
+                        flock(descriptor, LOCK_EX | LOCK_NB)
+                finally:
+                    os.close(descriptor)
+                second = workers.submit(poll, "ar", pin(b""), root, opener=publisher, observed_at=101)
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=10)["retryAfter"], 1000)
+            self.assertEqual(second.result(timeout=10)["status"], "backoff")
+            self.assertEqual(len(publisher.requests), 1)
+
+    def test_download_that_exceeds_cumulative_deadline_does_not_retain_an_archive(self):
+        with tempfile.TemporaryDirectory() as temp, patch(
+            "monitor_hadeethenc.monotonic", side_effect=[10, 20, 100],
+        ):
+            root = Path(temp)
+            archive = archive_with(b"unverified database")
+            result = poll("ar", pin(archive), root, opener=Publisher(archive), observed_at=100)
+            self.assertEqual(result["status"], "unavailable")
+            self.assertEqual(result["error"], "TimeoutError")
+            self.assertEqual(list((root / "ar").glob("*.sqlite.zip")), [])
 
 
 if __name__ == "__main__":

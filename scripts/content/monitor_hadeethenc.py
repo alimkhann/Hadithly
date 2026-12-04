@@ -2,20 +2,26 @@
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import tempfile
 from email.utils import parsedate_to_datetime
+from fcntl import LOCK_EX, flock
 from hashlib import file_digest, sha256
 from http.client import HTTPException
 from pathlib import Path
-from time import time
+from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
 from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
+
+FETCH_SECONDS = 90
+COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
+EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}
 
 
 class FixedPublisherOrigin(HTTPRedirectHandler):
@@ -70,10 +76,13 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
         headers["If-None-Match"] = validators["ETag"]
     if "Last-Modified" in validators:
         headers["If-Modified-Since"] = validators["Last-Modified"]
+    deadline = monotonic() + FETCH_SECONDS
     try:
         response = opener.open(Request(url, headers=headers), timeout=25)
     except HTTPError as error:
         with error:
+            if monotonic() >= deadline:
+                raise TimeoutError("Publisher archive exceeded the fetch deadline") from error
             if error.code == 304 and validators and error.geturl() == url:
                 return None, None
         raise
@@ -85,7 +94,14 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temp:
             pending = Path(temp.name)
             try:
-                while chunk := response.read(64 * 1024):
+                while True:
+                    if monotonic() >= deadline:
+                        raise TimeoutError("Publisher archive exceeded the fetch deadline")
+                    chunk = response.read1(64 * 1024)
+                    if monotonic() >= deadline:
+                        raise TimeoutError("Publisher archive exceeded the fetch deadline")
+                    if not chunk:
+                        break
                     total += len(chunk)
                     if total > limit:
                         raise ValueError("Archive exceeds monitored byte limit")
@@ -97,8 +113,12 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                     if member.file_size < 16 or member.file_size > limit * 32:
                         raise ValueError("Unexpected SQLite member size")
                 receipt = {"sha256": digest.hexdigest(), "bytes": total, "validators": checked_headers(response)}
-                HadeethEnc.load(directory, locale, {**receipt, "file": pending.name})
+                records, _ = HadeethEnc.load(directory, locale, {**receipt, "file": pending.name})
+                required = COMMON_COLUMNS | EDITION_COLUMNS["ar" if locale == "ar" else "translation"]
+                if not records or not required.issubset(next(iter(records.values()))):
+                    raise ValueError("Publisher archive is missing required edition columns or records")
                 receipt["databaseVerified"] = True
+                receipt["editionColumnsVerified"] = True
                 candidate = directory / f"{receipt['sha256']}.sqlite.zip"
                 try:
                     candidate.hardlink_to(pending)
@@ -142,8 +162,19 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     root = root.resolve(strict=True)
     directory = root / locale
     directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.is_symlink() or directory.resolve() != directory:
+        raise ValueError("Publisher observations must stay inside the private output directory")
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        flock(descriptor, LOCK_EX)
+        return poll_edition(locale, pin, directory, opener, observed_at, baseline_directory)
+    finally:
+        os.close(descriptor)
+
+
+def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory):
     state = directory / "observation.json"
-    if directory.is_symlink() or directory.resolve() != directory or state.is_symlink():
+    if state.is_symlink():
         raise ValueError("Publisher observations must stay inside the private output directory")
     previous = json.loads(state.read_bytes()) if state.exists() else {}
     if previous.get("url") != pin["url"] or previous.get("pinSHA256") != pin["sha256"]:
@@ -155,6 +186,7 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
     archive = directory / f"{archive_sha}.sqlite.zip"
     previous_valid = (
         previous.get("databaseVerified") is True
+        and previous.get("editionColumnsVerified") is True
         and isinstance(archive_sha, str) and re.fullmatch(r"[0-9a-f]{64}", archive_sha) and archive.is_file()
         and not archive.is_symlink() and archive.stat().st_size == previous.get("bytes")
     )
@@ -177,7 +209,9 @@ def poll(locale, pin, root, *, opener=None, observed_at=None, baseline_directory
         return result
     not_modified = receipt is None
     if not_modified:
-        receipt = {key: previous[key] for key in ("sha256", "bytes", "validators", "databaseVerified")}
+        receipt = {
+            key: previous[key] for key in ("sha256", "bytes", "validators", "databaseVerified", "editionColumnsVerified")
+        }
         candidate = archive
     result = {**base, **receipt, "status": "pinned" if receipt["sha256"] == pin["sha256"] else "review-required",
               "conditionalNotModified": not_modified, "archive": candidate.name}

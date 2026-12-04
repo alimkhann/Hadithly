@@ -143,7 +143,7 @@ when the publisher changes an archive.
 python3 -B scripts/content/monitor_hadeethenc.py "$out" --locale ar
 ```
 
-The monitor validates the full SQLite database before retaining an archive and
+The monitor validates the SQLite database and the required edition columns before retaining an archive and
 its HTTP validators. It records the digest and next retry time, honoring the
 publisher's `Retry-After` deadline for throttled or unavailable requests. A
 changed archive becomes a separate candidate. Keep the pinned release active
