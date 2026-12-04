@@ -773,19 +773,18 @@ class OfflineStore(
                 withContext(Dispatchers.IO) { loadDevelopmentIndex(response, index) }
             }
             if (publishedRefreshGenerations[slug] != generation) return
-            val known = cached?.chunks.orEmpty().associateBy { it.number }
-            if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest) ||
-                !manifest.chunks.all { entry ->
-                    val prior = known[entry.number] ?: return@all true
-                    prior.canonicalId == entry.canonicalId &&
-                        (prior.savedHadithId == null || prior.savedHadithId == entry.savedHadithId)
+            if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest)) return
+            if (manifest !== cached) {
+                val known = cached?.chunks.orEmpty().associateBy { it.number }
+                if (!manifest.chunks.all { entry ->
+                        val prior = known[entry.number] ?: return@all true
+                        val saved = prior.savedHadithId
+                        prior.canonicalId == entry.canonicalId &&
+                            (saved == null || saved == entry.savedHadithId)
+                    }
+                ) {
+                    return
                 }
-            ) {
-                return
-            }
-            if (manifest !==
-                cached
-            ) {
                 writeAtomically(path, json.encodeToString(manifest).encodeToByteArray())
             }
             publishedManifests[slug] = manifest
