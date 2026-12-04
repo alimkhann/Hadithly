@@ -1,9 +1,9 @@
 """Compare schema 3 Reader outline strategies on prepared Arabic editions."""
 
 import argparse
-from collections import Counter
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 

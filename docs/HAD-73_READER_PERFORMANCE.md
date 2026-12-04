@@ -81,12 +81,26 @@ with a new Reader session; the device and operating-system caches stayed warm.
 | Same-session warm open | 1.26 ms (0.59–1.57) | 2.47 ms (2.36–2.64) |
 | Exact Contents jump | 248 ms (195–283) | 242 ms (227–261) |
 
-The cold data path was about 30× faster in this replay. A separate installed
-search and withdrawal replay passed the exact jump to volume 92 and recorded
-100 offline reads at 0.50/0.82 ms p50/p95 with the candidate, compared with
-0.49/0.55 ms in the baseline run. These are single emulator runs. The warm
-difference is about 1.2 ms and the current sample is too small to set a
-release budget from it.
+The cold data path was about 30× faster in the first candidate replay. The
+reviewed candidate rerun measured 224 ms cold, 1.55 ms warm, and 244 ms for
+the Contents jump. A separate installed search and withdrawal replay passed
+the exact jump to volume 92. Its 100 offline reads measured 0.48/0.54 ms
+p50/p95 on the reviewed candidate and 0.49/0.55 ms on main. The sample is too
+small to set a release latency budget.
+
+Local Convex completion logs recorded 30 artifact HTTP responses across the
+reviewed candidate's five timed trials. Artifact authorization ran 30 times
+with 24 query-cache hits. It read 24 documents and 243,534 database I/O bytes.
+The HTTP handlers read 519,325 stored artifact bytes. This covers the opening
+volume and the exact Contents jump. It excludes the three artifact reads for
+the separate partial-install assertion.
+
+The retained old-path replay log starts during the first trial. It records
+486 artifact responses and 7,062,486 database I/O bytes in authorization.
+These are lower bounds for the same five-trial workload. Convex local reports zero metered network egress
+in both captures. The storage and database counters are local execution
+measurements. CDN transfer and hosted billing need a separate matched run.
+[Convex usage fields](https://docs.convex.dev/platform-apis/track-usage)
 
 ## Remaining acceptance
 
