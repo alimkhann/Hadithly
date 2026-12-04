@@ -17,11 +17,15 @@ import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflinePackEntry
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationPack
+import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentProvider
+import com.sun.management.ThreadMXBean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -31,8 +35,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
 
 /**
@@ -42,6 +48,71 @@ import java.nio.file.Files
  * iOS `OfflineStoreTests`.
  */
 class OfflineStoreTest {
+
+    @Test fun measureUnchangedHadeethEncPublishedManifest() = runBlocking {
+        val input = System.getenv("HAD73_PUBLISHED_MANIFEST")
+        assumeTrue("Requires the prepared real HadeethEnc receipt", input != null)
+        val payload = File(checkNotNull(input)).readText()
+        val wire = Json { ignoreUnknownKeys = true }
+        val parsed = wire.decodeFromString(OfflineManifest.serializer(), payload)
+        assertEquals("hadeethenc-pilot", parsed.collectionSlug)
+        assertEquals(3581, parsed.chunks.size)
+        val owner = "had73-fixture-owner"
+        val installed = parsed.copy(
+            restrictedToAccount = true,
+            protectedAccountSubject = owner,
+            offlineAccessUntil = (System.currentTimeMillis() + 300_000).toDouble()
+        )
+        val directory = Files.createTempDirectory("published-manifest").toFile()
+        tempDirs.add(directory)
+        val slug = installed.collectionSlug
+        val collection = File(directory, slug).apply { mkdir() }
+        File(collection, "published-manifest.json").writeText(
+            Json.encodeToString(OfflineManifest.serializer(), installed)
+        )
+        var account = owner
+        var response: OfflineManifest? = installed.copy(chunks = emptyList())
+        val store = OfflineStore(
+            root = directory,
+            publishedContentProvider = PublishedContentProvider(
+                catalog = { PublishedContentCatalog(emptyList(), null) },
+                manifest = { response },
+                installedAccess = { _, _ -> flowOf(null) },
+                accountSubject = { account }
+            )
+        )
+        assertEquals(installed, store.publishedReaderManifest(slug))
+        repeat(100) { store.refreshPublishedManifest(slug) }
+        val allocations = ManagementFactory.getThreadMXBean() as ThreadMXBean
+        assertTrue(
+            "The pinned JVM must expose allocations",
+            allocations.isThreadAllocatedMemoryEnabled
+        )
+        val thread = Thread.currentThread().threadId()
+        val allocatedBefore = allocations.getThreadAllocatedBytes(thread)
+        val durations = List(600) {
+            val before = System.nanoTime()
+            store.refreshPublishedManifest(slug)
+            System.nanoTime() - before
+        }
+        val allocated = allocations.getThreadAllocatedBytes(thread) - allocatedBefore
+        val bytesPerRefresh = allocated / durations.size
+        val sorted = durations.sorted()
+        println(
+            "HAD73_PUBLISHED rows=${installed.chunks.size} p50Ns=${sorted[299]} " +
+                "p95Ns=${sorted[569]} bytesPerRefresh=$bytesPerRefresh"
+        )
+        assertTrue(
+            "Unchanged manifest allocated $bytesPerRefresh bytes",
+            bytesPerRefresh < 8 * 1024
+        )
+        account = "had73-other-owner"
+        assertNull(store.publishedReaderManifest(slug))
+        account = owner
+        assertEquals(installed, store.publishedReaderManifest(slug))
+        response = null
+        assertNull(store.publishedReaderManifest(slug))
+    }
 
     private val tempDirs = mutableListOf<File>()
 
