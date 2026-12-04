@@ -112,6 +112,72 @@ in both captures. The storage and database counters are local execution
 measurements. CDN transfer and hosted billing need a separate matched run.
 [Convex usage fields](https://docs.convex.dev/platform-apis/track-usage)
 
+## Verified installation footprint
+
+Add `--verify-installation` to the artifact comparison to read the full set of
+Arabic pack, index and outline files and verify each raw SHA-256 and byte count.
+The tool counts each digest once, as the native object stores do. These are
+the immutable object bytes for a fresh Arabic-only install. The manifest,
+install metadata, filesystem allocation and optional search index contribute
+additional device storage.
+
+| Edition | Passages | Immutable objects | Logical object bytes |
+| --- | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 42 | 3 | 63,073 |
+| HadeethEnc Arabic | 3,581 | 23 | 21,886,923 |
+| Sunnah.now Bukhari v0.1.1 | 7,277 | 291 | 11,289,180 |
+| Fawaz Arabic Bukhari | 7,580 | 31 | 12,313,918 |
+| Samt Ibn Abi Shaybah | 40,757 | 200 | 26,749,949 |
+
+Use the same pinned manifest hashes when comparing installation reads or
+storage. The smallest and largest editions both have an opening outline
+budget of one object. The full immutable byte set defines the ceiling for a
+fresh verified Arabic install's retained content objects.
+
+## Paired remote Arabic shard reads
+
+A cold remote Arabic shard already has separately verified index and pack
+receipts. Fetch the pair concurrently and recheck access before caching the
+joined result. A retained install continues to use its existing disk path.
+Translation reads still validate their alignment against the Arabic index.
+The artifact request count and checksum work for each remote shard stay the
+same. The change overlaps the two reads.
+
+The matched real Bukhari data journey produced the following medians in
+milliseconds. Android used ten control trials and five trials on the reviewed
+candidate. iOS used five trials on each build. Both registry and OS caches
+were warm. The first candidate trial on iOS took 202 ms, with a 30–51 ms range
+across the remaining cold Reader trials. Warm iOS reads rounded below 1 ms.
+
+| Data journey | Android control | Android paired | iOS control | iOS paired |
+| --- | ---: | ---: | ---: | ---: |
+| Cold Reader open | 181 | 159 | 65 | 43 |
+| Same-session warm read | 2.51 | 2.08 | <1 | <1 |
+| Exact Contents jump | 244 | 186 | 103 | 64 |
+
+Both clients opened exact Bukhari 1 and 8 and passed the partial-install
+assertion. The iPhone replay also opened exact Bukhari 6857 from installed
+search and rejected the withdrawn English layer while retaining Arabic access.
+Its 100 installed page reads measured 0.32/0.46 ms p50/p95. These are local
+data-path timings on a small sample of simulator runs.
+
+## Rendered simulator observations
+
+The Android emulator opened the installed Bukhari Reader in 2,406 ms on the
+baseline and 971 ms on the lazy outline candidate in one exploratory run per
+build. Both rendered the selected Bukhari 1. The observed time includes the
+native harness waiting for the page. The same builds completed ten rendered
+swipes from exact Bukhari 6857 through 6867. Median time was 333 ms and 332 ms,
+respectively. The longest observed turns were 635 ms and 768 ms. The
+60 Hz SwiftShader emulator missed 31 of 33 and 30 of 31 sampled frame
+deadlines. App PSS before and after the ten turns was 322,188 and 320,161 KiB
+on the baseline, and 337,926 and 320,658 KiB on the candidate.
+
+The iPhone 18 Pro simulator passed the rendered installed search landing at
+exact Bukhari 6857. A process sampler collected 91 late-run RSS observations
+and recorded a maximum of 545,088 KiB. Matched release-device traces are
+still required for a frame-time or process-memory budget.
+
 ## Remaining acceptance
 
 Release-device frame timing and memory, physical-device timings, current
