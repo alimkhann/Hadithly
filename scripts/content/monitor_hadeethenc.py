@@ -6,12 +6,14 @@ import os
 import re
 import sqlite3
 import tempfile
+from contextlib import contextmanager
 from email.utils import parsedate_to_datetime
 from fcntl import LOCK_EX, flock
 from hashlib import file_digest, sha256
 from http.client import HTTPException
 from multiprocessing import get_context
 from pathlib import Path
+from signal import SIGTERM, signal
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -151,24 +153,29 @@ def fetch_archive(opener, url, locale, directory, validators, limit):
                 pending.unlink(missing_ok=True)
 
 
-def publisher_fetch_worker(sender, url, locale, scratch, validators, limit, observed_at):
-    try:
-        opener = build_opener(FixedPublisherOrigin())
-        receipt, _ = fetch_archive(opener, url, locale, scratch, validators, limit)
-        sender.send((receipt, None))
-    except FETCH_FAILURES as error:
-        sender.send((None, (type(error).__name__, retry_deadline(error, observed_at))))
-    finally:
-        sender.close()
+def fetch_publisher_archive(url, locale, scratch, validators, limit):
+    return fetch_archive(build_opener(FixedPublisherOrigin()), url, locale, scratch, validators, limit)
 
 
-def fetch_with_deadline(url, locale, directory, validators, limit, observed_at, *,
-                        worker=publisher_fetch_worker, seconds=FETCH_SECONDS):
+def publisher_fetch_worker(sender, fetch, url, locale, scratch, validators, limit):
+    tempfile.tempdir = str(scratch)
+    with sender:
+        try:
+            receipt, _ = fetch(url, locale, scratch, validators, limit)
+            sender.send((receipt, None))
+        except FETCH_FAILURES as error:
+            sender.send((None, (type(error).__name__, retry_deadline(error, int(time())))))
+
+
+def fetch_with_deadline(url, locale, directory, validators, limit, *,
+                        fetch=fetch_publisher_archive, seconds=FETCH_SECONDS):
     with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory) as temporary:
         scratch = Path(temporary)
         context = get_context("spawn")
         receiver, sender = context.Pipe(duplex=False)
-        process = context.Process(target=worker, args=(sender, url, locale, scratch, validators, limit, observed_at))
+        process = context.Process(
+            target=publisher_fetch_worker, args=(sender, fetch, url, locale, scratch, validators, limit),
+        )
         deadline = monotonic() + seconds
         try:
             process.start()
@@ -178,7 +185,7 @@ def fetch_with_deadline(url, locale, directory, validators, limit, observed_at, 
             try:
                 receipt, failure = receiver.recv()
             except EOFError as error:
-                raise PublisherFetchFailure("PublisherFetchExited", observed_at) from error
+                raise PublisherFetchFailure("PublisherFetchExited", int(time())) from error
         finally:
             receiver.close()
             sender.close()
@@ -262,17 +269,18 @@ def poll_edition(locale, pin, directory, opener, observed_at, baseline_directory
     validators = previous.get("validators", {}) if previous_valid else {}
     try:
         if opener is None:
-            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit, now)
+            receipt, candidate = fetch_with_deadline(pin["url"], locale, directory, validators, limit)
         else:
             receipt, candidate = fetch_archive(opener, pin["url"], locale, directory, validators, limit)
     except (*FETCH_FAILURES, PublisherFetchFailure) as error:
         failures = previous.get("failures", 0) + 1
+        failed_at = int(time()) if observed_at is None else observed_at
         if isinstance(error, PublisherFetchFailure):
             kind, retry_at = error.kind, error.retry_at
         else:
-            kind, retry_at = type(error).__name__, retry_deadline(error, now)
+            kind, retry_at = type(error).__name__, retry_deadline(error, failed_at)
         result = {**previous, **base, "status": "unavailable", "failures": failures,
-                  "retryAfter": max(now + 60 * 2 ** min(failures, 6), retry_at), "error": kind}
+                  "retryAfter": max(failed_at + 60 * 2 ** min(failures, 6), retry_at), "error": kind}
         atomic_receipt(state, result)
         return result
     not_modified = receipt is None
@@ -322,5 +330,19 @@ def main():
         print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
+def stop_on_sigterm(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+@contextmanager
+def graceful_termination():
+    previous = signal(SIGTERM, stop_on_sigterm)
+    try:
+        yield
+    finally:
+        signal(SIGTERM, previous)
+
+
 if __name__ == "__main__":
-    main()
+    with graceful_termination():
+        main()
