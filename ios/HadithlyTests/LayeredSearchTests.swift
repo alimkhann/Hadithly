@@ -1,14 +1,98 @@
 import Foundation
+import SQLite3
 import XCTest
 
 @testable import Hadithly
 
 final class LayeredSearchTests: XCTestCase {
+    private func setLegacyIndexVersion(_ file: URL) {
+        var database: OpaquePointer?
+        let opened = sqlite3_open_v2(file.path, &database, SQLITE_OPEN_READWRITE, nil)
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(opened, SQLITE_OK)
+        guard opened == SQLITE_OK else { return }
+        let legacySchema = """
+            DROP TABLE aliases;
+            CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID;
+            PRAGMA user_version = 1;
+            """
+        XCTAssertEqual(sqlite3_exec(database, legacySchema, nil, nil, nil), SQLITE_OK)
+    }
+
     func testArabicMarksAndCJKSearchTerms() {
         XCTAssertEqual(LayeredSearchIndex.terms("السَّلَامُ عَلَيْكُمْ"), "السلام عليكم")
         XCTAssertEqual(LayeredSearchIndex.terms("慈悲・ＡＢＣ"), "慈 悲 abc")
         XCTAssertEqual(LayeredSearchIndex.terms("「仁」"), "仁")
         XCTAssertEqual(LayeredSearchIndex.terms("\" OR *"), "or")
+    }
+
+    func testPinnedSamtColdIndexLeavesReaderAndAccessResponsive() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1")
+        let slug = "samt-ibnabishaybah"
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18762")))
+        let offline = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let selected = try await client.selection(collection: slug, locale: "ar")
+        let selection = try XCTUnwrap(selected)
+        let access = selection.arabic.access
+        XCTAssertEqual(selection.arabic.manifest.passageCount, 40_757)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let install = LayeredInstallation(root: root, appVersion: "0.1.0")
+        try await install.install(
+            selection, locale: "ar", fetch: client.artifact, check: client.check,
+            reviews: client.reviewedAliases)
+        let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let reader = LayeredReaderSession(
+            selection: selection, installation: reopened, client: offline, appVersion: "0.1.0", source: .offlineReceipt)
+        let first = try await reader.page(volume: "volume-2", index: 0)
+        XCTAssertEqual(first.items.first?.canonicalId, "692e6bad-32ee-5b9a-b632-f30a2359e175")
+        let nextVolume = try XCTUnwrap(selection.arabic.manifest.shards.first { $0.volumeId != "volume-2" }?.volumeId)
+        @Sendable func building() -> Bool { Self.installedSearchIsBuilding(root, collection: slug) }
+        let clock = ContinuousClock()
+        let began = clock.now
+        let search = Task { try await reader.search("الله", locale: "ar", limit: 25) }
+        defer { search.cancel() }
+        while !building(), began.duration(to: clock.now) < .seconds(15) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(building())
+        async let pageProbe: (ReaderPageResult, Duration, Bool) = {
+            let start = clock.now
+            let result = try await reader.page(volume: nextVolume, index: 0)
+            return (result, start.duration(to: clock.now), building())
+        }()
+        async let refreshProbe: (LayeredSelection?, Duration, Bool) = {
+            let start = clock.now
+            let refreshed = try await reopened.recordAuthorization(
+                collection: slug, locale: "ar", arabicDigest: access.manifestSHA256,
+                translationDigest: nil, access: .init(arabic: access, translation: nil))
+            return (refreshed, start.duration(to: clock.now), building())
+        }()
+        let (page, pageTime, stillBuildingAfterPage) = try await pageProbe
+        let (refreshed, refreshTime, stillBuildingAfterRefresh) = try await refreshProbe
+        XCTAssertEqual(page.page, 1)
+        XCTAssertEqual(refreshed?.arabic.access.manifestSHA256, access.manifestSHA256)
+        let beforeWithdrawal = clock.now
+        let revoked = try await reopened.recordAuthorization(
+            collection: slug, locale: "ar", arabicDigest: access.manifestSHA256, translationDigest: nil, access: nil)
+        let withdrawalTime = beforeWithdrawal.duration(to: clock.now)
+        XCTAssertNil(revoked)
+        do {
+            _ = try await reader.page(volume: nextVolume, index: 0)
+            XCTFail("A withdrawn Reader still served a page")
+        } catch {}
+        let result = await search.result
+        print(
+            "HAD73_SEARCH ios page=\(pageTime) refresh=\(refreshTime) withdrawal=\(withdrawalTime)"
+                + " search=\(began.duration(to: clock.now)) buildingAfterPage=\(stillBuildingAfterPage)"
+                + " buildingAfterRefresh=\(stillBuildingAfterRefresh)"
+        )
+        XCTAssertTrue(stillBuildingAfterPage, "Cold indexing blocked the installed Reader")
+        XCTAssertTrue(stillBuildingAfterRefresh, "Cold indexing held the authorization refresh")
+        if case .success = result { XCTFail("Withdrawn search returned results") }
+        XCTAssertFalse(building())
+        let index = root.appendingPathComponent("search-v1/\(slug)/\(access.manifestSHA256).sqlite").path
+        XCTAssertFalse(FileManager.default.fileExists(atPath: index))
     }
 
     func testPinnedBukhariHostedSearchBeforeInstall() async throws {
@@ -150,6 +234,14 @@ final class LayeredSearchTests: XCTestCase {
         let bytes = try files.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
         let translationIndex = root.appendingPathComponent(
             "search-v1/bukhari/\(translation.access.manifestSHA256).sqlite")
+        let arabicIndex = translationIndex.deletingLastPathComponent()
+            .appendingPathComponent(base.manifestSHA256 + ".sqlite")
+        setLegacyIndexVersion(arabicIndex)
+        let printed = try await reader.search("6857", locale: "ar", limit: 2, referencesOnly: true)
+        XCTAssertEqual(printed.map(\.canonicalId), [hit.canonicalId])
+        let migrated = try LayeredSearchIndex(file: arabicIndex)
+        XCTAssertTrue(try migrated.supportsPrintedReferences())
+        migrated.close()
         try Data("Corrupt derived search database".utf8).write(to: translationIndex)
         let recovered = try await reader.search("intentions", locale: "en", limit: 25)
         XCTAssertEqual(
@@ -158,9 +250,30 @@ final class LayeredSearchTests: XCTestCase {
 
         try await verifyDenialBeforeCanceledCheck(selection, installation: reopened, client: client)
 
+        let fileManager = FileManager.default
+        try fileManager.removeItem(at: translationIndex)
+        let unusedIndex = root.appendingPathComponent("search-v1/unused/unused.sqlite")
+        try fileManager.createDirectory(
+            at: unusedIndex.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: unusedIndex)
+        let filler = try FileHandle(forWritingTo: unusedIndex)
+        try filler.truncate(atOffset: 94 * 1024 * 1024)
+        try filler.close()
+        try fileManager.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: arabicIndex.path)
+        try fileManager.setAttributes(
+            [.modificationDate: Date(timeIntervalSince1970: 2)], ofItemAtPath: unusedIndex.path)
+        let rebuilding = Task { try await reader.search("intentions", locale: "en", limit: 25) }
+        defer { rebuilding.cancel() }
+        let buildDeadline = clock.now.advanced(by: .seconds(10))
+        while !Self.installedSearchIsBuilding(root, collection: "bukhari"), clock.now < buildDeadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(Self.installedSearchIsBuilding(root, collection: "bukhari"))
+        XCTAssertTrue(fileManager.fileExists(atPath: arabicIndex.path))
+        XCTAssertFalse(fileManager.fileExists(atPath: unusedIndex.path))
         let installedReceipt = root.appendingPathComponent("bukhari.json")
         let originalReceipt = try Data(contentsOf: installedReceipt)
-        let fileManager = FileManager.default
         try fileManager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
         defer { try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path) }
         do {
@@ -176,6 +289,10 @@ final class LayeredSearchTests: XCTestCase {
         let deniedCoverage = await reader.searchCoverage(locale: "en")
         XCTAssertEqual(deniedCoverage, ["ar"])
         try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        let retainedHits = try await rebuilding.value
+        XCTAssertTrue(retainedHits.allSatisfy { $0.searchDigest == base.manifestSHA256 })
+        XCTAssertFalse(fileManager.fileExists(atPath: translationIndex.path))
+        XCTAssertFalse(Self.installedSearchIsBuilding(root, collection: "bukhari"))
 
         _ = try await reopened.recordAuthorization(
             collection: "bukhari", locale: "en", arabicDigest: base.manifestSHA256,
@@ -193,6 +310,14 @@ final class LayeredSearchTests: XCTestCase {
             "HAD64_REAL ios buildAndFirstQuery=\(buildTime) bytes=\(bytes) queryP50=\(queryTimes[9]) "
                 + "queryP95=\(queryTimes[18]) coldReader=\(coldTime) offline100P50=\(turns[49]) "
                 + "offline100P95=\(turns[94])")
+    }
+
+    private static func installedSearchIsBuilding(_ root: URL, collection: String) -> Bool {
+        let searchRoot = root.appendingPathComponent("search-v1", isDirectory: true)
+        let fs = FileManager.default
+        let names = (try? fs.contentsOfDirectory(atPath: searchRoot.path)) ?? []
+        return fs.fileExists(atPath: searchRoot.appendingPathComponent("\(collection)/building").path)
+            || names.contains { $0.hasPrefix("installed-") && $0.hasSuffix(".partial") }
     }
 
     @MainActor
