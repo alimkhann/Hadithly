@@ -131,8 +131,15 @@ and verify the native test's guest assertion. Compare the `51ee40d` production
 prefetch files with the candidate using the same test. Never reset a user's
 signed-in device. The UTC-window capture rejects malformed bounds, filters
 completions to the requested interval, retains only allowlisted numeric metadata
-and marks missing dimensions null. A synthetic canary verifies outside-window
-exclusion, unknown-field/payload redaction and missing-value handling.
+and marks missing dimensions null. Usage totals must match the expected unit for
+each metric. The two edge observations report whether the sampled completions
+reach the requested start or end. They are not evidence of a complete stream:
+a quiet tail may have no completion at or after the exclusive end, and a later
+completion does not prove no records are missing. Only completions inside the
+window contribute to its totals. A synthetic canary verifies outside-window
+exclusion, unknown-field/payload redaction and missing-value handling. Run the
+local capture contract tests with `python3 -B scripts/test_capture_convex_cost_baseline.py`;
+they do not call Convex.
 
 Authoritative artifacts under `verification/convex-cost/`:
 
