@@ -13,6 +13,8 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -966,11 +968,12 @@ internal class LayeredInstallation(
         arabic: Boolean,
         fetch: FetchLayeredArtifact,
         verified: suspend (LayeredArtifact) -> Unit
-    ): List<LayeredPassage> {
+    ): List<LayeredPassage> = coroutineScope {
+        val packRead = async { ensureObject(shard.pack, base, layer, fetch) }
         val index = ensureObject(shard.index, base, layer, fetch)
         val entries = LayeredContent.index(index, shard)
         verified(shard.index)
-        val pack = ensureObject(shard.pack, base, layer, fetch)
+        val pack = packRead.await()
         val rows = entries.mapIndexed { position, entry ->
             LayeredContent.passage(
                 pack,
@@ -980,7 +983,7 @@ internal class LayeredInstallation(
             )
         }
         verified(shard.pack)
-        return rows
+        rows
     }
 
     private fun missingObjects(manifest: LayeredManifest): Set<LayeredArtifact> {

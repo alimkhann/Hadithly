@@ -502,12 +502,17 @@ class OfflineStore(
         client.requireCurrentAccount()
         if (!client.permits(selection.arabic.access)) return null
         selection.validate(slug, locale, appVersion, System.currentTimeMillis())
+        val source = when {
+            usingOfflineReceipt -> LayeredReaderSession.Source.OFFLINE_RECEIPT
+            authorized != null -> LayeredReaderSession.Source.REAUTHORIZED_INSTALL
+            else -> LayeredReaderSession.Source.REMOTE
+        }
         return LayeredReaderSession(
             selection,
             installation,
             client,
             appVersion,
-            installed = usingOfflineReceipt
+            source = source
         )
     }
 
