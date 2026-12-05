@@ -41,6 +41,12 @@ the build in 28.33 ms. The same run refreshed the grant in 22.32 ms and
 withdrew it in 5.15 ms. Both page reads and the refresh finished while
 the build was still active.
 
+One release-derived Android emulator replay read the current page in
+0.76 ms and an uncached volume in 14.20 ms, refreshed the grant in 4.91 ms,
+and applied withdrawal in 2.12 ms. The build was still active after the
+page and refresh and published no index after denial. The 128 ms search
+duration includes cancellation on withdrawal.
+
 ## Bilingual withdrawal and cache reuse
 
 Both clients open Bukhari 6857 from the installed index and verify that a
