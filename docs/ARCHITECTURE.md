@@ -85,7 +85,9 @@ first page through the same authorized page store used by an explicit turn.
 A private schema 2 release can bind one exact account or an explicit group of
 up to 16 verified account identities. The cohort's catalog membership index is
 written and cleared in the same transaction as the active release pointer.
-Artifact and installed-access checks revalidate the immutable grant.
+Artifact and installed-access checks revalidate the immutable grant. The operator
+can renew an expired private grant for the same release and audience. Renewal
+leaves the release dormant until the operator activates it with the new grant ID.
 
 The [R2 release origin](../scripts/content/r2-release-origin.mjs) streams schema
 2 pack bytes and serves checksum-addressed index and chunk objects. Convex
@@ -99,6 +101,8 @@ The Worker checks the live release before every artifact response and bypasses
 shared caches. Convex serves deployment-local Saved maps through an authenticated
 route that rechecks the same active release. Existing guest delivery uses its
 separate origin configuration. A collection has one active schema 2 pointer.
+The restricted Worker configuration must carry the same expiry for each renewed
+release before activation.
 Use an isolated deployment to accept restricted versions of guest-visible
 collections.
 
