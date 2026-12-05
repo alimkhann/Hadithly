@@ -306,6 +306,15 @@ and 250,473 to 257,044 KiB after the install, offline-read and search checks.
 These process samples include their harnesses. The separate rendered Reader
 sample below describes the UI path.
 
+A second Android replay used the release-derived `diagnosticsVerification`
+build on the same emulator and original manifests. Cold data-path medians
+were 140–147 ms across the four editions, warm medians were 0.25–0.67 ms,
+and offline turn p95 values were 0.47–0.97 ms. The full Samt search index
+and first query completed in 4.19 s. App process PSS ranged from 54 to
+68 MiB at the recorded checkpoints with instrumentation present. Installed
+object sizes matched the Debug replay. The memory and timing comparisons
+across build types include configuration and harness differences.
+
 ## Paired remote Arabic shard reads
 
 A cold remote Arabic shard already has separately verified index and pack
