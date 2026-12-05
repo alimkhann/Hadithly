@@ -2885,7 +2885,11 @@ struct HadithBlock: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
-            .accessibilityLabel("\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)")
+            .accessibilityLabel(
+                (hadith.layeredGrades?.count ?? 0) > 1
+                    ? ReaderSourceLabel.text(for: hadith)
+                    : "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
+            )
             .accessibilityHint("Shows source details")
             .accessibilityActions {
                 if !model.isLocalPreview {
@@ -3538,28 +3542,40 @@ struct HadithSourceSheet: View {
                         Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
                             .font(.headline).foregroundStyle(palette.textPrimary)
                             .accessibilityIdentifier("reader.arabicEdition")
-                        if let url = URL(string: edition.sourceUrl) {
-                            Link(destination: url) { Text(verbatim: edition.sourceUrl).font(.footnote) }
-                        }
+                        layeredSourceCitation(edition.sourceUrl)
                     }
-                    Text(hadith.authenticity.sourceName)
-                        .font(.headline)
-                        .foregroundStyle(palette.textPrimary)
-                        .accessibilityIdentifier("reader.sourceSheet.name")
-                    Text(
-                        AppLocalization.authenticity(
-                            scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
-                            sourceName: hadith.authenticity.sourceName, locale: locale)
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("reader.sourceSheet.scope")
+                    if let grades = hadith.layeredGrades, !grades.isEmpty {
+                        ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
+                                Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
+                            if grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl {
+                                layeredSourceCitation(grade.sourceUrl)
+                            }
+                        }
+                    } else {
+                        Text(hadith.authenticity.sourceName)
+                            .font(.headline)
+                            .foregroundStyle(palette.textPrimary)
+                            .accessibilityIdentifier("reader.sourceSheet.name")
+                        Text(
+                            AppLocalization.authenticity(
+                                scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
+                                sourceName: hadith.authenticity.sourceName, locale: locale)
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("reader.sourceSheet.scope")
+                    }
                     if hadith.provider == "fawaz_private" {
                         Text(verbatim: hadith.referenceDisplay).font(.subheadline)
                         Text(verbatim: hadith.authenticity.sourceLabel)
                             .font(.footnote).foregroundStyle(palette.textSecondary)
                     }
-                    if let url = sourceURL {
+                    if hadith.layeredGrades?.isEmpty != false, let url = sourceURL {
                         Button {
                             openURL(url)
                         } label: {
@@ -3610,6 +3626,15 @@ struct HadithSourceSheet: View {
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
         .accessibilityIdentifier("reader.sourceSheet")
+    }
+
+    @ViewBuilder
+    private func layeredSourceCitation(_ source: String) -> some View {
+        if LayeredContent.isSourceURL(source), let url = URL(string: source) {
+            Link(destination: url) { Text(verbatim: source).font(.footnote) }
+        } else {
+            Text(verbatim: source).font(.footnote)
+        }
     }
 
     private func publisherDetails(_ details: LayeredPublisherDetails) -> some View {

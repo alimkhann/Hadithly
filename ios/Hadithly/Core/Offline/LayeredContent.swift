@@ -268,7 +268,7 @@ struct LayeredPassage: Decodable, Sendable {
         let label: String
     }
 
-    struct Grade: Decodable, Sendable {
+    struct Grade: Decodable, Equatable, Sendable {
         let grade: String
         let label: String
         let authority: String

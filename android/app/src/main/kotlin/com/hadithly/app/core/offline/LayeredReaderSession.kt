@@ -845,7 +845,8 @@ internal class LayeredReaderSession(
     ): ReaderHadith {
         val base = selection.arabic.manifest
         val edition = base.edition
-        val grade = passage.grades?.firstOrNull()
+        val grades = passage.grades.orEmpty()
+        val grade = grades.singleOrNull()
         val claim = AuthenticityClaim(
             kind = if (grade ==
                 null
@@ -887,7 +888,8 @@ internal class LayeredReaderSession(
             layeredArabicIndexSHA256 = indexDigest,
             layeredArabicEdition = edition,
             layeredLegacyAnchor = target?.legacyAnchor,
-            layeredPublisherDetails = passage.publisherDetails
+            layeredPublisherDetails = passage.publisherDetails,
+            layeredGrades = grades
         )
     }
 }
