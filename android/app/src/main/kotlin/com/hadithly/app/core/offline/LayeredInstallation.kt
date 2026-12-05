@@ -13,6 +13,8 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,8 +44,14 @@ internal class LayeredInstallation(
     private val objects = File(root, "objects")
     private val changes = Mutex()
     private val recordWrites = Mutex()
+    private val installedSearch = Mutex()
     private val hostedSearchLock = Mutex()
     private val deniedDigests = ConcurrentHashMap.newKeySet<String>()
+
+    private class SearchLayerWithdrawn : IOException("Installed search authorization withdrawn")
+
+    private class StaleSearchIndex(val layer: AuthorizedLayer) :
+        IOException("Installed search migration required")
 
     fun isDenied(digest: String): Boolean = digest in deniedDigests
 
@@ -137,22 +145,40 @@ internal class LayeredInstallation(
         limit: Int,
         referencesOnly: Boolean = false
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
-        recordWrites.withLock {
-            if (text.toByteArray().size >
-                LayeredSearchIndex.MAX_QUERY_BYTES
-            ) {
-                return@withLock emptyList()
-            }
-            val selection = searchSelection(collection, arabicDigest, locale)
-                ?: throw IOException("Collection is not installed")
-            try {
-                search(selection, collection, text, limit, referencesOnly)
-            } catch (_: SQLiteDatabaseCorruptException) {
-                for (layer in listOfNotNull(selection.arabic, selection.translation)) {
-                    SQLiteDatabase.deleteDatabase(searchFile(layer))
+        if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) {
+            return@withContext emptyList()
+        }
+        installedSearch.withLock searchLock@{
+            var retriedCorruption = false
+            repeat(3) {
+                val missing = recordWrites.withLock {
+                    val selection = searchSelection(collection, arabicDigest, locale)
+                        ?: throw IOException("Collection is not installed")
+                    val layers = listOfNotNull(selection.arabic, selection.translation)
+                    val unavailable = layers.filterNot { searchFile(it).isFile }
+                    if (unavailable.isNotEmpty()) {
+                        for (layer in layers - unavailable.toSet()) {
+                            searchFile(layer).setLastModified(now())
+                        }
+                        return@withLock unavailable
+                    }
+                    try {
+                        return@searchLock search(selection, collection, text, limit, referencesOnly)
+                    } catch (error: StaleSearchIndex) {
+                        if (!SQLiteDatabase.deleteDatabase(searchFile(error.layer))) throw error
+                        listOf(error.layer)
+                    } catch (error: SQLiteDatabaseCorruptException) {
+                        if (retriedCorruption) throw error
+                        retriedCorruption = true
+                        layers.forEach { SQLiteDatabase.deleteDatabase(searchFile(it)) }
+                        layers
+                    }
                 }
-                search(selection, collection, text, limit, referencesOnly)
+                for (layer in missing) {
+                    buildSearchIndex(layer, collection, arabicDigest, locale)
+                }
             }
+            throw IOException("Installed search database unavailable")
         }
     }
 
@@ -166,7 +192,7 @@ internal class LayeredInstallation(
         val base = selection.arabic
         val results = mutableListOf<EnglishSearchResult>()
         val seen = mutableSetOf<String>()
-        searchIndex(base).use { arabic ->
+        openSearchIndex(base).use { arabic ->
             fun append(hits: List<LayeredSearchIndex.Hit>, layer: AuthorizedLayer) {
                 for (hit in hits) {
                     if (results.size == limit) break
@@ -202,7 +228,7 @@ internal class LayeredInstallation(
                 }
             }
             val translation = selection.translation
-            translation?.let { searchIndex(it) }.use { translated ->
+            translation?.let(::openSearchIndex).use { translated ->
                 if (translated != null && translation != null) {
                     append(translated.exact(text, limit), translation)
                 }
@@ -324,28 +350,64 @@ internal class LayeredInstallation(
         "${layer.access.manifestSHA256}.sqlite"
     )
 
-    private suspend fun searchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
+    private suspend fun buildSearchIndex(
+        layer: AuthorizedLayer,
+        collection: String,
+        arabicDigest: String,
+        locale: String
+    ) {
         val file = searchFile(layer)
-        val directory = requireNotNull(file.parentFile)
-        if (file.exists() && !LayeredSearchIndex(file).use { it.supportsPrintedReferences }) {
-            SQLiteDatabase.deleteDatabase(file)
+        if (file.isFile) {
+            file.setLastModified(now())
+            return
         }
-        if (!file.exists()) {
-            directory.mkdirs()
-            val temporary = File(directory, "building")
-            SQLiteDatabase.deleteDatabase(temporary)
-            try {
-                LayeredSearchIndex(temporary, create = true).use { database ->
-                    database.build(layer.manifest) { requireNotNull(stored(it)) }
+        searchRoot.mkdirs()
+        trimSearchCache()
+        val temporary = File.createTempFile("installed-", ".partial", searchRoot)
+        val digest = layer.access.manifestSHA256
+        try {
+            LayeredSearchIndex(temporary, create = true).use { database ->
+                database.build(layer.manifest) { receipt ->
+                    if (isDenied(arabicDigest) || isDenied(digest)) {
+                        throw SearchLayerWithdrawn()
+                    }
+                    requireNotNull(stored(receipt))
                 }
-                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                trimSearchCache()
-            } finally {
-                SQLiteDatabase.deleteDatabase(temporary)
             }
+            recordWrites.withLock {
+                coroutineContext.ensureActive()
+                val current = searchSelection(collection, arabicDigest, locale)
+                    ?: throw IOException("Collection is not installed")
+                val activeTranslation = current.translation?.access?.manifestSHA256
+                if (digest == arabicDigest || digest == activeTranslation) {
+                    requireNotNull(file.parentFile).mkdirs()
+                    Files.move(
+                        temporary.toPath(),
+                        file.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
+                    )
+                    trimSearchCache()
+                }
+            }
+        } catch (error: SearchLayerWithdrawn) {
+            if (digest == arabicDigest || isDenied(arabicDigest)) throw error
+        } finally {
+            SQLiteDatabase.deleteDatabase(temporary)
         }
+    }
+
+    private fun openSearchIndex(layer: AuthorizedLayer): LayeredSearchIndex {
+        val file = searchFile(layer)
         file.setLastModified(now())
-        return LayeredSearchIndex(file)
+        val index = LayeredSearchIndex(file)
+        try {
+            if (!index.supportsPrintedReferences) throw StaleSearchIndex(layer)
+            return index
+        } catch (error: Exception) {
+            index.close()
+            throw error
+        }
     }
 
     private fun pruneSearch(collection: String, active: Edition?) {
@@ -374,7 +436,11 @@ internal class LayeredInstallation(
             if (file.isFile && file.extension == "partial" &&
                 file.lastModified() < partialDeadline
             ) {
-                file.delete()
+                if (file.name.startsWith("installed-")) {
+                    SQLiteDatabase.deleteDatabase(file)
+                } else {
+                    file.delete()
+                }
             }
             file.isFile && file.extension == "sqlite"
         }.toList()
@@ -966,11 +1032,12 @@ internal class LayeredInstallation(
         arabic: Boolean,
         fetch: FetchLayeredArtifact,
         verified: suspend (LayeredArtifact) -> Unit
-    ): List<LayeredPassage> {
+    ): List<LayeredPassage> = coroutineScope {
+        val packRead = async { ensureObject(shard.pack, base, layer, fetch) }
         val index = ensureObject(shard.index, base, layer, fetch)
         val entries = LayeredContent.index(index, shard)
         verified(shard.index)
-        val pack = ensureObject(shard.pack, base, layer, fetch)
+        val pack = packRead.await()
         val rows = entries.mapIndexed { position, entry ->
             LayeredContent.passage(
                 pack,
@@ -980,7 +1047,7 @@ internal class LayeredInstallation(
             )
         }
         verified(shard.pack)
-        return rows
+        rows
     }
 
     private fun missingObjects(manifest: LayeredManifest): Set<LayeredArtifact> {

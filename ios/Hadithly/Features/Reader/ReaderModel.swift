@@ -246,6 +246,7 @@ final class ReaderModel {
             lastCapturedNormalizedOffset = nil
             prefetchForwardIfNeeded()
             loadCurrentPageIfNeeded()
+            if layeredSession != nil { warmAdjacentVolumes() }
             scheduleTranslationsForCurrentPage()
             saveCurrentProgress()
         }
@@ -711,9 +712,7 @@ final class ReaderModel {
         retainedRenderedContext = nil
         cancelPendingTurn()
         let resumeLoad = restartLoading && isLoadingPage ? pageLoadOperation : nil
-        warmingTask?.cancel()
-        warmingGeneration += 1
-        warmingTask = nil
+        cancelAdjacentWarming()
         pageStore.clear()
         if restartLoading { pageStore.beginReading() }
         pageGeneration += 1
@@ -859,6 +858,7 @@ final class ReaderModel {
 
     func stop() {
         cancelGenerationRequests()
+        cancelAdjacentWarming()
         cancelPendingTurn()
         endViewportInteractions()
         flushScrollProgress()
@@ -929,6 +929,7 @@ final class ReaderModel {
     }
 
     private func closeCuratedReading() {
+        cancelAdjacentWarming()
         outlineTask?.cancel()
         outlineTask = nil
         curatedAccessDeadlineTask?.cancel()
@@ -1816,26 +1817,53 @@ final class ReaderModel {
         pageTask = Task { await loadPage(pages.count, volumeId: volumeId) }
     }
 
-    /// Background-caches the first page of the adjacent volumes so
-    /// page/volume switches never wait. Bounded to the nearest neighbors,
-    /// silent and offline-tolerant. Successful public payloads are retained
-    /// in the same bounded store used by foreground page requests.
+    private func cancelAdjacentWarming() {
+        warmingGeneration += 1
+        warmingTask?.cancel()
+        warmingTask = nil
+    }
+
     func warmAdjacentVolumes() {
-        let targets = ReaderPrefetchTargets.adjacentVolumeIds(
-            volumes: volumes,
-            selectedVolumeId: selectedVolumeId
-        )
-        guard !targets.isEmpty else { return }
         guard warmingTask == nil else { return }
+        let session = layeredSession
+        let targets: [(volume: String, index: Int)]
+        if session != nil {
+            guard phase == .reading, pages.indices.contains(pageIndex), !pages[pageIndex].isPlaceholder else { return }
+            let page = pages[pageIndex]
+            var edges: [(String, Int)] = []
+            if page.page <= 2, let previousVolume {
+                edges.append((previousVolume.volumeId, previousVolume.hadithCount - 1))
+            }
+            if page.totalPages - page.page <= 2, let nextVolume {
+                edges.append((nextVolume.volumeId, 0))
+            }
+            targets = edges.filter { pageStore.peek(collection: collectionSlug, volume: $0.0, index: $0.1) == nil }
+        } else {
+            targets = ReaderPrefetchTargets.adjacentVolumeIds(volumes: volumes, selectedVolumeId: selectedVolumeId)
+                .map { ($0, 0) }
+        }
+        guard !targets.isEmpty else { return }
         warmingGeneration += 1
         let generation = warmingGeneration
+        let originVolume = selectedVolumeId
+        let originIndex = pageIndex
         warmingTask = Task { [weak self] in
             guard let self else { return }
-            defer { if generation == self.warmingGeneration { self.warmingTask = nil } }
-            for volumeId in targets {
-                guard !Task.isCancelled else { return }
-                if (try? await self.fetchReaderPage(0, volumeId: volumeId)) != nil,
-                   generation == self.warmingGeneration, !Task.isCancelled {
+            defer {
+                if generation == self.warmingGeneration {
+                    self.warmingTask = nil
+                    if session != nil, self.layeredSession === session,
+                        self.selectedVolumeId != originVolume || self.pageIndex != originIndex
+                    {
+                        self.warmAdjacentVolumes()
+                    }
+                }
+            }
+            for (volumeId, index) in targets {
+                guard !Task.isCancelled, self.layeredSession === session else { return }
+                if (try? await self.fetchReaderPage(index, volumeId: volumeId)) != nil,
+                    generation == self.warmingGeneration, !Task.isCancelled, self.layeredSession === session
+                {
                     self.preparedPageRevision += 1
                     await self.loadLayeredVolumeTitle(volumeId, cachedOnly: true)
                 }

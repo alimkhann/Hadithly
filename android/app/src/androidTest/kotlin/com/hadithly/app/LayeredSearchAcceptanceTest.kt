@@ -1,5 +1,6 @@
 package com.hadithly.app
 
+import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
@@ -10,9 +11,13 @@ import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -23,6 +28,211 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredSearchAcceptanceTest {
+    @Test fun pinnedSamtColdIndexLeavesReaderAndAccessResponsive(): Unit = runBlocking {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val slug = "samt-ibnabishaybah"
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val selection = checkNotNull(client.selection(slug, "ar"))
+        val access = selection.arabic.access
+        assertEquals(40757, selection.arabic.manifest.passageCount)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = Files.createTempDirectory(
+            context.cacheDir.toPath(),
+            "samt-search-contention"
+        ).toFile()
+        try {
+            val installation = LayeredInstallation(root, "0.1.0")
+            installation.install(
+                selection,
+                "ar",
+                client::artifact,
+                client::check,
+                client::reviewedAliases
+            )
+            val reopened = LayeredInstallation(root, "0.1.0")
+            val reader = LayeredReaderSession(
+                selection,
+                reopened,
+                offline,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
+            val volume = "volume-2"
+            val nextVolume = selection.arabic.manifest.shards.first {
+                it.volumeId != volume
+            }.volumeId
+            val opening = reader.page(volume, 0)
+            assertEquals("692e6bad-32ee-5b9a-b632-f30a2359e175", opening.items.single().canonicalId)
+            fun building() = installedSearchIsBuilding(root, slug)
+            val began = SystemClock.elapsedRealtimeNanos()
+            val search = async { runCatching { reader.search("الله", "ar") } }
+            withTimeout(15_000) { while (!building()) delay(5) }
+
+            val pageStart = SystemClock.elapsedRealtimeNanos()
+            assertEquals(2, reader.page(volume, 1).pageNumber)
+            val pageTime = millisSince(pageStart)
+            val stillBuildingAfterPage = building()
+            val coldVolumeStart = SystemClock.elapsedRealtimeNanos()
+            assertEquals(1, reader.page(nextVolume, 0).pageNumber)
+            val coldVolumeTime = millisSince(coldVolumeStart)
+            val stillBuildingAfterColdVolume = building()
+            val refreshStart = SystemClock.elapsedRealtimeNanos()
+            val refreshed = reopened.recordAuthorization(
+                slug,
+                "ar",
+                access.manifestSHA256,
+                null,
+                LayeredInstalledAccess(access)
+            )
+            val refreshTime = millisSince(refreshStart)
+            val stillBuildingAfterRefresh = building()
+            assertEquals(access.manifestSHA256, refreshed?.arabic?.access?.manifestSHA256)
+            val withdraw = SystemClock.elapsedRealtimeNanos()
+            val revoked = reopened.recordAuthorization(
+                slug,
+                "ar",
+                access.manifestSHA256,
+                null,
+                null
+            )
+            val withdrawalTime = millisSince(withdraw)
+            assertNull(revoked)
+            assertTrue(reopened.isDenied(access.manifestSHA256))
+            assertTrue(runCatching { reader.page(volume, 2) }.isFailure)
+            val result = search.await()
+            Log.i(
+                "HAD73_SEARCH",
+                "android pageMs=$pageTime coldVolumeMs=$coldVolumeTime refreshMs=$refreshTime " +
+                    "withdrawMs=$withdrawalTime totalSearchMs=${millisSince(began)} " +
+                    "buildingAfterPage=$stillBuildingAfterPage " +
+                    "buildingAfterRefresh=$stillBuildingAfterRefresh"
+            )
+            assertTrue("Cold indexing blocked a cached Reader page", stillBuildingAfterPage)
+            assertTrue("Cold indexing blocked an uncached volume", stillBuildingAfterColdVolume)
+            assertTrue("Cold indexing held the authorization refresh", stillBuildingAfterRefresh)
+            assertTrue("Withdrawn search returned results", result.isFailure)
+            assertFalse(building())
+            assertFalse(File(root, "search-v1/$slug/${access.manifestSHA256}.sqlite").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun measureRepresentativeArabicReaderEditions(): Unit = runBlocking {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        data class Edition(
+            val slug: String,
+            val count: Int,
+            val first: String,
+            val installedBytes: Long
+        )
+        val editions = listOf(
+            Edition(
+                "fawaz-ara-nawawi",
+                42,
+                "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d",
+                63_223
+            ),
+            Edition("bukhari", 7_277, "sunnah-now-bukhari-1", 11_708_393),
+            Edition("hadeethenc-pilot", 3_581, "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b", 21_940_112),
+            Edition(
+                "samt-ibnabishaybah",
+                40_757,
+                "692e6bad-32ee-5b9a-b632-f30a2359e175",
+                27_516_053
+            )
+        )
+        for ((slug, count, exact, storageBudget) in editions) {
+            val selection = checkNotNull(client.selection(slug, "ar"))
+            val manifest = selection.arabic.manifest
+            assertEquals(count, manifest.passageCount)
+            val root = Files.createTempDirectory(context.cacheDir.toPath(), "reader-multi").toFile()
+            try {
+                val installation = LayeredInstallation(root, "0.1.0")
+                val firstVolume = manifest.shards.first().volumeId
+                val coldSamples = mutableListOf<Double>()
+                val warmSamples = mutableListOf<Double>()
+                repeat(5) {
+                    val reader = LayeredReaderSession(selection, installation, client, "0.1.0")
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val outline = reader.outline().volumes
+                    val page = reader.page(firstVolume, 0)
+                    coldSamples += millisSince(start)
+                    assertEquals(
+                        listOf(firstVolume),
+                        outline.filter { it.title.isNotEmpty() }.map { it.volumeId }
+                    )
+                    assertEquals(exact, page.items.single().canonicalId)
+                    val warmStart = SystemClock.elapsedRealtimeNanos()
+                    val same = reader.page(firstVolume, 0)
+                    warmSamples += millisSince(warmStart)
+                    assertEquals(exact, same.items.single().canonicalId)
+                }
+                val before = android.os.Debug.getPss()
+                val installStart = SystemClock.elapsedRealtimeNanos()
+                installation.install(
+                    selection,
+                    "ar",
+                    client::artifact,
+                    client::check,
+                    client::reviewedAliases
+                )
+                val installMs = millisSince(installStart)
+                val installedBytes = File(root, "objects").listFiles().orEmpty()
+                    .sumOf { it.length() }
+                assertTrue("$slug stored $installedBytes B", installedBytes in 1..storageBudget)
+                val local = LayeredReaderSession(
+                    selection,
+                    LayeredInstallation(root, "0.1.0"),
+                    offline,
+                    "0.1.0",
+                    source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+                )
+                val offlineStart = SystemClock.elapsedRealtimeNanos()
+                val outline = local.outline().volumes
+                val first = local.page(firstVolume, 0)
+                val offlineOpenMs = millisSince(offlineStart)
+                assertEquals(exact, first.items.single().canonicalId)
+                val turnVolume = outline.maxBy { it.hadithCount }
+                val turns = (0 until minOf(100, turnVolume.hadithCount.toInt())).map { index ->
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val page = local.page(turnVolume.volumeId, index)
+                    val time = millisSince(start)
+                    assertEquals(index + 1, page.pageNumber)
+                    time
+                }.sorted()
+                val searchStart = SystemClock.elapsedRealtimeNanos()
+                val hits = local.search("الله", "ar")
+                val buildMs = millisSince(searchStart)
+                assertTrue(hits.isNotEmpty())
+                val searchBytes = File(root, "search-v1/$slug").listFiles().orEmpty()
+                    .sumOf { it.length() }
+                assertTrue("$slug indexed $searchBytes B", searchBytes in 1..(32L * 1024 * 1024))
+                val warm = (1..20).map {
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    assertTrue(local.search("الله", "ar").isNotEmpty())
+                    millisSince(start)
+                }.sorted()
+                val offlineP95 = turns[(turns.size * 95 + 99) / 100 - 1]
+                Log.i(
+                    "HAD73_CORPORA",
+                    "edition=$slug count=$count first=$exact cold=$coldSamples warm=$warmSamples " +
+                        "installMs=$installMs installBytes=$installedBytes " +
+                        "offlineOpenMs=$offlineOpenMs turns=${turns.size} " +
+                        "offlineP50=${turns[turns.size / 2]} offlineP95=$offlineP95 " +
+                        "indexMs=$buildMs indexBytes=$searchBytes searchWarmP95=${warm[18]} " +
+                        "androidPssBeforeKiB=$before androidPssAfterKiB=${android.os.Debug.getPss()}"
+                )
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
     @Test fun pinnedBukhariHostedSearchBeforeInstall(): Unit = runBlocking {
         assumeTrue(
             "Requires the isolated pinned Bukhari search registry",
@@ -134,7 +344,7 @@ class LayeredSearchAcceptanceTest {
                 installation,
                 unavailable,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             assertEquals(97, offline.outline().volumes.size)
             val first = offline.page("volume-1", 0).items.single()
@@ -187,8 +397,13 @@ class LayeredSearchAcceptanceTest {
                 client::reviewedAliases
             )
             val reopened = LayeredInstallation(root, "0.1.0")
-            val reader =
-                LayeredReaderSession(selection, reopened, offline, "0.1.0", installed = true)
+            val reader = LayeredReaderSession(
+                selection,
+                reopened,
+                offline,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             assertEquals(listOf("ar", "en"), reader.searchCoverage("en"))
 
             val reviewed = mapOf(
@@ -247,6 +462,20 @@ class LayeredSearchAcceptanceTest {
             }.sorted()
             val searchDirectory = File(root, "search-v1/bukhari")
             val bytes = searchDirectory.listFiles().orEmpty().sumOf { it.length() }
+            val arabicIndex = File(searchDirectory, "${base.manifestSHA256}.sqlite")
+            SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READWRITE)
+                .use {
+                    it.execSQL("DROP TABLE aliases")
+                    it.execSQL(
+                        "CREATE TABLE aliases (label TEXT, ordinal INTEGER, " +
+                            "PRIMARY KEY(label, ordinal)) WITHOUT ROWID"
+                    )
+                    it.version = 1
+                }
+            val printed = reader.search("6857", "ar", referencesOnly = true)
+            assertEquals(hit.canonicalId, printed.single().canonicalId)
+            SQLiteDatabase.openDatabase(arabicIndex.path, null, SQLiteDatabase.OPEN_READONLY)
+                .use { assertEquals(2, it.version) }
             val translationIndex =
                 File(searchDirectory, "${translation.access.manifestSHA256}.sqlite")
             translationIndex.writeText("Corrupt derived search database")
@@ -284,6 +513,18 @@ class LayeredSearchAcceptanceTest {
             }
             assertEquals(listOf("ar", "en"), renderedReader.searchCoverage("en"))
 
+            assertTrue(translationIndex.delete())
+            val unusedIndex = File(root, "search-v1/unused/unused.sqlite")
+            assertTrue(requireNotNull(unusedIndex.parentFile).mkdirs())
+            RandomAccessFile(unusedIndex, "rw").use { it.setLength(94L * 1024 * 1024) }
+            assertTrue(arabicIndex.setLastModified(1_000))
+            assertTrue(unusedIndex.setLastModified(2_000))
+            val rebuilding = async { reader.search("intentions", "en") }
+            withTimeout(10_000) {
+                while (!installedSearchIsBuilding(root, "bukhari")) delay(5)
+            }
+            assertTrue(arabicIndex.isFile)
+            assertFalse(unusedIndex.exists())
             val installedReceipt = File(root, "bukhari.json")
             val originalReceipt = installedReceipt.readBytes()
             assertTrue(root.setWritable(false, true))
@@ -305,6 +546,10 @@ class LayeredSearchAcceptanceTest {
             } finally {
                 assertTrue(root.setWritable(true, true))
             }
+            val retainedHits = rebuilding.await()
+            assertTrue(retainedHits.all { it.searchDigest == base.manifestSHA256 })
+            assertFalse(translationIndex.exists())
+            assertFalse(installedSearchIsBuilding(root, "bukhari"))
 
             reopened.recordAuthorization(
                 "bukhari",
@@ -327,6 +572,14 @@ class LayeredSearchAcceptanceTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    private fun installedSearchIsBuilding(root: File, collection: String): Boolean {
+        val searchRoot = File(root, "search-v1")
+        return File(searchRoot, "$collection/building").isFile ||
+            searchRoot.listFiles().orEmpty().any {
+                it.name.startsWith("installed-") && it.extension == "partial"
+            }
     }
 
     private fun millisSince(start: Long): Double =
