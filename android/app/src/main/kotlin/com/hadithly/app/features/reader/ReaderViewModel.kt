@@ -1557,10 +1557,6 @@ class ReaderViewModel(
 
     private val adjacentLayeredFlights = mutableSetOf<Pair<String, Int>>()
 
-    /**
-     * Warms the exact adjacent edge within two pages of a layered volume boundary.
-     * Legacy Reader keeps warming the first page of each adjacent volume.
-     */
     private fun cacheAdjacentVolumes() {
         val state = _state.value
         if (state.phase != Phase.Reading) return

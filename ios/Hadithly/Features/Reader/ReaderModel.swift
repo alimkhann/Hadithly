@@ -1823,8 +1823,6 @@ final class ReaderModel {
         warmingTask = nil
     }
 
-    /// Warms the exact adjacent edge within two pages of a layered volume boundary.
-    /// Legacy Reader keeps warming the first page of each adjacent volume.
     func warmAdjacentVolumes() {
         guard warmingTask == nil else { return }
         let session = layeredSession
