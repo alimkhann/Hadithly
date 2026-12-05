@@ -867,6 +867,8 @@ class OfflineStoreTest {
         )
         assertEquals(update, settings.status(slug, null))
         assertTrue(settings.refreshPublishedManifest(slug))
+        assertEquals(update.copy(updateAvailable = false), settings.status(slug, null))
+        settings.refreshContentCatalog()
         assertEquals(update, settings.status(slug, null))
     }
 

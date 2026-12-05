@@ -579,6 +579,7 @@ private fun directionLabel(direction: ReadingDirection): String = when (directio
 private fun OfflineStorageDestination() {
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val app = rememberApp()
     val store = app.offline
     val locale = app.preferences.preferences.collectAsStateWithLifecycle().value.translationLocale
@@ -656,6 +657,14 @@ private fun OfflineStorageDestination() {
                         name = name,
                         locale = locale,
                         progressMap = progressMap,
+                        onUpdate = {
+                            scope.launch {
+                                val result = store.update(slug, locale)
+                                if (result is OfflineEnqueueResult.Blocked) {
+                                    actionNotice = resources.offlineNoticeText(result.reason)
+                                }
+                            }
+                        },
                         onNotice = { actionNotice = it }
                     )
                     if (index < collections.lastIndex) {
@@ -719,7 +728,8 @@ private fun OfflineCollectionRow(
     name: String,
     locale: String,
     progressMap: Map<String, Double>,
-    onNotice: (String) -> Unit,
+    onUpdate: () -> Unit,
+    onNotice: (String) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val app = rememberApp()
@@ -862,22 +872,18 @@ private fun OfflineCollectionRow(
                 is OfflineCollectionStatus.Failed -> {
                     TextButton(
                         onClick = { store.retry(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.retry"),
+                        modifier = Modifier.testTag("settings.offline.$slug.retry")
                     ) { Text(nativeText("Retry"), color = colors.accent) }
                     TextButton(
                         onClick = { store.cancel(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.cancel"),
+                        modifier = Modifier.testTag("settings.offline.$slug.cancel")
                     ) { Text(nativeText("Cancel"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Active -> {
                     if (status.updateAvailable) {
                         TextButton(
-                            onClick = {
-                                scope.launch {
-                                    report(store.update(slug, locale))
-                                }
-                            },
-                            modifier = Modifier.testTag("settings.offline.$slug.update"),
+                            onClick = onUpdate,
+                            modifier = Modifier.testTag("settings.offline.$slug.update")
                         ) { Text(nativeText("Update"), color = colors.accent) }
                     } else if (store.canSyncTranslationOverlay(slug, locale)) {
                         val downloaded = resources.nativeText("Downloaded")

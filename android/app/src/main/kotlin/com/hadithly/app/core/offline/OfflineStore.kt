@@ -140,6 +140,7 @@ class OfflineStore(
         changed()
     }
     private val publishedManifests = mutableMapOf<String, OfflineManifest>()
+    private val publisherManifestsRefreshedSinceCatalog = mutableSetOf<String>()
     private val deniedVersions = mutableSetOf<String>()
     private val publishedRefreshGenerations = mutableMapOf<String, Int>()
     var publishedAnchorProvider: ((String) -> Set<String>)? = null
@@ -383,6 +384,7 @@ class OfflineStore(
         }
 
     internal fun publishedAccountChanged() {
+        publisherManifestsRefreshedSinceCatalog.clear()
         val foreignManifests = publishedManifests.filterValues { !allowsPublishedAccount(it) }.keys
         val foreignDownloads = registry.collections.filterValues { record ->
             record.download?.protectedAccountSubject?.let { it != publishedAccountSubject } == true
@@ -717,10 +719,14 @@ class OfflineStore(
         try {
             val page = withTimeout(3_000) { provider.catalog(after) }
             if (catalogRequest !== request || publishedAccountSubject != account) return
-            if (after == null) publishedCollections = emptyList()
+            if (after == null) {
+                publishedCollections = emptyList()
+                publisherManifestsRefreshedSinceCatalog.clear()
+            }
             val existing = publishedCollections.mapTo(mutableSetOf()) { it.collectionSlug }
-            publishedCollections +=
-                page.items.filter { it.isAvailable && it.collectionSlug !in existing }
+            val incoming = page.items.filter { it.isAvailable && it.collectionSlug !in existing }
+            incoming.forEach { publisherManifestsRefreshedSinceCatalog.remove(it.collectionSlug) }
+            publishedCollections += incoming
             catalogCursor = page.next
             writeAtomically(
                 publishedCatalogFile,
@@ -776,6 +782,7 @@ class OfflineStore(
                     }.onFailure { path.delete() }
                 }
                 publishedManifests.remove(slug)
+                publisherManifestsRefreshedSinceCatalog.add(slug)
                 bases = bases - slug
                 changed()
                 return false
@@ -812,6 +819,7 @@ class OfflineStore(
                 writeAtomically(path, json.encodeToString(manifest).encodeToByteArray())
             }
             publishedManifests[slug] = manifest
+            publisherManifestsRefreshedSinceCatalog.add(slug)
             bases = bases + (slug to manifest)
             verified = true
         } catch (error: Exception) {
@@ -1524,7 +1532,8 @@ class OfflineStore(
             }
         }
         val published = publishedCollections.firstOrNull {
-            it.collectionSlug == slug && it.isAvailable &&
+            slug !in publisherManifestsRefreshedSinceCatalog &&
+                it.collectionSlug == slug && it.isAvailable &&
                 (
                     it.protectedAccountSubject == null ||
                         it.protectedAccountSubject == publishedAccountSubject

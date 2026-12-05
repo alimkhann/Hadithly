@@ -48,6 +48,7 @@ final class OfflineStore {
     private var catalogCursor: String?
     private var catalogRequest: (id: UUID, account: String?)?
     private var publishedManifests: [String: OfflineManifest] = [:]
+    private var publisherManifestsRefreshedSinceCatalog: Set<String> = []
     private var deniedVersions: Set<String> = []
     private var publishedRefreshGenerations: [String: Int] = [:]
     var publishedAnchorProvider: ((String) -> Set<String>)?
@@ -369,6 +370,7 @@ final class OfflineStore {
     }
 
     func publishedAccountChanged() {
+        publisherManifestsRefreshedSinceCatalog.removeAll()
         let foreignDownloads = registry.collections.filter { _, record in
             record.download?.protectedAccountSubject.map { $0 != publishedAccountSubject } ?? false
         }
@@ -642,9 +644,14 @@ final class OfflineStore {
         do {
             let page = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.catalog(after) }
             guard !Task.isCancelled, catalogRequest?.id == id, publishedAccountSubject == account else { return }
-            if after == nil { publishedCollections = [] }
+            if after == nil {
+                publishedCollections = []
+                publisherManifestsRefreshedSinceCatalog.removeAll()
+            }
             let existing = Set(publishedCollections.map(\.collectionSlug))
-            publishedCollections += page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }
+            let incoming = page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }
+            publisherManifestsRefreshedSinceCatalog.subtract(incoming.map(\.collectionSlug))
+            publishedCollections += incoming
             catalogCursor = page.next
             try JSONEncoder().encode(publishedCollections).write(to: publishedCatalogURL, options: .atomic)
         } catch {
@@ -684,6 +691,7 @@ final class OfflineStore {
                     try? fileManager.removeItem(at: path)
                 }
                 publishedManifests[slug] = nil
+                publisherManifestsRefreshedSinceCatalog.insert(slug)
                 bases[slug] = nil
                 return false
             }
@@ -692,6 +700,7 @@ final class OfflineStore {
             else { return false }
             if let cached, cached.matchesDevelopmentAuthorization(manifest) {
                 publishedManifests[slug] = cached
+                publisherManifestsRefreshedSinceCatalog.insert(slug)
                 bases[slug] = cached
                 return true
             }
@@ -715,6 +724,7 @@ final class OfflineStore {
             try fileManager.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(manifest).write(to: path, options: .atomic)
             publishedManifests[slug] = manifest
+            publisherManifestsRefreshedSinceCatalog.insert(slug)
             bases[slug] = manifest
             return true
         } catch {
@@ -1240,7 +1250,7 @@ final class OfflineStore {
             }
         }
         let published = publishedCollections.first {
-            $0.collectionSlug == slug && $0.isAvailable
+            !publisherManifestsRefreshedSinceCatalog.contains(slug) && $0.collectionSlug == slug && $0.isAvailable
                 && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
         }
         let manifest = bases[slug]

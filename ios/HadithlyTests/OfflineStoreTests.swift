@@ -884,6 +884,10 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
         let didRefresh = await settings.refreshPublishedManifest(slug)
         XCTAssertTrue(didRefresh)
+        XCTAssertEqual(
+            settings.status(for: slug, translationLocale: nil),
+            .active(version: installed, updateAvailable: false, stalePack: false))
+        await settings.refreshContentCatalog()
         XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
     }
 
