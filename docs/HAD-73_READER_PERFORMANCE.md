@@ -195,6 +195,27 @@ and page assertions, recorded one data request, and reported zero lost
 frame reports. Renderer choice and run-to-run variability both affected
 the result. These runs keep a physical-phone frame budget open.
 
+### iPhone simulator text visibility
+
+A December 5 replay on the retained iPhone 18 Pro and iOS 27.0 opened the
+real Fawaz and Samt editions through Library. It used the combined paired
+reads and bounded prefetch candidate on main `3eb5a205`. The driver checked
+pinned Arabic fragments for every expected passage. Its timing starts with
+the tap and ends when XCTest finds the expected Arabic text. Time spent
+scrolling to expose the Next control was excluded from turn samples.
+
+| Edition | Tap to first visible Arabic | Exact turns p50 / p95 |
+| --- | ---: | ---: |
+| Fawaz Arabic Nawawi | 2,130 ms | 2,278 / 2,374 ms over ten Next taps |
+| Samt Ibn Abi Shaybah | 2,469 ms | Turn sample remains open |
+
+Samt's normal-motion driver logged at least four 60-second idle waits around
+its first three tap commands. That run was stopped after recording the wait
+and the first visible passage. The Reduced Motion retry on a fresh isolated
+simulator stopped at the Library selector before timing a passage. XCTest
+overhead is included in the Fawaz values. The [data-path results](#native-benchmark-and-regression)
+use separate clocks that stop when the Reader data is ready to present.
+
 ## Reader-adjacent database costs
 
 The legacy launch replay read 836 documents and 1,262,170 database bytes for
@@ -225,6 +246,7 @@ credentials. [HAD-10 Reader cost baseline](HAD-10_READER_COST_BASELINE.md)
   database I/O, function/cache counts and R2 client transfer. The local
   receipts contain logical bytes and local database activity.
   [HAD-63 hosted delivery](https://linear.app/hadithly/issue/HAD-63/verify-hadeethenc-https-delivery-on-r2-with-measured-cost-and)
-- Record the rendered Fawaz and Samt observations on the retained iPhone
-  simulator. The [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records
-  complete index build, storage and search latency.
+- Repeat Samt's iPhone simulator turn replay with a driver that can observe
+  exact page content without repeated XCTest idle timeouts.
+  The [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records complete
+  index build, storage and search latency.
