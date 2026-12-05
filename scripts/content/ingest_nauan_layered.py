@@ -174,7 +174,7 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
         if len(members) > len(prior):
             folder = directory / "kk"
             release = build_translation({
-                "edition": edition, "license": previous["license"], "locale": "kk",
+                "edition": edition, "license": {**previous["license"], "terms": {"kind": "unverified"}}, "locale": "kk",
                 "arabicContentSHA256": arabic_digest, "passages": list(members.values()),
             }, arabic_path, folder)
             stored = list(packed_rows(release, folder))

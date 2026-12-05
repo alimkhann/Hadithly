@@ -70,10 +70,13 @@ def build(source, fawaz, review_path, review_sha256, output):
                 f"Arabic witness changed for appendix {label}")
         canonical = f"{COLLECTION}-{label}"
         numbers = [{"scheme": NUMBERING, "label": label}]
-        citation = {"scheme": f"fawaz-{code}", "label": source_id}
+        citations = [
+            {"scheme": f"fawaz-{code}", "label": source_id},
+            {"scheme": f"fawaz-arabic-{code}", "label": decision["arabicPrintedNumber"]},
+        ]
         arabic.append({
             "canonicalId": canonical, "sourceRecordId": f"{code}/{source_id}", "text": witness["text"],
-            "bookId": "appendix", "grades": [], "printedNumbers": [*numbers, citation],
+            "bookId": "appendix", "grades": [], "printedNumbers": [*numbers, *citations],
         })
         kazakh.append({
             "canonicalId": canonical, "sourceRecordId": label, "text": row["text"], "printedNumbers": numbers,
@@ -85,6 +88,7 @@ def build(source, fawaz, review_path, review_sha256, output):
         url = f"https://github.com/fawazahmed0/hadith-api/blob/{revision}/editions/{path.name}"
         lineage[label] = {
             "arabicEdition": code, "arabicSourceRecordId": source_id, "arabicSourceUrl": url,
+            "arabicPrintedNumber": decision["arabicPrintedNumber"],
             "arabicSnapshotSHA256": digest(path.read_bytes()), "arabicTextSHA256": decision["arabicTextSHA256"],
             "rowadAnchor": row["source_anchor"], "rowadTextSHA256": decision["rowadTextSHA256"],
         }

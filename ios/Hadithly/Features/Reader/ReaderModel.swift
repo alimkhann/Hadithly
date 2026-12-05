@@ -1444,6 +1444,8 @@ final class ReaderModel {
 
     func jumpToLayeredReference(_ number: String) async -> Bool {
         guard let session = layeredSession, !number.isEmpty, !number.utf8.contains(0) else { return false }
+        let preferences = currentPreferences()
+        let locale = preferences.translationVisible ? preferences.translationLocale : "ar"
         let legacy: LayeredPassageLocation?
         if ReaderShare.isValidReferenceNumber(number, collectionSlug: collectionSlug) {
             do {
@@ -1460,14 +1462,12 @@ final class ReaderModel {
         let location: LayeredPassageLocation?
         if let legacy {
             location = legacy
-        } else if let hits = try? await session.search(number, locale: "ar", limit: 2, referencesOnly: true),
-            hits.count == 1
-        {
-            location = await session.searchLocation(hits[0], locale: "ar")
         } else {
-            location = nil
+            location = try? await session.printedReference(number, locale: locale)
         }
-        guard let location, !Task.isCancelled, layeredSession === session else { return false }
+        let current = currentPreferences()
+        let currentLocale = current.translationVisible ? current.translationLocale : "ar"
+        guard let location, !Task.isCancelled, layeredSession === session, locale == currentLocale else { return false }
         openLayeredLocation(location)
         return true
     }

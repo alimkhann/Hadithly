@@ -86,10 +86,12 @@ their integrity checks before advancing to the next shard.
 The Reader resolves an exact canonical target from an authorized installation's
 verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Contents checks reviewed legacy references first.
-It also accepts a unique printed reference from the active Arabic edition's
-verified installed or hosted index. Contents matches the original label exactly
-and leaves repeated labels unresolved. Layered Saved and Continue writes require reviewed
-legacy mappings, and legacy links resolve through those mappings.
+For a visible selected translation, Contents checks that edition's verified
+installed or hosted index for the printed reference. Arabic supplies the
+fallback when the translation has no match. Contents matches the original
+label exactly and leaves repeated labels within the searched edition unresolved.
+Layered Saved and Continue writes require reviewed legacy mappings, and legacy
+links resolve through those mappings.
 
 Layered Reader lookahead warms adjacent volumes as the reader approaches a
 boundary. It prepares the previous volume's last page or the next volume's

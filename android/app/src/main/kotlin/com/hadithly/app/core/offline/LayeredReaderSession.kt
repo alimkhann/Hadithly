@@ -342,12 +342,13 @@ internal class LayeredReaderSession(
         }
     }
 
-    suspend fun searchCoverage(locale: String): List<String> {
+    suspend fun searchCoverage(locale: String, translationDigest: String? = null): List<String> {
         if (runCatching(::requireArabicAccess).isFailure) return emptyList()
         val coverage = installation.searchCoverage(
             selection.arabic.manifest.collectionId,
             selection.arabic.access.manifestSHA256,
-            locale
+            locale,
+            translationDigest
         )
         return coverage.takeIf { runCatching(::requireArabicAccess).isSuccess }.orEmpty()
     }
@@ -382,26 +383,30 @@ internal class LayeredReaderSession(
         )
     }
 
-    private suspend fun hostedSearchIndexes(locale: String): List<LayeredHostedSearch> {
+    private suspend fun hostedSearchIndexes(locale: String, translationDigest: String? = null): List<LayeredHostedSearch> {
         requireArabicAccess()
         val rendered = translationLayer
-        val exact = rendered?.takeIf { it.manifest.locale == locale }?.access?.manifestSHA256
+        val exact = translationDigest ?: rendered?.takeIf { it.manifest.locale == locale }?.access?.manifestSHA256
         val rows = client.searchIndexes(selection.arabic.access, exact, locale)
         requireArabicAccess()
-        return rows.filterNot { installation.isDenied(it.access.manifestSHA256) }
+        return rows.filter {
+            !installation.isDenied(it.access.manifestSHA256) &&
+                (translationDigest == null || it.locale == locale && it.index.manifestSHA256 == translationDigest)
+        }
     }
 
     suspend fun search(
         text: String,
         locale: String,
-        referencesOnly: Boolean = false
+        referencesOnly: Boolean = false,
+        translationDigest: String? = null
     ): List<EnglishSearchResult> {
         val limit = if (referencesOnly) 2 else 25
         requireArabicAccess()
         if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return emptyList()
         val base = selection.arabic
         val collection = base.manifest.collectionId
-        val installedLocales = searchCoverage(locale)
+        val installedLocales = searchCoverage(locale, translationDigest)
         val local = if (installedLocales.isEmpty()) {
             emptyList()
         } else {
@@ -411,13 +416,14 @@ internal class LayeredReaderSession(
                 locale,
                 text,
                 limit,
-                referencesOnly
+                referencesOnly,
+                translationDigest
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
-        if (locale !in installedLocales || "ar" !in installedLocales) {
+        if (locale !in installedLocales || translationDigest == null && "ar" !in installedLocales) {
             val sources = try {
-                hostedSearchIndexes(locale)
+                hostedSearchIndexes(locale, translationDigest)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -425,6 +431,7 @@ internal class LayeredReaderSession(
                 requireArabicAccess()
                 return local.filter { it.searchDigest?.let(installation::isDenied) == false }
             }
+            if (translationDigest != null && sources.isEmpty()) throw IOException("Selected translation index unavailable")
             for (edition in sources.asReversed()) {
                 if (edition.locale in installedLocales) continue
                 val entries = try {
@@ -476,6 +483,22 @@ internal class LayeredReaderSession(
         requireArabicAccess()
         return (hosted + local).filter { it.searchDigest?.let(installation::isDenied) == false }
             .distinctBy { it.canonicalId }.take(limit)
+    }
+
+    suspend fun printedReference(number: String, locale: String): LayeredPassageLocation? {
+        val edition = if (locale == "ar") null else mutex.withLock { translationLayer(locale) }
+        if (edition != null) {
+            val digest = edition.access.manifestSHA256
+            val translated = search(number, locale, referencesOnly = true, translationDigest = digest)
+            if (translationLayer?.access?.manifestSHA256 != digest) return null
+            if (translated.isNotEmpty()) {
+                return translated.singleOrNull()?.let { searchLocation(it, locale) }
+                    ?.takeIf { translationLayer?.access?.manifestSHA256 == digest }
+            }
+            return search(number, "ar", referencesOnly = true).singleOrNull()?.let { searchLocation(it, "ar") }
+                ?.takeIf { translationLayer?.access?.manifestSHA256 == digest }
+        }
+        return search(number, "ar", referencesOnly = true).singleOrNull()?.let { searchLocation(it, "ar") }
     }
 
     suspend fun searchLocation(hit: EnglishSearchResult, locale: String): LayeredPassageLocation? {
