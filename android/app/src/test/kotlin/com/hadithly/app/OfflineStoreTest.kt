@@ -1,25 +1,36 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.ContentReleaseEdition
+import com.hadithly.app.core.offline.DevelopmentContentChunk
+import com.hadithly.app.core.offline.DevelopmentContentIndex
+import com.hadithly.app.core.offline.DevelopmentContentLocale
+import com.hadithly.app.core.offline.DevelopmentPackRecord
+import com.hadithly.app.core.offline.InstalledContentAccess
 import com.hadithly.app.core.offline.OfflineAuthenticity
 import com.hadithly.app.core.offline.OfflineBaseDump
+import com.hadithly.app.core.offline.OfflineCollectionRecord
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadRecord
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineDownloadTransport
-import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineDumpHadith
+import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineLicenseRecord
 import com.hadithly.app.core.offline.OfflineLicenseTerms
-import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineManifestsResponse
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.offline.OfflinePackEntry
+import com.hadithly.app.core.offline.OfflineRegistry
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationPack
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
 import com.sun.management.ThreadMXBean
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,9 +48,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
-import java.io.File
-import java.lang.management.ManagementFactory
-import java.nio.file.Files
 
 /**
  * O2 gate: fault-injection tests proving interruption or corruption never
@@ -722,6 +730,113 @@ class OfflineStoreTest {
         assertTrue((result as OfflineEnqueueResult.Blocked).reason.contains("older"))
         assertEquals(result, store.update("bukhari", null))
         assertNull(store.recordFor("bukhari").download)
+    }
+
+    @Test
+    fun protectedRollbackRetryKeepsTheExactSelectionAndRefreshesItsDeniedGrant() = runBlocking {
+        val slug = "protected-fixture"
+        val owner = "owner"
+        val retained = "od2:${hex('a')}"
+        val installed = "od2:${hex('b')}"
+        val newer = "od2:${hex('c')}"
+        val pack = hex('d')
+        val index = hex('e')
+        val expiresAt = (System.currentTimeMillis() + 180_000).toDouble()
+        val origin = "https://content-dev.hadithly.app"
+        val root = Files.createTempDirectory("retained-release").toFile().also(tempDirs::add)
+        val cached = File(File(root, slug).apply { mkdir() }, "published-manifest.json")
+        val download =
+            OfflineDownloadRecord(
+                "base",
+                retained,
+                state = "paused",
+                updatedAt = 1.0,
+                protectedAccountSubject = owner
+            )
+        val record = OfflineCollectionRecord(
+            activeBase = installed,
+            activeBaseGeneratedAt = 2.0,
+            previousBase = retained,
+            download = download
+        )
+        File(root, "registry.json").writeText(
+            Json.encodeToString(
+                OfflineRegistry.serializer(),
+                OfflineRegistry(collections = mapOf(slug to record))
+            )
+        )
+        val manifest = OfflineManifest(
+            format = OfflineDumps.MANIFEST_FORMAT,
+            schemaVersion = 2.0,
+            kind = "base",
+            collectionSlug = slug,
+            contentVersion = retained,
+            byteSize = 100.0,
+            sha256 = pack,
+            minAppVersion = "0.1.0",
+            generatedAt = 1.0,
+            license = license.copy(terms = license.terms.copy(permitsRedistribution = true)),
+            downloadUrl = "$origin/pack-$pack.json", compatiblePacks = emptyList(),
+            index = DevelopmentContentIndex(index, 30.0, 1.0, "$origin/index-$index.json"),
+            locales = listOf(
+                DevelopmentContentLocale("ar", "v1", 1.0)
+            ),
+            offlineAccessUntil = expiresAt,
+            editions = listOf(ContentReleaseEdition("ar", "ar", "v1", pack, 1.0)),
+            restrictedToAccount = true, protectedAccountSubject = owner,
+            chunks = listOf(
+                DevelopmentContentChunk(
+                    "1",
+                    "40fde642-c9f1-46c4-83e3-4d2469bde3a6",
+                    30.0,
+                    pack,
+                    "$origin/chunk-$pack.json",
+                    packRecord = DevelopmentPackRecord(1, 30, pack)
+                )
+            )
+        )
+        val checkedAccess = mutableListOf<String>()
+        var tokenRequests = 0
+        fun retry(selection: OfflineManifest): OfflineStore {
+            cached.writeText(Json.encodeToString(OfflineManifest.serializer(), selection))
+            return OfflineStore(
+                root = root,
+                publishedContentProvider = PublishedContentProvider(
+                    catalog = { PublishedContentCatalog(emptyList(), null) },
+                    manifest = { selection.copy(chunks = emptyList()) },
+                    installedAccess = { _, version ->
+                        checkedAccess.add(version)
+                        flowOf(InstalledContentAccess(index, pack, expiresAt))
+                    },
+                    accountSubject = { owner },
+                    accountToken = {
+                        tokenRequests++
+                        null
+                    }
+                ),
+                ioScope = this
+            ).also { it.retry(slug) }
+        }
+        val moved = retry(manifest.copy(contentVersion = newer, generatedAt = 3.0))
+        waitUntil { moved.recordFor(slug).download?.state == "failed" }
+        assertEquals(retained, moved.recordFor(slug).download?.contentVersion)
+        assertEquals(installed, moved.recordFor(slug).activeBase)
+        assertEquals(0, tokenRequests)
+
+        val denial =
+            File(
+                File(root, ".content-access/$slug").apply {
+                    mkdirs()
+                },
+                OfflineModels.directoryName(retained)
+            )
+        denial.writeText("")
+        val renewed = retry(manifest)
+        waitUntil { renewed.recordFor(slug).download?.state == "failed" }
+        assertEquals(listOf(retained), checkedAccess)
+        assertFalse(denial.exists())
+        assertEquals(1, tokenRequests)
+        assertEquals(installed, renewed.recordFor(slug).activeBase)
     }
 
     @Test

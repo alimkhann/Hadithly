@@ -1429,6 +1429,17 @@ final class OfflineStore {
             && manifest.protectedAccountSubject != nil && manifest.contentVersion == record.previousBase
     }
 
+    private func restoreRetainedVersionAccess(_ manifest: OfflineManifest) async -> Bool {
+        let slug = manifest.collectionSlug
+        let generation = publishedRefreshGenerations[slug]
+        guard publishedManifests[slug] == manifest else { return false }
+        if !hasPublishedAccess(manifest) {
+            _ = await refreshInstalledAccess(manifest, requirePublisherSelection: true)
+        }
+        return !Task.isCancelled && generation == publishedRefreshGenerations[slug]
+            && publishedManifests[slug] == manifest && hasPublishedAccess(manifest)
+    }
+
     private func baseUpdateBlock(
         _ manifest: OfflineManifest, record: OfflineCollectionRecord, publisherSelectionVerified: Bool
     ) -> String? {
@@ -1448,15 +1459,16 @@ final class OfflineStore {
             } else {
                 false
             }
-        let selected = publishedManifests[slug]
-        if publisherSelectionVerified, let selected,
-            isRetainedProtectedVersion(selected, record: registry.record(for: slug)), !hasPublishedAccess(selected)
+        if publisherSelectionVerified, let selected = publishedManifests[slug],
+            isRetainedProtectedVersion(selected, record: registry.record(for: slug))
         {
-            _ = await refreshInstalledAccess(selected, requirePublisherSelection: true)
+            guard await restoreRetainedVersionAccess(selected) else {
+                return .blocked(reason: "The publisher's selected release could not be verified.")
+            }
         }
         return enqueue(
             slug: slug, kind: "base", locale: translationLocale,
-            publisherSelectionVerified: publisherSelectionVerified && publishedManifests[slug] == selected)
+            publisherSelectionVerified: publisherSelectionVerified)
     }
 
     // MARK: - Download runner (idempotent)
@@ -1531,8 +1543,27 @@ final class OfflineStore {
                 else { return }
             }
             guard isCurrentRun(slug: slug, generation: generation) else { return }
-            guard let manifest = currentManifest(for: slug, download: download),
-                manifest.offlineAccessUntil == nil || hasPublishedAccess(manifest)
+            let record = registry.record(for: slug)
+            let selectedManifest = currentManifest(for: slug, download: download)
+            if download.kind == "base", download.protectedAccountSubject != nil,
+                download.contentVersion == record.previousBase
+            {
+                var canRestore = false
+                if publisherSelectionVerified, let selectedManifest,
+                    isRetainedProtectedVersion(selectedManifest, record: record)
+                {
+                    canRestore = await restoreRetainedVersionAccess(selectedManifest)
+                }
+                guard isCurrentRun(slug: slug, generation: generation) else { return }
+                guard canRestore else {
+                    setRecord(slug) {
+                        $0.download?.state = .failed
+                        $0.download?.reason = "The publisher's selected release could not be verified."
+                    }
+                    return
+                }
+            }
+            guard let manifest = selectedManifest, manifest.offlineAccessUntil == nil || hasPublishedAccess(manifest)
             else {
                 setRecord(slug) {
                     $0.download?.state = .failed
@@ -1540,7 +1571,6 @@ final class OfflineStore {
                 }
                 return
             }
-            let record = registry.record(for: slug)
             let installed =
                 download.kind == "base" ? record.activeBase : download.locale.flatMap { record.activePacks[$0] }
             if installed == manifest.contentVersion {
@@ -1788,13 +1818,10 @@ final class OfflineStore {
                 let refreshed = await refreshPublishedManifest(slug)
                 let current = registry.record(for: slug)
                 guard !Task.isCancelled, current.download == record.download else { return }
-                let selectionIsCurrent = refreshed && publishedManifests[slug] == manifest
-                if let reason = baseUpdateBlock(
-                    manifest, record: current, publisherSelectionVerified: selectionIsCurrent)
-                {
+                guard refreshed, publishedManifests[slug] == manifest, hasPublishedAccess(manifest) else {
                     setRecord(slug) {
                         $0.download?.state = .failed
-                        $0.download?.reason = reason
+                        $0.download?.reason = "The publisher's selected release could not be verified."
                     }
                     return
                 }
