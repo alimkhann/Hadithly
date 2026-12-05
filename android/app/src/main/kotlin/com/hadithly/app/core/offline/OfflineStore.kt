@@ -1523,14 +1523,25 @@ class OfflineStore(
                     OfflineCollectionStatus.Failed(download.reason ?: "Download failed.")
             }
         }
-        bases[slug]?.let { manifest ->
-            if (!OfflineModels.appVersionSatisfiesMinimum(appVersion, manifest.minAppVersion)) {
-                return OfflineCollectionStatus.AppUpdateRequired(manifest.minAppVersion)
+        val published = publishedCollections.firstOrNull {
+            it.collectionSlug == slug && it.isAvailable &&
+                (
+                    it.protectedAccountSubject == null ||
+                        it.protectedAccountSubject == publishedAccountSubject
+                    )
+        }
+        val manifest = bases[slug]
+        manifest?.takeIf {
+            published == null || published.contentVersion == it.contentVersion
+        }?.let {
+            if (!OfflineModels.appVersionSatisfiesMinimum(appVersion, it.minAppVersion)) {
+                return OfflineCollectionStatus.AppUpdateRequired(it.minAppVersion)
             }
         }
         val active = record.activeBase ?: return OfflineCollectionStatus.NotInstalled
-        val manifest = bases[slug] ?: return OfflineCollectionStatus.Active(active, false, false)
-        val updateAvailable = manifest.contentVersion != active
+        val offeredVersion = published?.contentVersion ?: manifest?.contentVersion
+        val updateAvailable = offeredVersion != null && offeredVersion != active
+        if (manifest == null) return OfflineCollectionStatus.Active(active, updateAvailable, false)
         var stalePack = false
         if (translationLocale != null) {
             val pack = packManifest(slug, translationLocale)

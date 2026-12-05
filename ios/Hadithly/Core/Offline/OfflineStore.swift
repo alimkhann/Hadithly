@@ -1239,19 +1239,20 @@ final class OfflineStore {
             case .failed: return .failed(reason: download.reason ?? "Download failed.")
             }
         }
-        if let manifest = bases[slug],
-           !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion)
+        let published = publishedCollections.first {
+            $0.collectionSlug == slug && $0.isAvailable
+                && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
+        }
+        let manifest = bases[slug]
+        if let manifest, published == nil || published?.contentVersion == manifest.contentVersion,
+            !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion)
         {
             return .appUpdateRequired(minVersion: manifest.minAppVersion)
         }
         guard let active = record.activeBase else { return .notInstalled }
-        guard let manifest = bases[slug] else {
-            let published = publishedCollections.first { $0.collectionSlug == slug && $0.isAvailable }
-            return .active(
-                version: active, updateAvailable: published.map { $0.contentVersion != active } ?? false,
-                stalePack: false)
-        }
-        let updateAvailable = manifest.contentVersion != active
+        let offeredVersion = published?.contentVersion ?? manifest?.contentVersion
+        let updateAvailable = offeredVersion.map { $0 != active } ?? false
+        if manifest == nil { return .active(version: active, updateAvailable: updateAvailable, stalePack: false) }
         var stalePack = false
         if let locale = translationLocale,
            let activePack = record.activePacks[locale],

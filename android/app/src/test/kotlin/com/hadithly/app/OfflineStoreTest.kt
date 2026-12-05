@@ -26,6 +26,7 @@ import com.hadithly.app.core.offline.OfflineRegistry
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationPack
 import com.hadithly.app.core.offline.PublishedContentCatalog
+import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
 import com.sun.management.ThreadMXBean
 import java.io.File
@@ -797,12 +798,28 @@ class OfflineStoreTest {
         )
         val checkedAccess = mutableListOf<String>()
         var tokenRequests = 0
-        fun retry(selection: OfflineManifest): OfflineStore {
+        fun reopen(selection: OfflineManifest): OfflineStore {
             cached.writeText(Json.encodeToString(OfflineManifest.serializer(), selection))
             return OfflineStore(
                 root = root,
                 publishedContentProvider = PublishedContentProvider(
-                    catalog = { PublishedContentCatalog(emptyList(), null) },
+                    catalog = {
+                        PublishedContentCatalog(
+                            listOf(
+                                PublishedContentCollection(
+                                    slug,
+                                    slug,
+                                    retained,
+                                    1.0,
+                                    100.0,
+                                    expiresAt,
+                                    emptyList(),
+                                    owner
+                                )
+                            ),
+                            null
+                        )
+                    },
                     manifest = { selection.copy(chunks = emptyList()) },
                     installedAccess = { _, version ->
                         checkedAccess.add(version)
@@ -815,9 +832,10 @@ class OfflineStoreTest {
                     }
                 ),
                 ioScope = this
-            ).also { it.retry(slug) }
+            )
         }
-        val moved = retry(manifest.copy(contentVersion = newer, generatedAt = 3.0))
+        val moved = reopen(manifest.copy(contentVersion = newer, generatedAt = 3.0))
+        moved.retry(slug)
         waitUntil { moved.recordFor(slug).download?.state == "failed" }
         assertEquals(retained, moved.recordFor(slug).download?.contentVersion)
         assertEquals(installed, moved.recordFor(slug).activeBase)
@@ -831,12 +849,25 @@ class OfflineStoreTest {
                 OfflineModels.directoryName(retained)
             )
         denial.writeText("")
-        val renewed = retry(manifest)
+        val renewed = reopen(manifest)
+        renewed.retry(slug)
         waitUntil { renewed.recordFor(slug).download?.state == "failed" }
         assertEquals(listOf(retained), checkedAccess)
         assertFalse(denial.exists())
         assertEquals(1, tokenRequests)
         assertEquals(installed, renewed.recordFor(slug).activeBase)
+
+        renewed.cancel(slug)
+        val settings = reopen(manifest.copy(contentVersion = installed, generatedAt = 2.0))
+        settings.refreshContentCatalog()
+        val update = OfflineCollectionStatus.Active(
+            installed,
+            updateAvailable = true,
+            stalePack = false
+        )
+        assertEquals(update, settings.status(slug, null))
+        assertTrue(settings.refreshPublishedManifest(slug))
+        assertEquals(update, settings.status(slug, null))
     }
 
     @Test

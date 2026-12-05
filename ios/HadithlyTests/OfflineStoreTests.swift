@@ -827,7 +827,7 @@ final class OfflineStoreTests: XCTestCase {
             "downloadUrl":"\(origin)/chunk-\(pack).json","packRecord":{"offset":1,"byteSize":30,"sha256":"\(pack)"}}
             """
         var tokenRequests = 0
-        func retry(version: String, generatedAt: Int) throws -> OfflineStore {
+        func reopen(version: String, generatedAt: Int) throws -> OfflineStore {
             let fields = """
                 "format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
                 "contentVersion":"\(version)","byteSize":100,"sha256":"\(pack)","minAppVersion":"0.1.0",
@@ -839,8 +839,11 @@ final class OfflineStoreTests: XCTestCase {
                 """
             try Data("{\(fields),\"chunks\":[\(chunk)]}".utf8).write(to: cached)
             let response = try JSONDecoder().decode(OfflineManifest.self, from: Data("{\(fields)}".utf8))
+            let item = PublishedContentCollection(
+                collectionSlug: slug, collectionName: slug, contentVersion: retained, passageCount: 1,
+                byteSize: 100, offlineAccessUntil: Double(expiresAt), locales: [], protectedAccountSubject: owner)
             let provider = PublishedContentProvider(
-                catalog: { _ in PublishedContentCatalog(items: [], next: nil) }, manifest: { _ in response },
+                catalog: { _ in PublishedContentCatalog(items: [item], next: nil) }, manifest: { _ in response },
                 installedAccess: { _, version in
                     AsyncThrowingStream { continuation in
                         let access = InstalledContentAccess(
@@ -853,11 +856,10 @@ final class OfflineStoreTests: XCTestCase {
                     tokenRequests += 1
                     return nil
                 })
-            let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
-            store.retry(slug: slug)
-            return store
+            return OfflineStore(rootURL: root, publishedContentProvider: provider)
         }
-        let moved = try retry(version: newer, generatedAt: 3)
+        let moved = try reopen(version: newer, generatedAt: 3)
+        moved.retry(slug: slug)
         await waitUntil(moved.registry.record(for: slug).download?.state == .failed)
         XCTAssertEqual(moved.registry.record(for: slug).download?.contentVersion, retained)
         XCTAssertEqual(moved.registry.record(for: slug).activeBase, installed)
@@ -868,11 +870,21 @@ final class OfflineStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: denials, withIntermediateDirectories: true)
         let denial = denials.appendingPathComponent(OfflineModels.directoryName(for: retained))
         try Data().write(to: denial)
-        let renewed = try retry(version: retained, generatedAt: 1)
+        let renewed = try reopen(version: retained, generatedAt: 1)
+        renewed.retry(slug: slug)
         await waitUntil(renewed.registry.record(for: slug).download?.state == .failed)
         XCTAssertFalse(FileManager.default.fileExists(atPath: denial.path))
         XCTAssertEqual(tokenRequests, 1)
         XCTAssertEqual(renewed.registry.record(for: slug).activeBase, installed)
+
+        renewed.cancel(slug: slug)
+        let settings = try reopen(version: installed, generatedAt: 2)
+        await settings.refreshContentCatalog()
+        let update = OfflineCollectionStatus.active(version: installed, updateAvailable: true, stalePack: false)
+        XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
+        let didRefresh = await settings.refreshPublishedManifest(slug)
+        XCTAssertTrue(didRefresh)
+        XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
     }
 
     func testAppUpdateRequiredBlocksDownload() {
