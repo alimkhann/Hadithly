@@ -765,8 +765,7 @@ struct OfflineCollectionRow: View {
                 if updateAvailable {
                     Button("Update") {
                         Task {
-                            if store.isPublishedCollection(slug) { await store.refreshPublishedManifest(slug) }
-                            store.update(slug: slug, translationLocale: locale)
+                            report(await store.update(slug: slug, translationLocale: locale))
                         }
                     }
                         .accessibilityIdentifier("settings.offline.\(slug).update")
