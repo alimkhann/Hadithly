@@ -27,8 +27,17 @@
   changes, destructive operations, spending, or production deployment.
 - Keep routine HAD updates within the private workspace. Send external
   messages only when authorized.
-- Keep payloads platform-neutral. Verify affected journeys and platforms with the
-  [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
-  Reproduce defects before editing. Repeat the same journey for performance or
-  cost changes.
+- Apply Poteto mode and its relevant playbooks. Set the outcome, scope, and
+  acceptance evidence first. Resolve testable choices with small probes;
+  escalate only real product or approval decisions. Model the domain in types
+  and enforce invariants at boundaries. Remove dead paths before adding layers.
+  Keep changes reversible, checkpoint long work, and verify each slice.
+- No explanatory code comments. Remove them and express constraints in names,
+  types, lints, or tests. Keep only required legal notices, generated markers,
+  and directives with verified tool or runtime effects.
+- Keep payloads platform-neutral. Reproduce defects, trace the cause, and
+  verify the fix through the real entry point on affected platforms. Use the
+  same workload for performance or cost comparisons. Run the
+  [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request);
+  report observed results and open checks. Review the exact diff before merge.
 - Keep Relay out of Hadithly work.
