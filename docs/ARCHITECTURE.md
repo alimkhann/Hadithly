@@ -77,6 +77,12 @@ The installer rechecks the exact selection before publishing the derived
 index or returning results. A withdrawn translation can leave Arabic search
 available. A withdrawn Arabic edition loses both search and Reader access.
 
+For a cold remote Arabic shard, the Reader session overlaps the verified index
+and pack reads and checks access again before publishing the joined cache
+entry. Installed Reader shard reads use their verified local files. The
+installer verifies the index and pack together within one shard and completes
+their integrity checks before advancing to the next shard.
+
 The Reader resolves an exact canonical target from an authorized installation's
 verified Arabic shard indexes when it has no cached reviewed alias. It checks
 the supplied volume first. Contents checks reviewed legacy references first.
@@ -84,6 +90,10 @@ It also accepts a unique printed reference from the active Arabic edition's
 verified installed or hosted index. Contents matches the original label exactly
 and leaves repeated labels unresolved. Layered Saved and Continue writes require reviewed
 legacy mappings, and legacy links resolve through those mappings.
+
+Layered Reader lookahead warms adjacent volumes as the reader approaches a
+boundary. It prepares the previous volume's last page or the next volume's
+first page through the same authorized page store used by an explicit turn.
 
 A private schema 2 release can bind one exact account or an explicit group of
 up to 16 verified account identities. The cohort's catalog membership index is

@@ -1536,6 +1536,7 @@ class ReaderViewModel(
             s.selectedVolumeId?.let { loadPage(index, it) }
         }
         prefetchForwardIfNeeded()
+        if (layeredSession != null) cacheAdjacentVolumes()
         saveCurrentProgress()
         scheduleTranslationsForCurrentPage()
     }
@@ -1554,24 +1555,49 @@ class ReaderViewModel(
         s.selectedVolumeId?.let { loadPage(s.pages.size, it) }
     }
 
-    /**
-     * R6 round 3: background-caches the adjacent volumes' first pages so
-     * volume switches never wait. Bounded (at most two), silent (no state
-     * change), offline-tolerant (guarded); runs on Dispatchers.IO inside
-     * the prefetch helper.
-     */
+    private val adjacentLayeredFlights = mutableSetOf<Pair<String, Int>>()
+
     private fun cacheAdjacentVolumes() {
         val state = _state.value
         if (state.phase != Phase.Reading) return
-        for (volume in ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId)) {
+        val session = layeredSession
+        val epoch = preparedEpoch
+        val targets = if (session != null) {
+            val page = state.pages.getOrNull(state.pageIndex)
+                ?.takeUnless { it.isPlaceholder } ?: return
+            buildList {
+                if (page.pageNumber <= 2) {
+                    previousVolume()?.let { add(it.volumeId to (it.hadithCount.toInt() - 1)) }
+                }
+                if (page.totalPagesInt - page.pageNumber <= 2) {
+                    nextVolume()?.let { add(it.volumeId to 0) }
+                }
+            }
+        } else {
+            ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId).map { it to 0 }
+        }
+        for ((volume, index) in targets) {
+            val key = volume to index
+            if (session != null) {
+                if (pageStore.peek(collectionSlug, volume, index) != null) continue
+                if (!adjacentLayeredFlights.add(key)) continue
+            }
             viewModelScope.launch {
                 try {
-                    fetchPage(volume, 0)
+                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
+                        return@launch
+                    }
+                    fetchPage(volume, index)
+                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
+                        return@launch
+                    }
                     _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
                     loadLayeredVolumeTitle(volume, cachedOnly = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
+                } finally {
+                    if (session != null) adjacentLayeredFlights.remove(key)
                 }
             }
         }
