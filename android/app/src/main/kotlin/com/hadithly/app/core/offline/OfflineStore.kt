@@ -2156,59 +2156,65 @@ class OfflineStore(
             }
         }
         if (!isCurrentRun(slug, generation)) return
-        if (verificationFailure == null && download.kind == "base" &&
-            isRetainedProtectedVersion(manifest, record)
-        ) {
-            val selectionIsCurrent =
-                refreshPublishedManifest(slug) && publishedManifests[slug] == manifest
-            if (!isCurrentRun(slug, generation) ||
-                recordFor(slug).download != record.download
-            ) {
-                return
-            }
-            if (!selectionIsCurrent) {
-                failDownload(slug, "The publisher's selected release could not be verified.")
-                return
-            }
-        }
-        if (verificationFailure == null && manifest.offlineAccessUntil != null &&
-            !hasPublishedAccess(manifest)
-        ) {
-            failDownload(slug, "This file's license could not be verified.")
-            return
-        }
-        val failure = verificationFailure ?: withContext(Dispatchers.IO) {
+        val failure = verificationFailure ?: run {
+            val finalName = if (download.kind == "base") "dump.json" else "pack.json"
+            val dir = versionDir(slug, download.kind, download.contentVersion, download.locale)
+            val manifestFile = stagedManifestFile(
+                slug,
+                download.kind,
+                download.contentVersion,
+                download.locale
+            )
+            val pendingManifest = File(dir, "manifest.json.tmp")
             try {
-                val manifestBytes = json.encodeToString(
-                    OfflineManifest.serializer(),
-                    manifest
-                ).encodeToByteArray()
-                val finalName = if (download.kind == "base") "dump.json" else "pack.json"
-                val dir = versionDir(slug, download.kind, download.contentVersion, download.locale)
+                withContext(Dispatchers.IO) {
+                    pendingManifest.writeText(
+                        json.encodeToString(OfflineManifest.serializer(), manifest)
+                    )
+                }
+                if (download.kind == "base" && isRetainedProtectedVersion(manifest, record)) {
+                    val selectionIsCurrent =
+                        refreshPublishedManifest(slug) && publishedManifests[slug] == manifest
+                    if (!isCurrentRun(slug, generation) ||
+                        recordFor(slug).download != record.download
+                    ) {
+                        return
+                    }
+                    if (!selectionIsCurrent) {
+                        failDownload(
+                            slug,
+                            "The publisher's selected release could not be verified."
+                        )
+                        return
+                    }
+                }
+                if (!isCurrentRun(slug, generation)) return
+                if (manifest.offlineAccessUntil != null && !hasPublishedAccess(manifest)) {
+                    failDownload(slug, "This file's license could not be verified.")
+                    return
+                }
                 currentCoroutineContext().ensureActive()
                 Files.move(
                     tmp.toPath(),
                     File(dir, finalName).toPath(),
-                    StandardCopyOption.ATOMIC_MOVE
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
                 )
-                writeAtomically(
-                    stagedManifestFile(
-                        slug,
-                        download.kind,
-                        download.contentVersion,
-                        download.locale
-                    ),
-                    manifestBytes,
-                    createParent = false
+                Files.move(
+                    pendingManifest.toPath(),
+                    manifestFile.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
                 )
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 "This file failed validation. Your installed copy still works."
+            } finally {
+                pendingManifest.delete()
             }
         }
-        if (!isCurrentRun(slug, generation)) return
         when {
             failure == null -> {
                 updateRecord(slug) { current ->
