@@ -76,7 +76,11 @@ class DevelopmentContentJourneyTest {
         "692e6bad-32ee-5b9a-b632-f30a2359e175"
     )
 
-    private fun measureRenderedArabicEdition(slug: String, expectedCount: Int, firstIdentity: String) {
+    private fun measureRenderedArabicEdition(
+        slug: String,
+        expectedCount: Int,
+        firstIdentity: String
+    ) {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
         val app = compose.activity.application as HadithlyApplication
         val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
