@@ -183,7 +183,6 @@ export const listByVolume = internalQuery({
   },
 });
 
-/** Internal: every cached hadith of one collection for the legacy offline exporter. */
 export const listByCollection = internalQuery({
   args: { provider: providerValidator, collectionSlug: v.string() },
   handler: async (ctx, args) => {
@@ -236,8 +235,8 @@ export const listDailyCandidates = internalQuery({
         maximumBytesRead: 4 * 1024 * 1024,
       });
     if (result.pageStatus === "SplitRequired") {
-      // The last scanned document can cross the byte limit.
-      const pageSize = Math.max(1, Math.min(args.pageSize - 1, result.page.length - 1));
+      const rowsBeforeSplit = result.page.length - 1;
+      const pageSize = Math.max(1, Math.min(args.pageSize - 1, rowsBeforeSplit));
       return { kind: "retrySmaller", pageSize } as const;
     }
     const candidates = result.page

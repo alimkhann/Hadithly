@@ -126,7 +126,6 @@ async function pickCachedCandidate(
     cursor = response.cursor;
   }
 
-  // Preserve the historical order for any equivalent canonical strings.
   candidates.sort((left, right) => Number(left.providerHadithId) - Number(right.providerHadithId));
   return chooseEligibleDailyCandidate(candidates, localDate);
 }
