@@ -1,7 +1,3 @@
-/**
- * Provider prompt boundaries and translation payload parsing. Comparison
- * citations come from the retained, authorized context rather than model URLs.
- */
 
 export type Citation = {
   url: string;

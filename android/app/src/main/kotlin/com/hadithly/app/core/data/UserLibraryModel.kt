@@ -16,10 +16,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
-/**
- * A hadith reference shared by the Library continue-reading card and the
- * reader deep-link. Mirrors the iOS HadithRef.
- */
 @Serializable
 data class HadithRef(
     val hadithId: String,
@@ -32,7 +28,6 @@ data class HadithRef(
     val referenceDisplay: String,
 )
 
-/** One row of the Saved tab. */
 data class SavedEntry(
     val rowId: String,
     val createdAt: Double,
@@ -62,7 +57,6 @@ data class SavedItemEntry(
 
 data class SavedFolder(val id: String, val name: String, val createdAt: Double)
 
-/** Private per-collection reading position (never shared, never ranked). */
 data class ProgressEntry(
     val collectionSlug: String,
     val hadith: HadithRef?,
@@ -80,12 +74,6 @@ private sealed interface LibraryAccess {
     class Account(val reads: LibraryReadTransport, val sync: LibrarySync, val currentSession: () -> LibrarySyncSession?) : LibraryAccess
 }
 
-/**
- * Single facade over the user's personal data — bookmarks, favorites, notes,
- * reading progress — for both auth states. Signed in, everything is realtime
- * through Convex subscriptions; guests read and write the local guest store,
- * which merges into Convex on sign-in.
- */
 class UserLibraryModel private constructor(
     private val guestData: GuestDataStore,
     scope: CoroutineScope,
@@ -313,7 +301,6 @@ class UserLibraryModel private constructor(
         else launchGuestOperation { guestData.saveProgress(GuestReadingProgressDraft(ref.collectionSlug, ref.collectionName, ref.hadithId, ref.volumeId, ref.hadithNumber, ref.referenceDisplay, position.updatedAt, ref.arabicText, ref.englishText, position)); loadGuestData() }
     }
 
-    // Owned subscriptions
     private fun matches(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) = epoch == capturedEpoch && scopedOwner == owner && scopedSession == session && currentSession() == session && account?.sync?.owner?.value == owner
 
     private fun subscribeAll(owner: LibrarySyncOwner, session: LibrarySyncSession, capturedEpoch: String) {
@@ -354,7 +341,6 @@ class UserLibraryModel private constructor(
         undoActions.clear(); undo.clear()
     }
 
-    // Guest data
 
     private fun launchGuestOperation(block: suspend () -> Unit): Deferred<Boolean> {
         val capturedEpoch = epoch

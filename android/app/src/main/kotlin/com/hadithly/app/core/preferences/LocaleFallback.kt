@@ -1,17 +1,11 @@
 package com.hadithly.app.core.preferences
 
-/**
- * BCP 47 fallback: exact locale, base language, then English (docs/PLAN.md).
- * Mirrors the iOS LocaleFallback port and backend lib/preferences.ts.
- */
 object LocaleFallback {
 
     private val rtlBaseLanguages: Set<String> = setOf(
         "ar", "fa", "he", "ps", "sd", "ug", "ur", "yi", "ckb", "mzn", "sdh",
     )
 
-    /** Canonicalizes a BCP 47 tag: "EN_us" → "en-US", "pt-br" → "pt-BR",
-     * "ES-419" → "es-419", "zh-HANS" → "zh-Hans". Null when malformed. */
     fun canonicalizeLocaleTag(tag: String): String? {
         val trimmed = tag.trim()
         if (trimmed.isEmpty() || trimmed.length > 35) return null
@@ -35,7 +29,6 @@ object LocaleFallback {
         return if (Regex("^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$").matches(joined)) joined else null
     }
 
-    /** Fallback chain: exact locale, base language, then English. */
     fun fallbackChain(tag: String): List<String> {
         val canonical = canonicalizeLocaleTag(tag) ?: return listOf("en")
         val base = canonical.substringBefore('-')
@@ -43,7 +36,6 @@ object LocaleFallback {
         return if ("en" in chain) chain else chain + "en"
     }
 
-    /** First entry of the chain present in [supported], or null. */
     fun resolve(tag: String, supported: Set<String>): String? =
         fallbackChain(tag).firstOrNull { it in supported }
 
@@ -52,7 +44,5 @@ object LocaleFallback {
         return canonical.substringBefore('-').substringBefore('_').lowercase()
     }
 
-    /** True for Arabic, Urdu, Persian, and other RTL-script base languages.
-     * Covers pseudolocales too: "ar-XB" is RTL, "en-XA" is not. */
     fun isRTL(tag: String): Boolean = baseLanguage(tag) in rtlBaseLanguages
 }

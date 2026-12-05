@@ -174,8 +174,6 @@ describe("R6 round 3: source truth", () => {
       }),
     );
 
-    // The read path returns the stored claim verbatim: the fix cannot land
-    // by changing constructors alone.
     const before = await t.query(internal.hadiths.getByProviderRef, {
       provider: "sunnah_now",
       collectionSlug: "bukhari",
@@ -225,7 +223,6 @@ describe("R6 round 3: English-text search", () => {
         englishText: longText,
         referenceDisplay: "Sahih al-Bukhari · Hadith 1",
       });
-      // Pre-backfill row without a canonicalId stays searchable.
       await ctx.db.insert("hadiths", {
         ...base,
         providerHadithId: "2",

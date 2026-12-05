@@ -1,8 +1,6 @@
 import java.net.URI
 import java.util.Properties
 
-// Secrets live in android/secrets.properties (gitignored). Copy
-// secrets.properties.example and fill in the real values.
 val secrets = Properties().apply {
     val file = rootProject.file("secrets.properties")
     if (file.exists()) {
@@ -42,9 +40,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Keep local builds working before a Firebase project is provisioned. Once
-// app/google-services.json exists, the standard Google Services resource
-// generation is enabled automatically.
 if (hasGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
 }
@@ -93,9 +88,6 @@ android {
         release {
             buildConfigField("String", "DIAGNOSTICS_DSN", "\"${productionSecrets.getProperty("diagnostics.dsn", "")}\"")
             buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"production\"")
-            // Local release evidence runs on the emulator, which requires a
-            // signed APK; signing with the debug key matches the SHA-1
-            // registered with Google for local release testing.
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("String", "CONVEX_URL", "\"https://giddy-ox-648.eu-west-1.convex.cloud\"")
             buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${productionSecret("clerk.publishableKey")}\"")

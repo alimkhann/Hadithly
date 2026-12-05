@@ -39,8 +39,6 @@ struct DailyHadith: Codable, Identifiable, Equatable {
     }
 }
 
-/// Home is a preview, not a second reader: long readings expand into a bounded
-/// native scroller instead of pushing the Library out of reach.
 enum TodayContentPolicy {
     static let collapsedCharacterLimit = 680
     static let expandedScrollHeight: CGFloat = 420
@@ -366,9 +364,6 @@ struct TodayView: View {
             )
             WidgetSnapshotStore.saveDaily(payload?.snapshot(isOffline: isOffline))
         } catch {
-            // The Today view has already loaded successfully. Preserve an
-            // exact-locale safe cache instead of deriving a widget body from
-            // its broader reader model.
             _ = WidgetSnapshotStore.markDailyOffline(locale: preferences.translationLocale, timezone: timezone)
         }
     }

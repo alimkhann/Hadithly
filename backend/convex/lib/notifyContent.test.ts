@@ -20,8 +20,6 @@ function token(overrides: Partial<PushTokenLike> = {}): PushTokenLike {
   };
 }
 
-// 2026-09-18T03:05:00Z == 08:05 in Asia/Almaty (UTC+5 since March 2024,
-// Kazakhstan stays on standard time year-round).
 const ALMATY_0805 = Date.parse("2026-09-18T03:05:00Z");
 
 describe("normalizeDeliveryBucket", () => {
@@ -48,9 +46,6 @@ describe("IANA local clock", () => {
     });
   });
   test("follows DST through the zone database", () => {
-    // America/Los_Angeles: PDT (UTC-7) in July, PST (UTC-8) in January.
-    // 15:00 UTC is 08:00 PDT but 07:00 PST — a fixed offset would be wrong
-    // for one of the two.
     const july = Date.parse("2026-07-01T15:00:00Z");
     const january = Date.parse("2026-01-01T15:00:00Z");
     expect(localMinutesInIanaZone(july, "America/Los_Angeles").minutes).toBe(
@@ -137,7 +132,6 @@ describe("selectDueTokens", () => {
           dailyTime: "08:00",
         }),
       ],
-      // 10:00 local: outside the 08:00 window, but the retry is mature.
       Date.parse("2026-09-18T05:00:00Z"),
     );
     expect(retry.due).toHaveLength(1);

@@ -116,7 +116,6 @@ async function latestComparisonReview(ctx: QueryCtx, sourceId: Id<"v2Translation
   ).order("desc").first();
 }
 
-/** An independent review attests to meaning for an exact pair. Processing terms are recorded separately. */
 export const recordComparisonReview = internalMutation({
   args: {
     ...passageArgs, originalRevision: v.string(), comparison: comparisonEdition,
@@ -259,7 +258,6 @@ export const readSourceForProcessing = internalAction({
   },
 });
 
-/** This operator entry point records an independently approved sharing decision. */
 export const recordSharingGrant = internalMutation({
   args: {
     ...passageArgs,
@@ -451,7 +449,6 @@ export const reportShared = mutation({
   returns: v.object({ ok: v.boolean() }),
   handler: async (ctx, { expectedSubject, reason, ...target }) => {
     const user = await evidenceUser(ctx);
-    // A request prepared under a previous native session can be replayed after reconnect.
     if (user.clerkId !== expectedSubject) throw new Error("V2_TRANSLATION_REPORT_SIGN_IN");
     const now = Date.now();
     const existing = await ctx.db.query("v2TranslationReports").withIndex("by_reporter_revision", q =>
@@ -472,7 +469,6 @@ export const reportShared = mutation({
   },
 });
 
-/** Trusted review intake. Reader reports are allegations and do not grant publication authority. */
 export const reviewReports = internalQuery({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, { paginationOpts }) => {
@@ -488,7 +484,6 @@ export const reviewReports = internalQuery({
   },
 });
 
-/** Cache-only. A registered original is required before this query can confirm absence. */
 export const resolve = query({
   args: { ...releaseArgs, canonicalIds: v.array(v.string()), locale: v.string() },
   returns: v.array(v.object({ canonicalId: v.string(), outcome })),

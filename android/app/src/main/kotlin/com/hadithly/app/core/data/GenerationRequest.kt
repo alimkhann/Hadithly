@@ -107,7 +107,6 @@ data class GenerationChallenge(
     val allowUnavailable: Boolean, val playProjectNumber: String? = null,
 )
 
-/** Proof is requested on demand and is bound to the backend's one-use challenge. */
 class GenerationRequest(context: Context) {
     private val manager = IntegrityManagerFactory.createStandard(context.applicationContext)
     private val prepareMutex = Mutex()

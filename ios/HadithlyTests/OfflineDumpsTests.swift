@@ -1,10 +1,6 @@
 import XCTest
 @testable import Hadithly
 
-/// O1 gate: native manifest/dump decoders plus fixture validation.
-/// Mirrors `backend/convex/offlineDumps.test.ts` and the Android
-/// `OfflineDumpsTest`. O2 owns download UI; this file proves corrupt,
-/// incompatible, and unlicensed fixtures fail before anything activates.
 final class OfflineDumpsTests: XCTestCase {
     private static let license = """
         {"sourceKey":"sunnah_now","sourceName":"Sunnah.now","sourceUrl":"https://sunnah.now", \
@@ -183,8 +179,6 @@ final class OfflineDumpsTests: XCTestCase {
     }
 
     func testAcceptsProviderIdZero() throws {
-        // Sunnah.now serves real collection content (e.g. Muslim's
-        // Muqaddimah) under id "0"; the dump must carry it, ordered first.
         XCTAssertTrue(OfflineDumpValidation.validProviderHadithId("0"))
         XCTAssertTrue(OfflineDumpValidation.validProviderHadithId("0.5"))
         XCTAssertFalse(OfflineDumpValidation.validProviderHadithId(""))

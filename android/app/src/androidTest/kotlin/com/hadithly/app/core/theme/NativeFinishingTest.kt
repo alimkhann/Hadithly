@@ -1398,7 +1398,7 @@ class NativeFinishingTest {
 
     private fun capture(name: String) {
         compose.waitForIdle()
-        Thread.sleep(350) // Native window presentation completes outside the Compose test clock.
+        Thread.sleep(350)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitUntil(5_000) {
             instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName

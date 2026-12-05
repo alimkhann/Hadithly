@@ -191,7 +191,6 @@ def graph_records(root):
     path = (root / "hadith-kg.db").resolve()
     with sqlite3.connect(f"{path.as_uri()}?mode=ro&immutable=1", uri=True) as db:
         db.row_factory = sqlite3.Row
-        # The graph joins a source item to sources and chains by internal graph IDs.
         for row in db.execute(GRAPH_QUERY):
             collection = KG_CANONICAL_BOOKS.get(row["book_id"], f"kg-{row['book_id']}")
             yield {

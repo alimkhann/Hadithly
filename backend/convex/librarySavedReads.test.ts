@@ -83,7 +83,6 @@ test("full passage larger than the fact envelope preserves all text including JS
 test("explicit metadata and fulltext bounds return unavailable without partial text", async () => {
   const f = await fixture(); await f.a.mutation(api.library.toggleSavedBookmark, { hadithId: f.hadithId }); await f.t.run(ctx => ctx.db.patch(f.hadithId, { collectionName: "ع".repeat(SAVED_REFERENCE_BYTES) }));
   expect(await f.a.query(api.librarySync.savedReference, f.request)).toEqual({ kind: "unavailable", ownerKey: f.userId, hadithId: f.hadithId, reason: "reference_too_large" });
-  // Adapter robustness beyond the hosted document limit, not accepted hosted data.
   await f.a.run(async ctx => {
     const original = await ctx.db.get(f.hadithId); if (!original) throw new Error("Missing fixture"); const gets = vi.spyOn(ctx.db, "get").mockResolvedValue({ ...original, arabicText: "\u0000".repeat(Math.ceil(SAVED_TEXT_BYTES / 6)) });
     try { expect(await readSavedText(ctx, f.request)).toEqual({ kind: "unavailable", ownerKey: f.userId, hadithId: f.hadithId, reason: "text_too_large" }); } finally { gets.mockRestore(); }

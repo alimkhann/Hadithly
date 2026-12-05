@@ -7,8 +7,6 @@ describe("derSignatureToRaw", () => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", {
       namedCurve: "P-256",
     });
-    // ~75% of P-256 signatures carry a DER leading zero in r or s; the old
-    // copy assumed ≤32 bytes and crashed with "targetStart out of range".
     for (let i = 0; i < 50; i += 1) {
       const data = Buffer.from(`daily-hadith-${i}`);
       const der = createSign("SHA256").update(data).sign(privateKey);

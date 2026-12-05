@@ -1,17 +1,6 @@
 import XCTest
 import os
 
-/// Slice A (R6) gate plus round-2 corrections, offline: the Sajda-quiet
-/// page renders from the deterministic `-R6AReaderFixture` with no
-/// network across three volumes (Volume 1: one page; Volume 2: two pages;
-/// Volume 3: one page). Proves the quiet page (no dividers, no ellipsis),
-/// the top header (dot + bracketed label + saved-state markers), the
-/// source sheet contents, chapter/volume headers, the TWO bottom pills
-/// (neighbor pages mid-volume, full neighbor-volume titles at the edges,
-/// nothing at the absolute ends), tap and swipe across volume boundaries
-/// both ways, the cross-volume loading state, and the narrator in all
-/// three visibility modes. The physical performance method separately requires
-/// an explicit test-host opt-in and never launches a fixture or resets app data.
 final class ReaderR6AUITests: XCTestCase {
     private let timeout: TimeInterval = 10
 
@@ -212,7 +201,6 @@ final class ReaderR6AUITests: XCTestCase {
         }
     }
 
-    // MARK: - Quiet page
 
     func testLoadedReaderScrollsBehindFloatingControls() {
         let app = scrollingApplication()
@@ -260,20 +248,13 @@ final class ReaderR6AUITests: XCTestCase {
     func testQuietPageHasHeadersMarkersAndNoEllipsis() {
         let app = launchFixture()
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
-        // Two hadith blocks on Volume 2 page 1, each with one tappable top header.
         XCTAssertGreaterThanOrEqual(app.buttons.matching(identifier: "reader.hadithLabel").count, 2)
-        // The bottom compact label and the dim bare-number marker are gone:
-        // both were replaced by the header.
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "reader.hadithMarker").firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "reader.gradeDot").firstMatch.exists)
-        // The R5 ellipsis is gone with no visual replacement.
         XCTAssertFalse(app.buttons["reader.moreActions"].exists)
-        // The header opens the source sheet (Hadith 57 carries a URL).
         app.buttons.matching(identifier: "reader.hadithLabel").firstMatch.tap()
         XCTAssertTrue(element("reader.sourceSheet", in: app).waitForExistence(timeout: timeout))
         app.buttons["Done"].tap()
-        // Two bottom pills replace the old centered cluster, and the corner
-        // yields to the volume header on page 1.
         XCTAssertTrue(element("reader.pagePills", in: app).exists)
         XCTAssertFalse(element("reader.pageCluster", in: app).exists, "the single centered cluster is gone")
         XCTAssertFalse(element("reader.volumeCorner", in: app).exists, "corner yields to the volume header on page 1")
@@ -282,12 +263,8 @@ final class ReaderR6AUITests: XCTestCase {
     func testSavedStateMiniMarkers() {
         let app = launchFixture()
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
-        // Hadith 57 is bookmarked: the amber mini marker renders inline
-        // after its header. Hadith 58 is neither: no heart on page 1.
         XCTAssertTrue(element("reader.savedBookmark", in: app).exists)
         XCTAssertFalse(element("reader.savedFavorite", in: app).exists)
-        // Hadith 59 is favorited: turning to page 2 shows the pink heart
-        // and no bookmark.
         app.buttons["reader.nextPage"].tap()
         XCTAssertTrue(element("reader.savedFavorite", in: app).waitForExistence(timeout: timeout))
         XCTAssertFalse(element("reader.savedBookmark", in: app).exists)
@@ -301,16 +278,13 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(chapter.label.contains("Chapter"))
     }
 
-    // MARK: - Narrator in all three modes
 
     func testNarratorShowsWithTranslationLayer() {
         let app = launchFixture()
         let narrator = element("reader.narrator", in: app)
         XCTAssertTrue(narrator.waitForExistence(timeout: timeout))
         XCTAssertTrue(narrator.label.contains("Umar"))
-        // Hadith 58 has no narrator: exactly one narrator line on the page.
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "reader.narrator").count, 1)
-        // Mixed mode keeps the leading-edge line below the Arabic block.
         let arabic = app.descendants(matching: .any).matching(identifier: "reader.arabic").firstMatch
         XCTAssertTrue(arabic.waitForExistence(timeout: timeout))
         XCTAssertGreaterThanOrEqual(narrator.frame.minY, arabic.frame.maxY - 2)
@@ -319,8 +293,6 @@ final class ReaderR6AUITests: XCTestCase {
     func testNarratorShowsAboveArabicInArabicOnlyMode() {
         let app = launchFixture(environment: ["R6A_TRANSLATION_VISIBLE": "false"])
         XCTAssertTrue(element("r6a.page", in: app).waitForExistence(timeout: timeout))
-        // Arabic-only mode shows the provider Arabic narrator line, never
-        // the English narrator: it hides when narratorAr is absent.
         let narrator = element("reader.narrator", in: app)
         XCTAssertTrue(narrator.waitForExistence(timeout: timeout), "narrator shows in Arabic-only mode")
         XCTAssertTrue(narrator.label.contains("عمر"))
@@ -340,7 +312,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(element("reader.arabic", in: app).exists)
     }
 
-    // MARK: - Source sheet
 
     func testSourceSheetShowsNameScopeAndURL() {
         let app = launchFixture()
@@ -357,7 +328,6 @@ final class ReaderR6AUITests: XCTestCase {
 
     func testSourceSheetOmitsURLWhenAbsent() {
         let app = launchFixture()
-        // Second block (Hadith 58) carries an empty source URL.
         app.buttons.matching(identifier: "reader.hadithLabel").element(boundBy: 1).tap()
         XCTAssertTrue(element("reader.sourceSheet", in: app).waitForExistence(timeout: timeout))
         XCTAssertTrue(app.staticTexts["Sunnah.now"].exists)
@@ -365,20 +335,15 @@ final class ReaderR6AUITests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
-    // MARK: - Two bottom pills
 
     func testTwoPillsAtVolumeEdgeNameNeighborVolume() {
-        // Volume 2 page 1: LEFT is the previous volume in full, RIGHT is
-        // the neighbor page number.
         let app = launchFixture()
         XCTAssertTrue(element("reader.pagePills", in: app).waitForExistence(timeout: timeout))
         let previous = app.buttons["reader.previousPage"].firstMatch
         let next = app.buttons["reader.nextPage"].firstMatch
         XCTAssertEqual(previous.label, "Previous page, Volume 1")
         XCTAssertEqual(next.label, "Next page, Page 2")
-        // LTR order: previous on the left, next on the right.
         XCTAssertLessThan(previous.frame.minX, next.frame.minX)
-        // 44pt targets on both pills.
         XCTAssertGreaterThanOrEqual(previous.frame.height, 44)
         XCTAssertGreaterThanOrEqual(next.frame.height, 44)
 
@@ -387,7 +352,6 @@ final class ReaderR6AUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        // Volume 2 page 2: LEFT is the neighbor page, RIGHT names Volume 3.
         next.tap()
         XCTAssertEqual(app.buttons["reader.previousPage"].firstMatch.label, "Previous page, Page 1")
         XCTAssertEqual(app.buttons["reader.nextPage"].firstMatch.label, "Next page, Volume 3")
@@ -397,14 +361,12 @@ final class ReaderR6AUITests: XCTestCase {
     }
 
     func testAbsoluteEndsHaveNoOutwardPill() {
-        // First page of the first volume: no previous pill.
         let app = launchFixture(environment: ["R6A_START_VOLUME": "1"])
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
         XCTAssertEqual(element("reader.volumeHeader", in: app).label, "Volume 1, 1 hadith")
         XCTAssertFalse(app.buttons["reader.previousPage"].exists)
         XCTAssertEqual(app.buttons["reader.nextPage"].firstMatch.label, "Next page, Volume 2")
 
-        // Last page of the last volume: no next pill.
         app.terminate()
         let last = launchFixture(environment: ["R6A_START_VOLUME": "3"])
         XCTAssertTrue(element("reader.volumeHeader", in: last).waitForExistence(timeout: timeout))
@@ -418,7 +380,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(element("reader.pagePills", in: app).waitForExistence(timeout: timeout))
         let previous = app.buttons["reader.previousPage"].firstMatch
         let next = app.buttons["reader.nextPage"].firstMatch
-        // Labels stay logical; the previous pill sits on the right.
         XCTAssertEqual(previous.label, "Previous page, Volume 1")
         XCTAssertEqual(next.label, "Next page, Page 2")
         XCTAssertGreaterThan(previous.frame.minX, next.frame.minX)
@@ -433,7 +394,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertEqual(corner.label, "Volume 2")
     }
 
-    // MARK: - Crossing volume boundaries
 
     func testTapAcrossBoundaryForwardLandsOnNextVolumeFirstPage() {
         let app = launchFixture(environment: ["R6A_INITIAL_PAGE": "1"])
@@ -443,7 +403,6 @@ final class ReaderR6AUITests: XCTestCase {
         let header = element("reader.volumeHeader", in: app)
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
         XCTAssertEqual(header.label, "Volume 3, 1 hadith")
-        // Absolute end: no next pill; back names Volume 2 in full.
         XCTAssertFalse(app.buttons["reader.nextPage"].exists)
         XCTAssertEqual(app.buttons["reader.previousPage"].firstMatch.label, "Previous page, Volume 2")
     }
@@ -457,13 +416,9 @@ final class ReaderR6AUITests: XCTestCase {
     }
 
     func testP1VerticalLandingMatrix() {
-        // A fresh Library-style open begins at the first volume header.
         let app = launchFixture()
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
 
-        // Turn onto the next page, scroll its content, then revisit it. The
-        // manual revisit must expose the page corner again, never its old
-        // vertical offset.
         app.buttons["reader.nextPage"].tap()
         let corner = element("reader.volumeCorner", in: app)
         XCTAssertTrue(corner.waitForExistence(timeout: timeout))
@@ -473,15 +428,11 @@ final class ReaderR6AUITests: XCTestCase {
         app.buttons["reader.nextPage"].tap()
         XCTAssertTrue(corner.waitForExistence(timeout: timeout))
 
-        // The outward turn crosses into an initially unvisited volume and
-        // must land at its source-provided volume header once it loads.
         app.buttons["reader.nextPage"].tap()
         let volume3 = element("reader.volumeHeader", in: app)
         XCTAssertTrue(volume3.waitForExistence(timeout: timeout))
         XCTAssertTrue(volume3.isHittable)
 
-        // The fixture's explicit page target is the semantic-continuation
-        // analogue: it remains on Hadith 59 rather than being reset to top.
         app.terminate()
         let continuation = launchFixture(environment: ["R6A_INITIAL_PAGE": "1"])
         XCTAssertTrue(continuation.buttons.matching(identifier: "reader.hadithLabel").firstMatch.waitForExistence(timeout: timeout))
@@ -496,7 +447,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: timeout))
         XCTAssertEqual(header.label, "Volume 1, 1 hadith")
         XCTAssertFalse(app.buttons["reader.previousPage"].exists)
-        // The visited volume opens instantly on the way back: no loading.
         app.buttons["reader.nextPage"].tap()
         let back = element("reader.volumeHeader", in: app)
         XCTAssertTrue(back.waitForExistence(timeout: timeout))
@@ -507,22 +457,18 @@ final class ReaderR6AUITests: XCTestCase {
     func testSwipeAcrossVolumesBothWays() {
         let app = launchFixture(environment: ["R6A_INITIAL_PAGE": "1"])
         XCTAssertTrue(element("reader.pagePills", in: app).waitForExistence(timeout: timeout))
-        // Outward swipe past the last page advances to Volume 3's first page.
         app.swipeLeft()
         let volume3 = element("reader.volumeHeader", in: app)
         XCTAssertTrue(volume3.waitForExistence(timeout: timeout))
         XCTAssertEqual(volume3.label, "Volume 3, 1 hadith")
-        // Back across the boundary lands on Volume 2's last page.
         app.swipeRight()
         let corner = element("reader.volumeCorner", in: app)
         XCTAssertTrue(corner.waitForExistence(timeout: timeout))
         XCTAssertEqual(corner.label, "Volume 2: 57–59")
-        // In-volume swipe still turns the page.
         app.swipeRight()
         let volume2 = element("reader.volumeHeader", in: app)
         XCTAssertTrue(volume2.waitForExistence(timeout: timeout))
         XCTAssertEqual(volume2.label, "Belief, 3 hadiths")
-        // And back across to the previous volume's last (= only) page.
         app.swipeRight()
         let volume1 = element("reader.volumeHeader", in: app)
         XCTAssertTrue(volume1.waitForExistence(timeout: timeout))
@@ -538,7 +484,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertFalse(app.buttons["reader.hadithLabel"].exists)
     }
 
-    // MARK: - Long-press menu intact
 
     func testLongPressMenuStillOpensWithFullActions() {
         let app = launchFixture()
@@ -579,7 +524,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(element("submission.signInRequired", in: app).waitForExistence(timeout: timeout))
     }
 
-    // MARK: - Round 3: drag lock and note marker
 
     func testHorizontalDragTurnsPage() {
         let app = launchFixture()
@@ -595,7 +539,6 @@ final class ReaderR6AUITests: XCTestCase {
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
         app.swipeUp()
         app.swipeUp()
-        // Still on Volume 2 page 1: the header persists, no corner label.
         XCTAssertTrue(element("reader.volumeHeader", in: app).exists)
         XCTAssertFalse(element("reader.volumeCorner", in: app).exists)
     }
@@ -603,8 +546,6 @@ final class ReaderR6AUITests: XCTestCase {
     func testShortHorizontalDragCancelsBack() {
         let app = launchFixture()
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
-        // A short slow drag stays under the turn threshold: the page
-        // springs back instead of turning.
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.5))
         start.press(forDuration: 0.2, thenDragTo: end)
@@ -615,14 +556,11 @@ final class ReaderR6AUITests: XCTestCase {
     func testGreenNoteMarkerOnNotedHadith() {
         let app = launchFixture()
         XCTAssertTrue(element("reader.volumeHeader", in: app).waitForExistence(timeout: timeout))
-        // Page 1 (hadiths 57/58): no note marker.
         XCTAssertFalse(element("reader.savedNote", in: app).exists)
-        // Page 2 (hadith 59, seeded note): the green inline marker renders.
         app.buttons["reader.nextPage"].tap()
         XCTAssertTrue(element("reader.savedNote", in: app).waitForExistence(timeout: timeout))
     }
 
-    // MARK: - Helpers
 
     private func launchFixture(environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()

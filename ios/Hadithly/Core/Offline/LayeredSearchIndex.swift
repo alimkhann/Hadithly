@@ -1,7 +1,6 @@
 import Foundation
 import SQLite3
 
-/// A disposable index of one immutable installed layer. The installation owns its authorization.
 struct LayeredSearchIndex {
     struct Hit {
         let id: String

@@ -1,8 +1,3 @@
-// Run from the repository root with dependencies installed and anonymous local Convex available.
-// The supplied native command opts into the loopback fixture by setting CONVEX_URL to 127.0.0.1:3290.
-// Run both EvidenceProcessingLiveTests/testLoopbackV2CorrectionAccountSwitchAndUpload and
-// V2CorrectionLoopbackTest on an iOS simulator and an Android emulator, respectively.
-// Android requires adb reverse for ports 3290, 3291, and 3292 on the selected emulator.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
@@ -228,7 +223,6 @@ try {
     terms: { kind: "verified", licenseName: "Synthetic", licenseUrl: "https://had34-fixture.invalid/terms",
       permitsDisplay: true, permitsOfflineDistribution: true, permitsRedistribution: true, verifiedAt: now },
     createdAt: now, updatedAt: now };
-  // Only the isolated temporary deployment has any rows when these imports run.
   const importRows = async (table, rows) => {
     const file = join(scratch, table + ".json");
     await writeFile(file, encode(rows));

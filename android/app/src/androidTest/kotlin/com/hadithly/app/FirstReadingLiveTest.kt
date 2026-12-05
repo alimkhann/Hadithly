@@ -18,7 +18,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-/** Development content readback only. Automatic generation is disabled and restored. */
 class FirstReadingLiveTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     @Test fun englishReadingOpensItsTarget() = readAndOpen("en")

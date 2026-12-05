@@ -18,8 +18,6 @@ struct ReaderJumpSheet: View {
     @State private var failed = false
     @State private var retryVolume: String?
     @State private var retryInitial = false
-    /// Bumped on every programmatic recenter so the page wheel knows when to
-    /// jump without treating its own callbacks as outside moves.
     @State private var wheelGeneration = 0
 
     init(model: ReaderModel, volumeId: String, pageIndex: Int) {
@@ -162,7 +160,6 @@ struct ReaderJumpSheet: View {
     }
 }
 
-/// Both components share the system's single selection highlight.
 private struct ReaderJumpWheels: UIViewRepresentable {
     let volumes: [String]
     let volumeId: String
@@ -272,8 +269,6 @@ struct ReaderProminentPillStyle: ViewModifier {
     }
 }
 
-/// Opens the Saved tab. Posted by the reader shortcut sheet's EDIT
-/// affordance after dismissing the reader; the tab view selects Saved.
 extension Notification.Name {
     static let hadithlyOpenSavedTab = Notification.Name("hadithlyOpenSavedTab")
 }
@@ -325,7 +320,6 @@ struct ReaderSheetChrome<Content: View>: View {
     }
 }
 
-/// Uppercase section label for grouped sheet rows.
 struct ReaderSheetSectionLabel: View {
     let text: String
     let palette: ReaderPalette
@@ -339,11 +333,6 @@ struct ReaderSheetSectionLabel: View {
     }
 }
 
-/// Volume index for the current collection, served from the cached outline.
-/// Volumes expand to their source-provided chapters (R5, Sajda contents
-/// sheet); outlines cached before R5 carry no chapters and keep rendering
-/// exactly as before. Opening or dismissing this sheet never touches the
-/// reader's pages, so the exact scroll position is preserved.
 struct CollectionOutlineSheet: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
@@ -429,10 +418,6 @@ struct CollectionOutlineSheet: View {
         }
     }
 
-    /// Jump-to-reference: a well-formed hadith number dismisses and
-    /// navigates through the same path as canonical links (stale numbers
-    /// land on the first volume's start); malformed input shows a quiet
-    /// inline error and keeps the sheet open.
     private var jumpField: some View {
         let canSubmit = !jumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(spacing: 10) {
@@ -783,7 +768,6 @@ struct TranslationSourceDetails: View {
 
 }
 
-/// Private report path for the currently displayed stored translation.
 struct TranslationReportSheet: View {
     @Environment(Clerk.self) private var clerk
     @Environment(\.readerPalette) private var palette
@@ -900,7 +884,6 @@ struct TranslationReportSheet: View {
     }
 }
 
-// MARK: - English-text search (R6 round 3)
 
 struct ReaderSearchSheet: View {
     @Environment(\.locale) private var locale
@@ -962,9 +945,6 @@ struct ReaderSearchSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
-            // The content fills all allocated vertical space so the initial
-            // and empty states center within the full detent height — no
-            // dead blank region below short content.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .preferredColorScheme(
@@ -1145,13 +1125,7 @@ struct ReaderSearchSheet: View {
     }
 }
 
-// MARK: - Reader Bookmarks & Notes shortcut (R6 round 3)
 
-/// A quiet reader shortcut over the private saved list: segmented
-/// Bookmarks/Favorites/Notes tabs with reference + relative-time rows.
-/// Tapping a row navigates to the exact hadith; EDIT opens the Saved tab
-/// destination. Full folders and filters stay H3 in the Saved tab — this
-/// sheet never duplicates them.
 struct ReaderSavedShortcutSheet: View {
     @Environment(\.locale) private var locale
     typealias Tab = SavedContentFilter
@@ -1222,8 +1196,6 @@ struct ReaderSavedShortcutSheet: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
-            // The content fills all allocated vertical space so the empty
-            // state centers within the full detent height — no dead blank
             // region below short content.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -1276,9 +1248,6 @@ struct ReaderSavedShortcutSheet: View {
         .tint(palette.textSecondary)
     }
 
-    /// Sajda bookmarks-tab rows: a tinted icon, the reference title with
-    /// its relative stamp, a chevron, and minimal dividers. Notes keep one
-    /// content line so they stay distinguishable.
     private func requestRemoval(_ removal: SavedFacetRemoval, scope: UUID) { if environment.savedSafety.confirmsRemoval { pendingRemovalScope = scope; pendingRemoval = removal } else { performRemoval(removal, scope: scope) } }
 
     private func performRemoval(_ removal: SavedFacetRemoval, scope: UUID? = nil) {
@@ -1297,7 +1266,6 @@ struct ReaderSavedShortcutSheet: View {
 
 }
 
-// MARK: - Native bookmark placement
 
 struct ReaderBookmarkPlacementDialog: View {
     @Environment(\.locale) private var locale
@@ -1320,8 +1288,6 @@ struct ReaderBookmarkPlacementDialog: View {
                 Button("Cancel", role: .cancel) { finish(onCancel) }
             }
             .onAppear { presented = true }
-            // SwiftUI dismisses its presentation binding before a chosen action.
-            // Defer outside-tap cancellation until that action has completed.
             .onChange(of: presented) { _, shown in
                 if !shown { Task { @MainActor in await Task.yield(); finish(onCancel) } }
             }
@@ -1363,7 +1329,6 @@ private final class ReaderJustifiedLabel: UILabel {
 
     override func drawText(in rect: CGRect) {
         guard alignsFinalLineRight, let attributedText else { super.drawText(in: rect); return }
-        // UILabel leaves the last line of a justified RTL paragraph at the left edge.
         let storage = NSTextStorage(attributedString: attributedText)
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: CGSize(width: rect.width, height: .greatestFiniteMagnitude))

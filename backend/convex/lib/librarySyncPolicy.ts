@@ -112,7 +112,6 @@ function reference(value: SyncFolderReference): boolean {
   return value.kind === "none" || (value.kind === "local" ? identifier(value.key) : value.id.length > 0 && value.id.length <= 128);
 }
 
-/** Convex validates the wire shape; this boundary validates size and domain values. */
 export function validateSyncBatch(batch: SyncBatch, now: number): void {
   const validTime = (value: number) => timestamp(value) && value <= now + 5 * 60_000;
   if (!identifier(batch.id) || batch.operations.length === 0 || batch.operations.length > SYNC_BATCH_LIMIT ||
@@ -154,11 +153,9 @@ export function validateSyncBatch(batch: SyncBatch, now: number): void {
 }
 
 export async function syncBatchDigest(batch: SyncBatch): Promise<string> {
-  // Explicit field order keeps request-object property order out of identity.
   return textDigest(JSON.stringify([batch.id, batch.operations.map(op => [op.id, op.revision, op.at, canonicalSyncValue(op.command)])]));
 }
 
-/** Cross-native content identity. Numbers use IEEE-754 bits, strings length-prefixed UTF-8. */
 export async function syncIntentDigest(batch: SyncBatch): Promise<string> {
   return syncSemanticDigest(batch, "library-intent-v1:");
 }
@@ -200,7 +197,6 @@ export function syncReceiptSetMatches(batch: SyncBatch, receipts: readonly SyncR
   return expected.size === 0;
 }
 
-/** Equality preserves an add/value even if a newer clock already carries it. */
 export function syncWriteDecision(input: { at: number; cloudAt: number | null; same: boolean }): "preserved" | "apply" | "newer_cloud" | "tie_cloud" {
   if (input.same) return "preserved";
   if (input.cloudAt === null || input.at > input.cloudAt) return "apply";

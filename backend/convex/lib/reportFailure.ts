@@ -6,5 +6,5 @@ export async function reportFailure(ctx: Pick<ActionCtx, "runMutation">, operati
   failureReason?: DiagnosticFailureReason): Promise<void> {
   if (process.env.DIAGNOSTICS_ENABLED !== "1") return;
   try { await ctx.runMutation(internal.diagnostics.recordFailure, { operation, surface: "backend", ...(failureReason ? { failureReason } : {}) }); }
-  catch { /* Diagnostics failure must not replace the product's result. */ }
+  catch {   }
 }

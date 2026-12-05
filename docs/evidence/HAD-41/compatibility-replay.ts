@@ -1,6 +1,5 @@
 /// <reference types="vite/client" />
 
-// Run as a temporary backend/convex test, following README.md.
 import { readFileSync } from "node:fs";
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
@@ -76,8 +75,6 @@ test("a shifted alternate ID can attach to the original link, bookmark and readi
   expect(publicBefore).toMatchObject({ status: "resolved", canonicalId: original.canonicalId });
   expect(parseCanonicalLink("https://hadithly.app/hadith/bukhari/1028")).not.toEqual(link);
 
-  // The prototype resolves the external reference to the existing document.
-  // Alternate provenance belongs in the adapter record, so replaying ingestion keeps the base row intact.
   const alias = new Map([["fawaz:bukhari:1028", original.canonicalId]]);
   expect(alias.get("fawaz:bukhari:1028")).toBe("sunnah_now:bukhari:1000");
   expect(await t.mutation(internal.hadiths.upsertPage, { items: [original] })).toEqual([id]);

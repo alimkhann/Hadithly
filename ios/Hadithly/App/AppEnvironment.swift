@@ -5,7 +5,6 @@ import ClerkConvex
 import ClerkKit
 import UserNotifications
 
-/// Reads deployment configuration from Info.plist (populated via Secrets.xcconfig).
 struct AppConfig {
     let convexURL: String
     let clerkPublishableKey: String
@@ -71,8 +70,6 @@ enum OnboardingNotificationGrant {
     }
 }
 
-/// Process-wide dependency container.
-/// Owns the Clerk-configured Convex client; views observe auth through `Clerk.shared`.
 @MainActor
 @Observable
 final class AppEnvironment {
@@ -95,7 +92,6 @@ final class AppEnvironment {
     let widgetProgress = LibraryModel()
     let links = LinkRouter()
 
-    /// Summary of the last completed sign-in sync, surfaced in Settings.
     private(set) var lastSyncSummary: String?
     private var translationFontSyncSession: LibrarySyncSession?
     private(set) var notificationSyncFailed = false
@@ -103,7 +99,6 @@ final class AppEnvironment {
     private var authStateCancellable: AnyCancellable?
 
     init(config: AppConfig = AppConfig(), guestData: GuestDataStore? = nil) {
-        // A rotation fixture may run in the installed app's container on a paired phone.
         let isolatedReading = AutomationContext.allows("-IsolatedReaderFixture") || AppMode.isPrivatePreview
         let fixtureNamespace = "com.hadithly.app.reader-fixture"
         let defaults =
@@ -369,8 +364,6 @@ final class AppEnvironment {
             self?.links.handleNotification(payload)
         }
 
-        // Explicit preference changes sync to Convex while signed in; while
-        // signed out they stay device-local and merge on the next sign-in.
         store.onPreferencesChanged = { [weak self] updated in
             guard !isolatedReading, let self else { return }
             WidgetSnapshotStore.saveUILocale(updated.uiLocale)
@@ -381,8 +374,6 @@ final class AppEnvironment {
             Task { await self.refreshDailyWidget(updated) }
         }
 
-        // Personal-data subscriptions must follow the Convex session: a
-        // subscription opened before authentication errors and stays empty.
         if !AppMode.isPrivatePreview {
             authStateCancellable = convex.authState
                 .receive(on: DispatchQueue.main)
@@ -403,8 +394,6 @@ final class AppEnvironment {
         #endif
     }
 
-    /// Guest data is claimed and settled by the captured account's LibrarySync.
-    /// Completion never clears the guest store.
     func completeSignIn() async {
         guard let session = currentLibrarySession() else { return }
         let pendingNotification = OnboardingNotificationGrant.claim(subject: session.subject)
@@ -481,7 +470,6 @@ final class AppEnvironment {
         library.refresh()
     }
 
-    /// Rendering is invalidated before account-specific background work stops.
     func handleSignOut() {
         offline.layeredAccountChanged()
         notificationSyncFailed = false
@@ -493,7 +481,6 @@ final class AppEnvironment {
         Task { await purchases.logOut() }
     }
 
-    /// Durable phases allow a retry even after the backend account is gone.
     func deleteAccount(_ captured: LibrarySyncSession) async throws {
         guard currentLibrarySession() == captured, let user = Clerk.shared.session?.user,
               user.id == captured.subject else { throw LibrarySyncFailure.sessionChanged }
@@ -527,9 +514,6 @@ final class AppEnvironment {
                 with: ["capability": capability, "readerPreferences": Self.wireDict(for: updated, includeTranslationFont: translationFontSyncSession == session)]
             )
             guard currentLibrarySession() == session else { return }
-            // N1: a locale change must also reach this device's push row so
-            // the next notification is materialized in the new translation.
-            // No-ops when no APNs token is registered yet.
             await self.push.uploadTokenIfNeeded()
         }
     }
@@ -547,8 +531,6 @@ final class AppEnvironment {
         WidgetSnapshotStore.saveDaily(payload?.snapshot())
     }
 
-    /// Adopts the authoritative stored preferences when the server row is
-    /// newer than the device (another device made the latest explicit change).
     private func adoptServerPreferences(capability: String, session: LibrarySyncSession) async {
         guard
             let row = try? await convex
@@ -566,8 +548,6 @@ final class AppEnvironment {
         WidgetSnapshotStore.saveUILocale(preferences.preferences.uiLocale)
     }
 
-    /// Wire encoding for the platform-neutral preference payload. All numbers
-    /// travel as Double because Convex `v.number()` rejects integer wrappers.
     private static func wireDict(for prefs: ReaderPreferences, includeTranslationFont: Bool = false) -> [String: ConvexEncodable?] {
         var result: [String: ConvexEncodable?] = [
             "schemaVersion": Double(prefs.schemaVersion) as ConvexEncodable?,
@@ -590,7 +570,6 @@ final class AppEnvironment {
         return result
     }
 
-    /// Saved and reading position anchors that a base update protects when the installed version covers them.
     private static func offlineAnchors(for slug: String, library: UserLibraryModel?, content: OfflineManifest?) -> Set<
         String
     > {
@@ -638,8 +617,6 @@ final class AppEnvironment {
             if case .authenticated = await currentAuthState() {
                 return true
             }
-            // Session sync normally logs Convex in via the auth provider;
-            // this nudge covers races right after sign-in.
             _ = await convex.loginFromCache()
             try? await Task.sleep(for: .milliseconds(250))
         }
@@ -647,8 +624,6 @@ final class AppEnvironment {
     }
 
     private func currentAuthState() async -> AuthState<String> {
-        // A CurrentValueSubject replays its current value immediately, so
-        // this returns without waiting for a state change.
         await convex.authState.values.first(where: { _ in true }) ?? .unauthenticated
     }
 }

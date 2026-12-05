@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Real app manager, deterministic SDK/Clerk transport. This is not store sandbox proof.
 set -euo pipefail
 q2_root=$(cd "$(dirname "$0")/.." && pwd)
 q2_dir=$(mktemp -d /tmp/hadithly-q2-purchase.XXXXXX)

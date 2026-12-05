@@ -621,7 +621,7 @@ class LibrarySync(
     suspend fun savedFacts(continuation: String?, context: LibrarySavedReadContext): SavedFactsReply {
         val reply = transport.savedFacts(savedCapability(context), continuation)
         kotlinx.coroutines.currentCoroutineContext().ensureActive(); savedCapability(context)
-        return reply // Durable collection validates position, source identity and completion.
+        return reply
     }
     suspend fun savedReference(hadithID: String, context: LibrarySavedReadContext): LibrarySavedReferenceState {
         LibrarySavedReadPolicy.target(hadithID)

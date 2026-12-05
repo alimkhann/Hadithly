@@ -14,7 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** Existing development content only; automatic generation remains disabled. */
 @OptIn(ExperimentalTestApi::class)
 class ConvexCostJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()

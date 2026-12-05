@@ -60,17 +60,7 @@ enum AuthFailureMessage: String, CaseIterable {
     }
 }
 
-/// Custom sign-in flows (no Clerk hosted UI): Apple via native Sign in with
-/// Apple, Google via the system browser, and email + password for standard
-/// accounts. Sign-up asks for an email and password only; a username is
-/// generated from the email address and can be changed later in Settings.
-/// Email verification codes confirm the address. Every method ends in the
-/// same place: onAuthenticated runs the post-sign-in sync (Convex user
-/// record + guest merge) and returns to the caller's reading flow.
 struct SignInView: View {
-    /// Runs the post-sign-in sync and dismisses. Called directly on flow
-    /// completion — ClerkKit's independent auth events do not fire for
-    /// custom service-level flows.
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
     @Environment(\.colorScheme) private var colorScheme
@@ -187,7 +177,6 @@ struct SignInView: View {
     }
 #endif
 
-    // MARK: - Method selection
 
     private var methodsScreen: some View {
         VStack(spacing: 0) {
@@ -295,7 +284,6 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Password sign-in
 
     private var passwordSignInScreen: some View {
         VStack(spacing: 0) {
@@ -386,7 +374,6 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Sign-up
 
     private var signUpScreen: some View {
         VStack(spacing: 0) {
@@ -487,7 +474,6 @@ struct SignInView: View {
             && confirmPassword == password
     }
 
-    // MARK: - Email entry (code sign-in fallback)
 
     private var emailEntryScreen: some View {
         VStack(spacing: 0) {
@@ -550,7 +536,6 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Code entry
 
     private func codeEntryScreen(isSignUp: Bool) -> some View {
         VStack(spacing: 0) {
@@ -625,7 +610,6 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Forgot password
 
     private var forgotPasswordEntryScreen: some View {
         VStack(spacing: 0) {
@@ -763,12 +747,7 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Actions
 
-    /// Opens Clerk hosted authentication (Account Portal), which completes
-    /// the whole provider round-trip and activates the session. The custom
-    /// OAuth handshake loses the rotating-token nonce on callback, so social
-    /// sign-in that needs the browser goes through hosted auth.
     private func hostedAuthButton(
         title: String,
         background: Color,
@@ -905,8 +884,6 @@ struct SignInView: View {
             mode = .codeEntry(isSignUp: true)
         } catch let error as ClerkAPIError
         where ["form_username_in_use", "form_param_format_invalid"].contains(error.code) && !generatedUsername.hasSuffix("0") {
-            // The derived username was taken or malformed — retry once with
-            // a numeric suffix before surfacing the error.
             isBusy = true
             defer { isBusy = false }
             do {
@@ -926,9 +903,6 @@ struct SignInView: View {
         }
     }
 
-    /// The user never types a username: it is derived from the email local
-    /// part (letters and digits only, at least 3 characters) so OAuth-created
-    /// and password-created accounts stay consistent. Changeable in Settings.
     private static func generatedUsername(from email: String) -> String {
         let base = String(email.split(separator: "@").first ?? "")
             .filter { $0.isLetter || $0.isNumber }
@@ -990,8 +964,6 @@ struct SignInView: View {
         }
     }
 
-    /// A retry after the verification already succeeded (e.g. the completion
-    /// step was interrupted). If the flow is complete, finish it.
     private func handleAlreadyVerified(isSignUp: Bool) async {
         if isSignUp, let signUp = Clerk.shared.auth.currentSignUp, signUp.status == .complete {
             await finishAuthentication(created: true)
@@ -1113,9 +1085,6 @@ struct AuthErrorBanner: View {
     }
 }
 
-/// Terms acceptance and a separate Privacy Policy notice shown on
-/// the method chooser and the email sign-up screen. Terms of Use and Privacy
-/// Policy are tappable links that open the public policy pages.
 private struct LegalText: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale

@@ -332,7 +332,6 @@ async function consumeRetirements(ctx: MutationCtx, userId: Id<"users">, clientK
   return closedThrough;
 }
 
-/** Fences one unsendable sequence, without skipping valid earlier work from a restored copy. */
 export const retireInvalidFrame = mutation({
   args: { capability: v.string(), clientKey: v.string(), sequence: v.number() },
   handler: async (ctx, { capability, clientKey, sequence }): Promise<SyncAckReply> => {
@@ -501,7 +500,6 @@ export const materializeFolderEffect = internalMutation({
   handler: async (ctx, request): Promise<FolderEffectStep> => materializeEffect(ctx, request),
 });
 
-/** Erasure keeps discoverable headers until their facts are gone. Never touches a live owner. */
 export const eraseFolderManifestOwner = internalMutation({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }): Promise<{ deleted: number }> => {

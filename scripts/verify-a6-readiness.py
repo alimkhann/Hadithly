@@ -45,7 +45,6 @@ def table(record):
         cells = [gate['id'] + ' ' + gate['gate'], evidence, gate['missing_receipt'],
                  gate['owner_dependency'], gate['next_action']]
         lines.append('| ' + ' | '.join(cell.replace('|', '\\|').replace('\n', ' ') for cell in cells) + ' |')
-        # A blank line separates a table from the next section.
         if gate == record['gates'][-1] or record['gates'][record['gates'].index(gate)+1]['area'] != area:
             lines.append('')
     return '\n'.join(lines).rstrip() + '\n'

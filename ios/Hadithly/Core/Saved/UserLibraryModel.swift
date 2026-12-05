@@ -3,9 +3,6 @@ import ConvexMobile
 import Foundation
 import Observation
 
-/// A hadith reference shared by the Saved tab, the Today tab, and the reader
-/// deep-link. `arabicText` is empty for guest entries saved before the hadith
-/// text was captured — callers render a fallback.
 struct HadithRef: Codable, Identifiable, Equatable, Sendable {
     let hadithId: String
     let collectionSlug: String
@@ -19,8 +16,6 @@ struct HadithRef: Codable, Identifiable, Equatable, Sendable {
     var id: String { hadithId }
 }
 
-/// One row of the Saved tab: the item's server (or local) id, timestamps,
-/// note content when it is a note, and the hadith it points at.
 struct SavedEntry: Identifiable, Equatable, Sendable {
     let rowId: String
     let createdAt: Date
@@ -33,8 +28,6 @@ struct SavedEntry: Identifiable, Equatable, Sendable {
     var sortDate: Date { updatedAt ?? createdAt }
 }
 
-/// A unique private Saved target. Its facets stay independent: a note never
-/// implies a bookmark or favorite, even though the list renders one row.
 struct SavedItemEntry: Identifiable, Equatable, Sendable {
     let hadithId: String
     var createdAt: Date
@@ -74,7 +67,6 @@ private struct SavedFolderRestore: Decodable, Sendable {
     let restoredHadithIds: [String]
 }
 
-/// Private per-collection reading position (never shared, never ranked).
 struct ProgressEntry: Identifiable, Equatable, Sendable {
     let collectionSlug: String
     var hadith: HadithRef?
@@ -90,10 +82,6 @@ struct LibraryReadTransport {
     let positions: () -> AnyPublisher<SyncPositionsSnapshot, Error>
 }
 
-/// Single facade over the user's personal data — bookmarks, favorites, notes,
-/// reading progress — for both auth states. Signed in, everything is realtime
-/// through Convex subscriptions; guests read and write the SwiftData store,
-/// which syncs into Convex on sign-in through the guest merge.
 @MainActor
 @Observable
 final class UserLibraryModel {
@@ -103,8 +91,6 @@ final class UserLibraryModel {
     private(set) var folders: [SavedFolder] = []
     private(set) var lastFolderDeletion: SavedFolderDeletion?
 
-    /// Ends the folder-deletion undo window. Called when the undo banner's
-    /// five-second deadline lapses.
     func clearFolderDeletion() {
         lastFolderDeletion = nil; folderUndo = nil; guestFolderDeletion = nil
     }
@@ -266,7 +252,6 @@ final class UserLibraryModel {
         return currentSession() == nil && epoch == capturedEpoch
     }
 
-    // MARK: - Reads
 
     var continueReading: ProgressEntry? {
         progress
@@ -286,7 +271,6 @@ final class UserLibraryModel {
         favorites.contains { $0.hadith?.hadithId == hadithId }
     }
 
-    // MARK: - Mutations
 
     @discardableResult func toggleBookmark(_ ref: HadithRef) -> Bool {
         if isSignedIn() {
@@ -464,8 +448,6 @@ final class UserLibraryModel {
         }
     }
 
-    /// Saves the reader position. Called on page turns and on leaving the
-    /// reader; the per-collection upsert on the backend makes repeats cheap.
     func saveProgress(_ position: ReadingPosition, ref: HadithRef) {
         if isSignedIn() {
             submit({ _ in .positionPut(.init(position: position)) }, ref: ref)
@@ -486,7 +468,6 @@ final class UserLibraryModel {
         loadGuestData()
     }
 
-    // MARK: - Owned subscriptions
 
     private func matches(_ owner: LibrarySyncOwner, session: LibrarySyncSession, epoch: UUID) -> Bool {
         self.epoch == epoch && scopedOwner == owner && scopedSession == session && currentSession() == session && sync?.owner == owner
@@ -576,7 +557,6 @@ final class UserLibraryModel {
         undoActions = [:]; folderUndo = nil; guestFolderDeletion = nil; lastFolderDeletion = nil
     }
 
-    // MARK: - Guest data
 
     private func loadGuestData() {
         guard !isSignedIn() else { return }
@@ -636,7 +616,6 @@ final class UserLibraryModel {
         savedItems = byHadith.values.sorted { $0.sortDate > $1.sortDate }
     }
 
-    // MARK: - Mappers
 
     fileprivate static func ref(from draft: GuestBookmarkDraft) -> HadithRef {
         HadithRef(

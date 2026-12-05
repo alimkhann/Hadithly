@@ -225,7 +225,6 @@ internal fun PaywallRenewalNotice() {
         modifier = Modifier.fillMaxWidth().background(colors.background.copy(alpha = .94f)).padding(10.dp))
 }
 
-/** Actual native pricing choice; fixtures supply sample store amounts. */
 @Composable
 internal fun PaywallPlanOption(
     annual: Boolean,

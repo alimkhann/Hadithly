@@ -226,7 +226,6 @@ final class PreferencesMigrationTests: XCTestCase {
         let stored = defaults.string(forKey: PreferencesStore.storeKey) ?? ""
         XCTAssertTrue(stored.contains("\"ar\""))
 
-        // Reloading the store must not reset the explicit choice.
         let reloaded = PreferencesStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.preferences.translationLocale, "ar")
     }
@@ -242,7 +241,6 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertFalse(store.preferences.arabicVisible)
         XCTAssertNotNil(emitted)
 
-        // The last visible layer cannot be hidden.
         XCTAssertFalse(store.setVisibility(arabic: false, translation: false))
         XCTAssertFalse(store.preferences.arabicVisible)
         XCTAssertTrue(store.preferences.translationVisible)
@@ -277,7 +275,6 @@ final class PreferencesMigrationTests: XCTestCase {
         XCTAssertEqual(store.preferences.theme, .paper)
         XCTAssertEqual(emitCount, 0)
 
-        // An older server row never overrides a newer local choice.
         var older = ReaderPreferences()
         older.updatedAt = 1
         store.setTranslationLocale("ur")

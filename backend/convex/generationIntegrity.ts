@@ -46,7 +46,6 @@ async function writeChallenge(
   const now = Date.now();
   const retryAt = await admitRate(ctx, `challenge:${userId}`, 10, userId);
   if (retryAt) throw new ConvexError({ code: "AI_RATE_LIMITED", retryAt });
-  // Bound abandoned challenge storage without a new periodic scan.
   for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", userId)).take(20)) {
     if (row.expiresAt <= now) await ctx.db.delete(row._id);
   }

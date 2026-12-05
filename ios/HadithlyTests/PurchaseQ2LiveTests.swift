@@ -55,7 +55,6 @@ final class PurchaseQ2LiveTests: XCTestCase {
         await environment.purchases.loadOffering()
         let monthly = try XCTUnwrap(environment.purchases.packages.first { $0.packageType == .monthly })
         XCTAssertEqual(monthly.storeProduct.productIdentifier, "com.hadithly.app.pro.monthly")
-        // The owner completes Apple's sandbox confirmation on the device.
         let purchased = await environment.purchases.purchase(monthly)
         XCTAssertTrue(purchased, "Real sandbox receipt must reconcile through RevenueCat and Convex")
         guard purchased else { return }

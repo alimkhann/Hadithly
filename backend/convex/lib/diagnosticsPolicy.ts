@@ -7,13 +7,10 @@ export const operation = v.union(v.literal("generation"), v.literal("daily_trans
   v.literal("canonical_resolver"), v.literal("synthetic"));
 export type DiagnosticOperation = Infer<typeof operation>;
 export const surface = v.union(v.literal("backend"), v.literal("web"));
-// Enumerated only: never carries provider exceptions, prompts, responses or accounts.
-// Mirrors generationFailureReason in generationPolicy without coupling diagnostics to generation code.
 export const failureReason = v.union(v.literal("service_unavailable"), v.literal("provider_error"),
   v.literal("invalid_response"), v.literal("completion_rejected"), v.literal("completion_error"));
 export type DiagnosticFailureReason = Infer<typeof failureReason>;
 
-/** Deploy-stamped release when provided, otherwise the committed fallback. */
 export function diagnosticsRelease(): string {
   const release = process.env.DIAGNOSTICS_RELEASE;
   return release && /^hadithly@[a-f0-9]{12}$/.test(release) ? release : DIAGNOSTICS_RELEASE;

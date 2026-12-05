@@ -1,10 +1,5 @@
 import XCTest
 
-/// O2 device gate (simulator): the Offline storage destination renders one
-/// row per collection with a real action, and a full download → verify →
-/// activate cycle against development Convex completes without replacing
-/// anything until the new bytes check out. Signed-out: manifests are
-/// identity-free, so no account is needed.
 final class OfflineStorageUITests: XCTestCase {
     private let timeout: TimeInterval = 15
 
@@ -33,8 +28,6 @@ final class OfflineStorageUITests: XCTestCase {
         }
         offlineRow.tap()
 
-        // Seven collection rows render, each with a stable identifier.
-        // List rows virtualize: scroll until each row enters the hierarchy.
         for slug in ["bukhari", "muslim", "sunan-nasai", "abu-dawood", "tirmidhi", "ibn-majah", "mishkat-al-masabih"] {
             let row = app.descendants(matching: .any)["settings.offline.\(slug).row"]
             var found = row.waitForExistence(timeout: 3)
@@ -46,8 +39,6 @@ final class OfflineStorageUITests: XCTestCase {
         }
         takeScreenshot(named: "o2-offline-rows")
 
-        // The Bukhari download control sits at the top: scroll back up
-        // until the row re-enters the hierarchy.
         let bukhariRow = app.descendants(matching: .any)["settings.offline.bukhari.row"]
         var topFound = bukhariRow.waitForExistence(timeout: 3)
         for _ in 0 ..< 12 where !topFound {
@@ -56,11 +47,6 @@ final class OfflineStorageUITests: XCTestCase {
         }
         XCTAssertTrue(topFound, "lost the Bukhari row scrolling back up")
 
-        // Live pipeline: Bukhari has a published dev manifest (O1). Tapping
-        // Download must end in an installed copy offering deletion — proof
-        // that fetch, checksum, license, staging, and activation ran.
-        // If the row already shows an installed copy (a previous run), the
-        // delete control is the same proof.
         let deleteButton = app.buttons["settings.offline.bukhari.delete"]
         if deleteButton.waitForExistence(timeout: 5) {
             takeScreenshot(named: "o2-offline-already-installed")

@@ -11,7 +11,6 @@ export async function assertSavedFolderStable(ctx: MutationCtx | QueryCtx, folde
   if (header?.userId === folder.userId && (header.state.kind === "restoring" || header.state.kind === "restored" && header.state.normalization.kind === "pending" || header.state.kind === "expiring")) throw new Error("SAVED_FOLDER_BUSY");
 }
 
-/** Resolves at most one staging slot or owner tombstone; no redirect history. */
 export async function effectiveSavedMembership(ctx: MutationCtx | QueryCtx, item: Doc<"savedItems">): Promise<MembershipValue> {
   if (item.folderStage) {
     const stage = item.folderStage, header = await ctx.db.get(stage.manifestId);
@@ -40,7 +39,6 @@ export async function discardSavedFolderStage(ctx: MutationCtx, item: Doc<"saved
   await ctx.db.patch(item._id, { folderStage: undefined });
 }
 
-/** Invalidates a paged membership scan on either side of an accepted change. */
 export async function touchSavedFolderMemberships(ctx: MutationCtx, userId: Id<"users">, folderIds: (Id<"savedFolders"> | undefined)[]) {
   for (const id of new Set(folderIds)) {
     if (id === undefined) continue;
@@ -49,7 +47,6 @@ export async function touchSavedFolderMemberships(ctx: MutationCtx, userId: Id<"
   }
 }
 
-/** Reads a fixed-size scan guard without collecting the folder's members. */
 export async function savedFolderScanGuard(ctx: QueryCtx | MutationCtx, folder: Doc<"savedFolders">) {
   const latest = await ctx.db.query("savedItems").withIndex("by_user_folder_updated", q =>
     q.eq("userId", folder.userId).eq("folderId", folder._id)).order("desc").first();
@@ -64,7 +61,6 @@ export async function removeEmptySavedMembership(ctx: MutationCtx, item: Doc<"sa
   await ctx.db.delete(item._id);
 }
 
-/** Same-value observations at an older/equal clock cannot replace causal Undo authority. */
 export function decideMembershipWrite(current: MembershipValue, incoming: { folderId: Id<"savedFolders"> | undefined; at: number }): MembershipDecision {
   if (current.at !== null && incoming.at <= current.at) {
     if (current.folderId === incoming.folderId) return "unchanged";
@@ -73,7 +69,6 @@ export function decideMembershipWrite(current: MembershipValue, incoming: { fold
   return "write";
 }
 
-/** Owns ordinary placement writes and their clock/operation mark in one transaction. */
 export async function writeSavedMembership(
   ctx: MutationCtx,
   item: Doc<"savedItems">,

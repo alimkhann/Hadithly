@@ -432,7 +432,6 @@ export const expireEvidence = internalMutation({
   },
 });
 
-/** Covers a crash after storage.store but before the slot records its ID. */
 export const sweepStorageOrphans = internalMutation({
   args: { nowMs: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -500,7 +499,6 @@ export const countLiveCommunityTranslations = internalQuery({
   },
 });
 
-/** Flags historical public community text without changing its visibility. */
 export const markLegacyCommunityTranslations = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {

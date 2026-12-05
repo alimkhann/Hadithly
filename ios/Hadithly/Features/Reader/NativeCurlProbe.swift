@@ -183,7 +183,6 @@ struct NativeReaderCurl: UIViewControllerRepresentable {
 
         private func prioritizePageTurns(in view: UIView) {
             if let scroll = view as? UIScrollView {
-                // The scroll pan otherwise wins diagonal corner turns before UIKit can start the curl.
                 pagePans.forEach { scroll.panGestureRecognizer.require(toFail: $0) }
             }
             view.subviews.forEach { prioritizePageTurns(in: $0) }

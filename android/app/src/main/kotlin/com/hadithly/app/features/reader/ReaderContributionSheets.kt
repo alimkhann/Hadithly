@@ -119,9 +119,6 @@ fun TranslationReportSheet(
                         submitting = false
                     }
                 },
-                // Round 8: reader-palette button colors (matches the
-                // submission sheet) in all four palettes — never the global
-                // MaterialTheme defaults.
                 colors = ButtonDefaults.buttonColors(
                     containerColor = colors.interactive,
                     contentColor = Color.Black,

@@ -156,7 +156,6 @@ class RootTabScaffoldTest {
         )
         val appGap = (dock.bottom + with(compose.density) { 3.dp.toPx() }).toInt()
         val gutterX = (dock.left / 2f).toInt()
-        // Verify app gutters have no tint at all; only the floating surface receives alpha.
         assertEquals(Color.White, Color(image.getPixel(gutterX, y)))
         assertEquals(Color.White, Color(image.getPixel(gutterX, appGap)))
         assertPillEncloses("tabs.library")
@@ -209,7 +208,6 @@ class RootTabScaffoldTest {
         compose.runOnIdle { assertEquals(listOf(3), commits) }
         assertTrue("The measured target remained inside the dock", dock.contains(settings.center))
 
-        // A regular physical tap still goes through selectable, not the scrub recognizer.
         val savedCenter = bounds("tabs.saved").center
         root.performTouchInput { click(savedCenter) }
         compose.onNode(hasTestTag("tabs.saved")).assertIsSelected()

@@ -47,7 +47,6 @@ export const comparisonProcessingAuthorization = v.object({
   ...comparisonProcessingFields,
   reviewId: v.id("v2TranslationComparisonReviews"),
 });
-// Older grants can still be decoded. An unreviewed comparison cannot be dispatched.
 export const comparisonAuthorization = v.object({
   ...comparisonProcessingFields,
   reviewId: v.optional(v.id("v2TranslationComparisonReviews")),
@@ -155,7 +154,6 @@ async function verifiedComparison(
   };
 }
 
-/** The index binds each per-passage chunk to the active delivery grant. */
 export async function readTranslationSource(
   manifest: Manifest, canonicalId: string, comparisonPermission?: ComparisonEdition,
 ): Promise<{ source: Source; arabicText: string; originalUrl?: string; comparison?: Infer<typeof translationComparison> }> {

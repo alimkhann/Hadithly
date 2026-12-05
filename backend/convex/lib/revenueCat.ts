@@ -17,7 +17,6 @@ export function subscriptionAccess(user: SubscriptionFields, now: number) {
   if (user.subscriptionOwnershipConflict) return null;
   if (user.subscriptionPurchases !== undefined)
     return user.subscriptionPurchases.filter(p => p.until > now).sort((a, b) => b.until - a.until)[0] ?? null;
-  // Legacy finite grants survive rollout; absent expiry never creates indefinite Pro.
   if (user.subscriptionTier !== "free" && user.entitlementExpiresAt !== undefined && user.entitlementExpiresAt > now)
     return { until: user.entitlementExpiresAt, phase: "paid" as const, store: null };
   return null;
@@ -40,7 +39,6 @@ export function parseRevenueCatEvent(body: unknown, policy: Policy): ParseDelive
   if (!isRecord(body) || !isRecord(body.event)) return { kind: "invalid" };
   const event = body.event;
   if (typeof event.id !== "string" || !event.id || event.id.length > 200 || typeof event.type !== "string") return { kind: "invalid" };
-  // Dashboard tests can use the project's Test Store app, never an access grant.
   if (event.type === "TEST") return { kind: "ignored" };
   if (typeof event.app_id !== "string" || !policy.appIds.includes(event.app_id)) return { kind: "invalid" };
   if (event.environment !== policy.environment) return { kind: "ignored" };
@@ -81,7 +79,6 @@ export function parseRevenueCatSnapshot(body: unknown, accountId: string, policy
     const entitledProduct = typeof rawEntitledProduct === "string" && isRecord(entitledWire)
       ? subscriptionProductId(rawEntitledProduct, entitledWire) : null;
     const catalog = [...policy.appleProducts, ...policy.playProducts];
-    // A sole exact pro entitlement plus the verified catalog binds both store products.
     if (typeof entitledProduct === "string" && catalog.includes(entitledProduct)) {
       for (const [rawProductId, wire] of Object.entries(subscriber.subscriptions)) {
         if (!isRecord(wire)) throw new Error("INVALID_SUBSCRIPTION_SNAPSHOT");

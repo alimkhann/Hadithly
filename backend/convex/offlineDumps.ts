@@ -12,7 +12,6 @@ export const getBaseManifest = query({
   handler: (ctx, { collectionSlug }) => findBaseManifest(ctx, collectionSlug),
 });
 
-// Version 1 cannot bind translations to their individual grants and attribution.
 export const getPackManifest = query({
   args: { collectionSlug: v.string(), locale: v.string() },
   handler: (): null => null,
@@ -75,11 +74,6 @@ export const prepareDevelopmentContentReferences = internalMutation({
   },
 });
 
-/**
- * O1 offline manifests. All reads are public and identity-free (cached
- * collection content works signed out, matching the reader contract).
- * Generation lives in `actions/offlineDumps.ts` and writes the v1 rows here.
- */
 
 export const getLicenseBySourceKey = internalQuery({
   args: { sourceKey: v.string() },
@@ -145,17 +139,11 @@ export const recordSunnahNowLicense = internalMutation({
   },
 });
 
-/** Version 1 packs cannot retain translation-specific attribution and rights. */
 export const listLiveDefaultsForLanguage = internalQuery({
   args: { language: v.string() },
   handler: async (): Promise<Array<{ translation: Doc<"translations">; hadith: Doc<"hadiths"> }>> => [],
 });
 
-/**
- * Internal: idempotent artifact upsert. The generation action computes the
- * content version BEFORE storing bytes and calls this first; a matching
- * row means the bytes already exist and no new blob is stored.
- */
 export const upsertArtifact = internalMutation({
   args: {
     kind: v.union(v.literal("base"), v.literal("pack")),

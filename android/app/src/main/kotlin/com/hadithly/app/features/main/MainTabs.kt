@@ -39,7 +39,6 @@ import com.hadithly.app.features.widgets.continueWidgetTarget
 internal fun shouldRequestOnboardingNotifications(pending: Boolean, todayVisible: Boolean, routePending: Boolean): Boolean =
     pending && todayVisible && !routePending
 
-/** Reach the dependency graph without a DI framework. */
 @Composable
 fun rememberApp(): HadithlyApplication =
     LocalContext.current.applicationContext as HadithlyApplication

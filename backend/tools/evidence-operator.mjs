@@ -26,7 +26,6 @@ try {
     process.stdout.write("Action recorded.\n");
   } else throw new Error("Use list, audit, recheck, suppress, or takedown");
 } catch {
-  // Do not echo SDK errors: their request context can include auth material.
   process.stderr.write("Operator request failed. Check identity, reason, and the current case version.\n");
   process.exitCode = 1;
 }

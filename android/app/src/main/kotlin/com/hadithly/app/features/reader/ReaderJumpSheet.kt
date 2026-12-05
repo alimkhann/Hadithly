@@ -312,12 +312,6 @@ private fun ReaderJumpWheel(
     }
 }
 
-/**
- * Infinite Page wheel. The LazyColumn holds a huge repeated row space indexed
- * from the middle, so it never dead-ends while wrapping inside the volume's
- * pages; `generation` marks sheet-driven recenters (volume change, retry)
- * that must move the drum silently.
- */
 @Composable
 private fun ReaderLoopPageWheel(
     pageCount: Int,

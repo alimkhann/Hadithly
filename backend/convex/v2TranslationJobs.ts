@@ -87,7 +87,6 @@ export const enqueue = internalMutation({
       (prior.status === "completed" && (prior.v2.result?.expiresAt ?? 0) > now))) {
       return { kind: "job", jobId: prior._id };
     }
-    // A timed-out job must settle before an explicit retry creates a new attempt.
     if (prior?.status === "pending") return reject("AI_GENERATION_BUSY", now + V2_RETRY_DELAY_MS);
     const [busy] = await ctx.db.query("aiGenerationJobs").withIndex("by_v2_flight", q =>
       q.eq("v2FlightKey", flightKey).eq("status", "pending").gt("expiresAt", now)).take(1);
@@ -234,7 +233,6 @@ export const expire = internalMutation({
     if (!job.v2.providerStartedAt) {
       await closeWithoutProvider(ctx, job as Job, "failed");
     } else {
-      // A lost provider receipt retains the reserved amount and cannot expose a late result.
       await recordAttempt(ctx, job as Job, { ...noProviderUsage, tokenUsageKnown: false, durationMs: LEASE_MS }, "stale");
       await clearGenerationProbe(ctx, jobId, attempt);
       await ctx.db.patch("aiGenerationJobs", jobId, {

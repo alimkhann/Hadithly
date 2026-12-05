@@ -1,36 +1,18 @@
-/**
- * N1 notification content: pure helpers for translated exact-target pushes.
- *
- * Everything here is deterministic and network-free so the cron's decisions
- * (due filtering, resolution order, payload shape, error classification) are
- * unit-testable without devices or provider credentials.
- *
- * Resolution order (PLAN.md): approved/official text first, reusable cached
- * AI second, one globally cached labeled service generation only when policy
- * permits. Never Arabic-only or the wrong language as a silent fallback —
- * unresolved content is skipped with an observable reason.
- */
 
 import { notificationAITranslationLabel } from "./notificationLocalization";
 
 export const DAILY_TIME_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
-/** Cron cadence in minutes. Delivery windows are [due, due + WINDOW). */
 export const DELIVERY_WINDOW_MINUTES = 15;
 
-/** Max transient attempts for one token within one local date. */
 export const MAX_ATTEMPTS_PER_DATE = 3;
 
-/** Max pushes attempted in a single cron run (provider backpressure). */
 export const MAX_SENDS_PER_RUN = 500;
 
-/** Base for exponential retry backoff: attempt n waits 2^n minutes. */
 export const RETRY_BASE_MINUTES = 2;
 
-/** Cap for a single retry delay. */
 export const RETRY_MAX_MINUTES = 4 * 60;
 
-/** Tokens unseen for this long are purged as probably-uninstalled. */
 export const STALE_TOKEN_DAYS = 30;
 
 /** Push body truncation budget (well under the ~4KB provider limits). */
@@ -53,7 +35,6 @@ export type PushTokenLike = {
   _id: unknown;
   enabled: boolean;
   dailyTime?: string;
-  /** IANA timezone. Tokens without one predate N1 and cannot be scheduled. */
   timezone?: string;
   lastSentDate?: string;
   consecutiveFailures?: number;
@@ -72,7 +53,6 @@ export type SkippedToken<T extends PushTokenLike> = {
   reason: SkipReason;
 };
 
-/** Floors "HH:MM" to its 15-minute delivery bucket ("08:07" → "08:00"). */
 export function normalizeDeliveryBucket(dailyTime: string): string | null {
   const trimmed = dailyTime.trim();
   const match = DAILY_TIME_PATTERN.exec(trimmed);
@@ -82,7 +62,6 @@ export function normalizeDeliveryBucket(dailyTime: string): string | null {
   return `${hh}:${String(floored).padStart(2, "0")}`;
 }
 
-/** Throws unless `timezone` is a valid IANA zone name. */
 export function assertIanaTimezone(timezone: string): void {
   try {
     new Intl.DateTimeFormat("en-CA", { timeZone: timezone });
@@ -94,7 +73,6 @@ export function assertIanaTimezone(timezone: string): void {
   }
 }
 
-/** Local calendar date (YYYY-MM-DD) in an IANA zone. Throws on bad zone. */
 export function localDateInIanaZone(nowMs: number, timezone: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone,
@@ -112,7 +90,6 @@ export function localDateInIanaZone(nowMs: number, timezone: string): string {
   return `${year}-${month}-${day}`;
 }
 
-/** Local minutes-since-midnight in an IANA zone. Throws on bad zone. */
 export function localMinutesInIanaZone(
   nowMs: number,
   timezone: string,
@@ -139,12 +116,6 @@ function toDueMinutes(dailyTime: string): number | null {
   return hour * 60 + minute;
 }
 
-/**
- * Splits tokens into due and skipped for one cron tick. Pure: no clock
- * reads (nowMs injected), no IO. Re-running with the same inputs converges
- * to the same split, and stamping lastSentDate makes a token leave the due
- * set — the idempotency property the 15-minute cron depends on.
- */
 export function selectDueTokens<T extends PushTokenLike>(
   tokens: T[],
   nowMs: number,
@@ -182,8 +153,6 @@ export function selectDueTokens<T extends PushTokenLike>(
         skipped.push({ token, reason: "outside-window" });
         continue;
       }
-      // A maturing retry goes even outside the daily window so transient
-      // failures still deliver the same local date when they clear.
       due.push({ token, localDate: local.date, isRetry: true });
       continue;
     }
@@ -204,7 +173,6 @@ export function selectDueTokens<T extends PushTokenLike>(
   return { due, skipped };
 }
 
-/** Retry delay after `failures` consecutive failures (1-based). */
 export function retryDelayMs(failures: number): number {
   const minutes = Math.min(
     RETRY_BASE_MINUTES * 2 ** Math.max(0, failures - 1),
@@ -215,12 +183,6 @@ export function retryDelayMs(failures: number): number {
 
 export type PushErrorClass = "permanent" | "transient" | "backpressure";
 
-/**
- * Classifies a provider send failure from the sender's thrown error.
- * Permanent means the token will never work again (delete it); backpressure
- * means stop this run and leave the rest for the next tick; everything else
- * is a bounded transient retry.
- */
 export function classifyPushError(error: unknown): PushErrorClass {
   const message = error instanceof Error ? error.message : String(error);
   if (/\(429\)|too many requests|rate.?limit|retry.?after/i.test(message)) {
@@ -237,7 +199,6 @@ export function classifyPushError(error: unknown): PushErrorClass {
 export type NotificationTranslation = {
   text: string;
   language: string;
-  /** True for cached or service-generated AI text: the message must label it. */
   isAI: boolean;
 };
 
@@ -247,14 +208,6 @@ export type NotificationPayload = {
   data: Record<string, string>;
 };
 
-/**
- * Builds the exact-target push payload. The title is the reference display,
- * prefixed with the collection only when the display does not already
- * contain it (provider displays usually read "Collection · Hadith N").
- * The body is the selected translation with an AI label suffix when
- * applicable. Data carries the canonical identity the clients route
- * through their F3/R2 path.
- */
 export function buildNotificationPayload(input: {
   collectionName: string;
   referenceDisplay: string;

@@ -138,7 +138,6 @@ data class LibraryExportArtifact(val id: String, val directory: File)
 
 private val savedJournalJson = Json { encodeDefaults = true; explicitNulls = false }
 
-/** Shared transaction boundary for account state, retained page evidence and erase fences. */
 internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(context, File(context.filesDir, "library_outcomes.db").absolutePath, null, 10) {
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
     override fun onCreate(db: SQLiteDatabase) {
@@ -331,7 +330,6 @@ internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(contex
         db.rawQuery("SELECT owner_key,subject,namespace,generation,authority,checkpoint FROM headers WHERE collection_key=?", arrayOf(binding.key)).use { cursor ->
             if (!cursor.moveToFirst()) null else {
                 val authority = Json.decodeFromString<LibraryOutcomeAuthority>(cursor.getString(4))
-                // Reconstructing also validates persisted authority instead of trusting its JSON shape.
                 val parsed = LibraryOutcomeBinding(authority.owner, authority.committed)
                 if (cursor.getString(0) != binding.owner.storageKey || cursor.getString(1) != binding.owner.subject || cursor.getString(2) != binding.owner.namespace || parsed.authority != binding.authority) throw LibrarySyncFailure.OwnerMismatch
                 if (expectedGeneration != null && cursor.getString(3) != expectedGeneration) throw LibrarySyncFailure.SessionChanged
@@ -411,7 +409,6 @@ internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(contex
             } else {
                 if (checkpoint.status != LibraryOutcomeStatus.Collecting) throw LibrarySyncFailure.InvalidReceipt
                 rows.forEach { row ->
-                    // INSERT never replaces conflicting evidence. The transaction rolls back all earlier rows.
                     db.insertOrThrow("members", null, ContentValues().apply {
                         put("collection_key", binding.key); put("ordinal", row.ordinal.toLong()); put("member_id", row.memberId); put("hadith_id", row.hadithId)
                         put("disposition", row.disposition.name); put("row_data", Json.encodeToString(row))
@@ -928,7 +925,6 @@ internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(contex
         return value
     }
 
-    // Derived draft storage. These reads do not certify completeness or publish a user library.
     private fun createSavedViewSchema(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE saved_view_heads (key TEXT PRIMARY KEY NOT NULL, scope_key TEXT NOT NULL, subject TEXT NOT NULL, namespace TEXT NOT NULL, owner_key TEXT NOT NULL, identity_data TEXT NOT NULL, serial INTEGER NOT NULL, audit TEXT, retiring INTEGER NOT NULL DEFAULT 0, build TEXT)")
         db.execSQL("CREATE INDEX saved_view_heads_scope ON saved_view_heads(scope_key,key)")
@@ -1332,7 +1328,6 @@ internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(contex
             existing
         } else saveViewAudit(db, stamp, LibrarySavedViewAudit(stamp.serial, manifest))
     }
-    /** Each transaction checks at most eight private rows or 128 small index entries. */
     internal fun savedViewAuditStep(stamp: LibrarySavedViewStamp): LibrarySavedViewAudit = transaction { db ->
         var audit = viewAudit(db, stamp) ?: throw LibrarySyncFailure.InvalidChange
         if (audit.phase == LibrarySavedViewAuditPhase.Verified) return@transaction audit
@@ -1373,7 +1368,6 @@ internal class LibraryOutcomeJournal(context: Context) : SQLiteOpenHelper(contex
         }
         saveViewAudit(db, stamp, audit)
     }
-    /** Draft-only discard. Mark first so interrupted cleanup can never be read as empty. */
     internal fun discardSavedViewStep(stamp: LibrarySavedViewStamp): Boolean = transaction { discardViewRows(it, stamp) }
     private fun discardViewRows(db: SQLiteDatabase, stamp: LibrarySavedViewStamp): Boolean {
         val identity = stamp.identity

@@ -16,11 +16,6 @@ import { parseSummary } from "./lib/analyticsPolicy";
 import { boundedText, parseSupport, record, verifyMailSignature } from "./lib/supportPolicy";
 import { protectedSavedPath } from "./lib/contentRelease";
 
-/**
- * RevenueCat webhook. app_user_id is the Clerk user id (the app configures
- * RevenueCat with the Clerk id). Entitlement changes sync straight into the
- * users table, which drives AI quota limits.
- */
 const revenueCatWebhook = httpAction(async (ctx, request) => {
   const authorization = authorizeRevenueCatWebhook({
     expected: process.env.REVENUECAT_WEBHOOK_SECRET,
@@ -136,7 +131,6 @@ http.route({ path: "/webhooks/operations-mail", method: "POST", handler: httpAct
   if (!record(raw) || typeof raw.type !== "string") return new Response(null, { status: 400 });
   if (raw.type !== "email.delivered" && raw.type !== "email.bounced" && raw.type !== "email.complained") return new Response(null, { status: 204 });
   if (!record(raw.data) || typeof raw.data.from !== "string") return new Response(null, { status: 400 });
-  // The one free webhook is team-wide. Other domains must not enter retry loops.
   if (raw.data.from !== "Hadithly operations <operations@updates.hadithly.app>"
     && raw.data.from !== "operations@updates.hadithly.app") return new Response(null, { status: 204 });
   if (typeof raw.data.email_id !== "string" || !/^[a-zA-Z0-9-]{1,100}$/.test(raw.data.email_id)) return new Response(null, { status: 400 });
@@ -213,7 +207,7 @@ http.route({ path: "/diagnostics/web", method: "POST", handler: httpAction(async
     return new Response(null, { status: 400, headers: cors });
   try {
     await ctx.runMutation(internal.diagnostics.recordFailure, { surface: "web", operation: parsed.operation, webRelease: parsed.release });
-  } catch { /* No recursive reporting and no product failure. */ }
+  } catch {   }
   return new Response(null, { status: 204, headers: cors });
 }) });
 
@@ -223,7 +217,6 @@ http.route({
   handler: revenueCatWebhook,
 });
 
-/** Authenticated raw upload; evidence storage IDs and download URLs never leave Convex. */
 http.route({
   path: "/evidence/upload",
   method: "POST",

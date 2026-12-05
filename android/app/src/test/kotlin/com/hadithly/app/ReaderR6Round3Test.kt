@@ -39,11 +39,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * R6 round 3 unit pins: narratorAr decode/fallback, prefetch bounds,
- * bookmark placement targets, search mapping, copy-format source update,
- * relative-time rows, and the progress-bar fractions.
- */
 class ReaderR6Round3Test {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -92,7 +87,6 @@ class ReaderR6Round3Test {
         referenceDisplay = "Sahih al-Bukhari · Hadith 57",
     ).let { ProgressEntry("bukhari", it, null, updatedAt) }
 
-    // narratorAr decode + fallback
 
     @Test
     fun `missing narratorAr decodes tolerant and stays hidden`() {
@@ -120,12 +114,10 @@ class ReaderR6Round3Test {
     fun `narrator falls back to hidden when the mode line is absent`() {
         assertNull(narratorForMode(hadith(narratorAr = null), arabicOnly = true))
         assertNull(narratorForMode(hadith(narratorAr = "  "), arabicOnly = true))
-        // Mixed/translation-only behavior is unchanged: English narrator.
         assertEquals("Narrated 'Umar:", narratorForMode(hadith(), arabicOnly = false))
         assertNull(narratorForMode(hadith(narrator = null), arabicOnly = false))
     }
 
-    // Volume + chapter display titles
 
     @Test
     fun `corner localizes generic volume names while keeping named volumes`() {
@@ -138,7 +130,6 @@ class ReaderR6Round3Test {
     fun `arabic-only volumes use the localized name`() {
         val localized: (Int) -> String = { n -> "المجلد $n" }
         assertEquals("المجلد 2", volumeTitleForDisplay("Volume 2", true, localized))
-        // Non-Volume shapes keep the source title; mixed mode is unchanged.
         assertEquals("Kitab al-Iman", volumeTitleForDisplay("Kitab al-Iman", true, localized))
         assertEquals("Volume 2", volumeTitleForDisplay("Volume 2", false, localized))
     }
@@ -158,7 +149,6 @@ class ReaderR6Round3Test {
         assertEquals("Belief", chapterTitleForDisplay("Belief", null, true))
     }
 
-    // Prefetch bounds
 
     @Test
     fun `entry planning does no work without reading progress`() {
@@ -219,7 +209,6 @@ class ReaderR6Round3Test {
         assertEquals(1, outlines)
         assertEquals(1, pages)
 
-        // Failures (offline) never escape and never stop the batch.
         var calls = 0
         ReaderPrefetch.executePlan(
             plan = listOf(EntryFetch.Outline("a"), EntryFetch.FirstPage("b", "1")),
@@ -229,7 +218,6 @@ class ReaderR6Round3Test {
         assertEquals(2, calls)
     }
 
-    // Bookmark placement
 
     @Test
     fun `placement targets page start and positioned hadith`() {
@@ -264,8 +252,6 @@ class ReaderR6Round3Test {
         assertTrue(rows[2].enabled)
         assertNull(rows[2].target)
 
-        // Empty page: both options stay visible but disabled — the card can
-        // never collapse to a Cancel-only row.
         val empty = bookmarkDialogRows(bookmarkPlacementTargets(emptyList(), null)) { false }
         assertEquals(3, empty.size)
         assertEquals("reader.bookmarkSheet.pageStart", empty[0].testTag)
@@ -284,13 +270,11 @@ class ReaderR6Round3Test {
             com.hadithly.app.core.data.ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true),
             com.hadithly.app.core.data.ReaderPageResult(items = emptyList(), page = 2.0),
         )
-        // Each slot resolves its own labels from cached sources.
         val first = pagePillsForPage(0, pages, volumes, "1")
         assertEquals("Page 2", first.next?.label)
         val second = pagePillsForPage(1, pages, volumes, "1")
         assertEquals("Page 1", second.previous?.label)
         assertEquals("Volume 2", second.next?.label)
-        // The settled slot matches the settled-index pill state exactly.
         val settled = com.hadithly.app.features.reader.ReaderPagePills.state(
             pageIndex = 1, hasPreviousPage = true, hasNextPage = false,
             atLoadedPage = true, volumes = volumes, selectedVolumeId = "1",
@@ -298,7 +282,6 @@ class ReaderR6Round3Test {
         assertEquals(settled, second)
     }
 
-    // Search mapping
 
     @Test
     fun `search hits decode with tolerant defaults`() {
@@ -317,7 +300,6 @@ class ReaderR6Round3Test {
         assertEquals("", sparse.snippet)
     }
 
-    // Copy format source update
 
     @Test
     fun `copy source line renders the backend-owned source name`() {
@@ -336,7 +318,6 @@ class ReaderR6Round3Test {
         )
     }
 
-    // Relative time + progress fractions
 
     @Test
     fun `relative time labels cover the quiet rows`() {
@@ -368,7 +349,6 @@ class ReaderR6Round3Test {
         assertNull(volumeProgressFraction(4, 4))
     }
 
-    // R6 fix round: actual volume names, pill fills, haptic mapping
 
     @Test
     fun `volume header prefers the source first chapter title`() {
@@ -437,8 +417,6 @@ class ReaderR6Round3Test {
             android.view.HapticFeedbackConstants.CONTEXT_CLICK,
             ReaderHaptics.constantFor(ReaderHapticKind.MENU_ITEM),
         )
-        // Round 6: exactly one light feedback on the tap toggling
-        // focused/unfocused chrome; scroll/drag/swipe/settle stay silent.
         assertEquals(
             android.view.HapticFeedbackConstants.KEYBOARD_TAP,
             ReaderHaptics.constantFor(ReaderHapticKind.TAP_TOGGLE),
@@ -476,15 +454,11 @@ class ReaderR6Round3Test {
         assertNull(com.hadithly.app.features.reader.readerHadithIndex(4, 3))
     }
 
-    // Round 7: tap-vs-drag disambiguation for the chrome toggle
 
     @Test
     fun `confirmed tap needs minimal movement and short duration`() {
-        // A still, quick tap confirms.
         assertTrue(isConfirmedTap(100f, 200f, 102f, 201f, 120L, slopPx = 24f))
-        // Exactly on the slop boundary still confirms.
         assertTrue(isConfirmedTap(0f, 0f, 24f, 0f, 100L, slopPx = 24f))
-        // Exactly on the timeout still confirms.
         assertTrue(
             isConfirmedTap(0f, 0f, 0f, 0f, CONFIRMED_TAP_TIMEOUT_MILLIS, slopPx = 24f),
         )
@@ -492,11 +466,8 @@ class ReaderR6Round3Test {
 
     @Test
     fun `swipe drag never confirms a tap`() {
-        // A swipe's release is far beyond slop.
         assertEquals(false, isConfirmedTap(100f, 200f, 400f, 200f, 150L, slopPx = 24f))
-        // A vertical scroll's release is far beyond slop.
         assertEquals(false, isConfirmedTap(100f, 200f, 100f, 600f, 300L, slopPx = 24f))
-        // Just past the slop boundary rejects.
         assertEquals(false, isConfirmedTap(0f, 0f, 24.1f, 0f, 100L, slopPx = 24f))
     }
 

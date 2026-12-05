@@ -109,10 +109,6 @@ export const confirmSunnahNowDevelopmentLicense = internalMutation({
   },
 });
 
-/**
- * Backfills the F1 content contract in bounded, repeatable pages. Re-running
- * the migration leaves current rows unchanged and removes legacy claim fields.
- */
 export const migrateF1Hadiths = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
@@ -162,13 +158,6 @@ export const migrateF1Hadiths = internalMutation({
   },
 });
 
-/**
- * Repairs the R6 source-truth label on rows cached before the fix: stored
- * `collection_scope` claims that still credit Sunnah.com are recomputed from
- * the current policy (Sunnah.now, still visibly manual). Bounded, repeatable
- * pages; re-running leaves corrected rows unchanged. Rows without a stored
- * claim are left for the F1 backfill, which owns them.
- */
 export const migrateR6SourceLabels = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
@@ -201,10 +190,6 @@ export const migrateR6SourceLabels = internalMutation({
   },
 });
 
-/**
- * Materializes R1 positions on legacy progress rows in bounded, repeatable
- * pages. Compatibility fields remain for deployed clients.
- */
 export const migrateR1ReadingProgress = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
@@ -253,11 +238,6 @@ export const migrateR1ReadingProgress = internalMutation({
   },
 });
 
-/**
- * H3's bounded dual-read backfill. Each invocation migrates one legacy source
- * page. It only adds missing Saved facets or fills an older note, so replaying
- * a page or switching clients during the rollout cannot lose data.
- */
 export const migrateH3SavedItems = internalMutation({
   args: {
     source: v.union(v.literal("bookmarks"), v.literal("favorites"), v.literal("notes")),
@@ -312,14 +292,6 @@ export const migrateH3SavedItems = internalMutation({
   },
 });
 
-/**
- * N1's bounded push-token backfill. Fills delivery buckets from dailyTime,
- * zeroes retry state, and stamps lastSeenAt — but never invents an IANA
- * timezone from a fixed offset (one offset maps to many zones with
- * different DST rules). Rows without a zone stay un-schedulable until the
- * client re-registers; the cron skips them with `missing-timezone`.
- * Idempotent: re-running leaves current rows unchanged.
- */
 export const migrateN1PushTokens = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
@@ -354,7 +326,6 @@ export const migrateN1PushTokens = internalMutation({
   },
 });
 
-/** Q1 never invents event dates from the old monthly aggregate. */
 export const migrateQ1Users = internalMutation({
   args: { paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
@@ -369,7 +340,6 @@ export const migrateQ1Users = internalMutation({
   },
 });
 
-/** Only the seven cached outlines, run once after Q1 deployment. */
 export const materializeQ1CollectionCounts = internalMutation({
   args: {},
   handler: async ctx => {
@@ -387,7 +357,6 @@ export const materializeQ1CollectionCounts = internalMutation({
   },
 });
 
-/** Rewrites one cached outline without changing its freshness or identity. */
 export const rewriteCollectionOutlineStorage = internalMutation({
   args: { collectionSlug: v.string(), format: v.union(v.literal("packed"), v.literal("legacy")) },
   handler: async (ctx, args) => {

@@ -15,15 +15,6 @@ import { applyReadingPosition, resolveReadingPositionWrite } from "./library";
 import { materializeLegacySavedItem } from "./library";
 import { normalizedFolderName } from "./lib/savedFolderPolicy";
 
-/**
- * Merges guest-mode items collected on-device (SwiftData) into the signed-in
- * user's Convex records. Called once right after the first sign-in. The client
- * clears its local store only after this succeeds, so the operation is
- * idempotent: re-sending already-merged items is a no-op.
- *
- * Duplicate bookmarks are skipped. Conflicting notes keep whichever version
- * has the later updatedAt, so a newer offline edit always wins.
- */
 export const mergeGuestData = mutation({
   args: {
     bookmarks: v.array(
@@ -40,7 +31,6 @@ export const mergeGuestData = mutation({
         updatedAt: v.number(),
       }),
     ),
-    // Added in Phase 3; optional so older clients keep working.
     favorites: v.optional(
       v.array(
         v.object({
@@ -61,9 +51,6 @@ export const mergeGuestData = mutation({
         ),
       ),
     ),
-    // Optional V2 Saved projection. Older clients continue to send only the
-    // legacy arrays above. Local ids are request-scoped and never become
-    // server identities.
     savedFolders: v.optional(v.array(v.object({
       localId: v.string(),
       name: v.string(),
@@ -106,8 +93,6 @@ export const mergeGuestData = mutation({
 
     await advanceLibraryVersion(ctx, user._id, "saved");
 
-    // Resolve guest folders before applying items. Retrying the same payload
-    // reuses the owner's normalized name, so it never creates a duplicate.
     const folderIds = new Map<string, Id<"savedFolders">>();
     for (const incoming of args.savedFolders ?? []) {
       const name = normalizedFolderName(incoming.name);
@@ -209,9 +194,6 @@ export const mergeGuestData = mutation({
       favoritesMerged += 1;
     }
 
-    // Fold every effective guest Saved item into the canonical record after
-    // writing legacy projections. This keeps old payloads and new payloads
-    // convergent and makes the legacy tables readable throughout rollout.
     let savedItemsMerged = 0;
     let savedItemsSkipped = 0;
     for (const incoming of args.savedItems ?? []) {
@@ -263,7 +245,6 @@ export const mergeGuestData = mutation({
         } : {}),
         updatedAt,
       });
-      // New V2 payloads also maintain the legacy projection for shipped apps.
       if (incoming.bookmarkCreatedAt !== undefined) {
         const existing = await ctx.db.query("bookmarks").withIndex("by_user", (q) => q.eq("userId", user._id)).collect();
         if (!existing.some((row) => row.hadithId === incoming.hadithId)) {
@@ -284,8 +265,6 @@ export const mergeGuestData = mutation({
       savedItemsMerged += 1;
     }
 
-    // Legacy-only payloads must be materialized too. It is intentionally after
-    // the legacy writes above, and it never deletes an old row.
     const legacyHadithIds = new Set([
       ...args.bookmarks.map((item) => item.hadithId),
       ...(args.favorites ?? []).map((item) => item.hadithId),

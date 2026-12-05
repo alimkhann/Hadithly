@@ -1,12 +1,5 @@
 "use node";
 
-/**
- * Minimal FCM HTTP v1 client. Credentials stay in Convex env vars:
- *
- *   FCM_PROJECT_ID
- *   FCM_CLIENT_EMAIL
- *   FCM_PRIVATE_KEY  PEM service-account key (literal \n escapes accepted)
- */
 
 import * as crypto from "node:crypto";
 

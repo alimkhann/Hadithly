@@ -66,14 +66,6 @@ import com.hadithly.app.BuildConfig
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 
-/**
- * Custom sign-in flow (no Clerk hosted UI): Google via the system browser,
- * email + password for standard accounts, and email-code fallback. Sign-up
- * asks for an email and password only; a username is generated from the
- * email address and can be changed in Settings. Every method ends in
- * onAuthenticated, which runs the post-sign-in sync and dismisses. Mirrors
- * iOS SignInView.
- */
 @Composable
 fun SignInScreen(
     onAuthenticated: () -> Unit,
@@ -100,7 +92,6 @@ fun SignInScreen(
         if (state.errorMessage != null) onAuthenticationFailure?.invoke()
     }
 
-    // Flow completion: the custom email flow reports completion directly.
     if (state.flowComplete) {
         onCreationResult?.invoke(state.completedCreation)
         viewModel.consumeCompletion()
@@ -109,7 +100,6 @@ fun SignInScreen(
 
     BackHandler { if (state.mode == SignInMode.METHODS || state.isBusy) onDismiss() else viewModel.goBack() }
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        // Own the full screen's hit path, including blank form space.
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     }) {
         Box(Modifier.fillMaxSize().background(colors.background))
@@ -235,7 +225,6 @@ private fun MethodsScreen(
         Spacer(modifier = Modifier.weight(1f))
 
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            // Apple sign-in does not exist on Android; Google carries OAuth.
             ProviderButton(
                 title = "Continue with Google",
                 container = colors.surfaceElevated,
@@ -638,11 +627,6 @@ private fun ResetPasswordScreen(
     }
 }
 
-/**
- * "By continuing, you agree to our Terms of Use and Privacy Policy." shown on
- * the method chooser and the email sign-up screen. Terms of Use and Privacy
- * Policy are tappable links that open the public policy pages.
- */
 @Composable
 private fun LegalLine(modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current

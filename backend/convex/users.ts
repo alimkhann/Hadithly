@@ -19,20 +19,6 @@ import {
 } from "./lib/preferences";
 
 
-/**
- * Upserts the signed-in user from their Clerk identity. Called by the app
- * right after sign-in.
- *
- * F2 migration: the first call after this deploy seeds `readerPreferences`
- * with both locales from the legacy `preferredLanguage` value and marks the
- * row with `localesMigrated`. Once marked, the locales are never re-seeded,
- * so a later explicit choice (updateReaderPreferences) is never reset. After
- * the migration, incoming `preferredLanguage` from clients is ignored —
- * `readerPreferences` is the authoritative contract.
- *
- * `readerPreferences` follows last-write-wins by `updatedAt`, so a device
- * holding a newer explicit choice wins over a stale sync payload.
- */
 export const ensureCurrentUser = mutation({
   args: {
     capability: v.optional(v.string()),
@@ -61,15 +47,9 @@ export const ensureCurrentUser = mutation({
         | ReaderPreferences
         | undefined;
       if (shouldMigrateLocales) {
-        // A pre-F2 row's preferredLanguage is authoritative for its first
-        // migration. Every fresh client has a default en/en object, so letting
-        // that unmodified payload win here would erase the user's saved
-        // translation language on a reinstall or second device.
         const seedLanguage =
           existing.preferredLanguage ?? args.preferredLanguage ?? "en";
         readerPreferences = defaultReaderPreferences(seedLanguage, now);
-        // A real pre-sign-in choice has a local write timestamp; preserve it
-        // without treating the initial default object as an explicit choice.
         if (incomingPreferences && incomingPreferences.updatedAt > 0) {
           readerPreferences = incomingPreferences;
         }
@@ -85,8 +65,6 @@ export const ensureCurrentUser = mutation({
         email: existing.email ?? identity.email,
         displayName: existing.displayName ?? identity.name,
         avatarUrl: existing.avatarUrl ?? identity.pictureUrl,
-        // Keep the legacy field coherent for pre-F2 readers during the
-        // migration window; readerPreferences remains authoritative.
         preferredLanguage:
           readerPreferences?.translationLocale ?? existing.preferredLanguage,
         readerPreferences,
@@ -114,11 +92,6 @@ export const ensureCurrentUser = mutation({
   },
 });
 
-/**
- * Persists an explicit reader preference change (Settings, reader sheet).
- * Last-write-wins by `updatedAt` against the stored row. Rejects the
- * all-hidden visibility state in shared domain logic.
- */
 export const updateReaderPreferences = mutation({
   args: {
     capability: v.optional(v.string()), readerPreferences: v.union(readerPreferencesValidator, legacyReaderPreferencesValidator) },
@@ -154,7 +127,6 @@ export const updateReaderPreferences = mutation({
   },
 });
 
-/** One-shot read so clients can adopt the authoritative stored preferences. */
 export const getCurrentUserPreferences = query({
   args: { capability: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -185,14 +157,6 @@ export const getCurrentUser = query({
   },
 });
 
-/**
- * S1 portable export. Returns only the signed-in user's own data: account
- * summary, reader preferences, Saved folders/items joined to canonical hadith
- * identity, reading progress, legacy Saved rows, and the user's own
- * contribution drafts. Never includes push tokens, other users, audit rows,
- * or reports. Clients gate this behind an explicit user action plus device
- * reauthentication (biometric/passcode) before sharing the file.
- */
 export const exportCurrentUserData = query({
   args: { capability: v.optional(v.string()) },
   handler: async (ctx, args) => {
@@ -351,13 +315,8 @@ export const exportCurrentUserData = query({
   },
 });
 
-/** Returns a JWT-derived subject and opaque authorization without starting erasure. */
 export const prepareAccountDeletion = mutation({ args: {}, returns: syncDeletionAuthorization, handler: prepareDeletion });
 
-/**
- * Atomically marks the verified subject against recreation and erases its data.
- * A lost-response retry prepares a fresh authorization without bootstrapping a user.
- */
 export const deleteCurrentUser = mutation({
   args: { authorization: v.string() },
   returns: syncDeletionResult,
@@ -437,8 +396,6 @@ export const deleteCurrentUser = mutation({
     }
     for (const row of await ctx.db.query("evidenceAuditActors").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("aiUsageCharges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
-    // Keep the global lease and immutable success facts. A late completion can
-    // still cache public content, but cannot charge a deleted/recreated account.
     for await (const row of ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id))) await ctx.db.patch(row._id, {
       userId: undefined,
       ...(row.v2 ? { v2: { ...row.v2, result: undefined } } : {}),
@@ -463,7 +420,6 @@ export const deleteCurrentUser = mutation({
   },
 });
 
-/** Bounded retention for unused preparation grants; erasure deny markers are retained. */
 export const pruneExpiredDeletionAuthorizations = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number }> => {
@@ -474,8 +430,6 @@ export const pruneExpiredDeletionAuthorizations = internalMutation({
   },
 });
 
-/** Internal: resolve a user row by Clerk id. Safe to call from actions
- * (no auth context needed) — used by AI/webhook flows. */
 export const getByClerkId = internalQuery({
   args: { clerkId: v.string() },
   handler: async (ctx, args) =>

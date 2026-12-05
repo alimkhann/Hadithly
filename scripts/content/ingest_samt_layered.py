@@ -70,8 +70,6 @@ def projection(collection, edition, snapshot, records):
         if not text.strip() or "\0" in text or "\ufffd" in text:
             quarantine.append({"sourceRecordId": source_id, "reason": "blank_or_malformed_text"})
             continue
-        # Source numbering and modern editorial fields remain in the exact
-        # upstream snapshot. The delivery layer covers text and Samt's outline.
         canonical_id = str(uuid5(IDENTITY_NAMESPACE, f"samt:{edition_id}:{source_id}"))
         passage = {"canonicalId": canonical_id, "sourceRecordId": canonical_id, "text": text,
                    "bookId": book_id, "printedNumbers": [], "grades": []}

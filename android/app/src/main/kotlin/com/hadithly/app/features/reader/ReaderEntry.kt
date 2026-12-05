@@ -178,7 +178,6 @@ internal fun ReaderEntry(target: ReaderOpenTarget, content: @Composable () -> Un
                 }
         }
         Box(Modifier.fillMaxSize().then(motion).pointerInput(Unit) {
-            // Keep taps in the reader's layer while its visible bounds are expanding.
             awaitPointerEventScope { while (true) awaitPointerEvent() }
         }) {
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {

@@ -4,9 +4,6 @@ import Observation
 import UIKit
 import UserNotifications
 
-/// Registers the device for APNs and uploads the token to Convex so the
-/// scheduled daily hadith send can reach this device. A singleton because
-/// the UIApplicationDelegate receives the token with no view context.
 @MainActor
 @Observable
 final class PushNotificationManager: NSObject {
@@ -22,10 +19,7 @@ final class PushNotificationManager: NSObject {
     private(set) var state: RegistrationState = .unknown
     private(set) var authorizationGranted = false
 
-    /// Set by AppEnvironment: uploads the token once a Convex session exists.
-    /// Injected as a closure to keep this type free of app wiring.
     var uploadHandler: ((String) async -> Void)?
-    /// Installed by AppEnvironment so the UIKit delegate does not own SwiftUI navigation.
     var openHandler: (([AnyHashable: Any]) -> Void)?
 
     private static let tokenKey = "push.deviceToken"
@@ -38,8 +32,6 @@ final class PushNotificationManager: NSObject {
     }
 
     /// Requests notification permission and an APNs token. The token arrives
-    /// asynchronously through the app delegate; the return value here only
-    /// reflects authorization.
     @discardableResult
     func requestAuthorizationAndRegister() async -> Bool {
         let center = UNUserNotificationCenter.current()
@@ -70,7 +62,6 @@ final class PushNotificationManager: NSObject {
         state = .failed(error.localizedDescription)
     }
 
-    /// Called after sign-in once the Convex session is live.
     func uploadTokenIfNeeded() async {
         uploadCurrentToken()
     }
@@ -81,8 +72,6 @@ final class PushNotificationManager: NSObject {
     }
 }
 
-/// Bridges APNs callbacks into PushNotificationManager and shows the daily
-/// hadith banner while the app is in the foreground.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(
         _ application: UIApplication,

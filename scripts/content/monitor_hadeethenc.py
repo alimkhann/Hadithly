@@ -25,7 +25,6 @@ from ingest import HERE, SCALE_CONFIG, HadeethEnc, encode
 
 FETCH_SECONDS = 90
 ARCHIVE_COMPRESSION = {ZIP_STORED, ZIP_DEFLATED}
-# ZIP encryption, patched data and strong encryption flags.
 UNSUPPORTED_ARCHIVE_FLAGS = (1 << 0) | (1 << 5) | (1 << 6)
 COMMON_COLUMNS = {"id", "hadeeth", "title", "grade", "attribution", "explanation"}
 EDITION_COLUMNS = {"ar": {"current", "reference", "version"}, "translation": {"ar_version", "hadeeth_ar"}}

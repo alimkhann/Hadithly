@@ -51,7 +51,6 @@ final class LanguageSwitchUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         capture("language-arabic-settings")
         let localizedToday = app.tabBars.buttons["اليوم"]
-        // Always restore English, even when the regression assertion fails.
         let hasArabicLabel = localizedToday.exists
         if hasArabicLabel {
             XCTAssertGreaterThan(localizedToday.frame.midX,

@@ -48,7 +48,6 @@ class ReaderPreferencesTest {
             ReaderPreferencesValidator.validated(hidden)
         }
         assertTrue(error.message.orEmpty().startsWith("VISIBILITY_ALL_HIDDEN"))
-        // Either single layer alone remains valid.
         assertTrue(ReaderPreferences(arabicVisible = true, translationVisible = false).arabicVisible)
         ReaderPreferencesValidator.validated(ReaderPreferences(arabicVisible = false, translationVisible = true))
     }
@@ -89,7 +88,6 @@ class ReaderPreferencesTest {
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         val encoded = json.encodeToString(preferences)
         assertEquals(preferences, json.decodeFromString<ReaderPreferences>(encoded))
-        // Wire spellings must match the backend contract.
         assertTrue(encoded.contains(""""readingDirection":"rtl""""))
         assertTrue(encoded.contains(""""appTheme":"paper""""))
         assertTrue(encoded.contains(""""readerTheme":"dark""""))
@@ -112,20 +110,17 @@ class ReaderPreferencesTest {
 
     @Test
     fun `direction metadata matrix`() {
-        // Arabic-only reading auto-resolves RTL.
         val arabicOnly = ReaderPreferences(arabicVisible = true, translationVisible = false)
         assertEquals(
             PageDirection.RTL,
             ReaderPreferencesValidator.directionMetadata(arabicOnly).pageDirection,
         )
-        // Translation-only follows the translation script.
         assertEquals(
             PageDirection.RTL,
             ReaderPreferencesValidator.directionMetadata(
                 ReaderPreferences(arabicVisible = false, translationLocale = "ur"),
             ).pageDirection,
         )
-        // Mixed pages follow the translation language; Arabic blocks stay RTL.
         val mixedEnglish = ReaderPreferences(translationLocale = "en")
         val mixedMetadata = ReaderPreferencesValidator.directionMetadata(mixedEnglish)
         assertEquals(PageDirection.LTR, mixedMetadata.pageDirection)
@@ -136,7 +131,6 @@ class ReaderPreferencesTest {
                 ReaderPreferences(translationLocale = "ar"),
             ).pageDirection,
         )
-        // Explicit direction overrides auto.
         assertEquals(
             PageDirection.LTR,
             ReaderPreferencesValidator.directionMetadata(
@@ -163,8 +157,6 @@ class ReaderPreferencesTest {
             }
         """.trimIndent()
         val decoded = PreferencesStore.migrate(newerBuild, null).preferences
-        // A newer build's font id this build does not know falls back to the
-        // system face instead of failing the decode, matching iOS.
         assertEquals(ArabicFont.SYSTEM, decoded.arabicFont)
         assertEquals(com.hadithly.app.core.preferences.ReaderTheme.DARK, decoded.appTheme)
         assertEquals(com.hadithly.app.core.preferences.ReaderTheme.DARK, decoded.readerTheme)

@@ -73,7 +73,6 @@ function nextSource(source: Exclude<Source, "complete">): Source {
   }
 }
 
-/** Private traversal only. Public hadith hydration and durable native activation are separate. */
 export async function readSavedFactsPage(ctx: QueryCtx, request: { capability: string; continuation?: string }): Promise<SavedFactsReply> {
   if (bytes(request.capability) > 512 || request.continuation !== undefined && bytes(request.continuation) > SAVED_FACT_CURSOR_BYTES) throw invalid();
   const { user, binding } = await requireSavedReadBinding(ctx, request.capability);

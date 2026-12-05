@@ -32,7 +32,6 @@ function objectHeaders(object) {
 }
 
 function fullResponse(body, headers) {
-  // R2 stores the exact wire representation. Cloudflare must avoid recompression.
   return new Response(body, { headers, encodeBody: "manual" });
 }
 
@@ -66,8 +65,6 @@ async function readObject(request, url, object, bucket, cache, context, expiresA
     return new Response(stored.body, { status: 206, headers, encodeBody: "manual" });
   }
 
-  // Cache small encoded objects behind the live allowlist. Stream the full pack
-  // straight from R2, without cloning or accumulating its body in Worker memory.
   const cacheKey = new Request(`${url.origin}/${object.r2Key}?wire=1`);
   if (object.gzip && cache) {
     const hit = await cache.match(cacheKey);
@@ -159,8 +156,6 @@ export function createProtectedReleaseOrigin(config) {
       byObject.set(key, members);
     }
   }
-  // Constrain the callback to the release's Convex site. A failed check must
-  // stop the request before any R2 read, including conditional ones.
   const endpoint = new URL("/content/v2/access", url);
   const expiresAt = Math.max(...releases.map(release => release.expiresAt));
   return releaseOrigin({ objects, expiresAt }, undefined, async (request, key) => {

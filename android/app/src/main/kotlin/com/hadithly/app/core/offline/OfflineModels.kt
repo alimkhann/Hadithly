@@ -2,19 +2,13 @@ package com.hadithly.app.core.offline
 
 import kotlinx.serialization.Serializable
 
-/**
- * O2 download-management domain. Mirrors
- * `backend/convex/lib/offlineDumps.ts` for identity rules and
- * `chunkReaderHadiths` for offline paging, and the iOS `OfflineModels`.
- * Pure and unit-testable: no network, no Convex, no UI.
- */
 
 @Serializable
 data class OfflineDownloadRecord(
-    val kind: String, // "base" or "pack"
+    val kind: String,
     val contentVersion: String,
     val locale: String? = null,
-    val state: String, // OfflineDownloadState wire value
+    val state: String,
     val reason: String? = null,
     val updatedAt: Double,
     val protectedAccountSubject: String? = null
@@ -25,13 +19,12 @@ data class OfflineCollectionRecord(
     val activeBase: String? = null,
     val activeBaseGeneratedAt: Double? = null,
     val previousBase: String? = null,
-    val activePacks: Map<String, String> = emptyMap(), // locale -> contentVersion
+    val activePacks: Map<String, String> = emptyMap(),
     val stagedBase: String? = null,
     val stagedPacks: Map<String, String> = emptyMap(),
     val download: OfflineDownloadRecord? = null,
 )
 
-/** Device-local registry. Never synced, never exported, never merged. */
 @Serializable
 data class OfflineRegistry(
     val version: Double = CURRENT_VERSION,
@@ -58,7 +51,6 @@ enum class OfflineDownloadState(val wire: String) {
     }
 }
 
-/** User-facing status derived from registry + manifests. */
 sealed interface OfflineCollectionStatus {
     data object NotInstalled : OfflineCollectionStatus
     data class Queued(val progress: Double) : OfflineCollectionStatus
@@ -77,13 +69,8 @@ sealed interface OfflineEnqueueResult {
 }
 
 object OfflineModels {
-    /** Sanitizes `od1:<hex>` for use as a directory name. */
     fun directoryName(contentVersion: String): String = contentVersion.replace(":", "-")
 
-    /**
-     * Dotted-decimal provider-id order ("2" < "4.5" < "10"), not
-     * lexicographic. Mirrors `compareProviderHadithIds` on the backend.
-     */
     fun compareProviderHadithIds(left: String, right: String): Int {
         val lParts = left.split(".").map { it.toIntOrNull() ?: 0 }
         val rParts = right.split(".").map { it.toIntOrNull() ?: 0 }
@@ -95,10 +82,6 @@ object OfflineModels {
         return 0
     }
 
-    /**
-     * Mirrors `chunkReaderHadiths`: at most 10 items or 5,200 chars per page
-     * so offline pages match the server's content-sized paging.
-     */
     fun <T> chunkHadiths(
         items: List<T>,
         arabicText: (T) -> String,
@@ -126,7 +109,6 @@ object OfflineModels {
         return pages
     }
 
-    /** Compares semantic versions. Malformed parts count as 0 (fail closed). */
     fun compareAppVersions(left: String, right: String): Int {
         val lParts = left.split(".").map { it.toIntOrNull() ?: 0 }
         val rParts = right.split(".").map { it.toIntOrNull() ?: 0 }

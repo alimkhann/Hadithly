@@ -1,4 +1,3 @@
-// Disposable development-only proof fixtures. No user evidence is sampled.
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -51,7 +50,6 @@ export const prepareReady = internalMutation({ args: {}, handler: async ctx => {
     const extraction = await ctx.db.query("evidenceExtractions").withIndex("by_item", q => q.eq("evidenceItemId", item._id)).unique();
     if (!extraction || extraction.text.trim() !== PROPOSAL) throw new Error("Synthetic fixture OCR mismatch");
     if (await ctx.db.query("evidencePermissionGrants").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first()) continue;
-    // Keep opt-in proof counts stable; production receipts remain random.
     await ctx.db.patch(submission._id, { auditReceipt: `00000001${crypto.randomUUID().slice(8)}` });
     await ctx.runMutation(internal.evidenceReview.recordPermission, { grant: await fixtureGrant(hadith.target, "en", extraction.sha256, await textDigest(extraction.text), ""), submissionId: submission._id });
     prepared++;

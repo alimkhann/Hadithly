@@ -6,12 +6,6 @@ import org.junit.Test
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/**
- * Resource fixture tests for the F2 localization foundations. Unit tests run
- * on the JVM, so these read the res XML from the module source tree and prove
- * the en, ar, and ur foundations are complete and the plural fixture carries
- * the right quantities.
- */
 class LocalizationResourcesTest {
 
     private fun resDir(name: String): File =

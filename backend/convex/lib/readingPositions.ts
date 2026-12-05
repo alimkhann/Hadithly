@@ -84,15 +84,12 @@ export class ReadingPositionError extends Error {
 }
 
 const COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
-// Provider data contains reference 0 even though canonical public URLs start
-// at 1. Positions follow provider identity, not the stricter URL grammar.
 const PROVIDER_HADITH_ID_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,12})*$/;
 const VERSION_PATTERN = /^(?:cv1:[A-Za-z0-9._:-]{1,128}|legacy)$/;
 const PAGE_KEY_PATTERN = /^(?:pg1:[A-Za-z0-9._:-]{1,160}|legacy)$/;
 const LAYOUT_SIGNATURE_PATTERN = /^(?:ls1:[A-Za-z0-9._:-]{1,160}|legacy)$/;
 const CONTEXT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
-/** Convex validates the field types. This function validates domain ranges and grammars. */
 export function parseReadingPosition(raw: ReadingPosition): ReadingPosition {
   if (raw.schemaVersion !== READING_POSITION_SCHEMA_VERSION) {
     throw new ReadingPositionError("unsupported schemaVersion");
@@ -174,7 +171,6 @@ type LocatedAnchor = ReadingPositionAnchorLocation & {
   itemIndex: number;
 };
 
-/** Pure, mirrored resolver used by R2 on both clients. */
 export function resolveReadingPosition(
   position: ReadingPosition,
   topology: ReadingPositionTopology,

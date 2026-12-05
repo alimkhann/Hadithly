@@ -8,11 +8,6 @@ import com.hadithly.app.MainActivity
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 
-/**
- * Private relays keep widget data out of external URLs. They exist only to
- * turn a host click into the same canonical/Continue Reading intents the app
- * already understands, then immediately finish.
- */
 class DailyWidgetEntryActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)

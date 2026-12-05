@@ -43,7 +43,6 @@ for path, expected in incoming.items():
     assert git('show', ':' + path) == git('show', baseline + ':' + path), 'Incoming work staged: ' + path
 changed = set(git('diff', '--name-only', baseline).decode().splitlines())
 assert not (changed - allowed - set(incoming) - {p for p in changed if p.startswith('docs/verification/a5-contents/')}), sorted(changed)
-# Historical checkpoints and the complete original requirements remain verbatim.
 for path, marker in [('docs/PLAN.md', '## A4 local closure, October 31'),
                      ('docs/PRODUCT_PROGRAM.md', '## Owner order, October 26')]:
     before = git('show', baseline + ':' + path).decode()

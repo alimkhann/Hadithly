@@ -166,7 +166,6 @@ struct QuotaPaywallView: View {
     }
 }
 
-/// The production pricing choice, also rendered by the native prototype fixture.
 struct PaywallHeading: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {

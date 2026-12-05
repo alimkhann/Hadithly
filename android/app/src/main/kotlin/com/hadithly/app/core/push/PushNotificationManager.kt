@@ -30,22 +30,12 @@ sealed interface PushRegistrationState {
     data class Failed(val message: String) : PushRegistrationState
 }
 
-/**
- * Per-device N1 profile uploaded with every push registration: the IANA
- * timezone (never a fixed offset — offsets cannot survive DST or zone
- * changes) plus the UI and translation locales the cron materializes.
- */
 data class DevicePushProfile(
     val timezoneId: String,
     val uiLocale: String,
     val translationLocale: String,
 )
 
-/**
- * Owns the FCM registration identifier (a Firebase Installation ID). It can
- * arrive before Clerk restores;
- * the latest value is kept locally and upserted after Convex authentication.
- */
 class PushNotificationManager(
     context: Context,
     private val repository: ConvexRepository,
@@ -91,7 +81,6 @@ class PushNotificationManager(
                 )
                 return@addOnCompleteListener
             }
-            // onRegistered() supplies the FID and performs the server upsert.
         }
     }
 
@@ -112,7 +101,6 @@ class PushNotificationManager(
         }
     }
 
-    /** Replays a token received before sign-in. */
     fun syncToken() {
         val installationId = prefs.getString(KEY_REGISTRATION_ID, null)
         if (installationId == null) requestAndSaveToken() else handleRegistrationId(installationId)
@@ -121,10 +109,8 @@ class PushNotificationManager(
     companion object {
         private const val KEY_REGISTRATION_ID = "notifications.fcmInstallationId"
 
-        /** IANA timezone id (e.g. "Asia/Almaty") for N1 scheduling. */
         fun timezoneId(): String = java.time.ZoneId.systemDefault().id
 
-        /** Legacy fixed offset (UTC - local minutes). Kept for reference. */
         fun timezoneOffsetMinutes(now: Long = System.currentTimeMillis()): Double =
             -(TimeZone.getDefault().getOffset(now) / 60_000.0)
     }

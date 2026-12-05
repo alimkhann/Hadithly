@@ -57,13 +57,11 @@ internal fun SavedFolderDialog(
     ) {
         val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            // A full-size window has no platform outside region. Keep it behind the card.
             Box(
                 Modifier.matchParentSize().pointerInput(Unit) {
                     detectTapGestures { currentDismiss.value() }
                 }
             )
-            // Read the dialog window's safe drawing insets, including the IME, once.
             Box(
                 Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(horizontal = 12.dp, vertical = if (keyboardVisible) 4.dp else 12.dp),

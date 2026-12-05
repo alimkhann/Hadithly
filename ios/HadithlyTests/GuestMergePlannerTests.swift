@@ -557,7 +557,6 @@ final class GuestMergePlannerTests: XCTestCase {
         let key = LibraryOutcomeBinding.hash([owner.namespace, owner.subject])
         let clock = try XCTUnwrap(setup.fetch(FetchDescriptor<GuestOutcomeClock>(predicate: #Predicate { $0.key == key })).first)
         let originalRevision = clock.revision
-        // The journal's ACK bump succeeds; the account bump then exhausts this clock.
         clock.revision = 9_007_199_254_740_989; try setup.save()
         let fence = try await store.prepareOutcomeExport(owner, isCurrent: { true })
         XCTAssertThrowsError(try store.settleSyncAcknowledgement(acknowledged(ack), requested: ack, owner: owner, now: 2_000))
@@ -1638,7 +1637,6 @@ final class GuestMergePlannerTests: XCTestCase {
             let facts: [SavedFact] = [.note(.init(sourceId: "peer-source", ordinal: 0, hadithId: "peer-target", content: text, createdAt: 1, updatedAt: 2))]
             for _ in 0..<2 { _ = try await store.collectSavedStep(candidate, isCurrent: { true }) { try self.savedReply($0, owner: peer, facts: facts) } }
         }
-        // Simulate an older owner partition disappearing while its private journal remains.
         let container = try ModelContainer(for: GuestDataStore.schema, configurations: [ModelConfiguration(schema: GuestDataStore.schema, url: directory.appendingPathComponent("export.store"))]), orphanContext = ModelContext(container), oldKey = peers[0].0.storageKey
         var oldPartition = FetchDescriptor<GuestLibraryPartition>(predicate: #Predicate { $0.ownerKey == oldKey }); oldPartition.fetchLimit = 2
         for row in try orphanContext.fetch(oldPartition) { orphanContext.delete(row) }; try orphanContext.save()
@@ -1806,7 +1804,6 @@ final class GuestMergePlannerTests: XCTestCase {
         let old = LibrarySyncOwner(key: "older-owner", subject: owner.subject)
         let foreign = LibrarySyncOwner(key: "foreign-owner", subject: "subject-b")
         let deployment = LibrarySyncOwner(key: "older-owner", subject: owner.subject, namespace: "other-deployment")
-        // Exact pre-export schema, created before the upgraded store ever opens it.
         do {
             let schema = Schema([GuestBookmark.self, GuestNote.self, GuestFavorite.self, GuestSavedFolder.self, GuestSavedMembership.self, GuestReadingProgress.self, GuestLibraryPartition.self, GuestAccountDeletion.self, GuestOutcomeScope.self, GuestOutcomeHeader.self, GuestOutcomeMember.self])
             let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url)]), context = ModelContext(container)
@@ -2409,7 +2406,6 @@ final class GuestMergePlannerTests: XCTestCase {
         try store.settleSyncAcknowledgement(acknowledged(ack), requested: ack, owner: owner, now: 2_000)
         XCTAssertThrowsError(try store.validateOutcomeExport(fence))
         XCTAssertEqual(try store.outcomeEvidencePage(proof, owner: owner, start: 0).checkpoint.retention?.acknowledgedAt, 2_000)
-        // Reconstruct the durable crash seam after journal commit, before partition save.
         let container = try ModelContainer(for: GuestDataStore.schema, configurations: [ModelConfiguration(schema: GuestDataStore.schema, url: url)]), context = ModelContext(container)
         let storageKey = owner.storageKey
         let row = try XCTUnwrap(context.fetch(FetchDescriptor<GuestLibraryPartition>(predicate: #Predicate { $0.ownerKey == storageKey })).first)
@@ -3559,7 +3555,6 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertTrue(condition(), "Library state did not converge")
     }
 
-    // MARK: - Valid hadith id filtering
 
     func testValidHadithIdsPass() {
         XCTAssertTrue(GuestMergePlanner.isValidHadithId("jn7fxd3z54153q9j13kmhgzkv18df2zd"))
@@ -3578,7 +3573,6 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertFalse(GuestMergePlanner.isValidHadithId("jn7fxd3z54153q9j13kmhgzkv18df2z!"))
     }
 
-    // MARK: - Payload building
 
     func testPayloadIsEmptyWhenNoGuestData() {
         let payload = GuestMergePlanner.makePayload(bookmarks: [], notes: [])
@@ -3646,7 +3640,6 @@ final class GuestMergePlannerTests: XCTestCase {
         XCTAssertEqual(payload.bookmarks.map(\.createdAt), [100_000, 200_000, 300_000])
     }
 
-    // MARK: - Favorites and reading progress (Phase 3)
 
     func testDuplicateFavoritesKeepEarliestCreation() {
         let payload = GuestMergePlanner.makePayload(

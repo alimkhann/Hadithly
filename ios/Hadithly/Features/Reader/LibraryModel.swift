@@ -3,8 +3,6 @@ import ConvexMobile
 import Foundation
 import Observation
 
-/// Watches one compact progress stream. Counts come from backend summaries;
-/// the Library never downloads chapter outlines just to show a count.
 @MainActor
 @Observable
 final class LibraryModel {

@@ -11,7 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val ID_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // 32 chars
+private const val ID_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 private const val ID_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 class GuestMergePlannerTest {

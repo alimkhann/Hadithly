@@ -2,11 +2,6 @@ import SwiftUI
 import ClerkKit
 import ConvexMobile
 
-/// S1 Settings root, native style: grouped list sections with short headers,
-/// value-trailing rows, and monochrome symbols. Hierarchy comes from
-/// luminance and section breaks, not accent color. Reading controls live in
-/// their destinations and reuse the F2 preference contracts; the admin queue
-/// no longer ships in the consumer app (E4 owns the secured exception tool).
 struct SettingsView: View {
     @Environment(\.locale) private var locale
     @Binding var showSignIn: Bool
@@ -118,11 +113,8 @@ struct SettingsView: View {
             .listRowBackground(palette.surface)
 
         }
-        // UIKit can retain the hidden list's RTL cell transform after a live switch.
-        // Keep the navigation owner stable while replacing that native list.
         .id(LocaleFallback.isRTL(locale.identifier))
         .listStyle(.insetGrouped)
-        // The inset-grouped title row adds four points before its content.
         .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(palette.background)
@@ -204,7 +196,6 @@ struct SettingsView: View {
     }
 }
 
-/// One native row: monochrome symbol, title, live trailing value, chevron.
 private struct SettingsLinkRow: View {
     let destination: SettingsDestination
     var value: String? = nil

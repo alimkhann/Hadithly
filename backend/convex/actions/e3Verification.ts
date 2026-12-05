@@ -4,7 +4,6 @@ import { independentReviews } from "./evidenceReview";
 import { decidePublication, POLICY_VERSION } from "../lib/evidenceReviewPolicy";
 import type { ReviewPacket } from "../lib/evidenceReviewPolicy";
 
-// Real provider proof using only self-authored disposable text.
 export const probe = internalAction({ args: {}, handler: async (): Promise<object> => {
   if (!process.env.CONVEX_CLOUD_URL?.includes("festive-cobra-664") || process.env.EVIDENCE_REVIEW_PAID_CONFIRMED !== "1" || !process.env.GEMINI_API_KEY) throw new Error("Development paid review configuration required");
   const text = "This is a test text.";

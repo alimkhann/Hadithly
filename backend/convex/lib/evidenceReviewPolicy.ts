@@ -27,13 +27,11 @@ export const permissionGrant = v.object({
   rightsHolder: v.string(), permissionUrl: v.string(), permissionSha256: v.string(), licenseName: v.string(), attribution: v.string(),
   access: v.boolean(), comparison: v.boolean(), modelProcessing: v.boolean(),
   adaptation: v.boolean(), display: v.boolean(), redistribution: v.boolean(), offline: v.boolean(),
-  // Conditional licenses require a separate compliance implementation before use.
   conditions: v.union(v.literal("attribution_only"), v.literal("unsupported")),
   verifiedAt: v.number(), expiresAt: v.optional(v.number()), revokedAt: v.optional(v.number()),
 });
 export type PermissionGrant = Infer<typeof permissionGrant>;
 
-// Cache source policy once; artifact provenance still binds each exact text.
 export const sourcePolicy = v.object({
   origin: v.string(), sourceKind: v.union(v.literal("sunnah_now"), v.literal("sunnah_com"), v.literal("evidence")),
   assessment: v.union(

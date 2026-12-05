@@ -17,7 +17,6 @@ internal fun quietNavigationUsesTwoColumns(fontScale: Float): Boolean = fontScal
 
 data class QuietDestination(val title: String, val icon: ImageVector, val selectedIcon: ImageVector = icon, val tag: String)
 
-/** Material owns selection, ripple, focus and semantics; the surface stays quiet. */
 @Composable
 fun QuietNavigationBar(destinations: List<QuietDestination>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current

@@ -30,7 +30,6 @@ remaining = [row for row in report['candidates'] if row['category'] in ['dynamic
 identity = lambda row: (row['platform'], row['file'], row['call'], row['value'], row['category'])
 assert {identity(row) for row in remaining} == {identity(row) for row in review['lexical_dispositions']}, 'Review the changed lexical candidate set'
 assert all(row['disposition'] for row in review['lexical_dispositions'])
-# Every translatable XML resource contributes to the review ledger, including native.xml.
 ledger = [line.split('\t') for line in audit.LEDGER.read_text().splitlines()[1:]]
 for platform, count in [('ios', counts_ios), ('android', counts_android)]:
     for locale in audit.WAVE1:
@@ -48,7 +47,6 @@ for path in sorted((audit.ANDROID_RES / 'values').glob('*.xml')):
             if key in target and target[key].text == node.text:
                 identical_rows.append({'locale': locale, 'file': path.name, 'resource': key, 'value': node.text,
                                        'status': 'Identical candidate; units, loanwords, greetings and grade transliterations require exact-copy review.'})
-# These original records and core data/control-plane paths retain their initial bytes.
 baseline = review['baseline']
 for path in review['unchanged_paths']:
     assert Path(path).exists(), path

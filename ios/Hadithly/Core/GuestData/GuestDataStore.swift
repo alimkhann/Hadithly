@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import SwiftData
 
-// Ephemeral store-selected authority. It is deliberately neither Codable nor account state.
 struct LibrarySavedObservation: Sendable {
     private enum Source: Sendable { case unavailable, legacy(Double), active(LibrarySavedActiveGeneration) }
     let owner: LibrarySyncOwner
@@ -25,14 +24,9 @@ struct LibrarySavedObservation: Sendable {
     }
 }
 
-/// Owns the on-device guest store. Guests read everything through Convex but
-/// their bookmarks, favorites, notes, and reading progress never touch the
-/// server until sign-in, when the planner builds a payload and the store
-/// clears after a confirmed merge.
 @MainActor
 @Observable
 final class GuestDataStore {
-    /// Observable so views can react to local insertions without re-fetching.
     private(set) var itemCount = 0
     private(set) var lastWriteFailed = false
     var onGuestChanged: (() -> Void)?
@@ -93,7 +87,6 @@ final class GuestDataStore {
         refreshCount()
     }
 
-    // MARK: - Bookmarks
 
     func addBookmark(hadithId: String, createdAt: Date = .now) {
         context.insert(GuestBookmark(hadithId: hadithId, createdAt: createdAt))
@@ -141,7 +134,6 @@ final class GuestDataStore {
         }
     }
 
-    // MARK: - Favorites
 
     func addFavorite(draft: GuestFavoriteDraft) {
         context.insert(
@@ -184,7 +176,6 @@ final class GuestDataStore {
         }
     }
 
-    // MARK: - Notes
 
     func addNote(hadithId: String, content: String, createdAt: Date = .now, updatedAt: Date = .now) {
         context.insert(GuestNote(hadithId: hadithId, content: content, createdAt: createdAt, updatedAt: updatedAt))
@@ -192,7 +183,6 @@ final class GuestDataStore {
         refreshCount()
     }
 
-    /// Creates or updates the note on a hadith, carrying display metadata.
     func saveNote(
         hadithId: String,
         content: String,
@@ -236,7 +226,6 @@ final class GuestDataStore {
         refreshCount()
     }
 
-    // MARK: - Saved folders
 
     func createSavedFolder(name: String) -> GuestSavedFolderDraft? {
         guard Self.validFolderName(name) else { return nil }
@@ -298,9 +287,7 @@ final class GuestDataStore {
         }
     }
 
-    // MARK: - Reading progress
 
-    /// Upserts the per-collection reading position, keeping the newest entry.
     func saveProgress(draft: GuestReadingProgressDraft) {
         let existing = fetchProgress().first { $0.collectionSlug == draft.collectionSlug }
         if let existing {
@@ -349,7 +336,6 @@ final class GuestDataStore {
         }
     }
 
-    // MARK: - Durable account partitions
 
     private func validateAccountOwner(_ owner: LibrarySyncOwner) throws {
         guard [owner.key, owner.subject, owner.namespace].allSatisfy({ !$0.isEmpty && $0.utf8.count <= 1_024 }),
@@ -413,7 +399,6 @@ final class GuestDataStore {
         } catch { db.rollback(); throw error }
     }
 
-    /// The claim and guest removal share one SwiftData commit, with no network await.
     func claimGuestForSync(_ owner: LibrarySyncOwner) throws {
         let db = outcomeContext()
         guard try deletionRow(subject: owner.subject, namespace: owner.namespace, in: db) == nil else { throw LibrarySyncFailure.accountDeleting }
@@ -555,7 +540,6 @@ final class GuestDataStore {
                 let dependencyState = try syncPartition(binding.owner, in: journal)
                 let claimed = checkpoint.retention?.removed != nil
                 let eligible = try dependencyState.map { try $0.canPruneOutcome(binding, checkpoint: checkpoint, observed: savedObservation(binding.owner, state: $0, in: journal), now: now) } == true
-                // A missing owner partition never supplies Saved/dependency authority.
                 if dependencyState != nil && (claimed || eligible) {
                     guard let scope = try outcomeScope(binding.scopeKey, in: journal), scope.generation == header.generation,
                           var retention = checkpoint.retention else { throw LibrarySyncFailure.storeUnavailable }
@@ -684,7 +668,6 @@ final class GuestDataStore {
         try saveOutcomeContext(db)
     }
 
-    // Reset fixture only. Account erasure uses the durable deletion intent above.
     func resetSyncPartitionForTesting(_ owner: LibrarySyncOwner) throws {
         let db = outcomeContext()
         try beginSavedErase(subject: owner.subject, namespace: owner.namespace, ownerKey: owner.storageKey)
@@ -695,8 +678,6 @@ final class GuestDataStore {
         catch { db.rollback(); throw LibrarySyncFailure.storeUnavailable }
     }
 
-    // Each page uses a fresh context: a long-lived identity map must not hide a
-    // conflicting row saved by a reopened store. MainActor serializes local writes.
     private func outcomeClock(subject: String, namespace: String, in journal: ModelContext) throws -> GuestOutcomeClock? {
         let key = LibraryOutcomeBinding.hash([namespace, subject])
         var query = FetchDescriptor<GuestOutcomeClock>(predicate: #Predicate { $0.key == key }); query.fetchLimit = 2
@@ -755,7 +736,6 @@ final class GuestDataStore {
         for header in headers {
             let binding = try JSONDecoder().decode(LibraryOutcomeBinding.self, from: header.bindingData)
             _ = try outcomeCheckpoint(header, binding: binding)
-            // A deleting account never regains clock/index metadata from backfill.
             if try deletionPhase(subject: binding.owner.subject, namespace: binding.owner.namespace) == nil {
                 try insertOutcomeInventory(binding, in: journal)
             }
@@ -1029,7 +1009,6 @@ final class GuestDataStore {
         }
         header.checkpointData = try JSONEncoder().encode(checkpoint)
         try bumpOutcomeClock(subject: binding.owner.subject, namespace: binding.owner.namespace, in: journal)
-        // Rows and continuation share one save; a failed save advances neither.
         try saveOutcomeContext(journal)
         return checkpoint
     }
@@ -1115,10 +1094,7 @@ final class GuestDataStore {
         }
     }
 
-    // MARK: - Lifecycle
 
-    /// Called only after the merge mutation reports success — the Convex copy
-    /// is authoritative from that point on.
 
 
     private func saveGuestChanges() {
@@ -1174,7 +1150,6 @@ final class GuestDataStore {
     }
 }
 
-// One pending private generation per owner. Prepared data does not alter the joined production base.
 extension GuestDataStore {
     static var savedStepLimit: Int { 8 }
     private func savedOwnerActive(_ owner: LibrarySyncOwner, in db: ModelContext) throws {
@@ -1682,7 +1657,6 @@ enum LibrarySavedActivation: Equatable, Sendable {
     case active(LibrarySavedActiveGeneration), restart, unavailable(SavedFactsReplyUnavailableReason)
 }
 
-// Derived draft storage. These reads do not certify completeness or publish a user library.
 extension GuestDataStore {
     private func viewHead(_ identity: LibrarySavedViewIdentity, in db: ModelContext, allowRetiring: Bool = false) throws -> (GuestSavedViewHead, LibrarySavedViewStamp) {
         try assertOutcomeOwnerActive(identity.owner, in: db)
@@ -2102,7 +2076,6 @@ extension GuestDataStore {
             return try saveViewAudit(.init(serial: stamp.serial, manifest: manifest), stamp: stamp, in: db)
         } catch { db.rollback(); throw error }
     }
-    // At most eight private values or 128 small indexes per persisted step.
     func savedViewAuditStep(_ stamp: LibrarySavedViewStamp) throws -> LibrarySavedViewAudit {
         let db = outcomeContext(), identity = stamp.identity
         do {
@@ -2140,7 +2113,6 @@ extension GuestDataStore {
             return try saveViewAudit(audit, stamp: stamp, in: db)
         } catch { db.rollback(); throw error }
     }
-    // Draft-only discard. Retiring rows cannot satisfy any normal query or write.
     func discardSavedViewStep(_ stamp: LibrarySavedViewStamp) throws -> Bool {
         let db = outcomeContext()
         do { let more = try discardViewRows(stamp, in: db); if db.hasChanges { try saveOutcomeContext(db) }; return more }

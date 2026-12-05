@@ -194,7 +194,6 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
     adapter = HadeethEnc(raw, config["sources"])
     identities = legacy.copy()
     if expanded:
-        # Preserve the original three page positions. Append the rest by numeric publisher ID.
         for number in sorted(adapter.rows["ar"][0], key=int):
             identities.setdefault(number, str(uuid5(IDENTITY_NAMESPACE, f"hadeethenc:encyclopedia:{number}")))
         config["collectionName"] = study["collectionName"]

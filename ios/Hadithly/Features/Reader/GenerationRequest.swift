@@ -27,7 +27,6 @@ private struct CuratedGenerationChallenge: Decodable {
     let challenge: GenerationChallenge?
 }
 
-/// Device proof is created only for an explicit translation request.
 @MainActor
 enum GenerationRequest {
     static func arguments(hadithId: String, language: String, convex: ConvexClientWithAuth<String>) async throws
@@ -82,7 +81,6 @@ enum GenerationRequest {
                     proof = ["kind": "app_attest", "keyId": keyId, "attestation": attestation.base64EncodedString()]
                 }
             } catch {
-                // An ambiguous registration can be retried with a fresh hardware key.
                 UserDefaults.standard.removeObject(forKey: storageKey)
                 throw error
             }

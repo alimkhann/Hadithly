@@ -8,7 +8,6 @@ import java.util.Currency
 import java.util.Locale
 import com.revenuecat.purchases.models.StoreProduct
 
-/** Compares current store prices without assuming a fixed regional tier. */
 internal object PaywallPricing {
     fun localizedAnnualMonthlyEquivalent(product: StoreProduct, locale: Locale): String? {
         product.formattedPricePerMonth(locale)?.takeIf(String::isNotBlank)?.let { return it }

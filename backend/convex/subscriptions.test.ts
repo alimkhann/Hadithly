@@ -145,7 +145,6 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
     provider.mockRejectedValue(new Error("fixture outage"));
     expect((await post(f.t, event("BILLING_ISSUE", "outage"))).status).toBe(200);
-    // Advance through all bounded retries; the finite grant eventually expires with the clock.
     await drain(f.t);
     expect(await f.t.run(ctx => ctx.db.get(f.userId))).toMatchObject({ subscriptionTier: "pro" });
     expect(await f.t.query(internal.subscriptions.deliveryCompleted, { eventId: "outage" })).toBe(false);

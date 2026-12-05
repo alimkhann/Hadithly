@@ -1,11 +1,6 @@
 import Foundation
 import Observation
 
-/// Persists the F2 reader preference contract and performs the one-time
-/// migration from the legacy single-language settings. The stored payload is
-/// a versioned JSON blob under "reader.preferences.v1"; the legacy keys
-/// ("user.preferredLanguage", "reader.arabicFontSize") stay readable for the
-/// migration and keep being written for backend compatibility.
 @MainActor
 @Observable
 final class PreferencesStore {
@@ -24,13 +19,11 @@ final class PreferencesStore {
 
     struct MigrationResult: Equatable {
         let preferences: ReaderPreferences
-        /// True when the seed came from the legacy language key.
         let seededFromLegacy: Bool
     }
 
     private(set) var preferences: ReaderPreferences
 
-    /// Fired after every explicit local change (not after server adoption).
     var onPreferencesChanged: ((ReaderPreferences) -> Void)?
 
     private let userDefaults: UserDefaults
@@ -72,9 +65,6 @@ final class PreferencesStore {
         )
     }
 
-    /// One-time migration: an existing v1 payload wins (a later explicit
-    /// choice is never reset); otherwise both locales seed from the legacy
-    /// translation-language setting. With neither source, defaults to en/en.
     nonisolated static func migrate(
         storedJSON: String?,
         legacyLanguage: String?,
@@ -101,7 +91,6 @@ final class PreferencesStore {
         return MigrationResult(preferences: ReaderPreferences(), seededFromLegacy: false)
     }
 
-    // MARK: - Mutations
     nonisolated static func suggestedLanguage(_ preferred: [String]) -> String {
         let supported = ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"]
         for tag in preferred {
@@ -113,7 +102,6 @@ final class PreferencesStore {
         return "en"
     }
 
-    /// Onboarding "Choose your language": writes both locales at once.
     func applyOnboardingLanguage(_ code: String) {
         guard let canonical = LocaleFallback.canonicalizeLocaleTag(code) else { return }
         update { preferences in
@@ -231,8 +219,6 @@ final class PreferencesStore {
         }
     }
 
-    /// Rejects the all-hidden state: the caller receives false instead of a
-    /// preference update when both layers would be hidden.
     @discardableResult
     func setVisibility(arabic: Bool? = nil, translation: Bool? = nil) -> Bool {
         let nextArabic = arabic ?? preferences.arabicVisible
@@ -245,9 +231,6 @@ final class PreferencesStore {
         return true
     }
 
-    /// Adopts server-side preferences only when they are newer than the
-    /// local state (last-write-wins by updatedAt). Does not re-emit
-    /// onPreferencesChanged (no sync loop).
     func adoptServer(_ incoming: ReaderPreferences, preserveTranslationFont: Bool = false) {
         var incoming = incoming
         if preserveTranslationFont || preferences.translationFont.isDeviceOnly {
@@ -263,7 +246,6 @@ final class PreferencesStore {
         userDefaults.set(validated.translationLocale, forKey: Self.legacyLanguageKey)
     }
 
-    // MARK: - Internals
 
     private func updateType(_ mutate: (inout ReaderPreferences) -> Void) {
         var next = preferences

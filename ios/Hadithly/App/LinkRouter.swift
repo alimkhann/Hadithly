@@ -10,8 +10,6 @@ struct CanonicalHadithLink: Equatable, Identifiable {
 
     var id: String { "\(collectionSlug)/\(providerHadithId)" }
 
-    /// Display name from the seven-collection catalog; falls back to the
-    /// slug when the backend adds a collection the catalog does not know.
     var collectionName: String {
         ReaderModels.collections.first { $0.slug == collectionSlug }?.name
             ?? collectionSlug
@@ -48,18 +46,12 @@ struct CanonicalHadithLink: Equatable, Identifiable {
     private static let PROVIDER_HADITH_ID_PATTERN = /^[1-9][0-9]{0,11}(\.[0-9]{1,12})*$/
 }
 
-/// Routes inbound Universal Links into the reader. Malformed or foreign
-/// links are ignored silently — a bad link never displaces what the user
-/// was doing. A well-formed link waits here until the tab view appears,
-/// so a link opened before onboarding completes still lands in the reader.
 @MainActor
 @Observable
 final class LinkRouter {
     private(set) var pendingLink: CanonicalHadithLink?
     private(set) var pendingContinueRequest: UUID?
 
-    /// Handles an inbound URL. Returns whether it was a canonical link so
-    /// debug surfaces can distinguish "ignored" from "queued".
     @discardableResult
     func handle(_ url: URL) -> Bool {
         if url.scheme == "com.hadithly.app", url.host == "continue" {
@@ -85,8 +77,6 @@ final class LinkRouter {
         return true
     }
 
-    /// Daily pushes carry the same canonical identity fields as Android. They
-    /// are parsed through the canonical boundary before changing navigation.
     @discardableResult
     func handleNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let slug = userInfo["collectionSlug"] as? String,

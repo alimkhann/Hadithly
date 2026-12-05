@@ -2,7 +2,6 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Only pass the authenticated Google decode response here, never client verdicts. */
 export function validPlayIntegrity(value: unknown, expected: { packageName: string; requestHash: string; certificateDigests: string[]; now: number }): boolean {
   if (!record(value) || !record(value.tokenPayloadExternal)) return false;
   const payload = value.tokenPayloadExternal;

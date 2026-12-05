@@ -33,8 +33,6 @@ struct SavedUndoNotice: Identifiable {
     var deadline = Date.now.addingTimeInterval(SavedUndoDeadline.duration)
 }
 
-/// Bottom-placed undo toast with a five-second countdown ring. The host
-/// view owns the notice lifetime, so the banner only reports expiry.
 struct SavedUndoBanner: View {
     let notice: SavedUndoNotice
     var onExpire: (() -> Void)? = nil
@@ -77,7 +75,6 @@ struct SavedUndoBanner: View {
     }
 }
 
-/// Small ring that empties over five seconds, matching the banner deadline.
 struct CountdownRing: View {
     let deadline: Date
     @Environment(\.readerPalette) private var palette

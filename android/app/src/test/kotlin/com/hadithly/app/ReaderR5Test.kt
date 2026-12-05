@@ -14,10 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * R5: canonical URL builder, copy-text formatter, chapter outline decoding
- * with pre-R5 back-compat, and jump-to-reference validation.
- */
 class ReaderR5Test {
     @Test fun `localized copy keeps opaque body and source fields`() {
         val opaque = "Original %lld %@ اسم"
@@ -29,7 +25,6 @@ class ReaderR5Test {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    // Canonical URL builder
 
     @Test
     fun `url builder produces the canonical shape`() {
@@ -70,7 +65,6 @@ class ReaderR5Test {
         }
     }
 
-    // Copy-text formatter
 
     @Test
     fun `copy formatter mixes arabic, translation, and source line`() {
@@ -142,7 +136,6 @@ class ReaderR5Test {
         assertFalse(text.contains("hadithly.app"))
     }
 
-    // Chapter outline decoding
 
     @Test
     fun `chapters decode from source-provided outlines`() {
@@ -179,7 +172,6 @@ class ReaderR5Test {
         assertTrue(result.volumes.single().chapters.isEmpty())
     }
 
-    // Jump-to-reference validation
 
     @Test
     fun `jump validation accepts plain and dotted numbers`() {
@@ -215,7 +207,6 @@ class ReaderR5Test {
                 ),
             ),
         )
-        // Chapter targets resolve through the same volume locator.
         assertEquals("2", ReaderViewModel.volumeIdForHadithNumber("57", outline))
         assertEquals("1", ReaderViewModel.volumeIdForHadithNumber("1", outline))
         assertEquals("1", ReaderViewModel.volumeIdForHadithNumber(outline[0].chapters[0].firstProviderHadithId, outline))

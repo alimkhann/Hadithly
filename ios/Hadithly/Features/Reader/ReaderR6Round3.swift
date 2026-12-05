@@ -1,19 +1,8 @@
 import ConvexMobile
 import Foundation
 
-/// Round 3 (R6 fixes): pure, UI-framework-free reader logic behind the ten
-/// owner-video fixes. Every type here is provable in unit tests with no
-/// network and no layout: axis-locked drag paging, the Arabic-only narrator
-/// line, localized volume / chapter display titles, bookmark placement,
-/// English-text search mapping, prefetch bounds, progress fractions, and
-/// relative-time rows for the reader Saved shortcut.
 
-// MARK: - 1. Axis-locked drag paging
 
-/// Which gesture axis owns the current drag. The lock is sticky: once the
-/// finger has moved far enough to declare a dominant axis, the rest of the
-/// gesture stays on it — a mostly-vertical swipe never drags the page
-/// horizontally, and a mostly-horizontal swipe never scrolls it vertically.
 enum ReaderAxisLock: Equatable {
     case undecided
     case horizontal
@@ -21,40 +10,28 @@ enum ReaderAxisLock: Equatable {
 }
 
 enum ReaderAxisLockPolicy {
-    /// Finger travel before the dominant axis is declared. Below this the
-    /// gesture is still ambiguous and drags nothing.
     static let lockDistance: CGFloat = 12
-    /// How much stronger one axis must be to own the gesture.
     static let dominanceRatio: CGFloat = 1.5
-    /// Settled horizontal travel that commits a page turn on release.
     static let turnDistance: CGFloat = 55
-    /// Short high-velocity flick that commits a page turn on release.
     static let flickVelocity: CGFloat = 700
 
-    /// The lock for a single translation snapshot: undecided until the
-    /// finger has traveled `lockDistance`, then the dominant axis.
     static func lock(for translation: CGPoint) -> ReaderAxisLock {
         let horizontal = abs(translation.x)
         let vertical = abs(translation.y)
         guard max(horizontal, vertical) >= lockDistance else { return .undecided }
         if horizontal > vertical * dominanceRatio { return .horizontal }
         if vertical > horizontal * dominanceRatio { return .vertical }
-        // Inside the dead band the stronger axis still wins once the
-        // finger is clearly moving; ties stay undecided.
         if horizontal > vertical { return .horizontal }
         if vertical > horizontal { return .vertical }
         return .undecided
     }
 
-    /// Sticky update: a decided lock never flips mid-gesture.
     static func update(current: ReaderAxisLock, translation: CGPoint) -> ReaderAxisLock {
         guard current == .undecided else { return current }
         return lock(for: translation)
     }
 }
 
-/// The release decision for a horizontally-locked drag: which logical turn
-/// the finger committed, or nil to cancel back to the current page.
 enum ReaderDragRelease {
     static func turn(
         translation: CGPoint,
@@ -74,10 +51,6 @@ enum ReaderDragRelease {
     }
 }
 
-/// Which logical turns the two screen-edge slots of the drag strip reveal.
-/// The strip always lays out LTR internally (left slot, current, right
-/// slot); in RTL the logical neighbors swap sides so a left drag still
-/// moves backward.
 enum ReaderDragStrip {
     static func slots(
         hasPrevious: Bool,
@@ -92,11 +65,6 @@ enum ReaderDragStrip {
         }
     }
 
-    /// The drag offset that fully reveals the neighbor for `turn`: the
-    /// settle target the strip animates to before committing the pageIndex
-    /// swap, so both pages stay in the hierarchy for the whole gesture.
-    /// Nil when `turn` has no slot (a clamped edge drag that must cancel).
-    /// Direction-agnostic: `slots` already encodes the LTR/RTL mirroring.
     static func commitDragOffset(
         viewportWidth: CGFloat,
         turn: ReaderPageTurn,
@@ -127,17 +95,9 @@ enum ReaderSlideGeometry {
     }
 }
 
-// MARK: - Confirmed tap vs drag (round 7)
 
-/// Tap-vs-drag disambiguation behind the chrome toggle. The chrome (and its
-/// single light tick) toggles only on a confirmed tap: touch-up with <10pt
-/// of finger travel inside a short press. Anything that becomes a drag,
-/// swipe, or scroll — or a press-and-hold — never toggles nor ticks.
 enum ReaderConfirmedTap {
-    /// Maximum finger travel that still counts as a tap.
     static let maxMovement: Double = 10
-    /// Maximum press duration that still counts as a tap. Above this the
-    /// touch is a press-and-hold (the context menu owns it from 0.5s).
     static let maxDuration: TimeInterval = 0.4
 
     static func isConfirmedTap(movement: Double, duration: TimeInterval) -> Bool {
@@ -145,8 +105,6 @@ enum ReaderConfirmedTap {
     }
 }
 
-/// The model owns one vertical landing command for the active reader page.
-/// Manual navigation is always `.header`; R1/R2 is the only semantic exception.
 struct ReaderVerticalLandingPage: Equatable {
     let volumeId: String
     let pageIndex: Int
@@ -177,14 +135,8 @@ struct ReaderVerticalLandingRequest: Equatable, Identifiable {
     var sessionGeneration: Int? = nil
 }
 
-// MARK: - 2. Arabic-only narrator line + volume/chapter display titles
 
 extension ReaderNarratorLine {
-    /// The narration line for these visibility layers. Arabic-only mode
-    /// shows the provider Arabic narrator (`narratorAr`), RTL-aligned
-    /// between the header and the Arabic block; when it is absent the line
-    /// hides (it never falls back to the English narrator there).
-    /// Mixed and translation-only modes keep the English narrator line.
     static func text(
         narrator: String?,
         narratorAr: String?,
@@ -205,11 +157,6 @@ extension ReaderNarratorLine {
     }
 }
 
-/// Volume titles follow the visible layers. Arabic-only mode renders the
-/// localized volume name (`Volume %lld`, so an Arabic UI reads
-/// `المجلد ٢`) instead of the backend English title; every other mode
-/// keeps the outline title untouched. Titles that do not parse as
-/// `Volume N` are never rewritten.
 enum ReaderVolumeTitle {
     static let formatKey = "Volume %lld"
 
@@ -218,7 +165,6 @@ enum ReaderVolumeTitle {
         return localizedFormat(number)
     }
 
-    /// The trailing volume number in backend titles like `Volume 2`.
     static func volumeNumber(in title: String) -> Int? {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = trimmed.split(separator: " ")
@@ -243,10 +189,6 @@ enum ReaderVolumeTitle {
 }
 
 extension ReaderChapterLine {
-    /// Chapter names follow the visible layers. Arabic-only mode shows the
-    /// source-provided `arabicTitle` when present, else the title.
-    /// Mixed and translation-only modes keep the English title (with the
-    /// existing Arabic second line where applicable).
     static func displayTitle(
         title: String,
         arabicTitle: String?,
@@ -261,10 +203,6 @@ extension ReaderChapterLine {
     }
 }
 
-/// Volume-start header title (R6 fix round): the big centered title is the
-/// ACTUAL volume name — the outline's `firstChapterTitle` — falling back to
-/// the first source-provided chapter title, then the outline title.
-/// Hadithly never synthesizes a name: every fallback is source-provided.
 enum ReaderVolumeHeaderTitle {
     static func actualTitle(
         volume: OutlineVolume,
@@ -287,19 +225,13 @@ enum ReaderVolumeHeaderTitle {
     }
 }
 
-// MARK: - 8. Bookmark placement
 
-/// Where the menu bookmark lands. `pageStart` bookmarks the first hadith
-/// on the current page; `currentHadith` bookmarks the positioned (R2
-/// anchor) hadith.
 enum ReaderBookmarkPlacement: Equatable {
     case pageStart
     case currentHadith
 }
 
 enum ReaderBookmarkTarget {
-    /// Resolves the placement to a hadith. Falls back to the positioned
-    /// hadith when the page is empty.
     static func resolve(
         placement: ReaderBookmarkPlacement,
         pageFirst: ReaderHadith?,
@@ -314,11 +246,7 @@ enum ReaderBookmarkTarget {
     }
 }
 
-// MARK: - Search mapping (public `hadiths:searchEnglish`)
 
-// Note: the backend deploys this query after the client task, so every
-// field decodes defensively: a row missing `snippet` (or any optional
-// shape detail) still maps instead of dropping the whole result page.
 struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
     let hadithId: String
     let canonicalId: String
@@ -378,26 +306,16 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
 }
 
 enum EnglishSearchMapping {
-    /// Rows without a provider hadith id cannot navigate the R2 path, so
-    /// the sheet drops them instead of showing a dead row.
     static func navigable(_ results: [EnglishSearchResult]) -> [EnglishSearchResult] {
         results.filter { !$0.providerHadithId.isEmpty }
     }
 }
 
-// MARK: - 7. Prefetch bounds
 
-/// Pure target selection behind quiet prefetching. Network calls stay in
-/// the views/model (existing cache-first actions, results discarded,
-/// errors swallowed); only the bounded selection is pinned here.
 enum ReaderPrefetchTargets {
-    /// At most this many volumes are warmed around the reader at once.
     static let maxAdjacentVolumes = 2
-    /// Search/debug default; the client passes 10 and the server clamps.
     static let defaultSearchLimit = 10
 
-    /// The continue-reading target to warm when an entry tab appears: the
-    /// outline plus the target volume's first page. Nil with no progress.
     static func entryTarget(progress: ProgressEntry?) -> ReaderPrefetchEntry? {
         guard let progress, let hadith = progress.hadith else { return nil }
         return ReaderPrefetchEntry(
@@ -407,9 +325,6 @@ enum ReaderPrefetchTargets {
         )
     }
 
-    /// Volumes around the selection in outline order, nearest first,
-    /// bounded to `maxAdjacentVolumes`. Empty at a single-volume
-    /// collection; one neighbor at either end.
     static func adjacentVolumeIds(
         volumes: [OutlineVolume],
         selectedVolumeId: String?,
@@ -420,7 +335,6 @@ enum ReaderPrefetchTargets {
               let index = volumes.firstIndex(where: { $0.volumeId == selected })
         else { return [] }
         var ids: [String] = []
-        // Nearest-first: previous, next, then outward.
         var distance = 1
         while ids.count < maxCount, distance < volumes.count {
             if index - distance >= 0 {
@@ -436,7 +350,6 @@ enum ReaderPrefetchTargets {
     }
 }
 
-// MARK: - 7. Quiet entry prefetch (fire-and-forget)
 
 struct ReaderPrefetchEntry: Equatable {
     let collectionSlug: String
@@ -444,10 +357,6 @@ struct ReaderPrefetchEntry: Equatable {
     let hadithNumber: String?
 }
 
-/// When Library, Today, or Saved appears, quietly ensures the outline
-/// plus the continue-reading target volume's first page are cached.
-/// Existing actions share bounded public page content with the reader.
-/// Errors remain silent. At most two backend calls.
 enum ReaderPrefetch {
     static func warmEntry(
         convex: ConvexClientWithAuth<String>,
@@ -469,11 +378,8 @@ enum ReaderPrefetch {
     }
 }
 
-// MARK: - 6. Progress fractions
 
 enum ReaderProgressBars {
-    /// Static volume fraction for the unfocused volume bar: the selected
-    /// volume's position in outline order. Nil with no outline.
     static func volumeFraction(selectedVolumeId: String?, volumes: [OutlineVolume]) -> Double? {
         guard !volumes.isEmpty,
               let selected = selectedVolumeId,
@@ -482,23 +388,16 @@ enum ReaderProgressBars {
         return Double(index + 1) / Double(volumes.count)
     }
 
-    /// Static page fraction within the volume for the unfocused page bar.
-    /// Nil until the backend reports a total.
     static func pageFraction(pageIndex: Int, totalPages: Int?) -> Double? {
         guard let total = totalPages, total > 0 else { return nil }
         return min(1, max(0, Double(pageIndex + 1) / Double(total)))
     }
 
-    /// Dynamic focused fraction from the page scroll: 0 at the top, 1 at
-    /// the bottom; a page that fits its viewport reads full.
     static func scrollFraction(contentHeight: CGFloat, viewportHeight: CGFloat, scrolled: CGFloat) -> Double {
         guard contentHeight > viewportHeight, viewportHeight > 0 else { return 1 }
         return min(1, max(0, scrolled / (contentHeight - viewportHeight)))
     }
 
-    /// 1-based position of the selected volume in outline order, for the
-    /// unfocused Volume pill and the volume header eyebrow. Nil with no
-    /// outline or no selection.
     static func volumePosition(selectedVolumeId: String?, volumes: [OutlineVolume]) -> Int? {
         guard let selected = selectedVolumeId,
               let index = volumes.firstIndex(where: { $0.volumeId == selected })
@@ -506,17 +405,10 @@ enum ReaderProgressBars {
         return index + 1
     }
 
-    /// Unfocused Page pill (`Page N`) fill: the intra-page scroll fraction
-    /// only — position within the current page. Clamped, never nil.
-    /// Mirrors Android `pagePillFillFraction`.
     static func pagePillFillFraction(_ intraPageFraction: Double) -> Double {
         min(1, max(0, intraPageFraction))
     }
 
-    /// Unfocused Volume pill (`Volume N`) fill: the current page fraction
-    /// within the volume — page index plus intra-page scroll over the
-    /// backend-reported total. Nil until the total is known.
-    /// Mirrors Android `volumePillFillFraction`.
     static func volumePillFillFraction(
         pageIndex: Int,
         totalPages: Int?,
@@ -528,7 +420,6 @@ enum ReaderProgressBars {
     }
 }
 
-// MARK: - 10. Relative-time rows
 
 enum SavedRelativeTime {
     static func string(since date: Date, now: Date = Date(), locale: Locale) -> String {

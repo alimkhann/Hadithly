@@ -122,7 +122,6 @@ test("permission expiry invalidates already-loaded AI and exposes its exact retr
   const expiry = Date.now() + 10_000, f = await published(expiry); provider.mockResolvedValue(response());
   const result = await generate(f);
   const ids = { translationIds: [result.translationId] };
-  // Use the public cache's typed ID rather than the action's platform-neutral string.
   const row = await f.t.query(internal.translations.getDefaultForHadithLanguage, { hadithId: f.hadithId, language: "ru" });
   if (!row) throw new Error("Missing generated row");
   expect(await f.t.query(api.translations.watchPublications, { translationIds: [row._id] })).toEqual([{ translationId: ids.translationIds[0], available: true, validUntil: expiry }]);

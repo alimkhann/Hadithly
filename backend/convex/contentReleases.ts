@@ -47,7 +47,6 @@ async function releasePolicy(ctx: QueryCtx, release: Release) {
   return { license, audience };
 }
 
-// An empty audience index key excludes a cohort from the public and single-account catalog pages.
 const cohortVisibility = "";
 
 function isValidAudience(audience: OfflineReleaseAudience): boolean {

@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.preferences.LocaleFallback
 
-/** Shared card-free rendering for Arabic original and supplied translation. */
 @Composable
 fun HadithReadingText(
     arabicText: String,

@@ -29,5 +29,5 @@ export const sendNotice = internalAction({ args: { mailId: v.id("operationsMail"
     const raw: unknown = text && response.ok ? JSON.parse(text) : null;
     if (record(raw) && typeof raw.id === "string" && /^[a-zA-Z0-9-]{1,100}$/.test(raw.id))
       await ctx.runMutation(internal.support.finishMail, { ...args, providerId: raw.id });
-  } catch { /* Attempt remains consumed. A timeout must not duplicate mail. */ }
+  } catch {   }
 } });

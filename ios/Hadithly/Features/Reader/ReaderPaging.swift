@@ -57,13 +57,7 @@ enum ReaderScrollRestoration {
     }
 }
 
-// MARK: - Restrained reader haptics (R6 fix round 5)
 
-/// Every haptic trigger point in the reader. Restrained and native: light
-/// impacts for chrome/menu gestures, medium only when something is added,
-/// and an error when the user tries to hide both text layers. There is
-/// deliberately no page-settle tick and no touch/drag/scroll haptic in the
-/// focused view or during swipes.
 enum ReaderHapticEvent: String, Equatable, CaseIterable {
     case menuToggle
     case menuItemTap
@@ -82,7 +76,6 @@ enum ReaderHapticStyle: Equatable {
 }
 
 enum ReaderHaptics {
-    /// The pure event-to-style mapping, pinned in unit tests.
     static func style(for event: ReaderHapticEvent) -> ReaderHapticStyle {
         switch event {
         case .menuToggle, .menuItemTap, .contextMenuOpen, .bookmarkRemove, .favoriteRemove:
@@ -95,8 +88,6 @@ enum ReaderHaptics {
     }
 }
 
-/// Injectable seam behind every reader haptic: production plays the system
-/// generators, tests swap in a recorder and assert trigger points.
 protocol ReaderHapticPlayer {
     func play(_ event: ReaderHapticEvent)
 }
@@ -144,9 +135,6 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
     var isEnabled: () -> Bool
     var onTurn: (ReaderPageTurn) -> Void
     var onProgress: (CGFloat) -> Void
-    /// Release resolution for track-the-finger paging: the committed turn,
-    /// or nil to cancel back to the current page. Defaults to driving
-    /// `onTurn`, so discrete-swipe callers keep working unchanged.
     var onRelease: ((ReaderPageTurn?) -> Void)?
     var onTouchActivity: ((Bool) -> Void)?
     private weak var touchObserver: ReaderTouchObserver?
@@ -208,14 +196,11 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
         guard isEnabled() else { return }
         switch state {
         case .began:
-            // A new gesture always re-arbitrates its axis from scratch.
             axisLock = .undecided
             onProgress(0)
             return
         case .changed:
             axisLock = ReaderAxisLockPolicy.update(current: axisLock, translation: translation)
-            // Locked to the dominant axis: a mostly-vertical drag never
-            // moves the page horizontally (progress stays pinned at rest).
             onProgress(axisLock == .horizontal ? translation.x : 0)
             return
         case .ended:
@@ -231,19 +216,12 @@ final class ReaderPagingPanHandler: NSObject, UIGestureRecognizerDelegate {
                 onTurn(turn)
             }
             if onRelease != nil {
-                // Track-the-finger paging owns the drag offset from here:
-                // it animates onto the revealed neighbor (commit) or springs
-                // back (cancel). Resetting progress here would snap the
-                // strip to rest first — the incoming page would flash back
-                // to the swiping-from page and swap again after settle.
                 onRelease?(turn)
             } else {
                 onProgress(0)
             }
             return
         default:
-            // Cancelled, failed, or possible: no turn, drag back to rest.
-            // Same ownership as .ended: the release handler animates back.
             axisLock = .undecided
             if onRelease != nil {
                 onRelease?(nil)

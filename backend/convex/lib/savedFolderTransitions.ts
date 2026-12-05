@@ -25,7 +25,6 @@ function restorationOutcome(header: Header, state: Restored): SyncOutcome {
     restored: state.restored, superseded: state.superseded, missing: state.missing };
 }
 
-/** The visibility change and its held-frame receipt share this transaction. */
 export async function commitPreparedFolderDeletion(ctx: MutationCtx, userId: Id<"users">, work: Work): Promise<SyncOutcome> {
   const header = await ctx.db.get(work.id);
   if (!await ctx.db.get(userId) || header?.userId !== userId || header.generation !== work.generation) return unavailable();
@@ -53,7 +52,6 @@ export async function commitPreparedFolderDeletion(ctx: MutationCtx, userId: Id<
   return outcome;
 }
 
-/** CAS reserves one operation. No destination is created merely by starting Undo. */
 export async function beginFolderRestoration(ctx: MutationCtx, userId: Id<"users">,
   operation: { id: string; at: number; deletionId: string }): Promise<RestoreStart> {
   if (!await ctx.db.get(userId)) return { kind: "outcome", outcome: unavailable() };
@@ -145,7 +143,6 @@ async function startFolderExpiry(ctx: MutationCtx, header: Header, outcome: Sync
   await ctx.scheduler.runAfter(0, internal.librarySync.materializeFolderEffect, { id: header._id, generation: header.generation, operationId: header.operationId, step: 0 });
 }
 
-/** Expiry cannot purge an in-progress lease or change already-visible staged membership. */
 export async function expireFolderTransition(ctx: MutationCtx, header: Header): Promise<void> {
   if (header.expiresAt > Date.now()) return;
   if (header.state.kind === "restored") {

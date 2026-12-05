@@ -29,9 +29,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * Exercises reader jump destinations and wheel behavior on an emulator.
- */
 class ReaderJumpTest {
     @get:Rule val compose = createComposeRule()
     private val noTranslationReads = ReaderTranslationReads(
@@ -220,8 +217,6 @@ class ReaderJumpTest {
             }
             compose.waitUntil(10_000) { model.state.value.pages.firstOrNull()?.isPlaceholder == false }
             compose.runOnUiThread {
-                // Count resolution hops to Main internally; the await must not
-                // run on the main thread itself.
                 scope.launch(Dispatchers.IO) {
                     val count = model.pageCountForJump("2")
                     assertEquals(2, count.count)

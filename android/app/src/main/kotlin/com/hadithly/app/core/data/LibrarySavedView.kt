@@ -156,7 +156,6 @@ data class LibrarySavedViewFolderTicket internal constructor(internal val stamp:
 data class LibrarySavedViewFolderPage(val stamp: LibrarySavedViewStamp, val folders: List<SyncFolderRow>, val next: LibrarySavedViewFolderTicket?)
 
 
-/** Integrity of one compiled snapshot, never proof of current server/queue coverage. */
 @Serializable
 data class LibrarySavedViewManifest(val items: Long, val folders: Long, val indexes: Long, val digest: String, val bindings: Long? = null) {
     fun validate() {

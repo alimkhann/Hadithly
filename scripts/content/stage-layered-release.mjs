@@ -85,7 +85,6 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2, o
   if (spec?.url !== cloud || !spec.functions?.some(func => func.identifier === operatorAction)) {
     throw new StagingInputError("Hosted registry does not match the selected deployment and schema 3 operator API");
   }
-  // A valid manifest and its receipts can exceed Linux's limit for a single argument.
   const cliFromStandardInput = `
     const { readFileSync } = require("node:fs");
     const [main, functionName, target] = process.argv.slice(1);
@@ -124,7 +123,6 @@ async function hostedRegistry(project, require, deployment, cloud, existingR2, o
           }
           return { object, created: false };
         }
-        // A scoped upload credential can allow PUT without allowing HEAD.
         if (head.status !== 404 && head.status !== 403) throw new StagingInputError("Private R2 object check failed");
       }
       const response = await client.fetch(url, {
@@ -294,7 +292,6 @@ async function stage() {
   let uploadedObjects = 0;
   for (const receipt of receipts.values()) {
     const existing = known.get(receipt.sha256);
-    // R2 registry rows can outlive an object. A create-only PUT repairs a missing key on retry.
     if (existing && (!putObject || existingR2 || existing.storage !== "r2")) continue;
     const file = await boundedFile(join(dirname(path), receipt.sha256 + ".json"), receipt.byteSize);
     if (file.length !== receipt.byteSize || sha256(file) !== receipt.sha256) throw new StagingInputError("Object receipt mismatch");

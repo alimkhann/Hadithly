@@ -63,7 +63,6 @@ export default defineSchema({
     month: v.string(), reports: v.number(), webReports: v.number(), failures: v.number(), windowStart: v.number(),
     lastFailureAt: v.number(), lastReportAt: v.number(), lastWebReportAt: v.number(), heartbeatAt: v.number(), alertTestUntil: v.number(),
   }),
-  // Signed-in users only. Guest mode is device-local and never touches Convex.
   users: defineTable({
     clerkId: v.string(),
     email: v.optional(v.string()),
@@ -72,13 +71,7 @@ export default defineSchema({
     preferredLanguage: v.string(),
     dailyNotificationEnabled: v.optional(v.boolean()),
     dailyNotificationTime: v.optional(v.string()),
-    // F2 reader preference contracts. Optional until every signed-in row has
-    // been seeded by ensureCurrentUser; preferredLanguage stays as the legacy
-    // dual-write field during the migration window.
     readerPreferences: v.optional(v.union(readerPreferencesValidator, legacyReaderPreferencesValidator)),
-    // Set once when readerPreferences is first seeded from preferredLanguage.
-    // After it is true, ensureCurrentUser never re-seeds the locales, so a
-    // later explicit choice is never reset.
     localesMigrated: v.optional(v.boolean()),
     subscriptionTier: v.union(
       v.literal("free"),
@@ -94,11 +87,8 @@ export default defineSchema({
     subscriptionRefreshRevision: v.optional(v.number()),
     subscriptionSnapshotAt: v.optional(v.number()),
     subscriptionOwnershipConflict: v.optional(v.boolean()),
-    // Read-only legacy fields until the bounded Q1 migration erases them.
     aiGenerationsThisMonth: v.optional(v.number()),
     aiGenerationLimit: v.optional(v.number()),
-    // Assigned only through the Convex dashboard/internal admin bootstrap.
-    // Admin access is never inferred from client-supplied data.
     isAdmin: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -121,7 +111,6 @@ export default defineSchema({
     .index("by_user_status_expiry", ["userId", "status", "expiresAt"])
     .index("by_status_expiry", ["status", "expiresAt"])
     .index("by_v2_flight", ["v2FlightKey", "status", "expiresAt"]),
-  // Immutable success fact. Keep account identity and translation text in their own rows.
   aiUsageEvents: defineTable({ generationKey: v.string(), translationId: v.optional(v.id("translations")),
     v2JobId: v.optional(v.id("aiGenerationJobs")), createdAt: v.number() })
     .index("by_key", ["generationKey"]),
@@ -150,7 +139,6 @@ export default defineSchema({
   collectionCounts: defineTable({ collectionSlug: v.string(), totalHadiths: v.number(), indexedAt: v.number() })
     .index("by_collection", ["collectionSlug"]),
 
-  // Cached Sunnah.now books (the seven collections).
   collections: defineTable({
     slug: v.string(),
     collection: v.string(),
@@ -158,7 +146,6 @@ export default defineSchema({
     sortOrder: v.optional(v.number()),
   }).index("by_slug", ["slug"]),
 
-  // Legacy rows remain valid when packing does not reduce their complete stored size.
   collectionOutlines: defineTable(collectionOutlineStorage).index("by_collection_slug", ["collectionSlug"]),
   collectionOutlineRefreshes: defineTable({
     collectionSlug: v.string(),
@@ -177,8 +164,6 @@ export default defineSchema({
 
   hadiths: defineTable({
     provider: providerValidator,
-    // Optional only while the F1 backfill crosses existing deployments.
-    // Every new provider write includes both fields.
     canonicalId: v.optional(v.string()),
     providerHadithId: v.string(),
     collectionSlug: v.string(),
@@ -188,8 +173,6 @@ export default defineSchema({
     arabicText: v.string(),
     englishText: v.optional(v.string()),
     narrator: v.optional(v.string()),
-    // R6 round 3: Arabic narrator line from the provider's Arabic language
-    // map. Optional so rows cached before this field existed keep working.
     narratorAr: v.optional(v.string()),
     referenceDisplay: v.string(),
     collectionName: v.string(),
@@ -197,7 +180,6 @@ export default defineSchema({
     chapterName: v.optional(v.string()),
     authenticity: v.optional(authenticityClaimValidator),
     licenseRecordId: v.optional(v.id("licenseRecords")),
-    // Legacy F1 migration inputs. New writes remove these fields.
     authenticityGrade: v.optional(authenticityGrade),
     authenticityAppliesTo: v.optional(
       v.union(
@@ -293,8 +275,6 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
   })
     .index("by_hadith_language_default", ["hadithId", "language", "isDefault"])
-    // O1 pack generation: all live defaults for one language, then filtered
-    // to the target collection by hadith join in the generation action.
     .index("by_language_status_default", ["language", "status", "isDefault"])
     .index("by_generated_user", ["generatedByUserId"])
     .index("by_contributor_user", ["contributorUserId"])
@@ -305,7 +285,6 @@ export default defineSchema({
       filterFields: ["language", "status"],
     }),
 
-  // Community publication belongs to the deterministic evidence gate.
   communitySubmissions: defineTable({
     hadithId: v.optional(v.id("hadiths")),
     v2Target: v.optional(v2SharedRevisionTarget),
@@ -555,9 +534,6 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_user_hadith", ["userId", "hadithId"]),
 
-  // H3's canonical private Saved representation. Legacy bookmark, favorite,
-  // and note tables remain during the dual-read rollout for already-shipped
-  // clients; this table is the single record new clients mutate and render.
   savedFolderManifests: defineTable({
     userId: v.id("users"), folderId: v.id("savedFolders"), operationId: v.string(), requestedAt: v.number(),
     generation: v.string(), createdAt: v.number(), updatedAt: v.number(), expiresAt: v.number(),
@@ -594,8 +570,6 @@ export default defineSchema({
     normalizedName: v.string(),
     createdAt: v.number(),
     updatedAt: v.number(),
-    // Optional for existing rows. Zero is the pre-tracking baseline; a folder
-    // scan may commit only against the same epoch it captured before paging.
     membershipEpoch: v.optional(v.number()),
     transition: v.optional(v.id("savedFolderManifests")),
   })
@@ -611,9 +585,6 @@ export default defineSchema({
     noteCreatedAt: v.optional(v.number()),
     noteUpdatedAt: v.optional(v.number()),
     folderId: v.optional(v.id("savedFolders")),
-    // Changes to a placement get their own clock. It lets folder undo restore
-    // only the memberships removed by that delete, without overwriting a
-    // later move from another device.
     folderUpdatedAt: v.optional(v.number()),
     folderStage: v.optional(v.object({ manifestId: v.id("savedFolderManifests"), memberId: v.id("savedFolderManifestMembers"), generation: v.string(), restoreId: v.string() })),
     createdAt: v.number(),
@@ -627,8 +598,6 @@ export default defineSchema({
   readingProgress: defineTable({
     userId: v.id("users"),
     collectionSlug: v.string(),
-    // R1 semantic position. Legacy fields remain as a derived projection
-    // until deployed clients and the production backfill have crossed R1.
     position: v.optional(readingPositionValidator),
     bookId: v.optional(v.string()),
     hadithId: v.id("hadiths"),
@@ -641,33 +610,18 @@ export default defineSchema({
     token: v.string(),
     platform: v.union(v.literal("ios"), v.literal("android")),
     dailyTime: v.optional(v.string()),
-    // N1: IANA timezone of the device (e.g. "Asia/Almaty"). Fixed offsets
-    // cannot survive DST or zone changes, so scheduling uses this field.
-    // tzOffsetMinutes stays as a read-only legacy fallback for one release.
     timezone: v.optional(v.string()),
-    // UTC - local minutes at registration time (legacy, pre-N1). Kept so
-    // old clients keep validating; the cron no longer reads it.
     tzOffsetMinutes: v.optional(v.number()),
-    // Per-device locales: the notification body is materialized in the
-    // translation locale; the title stays language-neutral.
     uiLocale: v.optional(v.string()),
     translationLocale: v.optional(v.string()),
-    // 15-minute delivery bucket floored from dailyTime ("08:07" → "08:00").
-    // The cron scans indexed buckets instead of the whole table.
     deliveryBucket: v.optional(v.string()),
     enabled: v.boolean(),
     preferenceOrigin: v.optional(v.union(v.literal("default"), v.literal("chosen"))),
-    // Local date (YYYY-MM-DD in the token's IANA zone) of the last daily
-    // push actually sent, guarding the 15-minute cron against double sends.
     lastSentDate: v.optional(v.string()),
-    // Bounded transient-retry state for one local date.
     consecutiveFailures: v.optional(v.number()),
     lastFailureDate: v.optional(v.string()),
     nextRetryAt: v.optional(v.number()),
-    // Last provider error, observable forops without exposing the token.
     lastError: v.optional(v.string()),
-    // Refreshed on every registration upload; tokens unseen for
-    // STALE_TOKEN_DAYS are purged as probably-uninstalled.
     lastSeenAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
@@ -719,10 +673,6 @@ export default defineSchema({
     .index("by_target", ["targetType", "targetId"])
     .index("by_actor", ["actorUserId"]),
 
-  // O1 versioned offline artifacts. Each row authorizes one immutable,
-  // checksummed dump or translation pack in Convex storage. Clients fetch
-  // the manifest (plus a download URL) and validate bytes before
-  // activating; O2 owns download, activation, and rollback.
   contentReleaseGrants: defineTable({
     licenseId: v.id("licenseRecords"),
     scope: v.union(offlineReleaseGrantScope, layeredGrantScope),

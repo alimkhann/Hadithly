@@ -339,7 +339,6 @@ describe("versioned content releases", () => {
     await expect(db.mutation(operator.renewExpiredProtectedGrant, renewal))
       .rejects.toThrow("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
 
-    // Reopen before the old expiry job has removed the pointer.
     vi.setSystemTime(release.offlineAccessUntil);
     const nextGrant = await db.mutation(operator.renewExpiredProtectedGrant, renewal);
     expect(nextGrant).not.toBe(release.grantId);

@@ -79,7 +79,6 @@ def text_key(text, locale):
 
 @lru_cache(maxsize=32768)
 def arabic_key(text):
-    # Apply the HAD-41 comparison rules without a Python loop over each passage.
     comparison = unicodedata.normalize("NFKC", text).translate(ARABIC_FOLDS)
     return had41.normalized_text(comparison)
 
@@ -107,7 +106,6 @@ def receipt(folder, item, previous):
     compressed = None
     archive = is_zipfile(path) if path.suffix.lower() in {".zip", ".docx"} else False
     raw = path.suffix.lower() in {".csv", ".tsv", ".json", ".jsonl", ".db", ".sqlite", ".sql"}
-    # Already compressed formats retain their delivered byte size.
     compressor = zlib.compressobj(1, wbits=31) if raw and previous is None else None
     if compressor:
         compressed = 0
@@ -192,7 +190,6 @@ class BaselineIndex:
 
 
 def audit_id(row):
-    # A source can publish the same display ID in separate sections.
     return str(row.get("record_id", row["id"]))
 
 
@@ -289,7 +286,6 @@ class Edition:
         arabic_normalized = normalized if self.locale == "ar" else arabic_key(arabic or "")
         if arabic_normalized:
             arabic_digest = digest(arabic_normalized)
-            # Record IDs remain disambiguated even when display references collide.
             self.arabic[identifier] = (display, arabic_digest)
             self.arabic_counts[arabic_digest] += 1
             if self.locale != "ar":
@@ -357,7 +353,6 @@ class Edition:
             if self.arabic and (mapping := self.mapping(baseline, source)) is not None
         }
         unique = self.texts - set().union(*matches.values())
-        # Gaps in pure integer labels are structural signals. They are not missing narrations.
         digits = {int(value) for value in self.display_ids if re.fullmatch(r"[0-9]{1,12}", value)}
         numeric_span = max(digits) - min(digits) + 1 if digits else 0
         return {
@@ -501,7 +496,6 @@ def summarize(sources, editions, result, baseline):
 
 
 def language_matrix(path, result, historical):
-    # The grid uses maximum nonempty fields per edition/source, never summed aliases.
     cells = defaultdict(lambda: defaultdict(int))
     for row in historical["coverage"]:
         if row["nonempty"]:
@@ -573,7 +567,6 @@ def main():
 
 
 def write_matrix(path, result):
-    # Keep each edition on one line to limit checked-in evidence size.
     with path.open("w", encoding="utf-8") as file:
         metadata = {key: value for key, value in result.items() if key != "coverage"}
         file.write(json.dumps(metadata, ensure_ascii=False, indent=2, sort_keys=True)[:-2])

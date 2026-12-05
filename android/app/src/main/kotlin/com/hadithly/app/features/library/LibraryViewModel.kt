@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-/** One compact progress stream; no chapter-rich outline subscriptions. */
 class LibraryViewModel : ViewModel() {
 
     private val _loading = MutableStateFlow(true)
@@ -18,7 +17,6 @@ class LibraryViewModel : ViewModel() {
     val summaries: StateFlow<Map<String, CollectionProgressSummary>> = _summaries
 
     private val app: HadithlyApplication by lazy {
-        // ViewModel created from a composable inside the app process.
         HadithlyApplication.instance()
     }
 
@@ -39,6 +37,5 @@ class LibraryViewModel : ViewModel() {
 
     }
 
-    /** Continue-reading card, driven by the shared library facade. */
     val progress = app.library.progress
 }

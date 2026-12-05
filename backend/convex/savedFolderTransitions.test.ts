@@ -38,8 +38,6 @@ async function fixture(count = 9) {
     if (held.kind !== "pending") throw new Error("Missing held delete");
     return { id: prepared.id, generation: prepared.generation, pending: held.pending };
   });
-  // Domain fixtures intentionally stop prepared; public automatic delivery has
-  // separate actual-endpoint tests. Stale scheduled scan steps are CAS no-ops.
   for (let step = 0; step <= Math.ceil(count / 50); step++) {
     const result = await t.run(ctx => advanceFolderManifest(ctx, { id: work.id, generation: work.generation, step }));
     if (result.kind === "prepared") break;
@@ -66,8 +64,6 @@ async function fixture(count = 9) {
   }
   async function header() { const value = await t.run(ctx => ctx.db.get(work.id)); if (!value) throw new Error("Missing header"); return value; }
   async function finishRestoration() {
-    // The published convex-test type exposes no maxIterations override; a full
-    // 2,001-member restore correctly needs more than its default 100 steps.
     for (let step = 0; step < Math.ceil(count / 4) * 2 + 20; step++) {
       vi.runOnlyPendingTimers();
       await t.finishInProgressScheduledFunctions();

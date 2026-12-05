@@ -117,13 +117,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/**
- * S1 Settings root. Every row opens a finished destination or performs a
- * real action — no dead placeholders. Reading controls reuse the F2
- * preference contracts; the admin queue no longer ships in the consumer app
- * (E4 owns the secured exception tool). Destinations are internal state
- * (matching the manual tab navigation) with system-back support.
- */
 @Composable
 fun SettingsScreen(onShowSignIn: () -> Unit) {
     var route by remember { mutableStateOf<SettingsDestination?>(null) }
@@ -349,7 +342,6 @@ private fun ProfileBadge(modifier: Modifier = Modifier) {
     }
 }
 
-// ── Profile ────────────────────────────────────────────────────────────────
 
 @Composable
 private fun ProfileDestination() {
@@ -413,7 +405,6 @@ private fun ProfileDestination() {
     }
 }
 
-// ── Appearance / languages / reading ───────────────────────────────────────
 
 @Composable
 private fun AppearanceDestination() {
@@ -573,7 +564,6 @@ private fun directionLabel(direction: ReadingDirection): String = when (directio
     ReadingDirection.LTR -> stringResource(R.string.direction_left_to_right)
 }
 
-// ── Offline storage (O2 download management) ─────────────────────────────────
 
 @Composable
 private fun OfflineStorageDestination() {
@@ -582,7 +572,6 @@ private fun OfflineStorageDestination() {
     val app = rememberApp()
     val store = app.offline
     val locale = app.preferences.preferences.collectAsStateWithLifecycle().value.translationLocale
-    // Read (not just collect) so every registry/progress change recomposes.
     val revision by store.revision.collectAsStateWithLifecycle()
     val progressMap by store.progress.collectAsStateWithLifecycle()
     var cacheSize by remember { mutableStateOf("…") }
@@ -988,7 +977,6 @@ private fun offlineStatusLine(
     is OfflineCollectionStatus.AppUpdateRequired -> nativeText("Needs Hadithly %@ or newer.", status.minVersion)
 }
 
-// ── Notifications (ported from the pre-S1 card) ────────────────────────────
 
 @Composable
 private fun NotificationDestination() {
@@ -1111,7 +1099,6 @@ private fun NotificationDestination() {
     }
 }
 
-// ── Subscription ───────────────────────────────────────────────────────────
 
 @Composable
 private fun SubscriptionDestination() {
@@ -1165,7 +1152,6 @@ private fun SubscriptionDestination() {
                             restoring = false
                             scope.launch { runCatching { app.repository.getSubscriptionStatus() }.onSuccess { status = it; loadFailed = false }.onFailure { loadFailed = true } }
                         }
-                        // restore() early-returns when unconfigured; never strand the spinner.
                         if (!purchaseState.configured) restoring = false
                     },
                     modifier = Modifier.testTag("settings.subscription.restore"),
@@ -1181,7 +1167,6 @@ private fun SubscriptionDestination() {
     }
 }
 
-// ── Privacy & data (export + deletion) ─────────────────────────────────────
 
 @Composable
 internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
@@ -1425,7 +1410,6 @@ private fun PolicyRow(title: String, onClick: () -> Unit, modifier: Modifier = M
     }
 }
 
-// ── Help & support / About ─────────────────────────────────────────────────
 
 @Composable
 internal fun HelpSupportDestination() {
@@ -1500,7 +1484,6 @@ private fun AboutLegalDestination() {
     }
 }
 
-// ── Shared layout ──────────────────────────────────────────────────────────
 
 @Composable
 private fun ScrollColumn(

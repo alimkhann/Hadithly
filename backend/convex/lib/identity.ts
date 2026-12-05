@@ -1,11 +1,3 @@
-/**
- * Every user-facing query/mutation authenticates through the Clerk ↔ Convex
- * JWT integration. The identity `subject` is the Clerk user id (clerkId).
- * Callers never pass their own userId — that would be an impersonation hole.
- *
- * `getUserIdentity()` is synchronous in queries/mutations and a Promise in
- * actions; awaiting normalizes both.
- */
 export type HadithlyIdentity = {
   clerkId: string;
   tokenIdentifier: string;

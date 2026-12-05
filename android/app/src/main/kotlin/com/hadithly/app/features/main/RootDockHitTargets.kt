@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
 import kotlin.math.min
 
-/** Store coordinates, not snapshot state, and read actual hit regions only on pointer events. */
 internal class RootDockHitTargets(count: Int) {
     private var dock: LayoutCoordinates? = null
     private val cells = arrayOfNulls<LayoutCoordinates>(count)
@@ -31,7 +30,6 @@ internal class RootDockHitTargets(count: Int) {
         val radiusPx = cornerRadius.toPx()
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            // Start only on a measured tab. Outside gutters still belong to content.
             if (tabAt(down.position, radiusPx) == null) return@awaitEachGesture
             var claimed = false
             var dragging = false
@@ -41,7 +39,6 @@ internal class RootDockHitTargets(count: Int) {
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (change.isConsumed) break
                     if (event.changes.any { it.id != down.id && it.pressed }) {
-                        // A second pointer cancels both scrubbing and the pending tap.
                         change.consume()
                         break
                     }
@@ -58,11 +55,9 @@ internal class RootDockHitTargets(count: Int) {
                     val delta = change.position - down.position
                     if (!claimed && delta.getDistance() > viewConfiguration.touchSlop) {
                         claimed = true
-                        // One row is horizontally scrubbed; two rows also allow vertical moves.
                         dragging = columns == 2 || abs(delta.x) >= abs(delta.y)
                     }
                     if (claimed) {
-                        // Cancel the child press before its Material tap finishes.
                         change.consume()
                         if (dragging) onPreview(tabAt(change.position, radiusPx))
                     }
@@ -80,7 +75,6 @@ internal class RootDockHitTargets(count: Int) {
         ) {
             return null
         }
-        // Reject the transparent corners of the same shaped shelf, not just its bounding box.
         val radius = min(radiusPx, min(parent.size.width, parent.size.height) / 2f)
         val dx = (radius - min(position.x, parent.size.width - position.x)).coerceAtLeast(0f)
         val dy = (radius - min(position.y, parent.size.height - position.y)).coerceAtLeast(0f)

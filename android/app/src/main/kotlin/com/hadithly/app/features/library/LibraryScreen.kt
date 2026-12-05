@@ -65,7 +65,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 
-/** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
 fun LibraryScreen(
     showsGrid: Boolean,
@@ -104,7 +103,7 @@ fun LibraryScreen(
 private val LibraryGridGutter = 16.dp
 private val LibraryGridGap = 16.dp
 private val LibraryGridEndPadding = 24.dp
-private val LibraryGridWideWidth = 688.dp // Three 208dp or two 320dp cards, with gutters and gaps.
+private val LibraryGridWideWidth = 688.dp
 private const val LIBRARY_COVER_ASPECT = 0.66f
 
 @Composable
@@ -170,7 +169,6 @@ internal fun LibraryContent(
                     else -> GridCells.Fixed(2)
                 }
                 val coverLimit = if (largeText) 200.dp else 240.dp
-                // Art yields to the caption in short wide windows; text and the scroll viewport do not.
                 val captionRoom = if (largeText) 84.dp else 64.dp
                 val dockReserve = (listPadding.calculateBottomPadding() - LibraryGridEndPadding)
                     .coerceAtLeast(0.dp)
@@ -342,7 +340,6 @@ private val CollectionNumberGap = 6.dp
 
 private fun collectionTitleMaxLines(fontScale: Float) = if (fontScale >= 1.3f) Int.MAX_VALUE else 2
 
-/** Measure just the labels, not the lazy shelf's images or offscreen items. */
 @Composable
 internal fun collectionShelfTitleLines(names: List<String>, width: Dp): Int {
     val measureText = rememberTextMeasurer()

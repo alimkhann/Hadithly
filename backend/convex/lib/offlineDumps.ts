@@ -10,20 +10,6 @@ import { OFFLINE_DUMP_SCHEMA_VERSION, OFFLINE_MANIFEST_FORMAT } from "./offlineM
 
 export { OFFLINE_DUMP_SCHEMA_VERSION } from "./offlineManifestContract";
 
-/**
- * O1 offline dumps — pure, deterministic builders and validators for
- * versioned collection base dumps and separate translation packs.
- *
- * No Node APIs here: this module is imported by both queries (edge runtime)
- * and the Node generation action. Hashing (SHA-256) lives with the caller
- * (`actions/offlineDumps.ts`, `node:crypto`); everything else — canonical
- * serialization, row validation, manifest assembly — is pure so it can be
- * unit-tested without Convex and mirrored 1:1 in Swift and Kotlin.
- *
- * Wire formats are part of the O1 contract. Do not rename fields or change
- * key order without bumping OFFLINE_DUMP_SCHEMA_VERSION and updating both
- * native decoders.
- */
 
 export const OFFLINE_DUMP_CONTENT_MODEL = "od1";
 export const OFFLINE_MIN_APP_VERSION = "0.1.0";
@@ -32,8 +18,6 @@ export const BASE_DUMP_FORMAT = "hadithly-base-dump";
 export const TRANSLATION_PACK_FORMAT = "hadithly-translation-pack";
 
 const COLLECTION_SLUG_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
-// Offline archives and reading positions share the legacy provider-label shape.
-// Canonical links admit zero specifically for the Muslim introduction.
 const PROVIDER_HADITH_ID_PATTERN = /^[0-9]{1,12}(\.[0-9]{1,12})*$/;
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+$/;
@@ -148,13 +132,6 @@ export const offlineManifestValidator = v.object({
 
 export type OfflineManifest = Infer<typeof offlineManifestValidator>;
 
-/**
- * Deterministic JSON serialization: object keys sorted recursively, arrays
- * keep their order, no whitespace. Two builds over equal input produce
- * byte-identical output, which is what makes content versions reproducible.
- * Throws on values JSON cannot represent (undefined, functions, bigint,
- * non-finite numbers) instead of silently dropping them.
- */
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
@@ -183,7 +160,6 @@ export function canonicalJson(value: unknown): string {
   );
 }
 
-/** Dotted-decimal provider-id order ("2" < "4.5" < "10"), not lexicographic. */
 export function compareProviderHadithIds(left: string, right: string): number {
   const leftParts = left.split(".").map(Number);
   const rightParts = right.split(".").map(Number);
@@ -197,7 +173,6 @@ export function compareProviderHadithIds(left: string, right: string): number {
 }
 
 export type DumpRowInput = Omit<OfflineDumpHadith, "canonicalId"> & {
-  // canonicalId is derived, never caller-supplied, so identity cannot drift.
   providerHadithId: string;
 };
 
@@ -208,11 +183,6 @@ export type DumpOutline = {
   }>;
 };
 
-/**
- * Fail-closed row validation. Throws on collection mismatch, malformed
- * slugs/ids, canonical-id drift, duplicate provider ids, empty Arabic text,
- * unknown grades, or volume/chapter references missing from the outline.
- */
 export function validateDumpRows(
   collectionSlug: string,
   rows: DumpRowInput[],
@@ -286,7 +256,6 @@ export function validateDumpRows(
   }
 }
 
-/** Canonical rows payload: sorted, identity-complete, ready to hash/version. */
 export function canonicalRowsPayload(
   collectionSlug: string,
   rows: DumpRowInput[],
@@ -361,11 +330,6 @@ export function buildBaseDump(args: {
   };
 }
 
-/**
- * Serialize + determinism tripwire: parse the bytes back and require
- * byte-identical re-serialization. Any key-ordering or encoding bug fails
- * the build instead of shipping drifting content versions.
- */
 export function serializeDeterministic(document: unknown): string {
   const first = canonicalJson(document);
   const second = canonicalJson(JSON.parse(first));
@@ -501,11 +465,6 @@ export function buildManifest(args: {
   };
 }
 
-/**
- * Wire shape for an untrusted manifest document, exactly what the native
- * decoders parse before validation. Deliberately wider than
- * OfflineManifest so corrupt payloads stay representable at the boundary.
- */
 export type OfflineManifestWire = {
   format: string;
   schemaVersion: number;
@@ -522,12 +481,6 @@ export type OfflineManifestWire = {
   compatiblePacks: string[];
 };
 
-/**
- * Client-side activation gate, mirrored in Swift and Kotlin: reject
- * unsupported schemas, unlicensed manifests, and byte/hash mismatches
- * before anything touches disk. Throws instead of returning false so
- * callers cannot ignore the reason.
- */
 export function assertManifestForBytes(args: {
   manifest: OfflineManifestWire;
   actualByteSize: number;

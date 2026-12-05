@@ -412,7 +412,6 @@ private final class EvidenceUploadProgress: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Private evidence intake and coarse E2 processing status.
 struct TranslationSubmissionSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette

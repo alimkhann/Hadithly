@@ -6,10 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * F3: a canonical link carries no volume, so the reader locates the volume
- * holding the hadith from the source-provided outline counts.
- */
 class ReaderLinkVolumeTest {
     private val outline = listOf(
         OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 7.0),
@@ -60,6 +56,5 @@ class ReaderLinkVolumeTest {
         assertNull(ReaderViewModel.volumeIdForHadithNumber("103", outline))
         assertNull(ReaderViewModel.volumeIdForHadithNumber("9999", outline))
         assertNull(ReaderViewModel.volumeIdForHadithNumber("zero", outline))
-        // A null result keeps the reader on the first volume at page 1.
     }
 }

@@ -1,14 +1,6 @@
 import Foundation
 import SwiftUI
 
-/// Slice A (R6): Sajda-quiet page view-model logic.
-///
-/// Every type here is pure and UI-framework-free except for the grade-dot
-/// color resolver, so the full slice-A contract is provable in unit tests:
-/// grade mapping, compact source labels, bracketed header text, narrator
-/// visibility, saved-state markers, chapter subtitles, volume corner/range
-/// rules, and the per-block action set. Copy/share payloads are untouched
-/// (`ReaderShare` keeps the full source line).
 enum ReaderGradeKind: String, Equatable {
     case sahih
     case hasan
@@ -41,9 +33,6 @@ enum ReaderGradeKind: String, Equatable {
     }
 }
 
-/// The grade dot beside the compact source label. Colors are fixed pairs —
-/// a brighter value on dark backgrounds, a darker value on light/paper —
-/// so the dot stays visible on all four reader themes.
 enum ReaderGradeDot {
     static func hex(for kind: ReaderGradeKind, dark: Bool) -> String {
         switch (kind, dark) {
@@ -63,9 +52,6 @@ enum ReaderGradeDot {
     }
 }
 
-/// The compact tappable source label: `short name – provider id`.
-/// The full source line stays in copy/share payloads; the page shows only
-/// this quiet label with the grade dot before it.
 enum ReaderSourceLabel {
     static func shortName(collectionSlug: String, collectionName: String) -> String {
         switch collectionSlug {
@@ -87,17 +73,11 @@ enum ReaderSourceLabel {
             "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
     }
 
-    /// The per-hadith header label (`Bukhari – 57`). The header row pairs this with the grade dot
-    /// before it and the saved-state mini markers after it; the whole
-    /// header is the single tap target for the source sheet.
     static func headerText(for hadith: ReaderHadith) -> String {
         text(for: hadith)
     }
 }
 
-/// The narrator line shows in every visibility mode (round-2 correction):
-/// it is hidden only when there is no narrator text or when both text
-/// layers are hidden (a state the F2 contract rejects before it renders).
 enum ReaderNarratorLine {
     static func shouldShow(
         narrator: String?,
@@ -112,10 +92,6 @@ enum ReaderNarratorLine {
     }
 }
 
-/// Where the narrator sits. Mixed and translation-only modes keep the
-/// leading-edge line below the Arabic block (beside the translation).
-/// Arabic-only mode puts the narrator between the hadith header label and
-/// the Arabic block, aligned to the Arabic direction.
 enum ReaderNarratorPlacement: Equatable {
     case aboveArabic
     case belowArabic
@@ -128,10 +104,6 @@ enum ReaderNarratorPlacement: Equatable {
     }
 }
 
-/// Saved-state mini markers: small non-interactive indicators inline after
-/// the header label. Bookmark first, then favorite, then the green note
-/// marker. Notes stay actionable through the long-press menu, VoiceOver
-/// actions, and the bottom menu — the marker only signals presence.
 enum ReaderSavedMarker: Hashable {
     case bookmark
     case favorite
@@ -148,9 +120,6 @@ enum ReaderSavedMarkers {
     }
 }
 
-/// The seven R5 actions. The sighted path is the long-press context menu;
-/// VoiceOver custom actions are the screen-reader equivalent. Report stays
-/// gated on a loaded non-English translation, exactly like the menu.
 enum ReaderHadithAction: String, CaseIterable, Equatable {
     case bookmark
     case favorite
@@ -169,11 +138,6 @@ enum ReaderHadithActions {
     }
 }
 
-/// Chapter transition subtitle: the Arabic title renders as a second line
-/// only when the source provided one and it differs from the title.
-/// Hadith rows carry no Arabic chapter title, so the outline's
-/// source-provided chapters are consulted by chapter id. Nothing is
-/// synthesized: no match means no subtitle.
 enum ReaderChapterLine {
     static func arabicSubtitle(title: String, arabicTitle: String?, arabicVisible: Bool) -> String? {
         guard arabicVisible else { return nil }
@@ -194,10 +158,6 @@ enum ReaderChapterLine {
     }
 }
 
-/// Page-top corner label and volume-range rules. The `: first–last`
-/// hadith-number range is appended ONLY when the volume is fully cached
-/// (every loaded page is real and the backend reports no further pages)
-/// and the range is computable from loaded items; otherwise title only.
 enum ReaderVolumeRange {
     static func isFullyCached(pages: [ReaderPageResult]) -> Bool {
         guard !pages.isEmpty else { return false }
@@ -205,7 +165,6 @@ enum ReaderVolumeRange {
         return pages.last?.hasMore == false
     }
 
-    /// First/last provider ids across loaded (non-empty) pages.
     static func endpointIDs(pages: [ReaderPageResult]) -> (first: String, last: String)? {
         let ids = pages.flatMap { $0.items }.map { $0.providerHadithId }
         guard let first = ids.first, let last = ids.last else { return nil }
@@ -221,9 +180,6 @@ enum ReaderVolumeRange {
     }
 }
 
-/// Volume-start header rule: the title header with its localized count
-/// line renders on the first page of a volume only. The page-top corner
-/// label yields to it there so the title never repeats on one page.
 enum ReaderVolumeHeader {
     static func showsHeader(pageIndex: Int) -> Bool {
         pageIndex == 0
@@ -234,18 +190,6 @@ enum ReaderVolumeHeader {
     }
 }
 
-/// The two bottom page pills (R6 round 2, Sajda `209 Page` style): LEFT is
-/// the previous page, RIGHT is the next page. Every pill carries one snug
-/// internal chevron pointing the logical way; the stack keeps the ambient
-/// layout direction, so in RTL the previous pill sits on the right with
-/// mirrored chevrons while the labels stay logical.
-///
-/// At a volume edge the outward pill names the neighboring volume (its full
-/// localized title, never a bare number) and jumps across: the first page
-/// of a volume (unless it is the first volume) offers the previous
-/// volume's LAST page; the last page (unless last volume) offers the next
-/// volume's FIRST page. The absolute ends have no outward pill. Volume
-/// order is the outline order.
 enum ReaderPagePills {
     enum Target: Equatable {
         case page(Int)
@@ -254,13 +198,9 @@ enum ReaderPagePills {
     }
 
     struct Pill: Equatable {
-        /// The pill text without the chevron (`Page 4`, or the neighbor
-        /// volume's full title at a volume edge).
         let label: String
         let target: Target
-        /// The logical turn this pill performs.
         let turn: ReaderPageTurn
-        /// True when the pill crosses into another volume.
         let crossesVolume: Bool
     }
 
@@ -319,8 +259,6 @@ enum ReaderPagePills {
         return State(previous: previous, next: next)
     }
 
-    /// The chevron image inside a pill: it points back (previous) or
-    /// forward (next) in the reading direction, so RTL mirrors both pills.
     static func chevronImage(for turn: ReaderPageTurn, pageDirection: HorizontalDirection) -> String {
         let pointsLeft = switch pageDirection {
         case .ltr: turn == .previous

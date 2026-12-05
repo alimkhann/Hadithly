@@ -371,7 +371,6 @@ describe("layered corpus manifest", () => {
     const corrected = { locale: "en", release: await grantRelease(correction) };
     const update = (await planLayerDownload(base, corrected, installed, fixtureTime))!;
     expect(update.missing).toEqual(correction.shards.flatMap((shard) => [shard.index, shard.pack]));
-    // Reuse a retained, independently eligible prior translation on rollback.
     expect((await planLayerDownload(base, selected, installed, fixtureTime))?.missing).toEqual([]);
     expect(
       await planLayerDownload(

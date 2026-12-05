@@ -10,21 +10,12 @@ import kotlinx.serialization.json.decodeFromJsonElement
 
 private val storeJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-/**
- * Persists the F2 reader preference contract and performs the one-time
- * migration from the legacy single-language settings. The stored payload is
- * a versioned JSON blob under "reader.preferences.v1" in the shared
- * "hadithly" preferences file; the legacy keys ("user.preferredLanguage",
- * "reader.arabicFontSize") stay readable for the migration and keep being
- * written for backend compatibility. Mirrors the iOS PreferencesStore.
- */
 class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLanguages: List<String> = systemLanguages()) {
 
     var translationFontSyncSession: com.hadithly.app.core.data.LibrarySyncSession? = null
 
     data class MigrationResult(
         val preferences: ReaderPreferences,
-        /** True when the seed came from the legacy language key. */
         val seededFromLegacy: Boolean,
     )
 
@@ -33,7 +24,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
     private val _preferences = MutableStateFlow(load(prefs))
     val preferences: StateFlow<ReaderPreferences> = _preferences
 
-    /** Fired after every explicit local change (not after server adoption). */
     var onPreferencesChanged: ((ReaderPreferences) -> Unit)? = null
 
     companion object {
@@ -64,11 +54,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         const val LEGACY_LANGUAGE_KEY = "user.preferredLanguage"
         const val LEGACY_ARABIC_FONT_SIZE_KEY = "reader.arabicFontSize"
 
-        /**
-         * One-time migration: an existing v1 payload wins (a later explicit
-         * choice is never reset); otherwise both locales seed from the legacy
-         * translation-language setting. With neither source, defaults to en/en.
-         */
         fun migrate(
             storedJson: String?,
             legacyLanguage: String?,
@@ -113,9 +98,7 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         }
     }
 
-    // Mutations
 
-    /** Onboarding "Choose your language": writes both locales at once. */
     fun applyOnboardingLanguage(code: String) {
         val canonical = LocaleFallback.canonicalizeLocaleTag(code) ?: return
         update { it.copy(uiLocale = canonical, translationLocale = canonical) }
@@ -215,10 +198,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         )
     }
 
-    /**
-     * Rejects the all-hidden state: returns false without a preference
-     * update when both layers would be hidden.
-     */
     fun setVisibility(arabic: Boolean? = null, translation: Boolean? = null): Boolean {
         val current = _preferences.value
         val nextArabic = arabic ?: current.arabicVisible
@@ -228,11 +207,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         return true
     }
 
-    /**
-     * Adopts server-side preferences only when they are newer than the local
-     * state (last-write-wins by updatedAt). Does not re-emit
-     * onPreferencesChanged (no sync loop).
-     */
     fun adoptServer(incoming: ReaderPreferences, preserveTranslationFont: Boolean = false) {
         val merged = incoming.copy(
             translationFont = if (preserveTranslationFont || _preferences.value.translationFont.isDeviceOnly) _preferences.value.translationFont else incoming.translationFont,
@@ -248,7 +222,6 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         writeLegacyLanguage(validated.translationLocale)
     }
 
-    // Internals
 
     private fun load(target: SharedPreferences): ReaderPreferences {
         val storedJson = target.getString(STORE_KEY, null)

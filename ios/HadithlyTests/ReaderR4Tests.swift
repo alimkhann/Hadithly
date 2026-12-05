@@ -2,8 +2,6 @@ import SwiftUI
 import XCTest
 @testable import Hadithly
 
-/// R4: reader themes, Arabic type ladder, source-provided chapter
-/// boundaries, layout projections, and the layout-change re-anchor.
 final class ReaderR4Tests: XCTestCase {
     func testReaderDeviceAppearanceUsesDeviceSchemeEvenWithExplicitAppTheme() {
         var preferences = ReaderPreferences()
@@ -35,7 +33,6 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertNotEqual(small.layoutProjection, large.layoutProjection)
     }
 
-    // MARK: Themes
 
     func testResolvedPalettesPerTheme() {
         XCTAssertEqual(ReaderPalette.resolved(.dark, systemDark: false), .dark)
@@ -53,10 +50,6 @@ final class ReaderR4Tests: XCTestCase {
         }
     }
 
-    /// Monochrome restyle gate: the palette-aware interactive tint keeps
-    /// WCAG AA contrast (4.5) for glyphs/links on every surface, and filled
-    /// interactive controls keep contrast with their foreground, on all
-    /// four reader themes. A white accent on cream would fail this.
     func testInteractiveTintMeetsContrastOnEveryPalette() {
         for palette in [ReaderPalette.dark, .light, .paper] {
             XCTAssertGreaterThanOrEqual(
@@ -81,8 +74,6 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertEqual(ReaderPalette.preferredColorScheme(for: .dark), .dark)
     }
 
-    /// P5: all app roots resolve the same preference contract as reader
-    /// sheets. System is the only preference that follows the OS.
     func testAppPaletteResolutionMatrix() {
         for locale in ["en", "ar", "ur"] {
             XCTAssertFalse(locale.isEmpty)
@@ -105,7 +96,6 @@ final class ReaderR4Tests: XCTestCase {
         }
     }
 
-    // MARK: Arabic type ladder
 
     func testTypeSizeLadderStaysInsidePreferenceClamp() {
         XCTAssertEqual(ArabicTypeSize.steps.first, ReaderPreferences.minArabicFontSize)
@@ -121,7 +111,6 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertEqual(ArabicTypeSize.nearest(36), 34)
     }
 
-    // MARK: Layout projection
 
     func testLayoutProjectionTracksLayoutAffectingPreferences() {
         var preferences = ReaderPreferences()
@@ -149,7 +138,6 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertEqual(preferences.layoutProjection, baseline)
     }
 
-    // MARK: Chapter boundaries
 
     private func hadith(json: String) throws -> ReaderHadith {
         try JSONDecoder().decode(ReaderHadith.self, from: Data(json.utf8))
@@ -217,7 +205,6 @@ final class ReaderR4Tests: XCTestCase {
         XCTAssertEqual(ReaderChapterBoundaries.openingIndices(in: hadiths), [1])
     }
 
-    // MARK: Layout-change re-anchor
 
     func testReanchoredPositionCarriesNewSignatureAndStableOffset() throws {
         let firstJSON = hadithJSON(id: "a", number: "7", chapter: "Revelation")
@@ -283,7 +270,6 @@ final class ReaderR4Tests: XCTestCase {
     }
 }
 
-// MARK: - Contrast helpers (monochrome restyle gate)
 
 private func relativeLuminance(_ color: Color) -> Double {
     let environment = EnvironmentValues()

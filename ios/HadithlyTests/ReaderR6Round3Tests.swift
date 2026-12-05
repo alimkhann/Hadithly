@@ -3,10 +3,6 @@ import SwiftUI
 import XCTest
 @testable import Hadithly
 
-/// R6 fixes round 3: axis-locked drag paging, the Arabic-only narrator
-/// line, localized volume/chapter titles, bookmark placement, search
-/// mapping, prefetch bounds, progress fractions, and relative-time rows.
-/// All pure logic; no network, no layout.
 final class ReaderR6Round3Tests: XCTestCase {
     func testSlideKeepsTheUnderlyingPageStationaryInBothDirections() {
         for direction in [HorizontalDirection.ltr, .rtl] {
@@ -56,7 +52,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         return (max(text, back) + 0.05) / (min(text, back) + 0.05)
     }
 
-    // MARK: - Fixtures
 
     private func hadith(
         providerHadithId: String = "57",
@@ -90,7 +85,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - 1. Axis-lock thresholds
 
     func testLockStaysUndecidedBelowTravelThreshold() {
         XCTAssertEqual(ReaderAxisLockPolicy.lock(for: .init(x: 5, y: 2)), .undecided)
@@ -99,16 +93,13 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testLockDeclaresDominantAxis() {
-        // Mostly-vertical swipes lock vertical and never drag horizontally.
         XCTAssertEqual(ReaderAxisLockPolicy.lock(for: .init(x: 6, y: 40)), .vertical)
         XCTAssertEqual(ReaderAxisLockPolicy.lock(for: .init(x: -8, y: 60)), .vertical)
-        // Mostly-horizontal swipes lock horizontal.
         XCTAssertEqual(ReaderAxisLockPolicy.lock(for: .init(x: 40, y: 6)), .horizontal)
         XCTAssertEqual(ReaderAxisLockPolicy.lock(for: .init(x: -60, y: -8)), .horizontal)
     }
 
     func testLockIsStickyMidGesture() {
-        // Once vertical, later horizontal dominance cannot flip the lock.
         XCTAssertEqual(
             ReaderAxisLockPolicy.update(current: .vertical, translation: .init(x: 200, y: 4)),
             .vertical
@@ -117,7 +108,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ReaderAxisLockPolicy.update(current: .horizontal, translation: .init(x: 4, y: 200)),
             .horizontal
         )
-        // Undecided keeps arbitrating.
         XCTAssertEqual(
             ReaderAxisLockPolicy.update(current: .undecided, translation: .init(x: 40, y: 5)),
             .horizontal
@@ -125,7 +115,6 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testReleaseCommitsOnlyWhenHorizontallyLocked() {
-        // Settled horizontal drag past the distance threshold turns.
         XCTAssertEqual(
             ReaderDragRelease.turn(
                 translation: .init(x: -70, y: 8),
@@ -135,7 +124,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             .next
         )
-        // Short high-velocity horizontal flick turns.
         XCTAssertEqual(
             ReaderDragRelease.turn(
                 translation: .init(x: -18, y: 2),
@@ -145,21 +133,18 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             .next
         )
-        // Short slow drag cancels back.
         XCTAssertNil(ReaderDragRelease.turn(
             translation: .init(x: -30, y: 4),
             velocity: .init(x: -100, y: 10),
             lock: .horizontal,
             pageDirection: .ltr
         ))
-        // A vertical lock never turns, however far the finger travels.
         XCTAssertNil(ReaderDragRelease.turn(
             translation: .init(x: 8, y: -300),
             velocity: .init(x: 20, y: -1_000),
             lock: .vertical,
             pageDirection: .ltr
         ))
-        // No lock, no turn.
         XCTAssertNil(ReaderDragRelease.turn(
             translation: .init(x: -200, y: 0),
             velocity: .zero,
@@ -169,7 +154,6 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testReleaseRespectsReadingDirection() {
-        // RTL: a left drag moves backward.
         XCTAssertEqual(
             ReaderDragRelease.turn(
                 translation: .init(x: -70, y: 5),
@@ -199,7 +183,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: .ltr).right,
             .next
         )
-        // RTL swaps sides so a left drag still moves backward.
         XCTAssertEqual(
             ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: .rtl).left,
             .next
@@ -213,7 +196,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertNil(missing.right)
     }
 
-    // MARK: - 2. Arabic-only narrator line
 
     func testNarratorArShowsInArabicOnlyMode() {
         XCTAssertEqual(
@@ -228,7 +210,6 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testNarratorHidesInArabicOnlyModeWhenArAbsent() {
-        // Missing stays hidden — never falls back to the English narrator.
         for narratorAr: String? in [nil, "", "  "] {
             XCTAssertNil(
                 ReaderNarratorLine.text(
@@ -272,8 +253,6 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testNarratorArDecodesTolerantly() throws {
-        // Rows cached before narratorAr existed carry no key: decoding
-        // succeeds and the field stays nil (hidden).
         let legacy = """
         {
             "_id": "h1", "provider": "sunnah_now",
@@ -317,7 +296,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ReaderHadith.self, from: current).narratorAr, "عن عمر")
     }
 
-    // MARK: - 2b. Volume/chapter display titles
 
     func testCornerLocalizesGenericVolumeNamesAndPreservesNamedVolumes() {
         let russian: (Int) -> String = { "Том \($0)" }
@@ -346,7 +324,6 @@ final class ReaderR6Round3Tests: XCTestCase {
 
     func testVolumeTitleLocalizesOnlyInArabicOnlyMode() {
         let format: (Int) -> String = { "VOLUME-\($0)" }
-        // Arabic-only renders the localized name.
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: true, translationVisible: false,
@@ -354,7 +331,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "VOLUME-2"
         )
-        // Every other mode keeps the outline title untouched.
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Volume 2", arabicVisible: true, translationVisible: true,
@@ -369,7 +345,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "Volume 2"
         )
-        // Unparseable titles are never rewritten.
         XCTAssertEqual(
             ReaderVolumeTitle.displayTitle(
                 title: "Muqaddima", arabicVisible: true, translationVisible: false,
@@ -394,7 +369,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             ),
             "Belief"
         )
-        // Mixed and translation-only keep the English title.
         XCTAssertEqual(
             ReaderChapterLine.displayTitle(
                 title: "Belief", arabicTitle: "كتاب الإيمان",
@@ -411,11 +385,8 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - 3. Source truth is backend-owned
 
     func testSourceLabelsRenderAsReturned() {
-        // The client never substitutes its own source name: whatever the
-        // backend returns renders verbatim, including Sunnah.now.
         let hadith = hadith()
         XCTAssertTrue(ReaderSourceLabel.text(for: hadith).contains("Bukhari"))
         XCTAssertEqual(hadith.authenticity.sourceName, "Sunnah.now")
@@ -425,7 +396,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - 6. Progress fractions
 
     func testVolumeFractionFollowsOutlineOrder() throws {
         let volumes = [
@@ -453,9 +423,7 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testScrollFractionFillsWithPageScroll() {
-        // A page that fits its viewport reads full.
         XCTAssertEqual(ReaderProgressBars.scrollFraction(contentHeight: 400, viewportHeight: 700, scrolled: 0), 1)
-        // Tall pages fill from 0 at the top to 1 at the bottom.
         XCTAssertEqual(
             ReaderProgressBars.scrollFraction(contentHeight: 2000, viewportHeight: 700, scrolled: 0), 0
         )
@@ -468,7 +436,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - 7. Prefetch bounds
 
     func testAdjacentVolumesAreNearestFirstAndBounded() {
         let volumes = (1...5).map {
@@ -531,7 +498,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - 8. Bookmark placement and state
 
     func testPlacementResolvesToPageStartOrPositioned() {
         let first = hadith(providerHadithId: "57")
@@ -546,7 +512,6 @@ final class ReaderR6Round3Tests: XCTestCase {
                 .providerHadithId,
             "58"
         )
-        // Empty pages fall back instead of dropping the bookmark.
         XCTAssertEqual(
             ReaderBookmarkTarget.resolve(placement: .pageStart, pageFirst: nil, positioned: positioned)?
                 .providerHadithId,
@@ -561,11 +526,9 @@ final class ReaderR6Round3Tests: XCTestCase {
             [.bookmark, .favorite, .note]
         )
         XCTAssertEqual(ReaderSavedMarkers.visible(bookmarked: false, favorited: false, hasNote: true), [.note])
-        // Existing two-flag call sites keep their contract.
         XCTAssertEqual(ReaderSavedMarkers.visible(bookmarked: true, favorited: false), [.bookmark])
     }
 
-    // MARK: - 8b. Search result mapping
 
     func testSearchRowsMapAndDropUnnavigable() throws {
         let payload = """
@@ -588,17 +551,14 @@ final class ReaderR6Round3Tests: XCTestCase {
             }
         ]
         """.data(using: .utf8)!
-        // Defensive decode: the third row misses most keys but still maps.
         let rows = try JSONDecoder().decode([EnglishSearchResult].self, from: payload)
         XCTAssertEqual(rows.count, 3)
         XCTAssertEqual(rows[0].snippet, "Deeds are judged by intentions.")
         XCTAssertEqual(rows[2].referenceDisplay, "")
-        // The R2 path needs a provider hadith id: row 2 drops out.
         let navigable = EnglishSearchMapping.navigable(rows)
         XCTAssertEqual(navigable.map(\.providerHadithId), ["57", "59"])
     }
 
-    // MARK: - 10. Relative-time rows
 
     func testRelativeTimeLocalePluralAndBucketBoundaries() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -644,7 +604,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         )
     }
 
-    // MARK: - R6 fix round: settle offsets, header titles, haptics
 
     func testCommitDragOffsetRevealsNeighborAndRejectsEdges() {
         let ltr = ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: .ltr)
@@ -654,7 +613,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(
             ReaderDragStrip.commitDragOffset(viewportWidth: 393, turn: .previous, slots: ltr), 393
         )
-        // RTL mirrors sides but the settle target follows the slot, not the direction.
         let rtl = ReaderDragStrip.slots(hasPrevious: true, hasNext: true, pageDirection: .rtl)
         XCTAssertEqual(
             ReaderDragStrip.commitDragOffset(viewportWidth: 393, turn: .next, slots: rtl), 393
@@ -662,7 +620,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(
             ReaderDragStrip.commitDragOffset(viewportWidth: 393, turn: .previous, slots: rtl), -393
         )
-        // A turn with no slot (clamped edge) must cancel, never commit.
         let start = ReaderDragStrip.slots(hasPrevious: false, hasNext: true, pageDirection: .ltr)
         XCTAssertNil(ReaderDragStrip.commitDragOffset(viewportWidth: 393, turn: .previous, slots: start))
         XCTAssertEqual(
@@ -677,7 +634,6 @@ final class ReaderR6Round3Tests: XCTestCase {
             hadithCount: 7
         )
         XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: named), "How the Divine Revelation started")
-        // No first-chapter title: the first source-provided chapter title.
         let chaptered = OutlineVolume(
             volumeId: "2", title: "Volume 2", hadithCount: 3,
             chapters: [OutlineChapter(
@@ -686,12 +642,10 @@ final class ReaderR6Round3Tests: XCTestCase {
             )]
         )
         XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: chaptered), "Belief")
-        // Arabic-only mode prefers the chapter's Arabic title.
         XCTAssertEqual(
             ReaderVolumeHeaderTitle.actualTitle(volume: chaptered, arabicVisible: true, translationVisible: false),
             "كتاب الإيمان"
         )
-        // Nothing source-provided: the outline title survives untouched.
         let bare = OutlineVolume(volumeId: "3", title: "Volume 3", hadithCount: 1)
         XCTAssertEqual(ReaderVolumeHeaderTitle.actualTitle(volume: bare), "Volume 3")
     }
@@ -708,13 +662,11 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testPillFillsMirrorAndroid() {
-        // Page pill: intra-page scroll only, clamped.
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(0), 0, accuracy: 1e-9)
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(0.5), 0.5, accuracy: 1e-9)
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(1), 1, accuracy: 1e-9)
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(-0.5), 0, accuracy: 1e-9)
         XCTAssertEqual(ReaderProgressBars.pagePillFillFraction(2), 1, accuracy: 1e-9)
-        // Volume pill: page index plus intra-page scroll over the total.
         XCTAssertEqual(
             try XCTUnwrap(ReaderProgressBars.volumePillFillFraction(
                 pageIndex: 0, totalPages: 10, intraPageFraction: 0.5
@@ -739,12 +691,8 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(ReaderHaptics.style(for: .contextMenuOpen), .light)
         XCTAssertEqual(ReaderHaptics.style(for: .bookmarkRemove), .light)
         XCTAssertEqual(ReaderHaptics.style(for: .favoriteRemove), .light)
-        // Medium only when something is added.
         XCTAssertEqual(ReaderHaptics.style(for: .bookmarkAdd), .medium)
         XCTAssertEqual(ReaderHaptics.style(for: .favoriteAdd), .medium)
-        // Round 5: the page-settle tick is gone — no touch/drag/scroll
-        // haptic in the focused view or during swipes. Hiding both text
-        // layers is the only notification haptic.
         XCTAssertEqual(ReaderHaptics.style(for: .layersRejected), .error)
     }
 
@@ -773,7 +721,6 @@ final class ReaderR6Round3Tests: XCTestCase {
         XCTAssertEqual(request.landing, .header)
     }
 
-    // MARK: - Round 7: confirmed tap vs drag
 
     func testConfirmedTapWithinMovementAndDuration() {
         XCTAssertTrue(ReaderConfirmedTap.isConfirmedTap(movement: 0, duration: 0.1))
@@ -781,10 +728,8 @@ final class ReaderR6Round3Tests: XCTestCase {
     }
 
     func testDragSwipeOrHoldNeverConfirms() {
-        // At or beyond 10pt of travel the touch is a drag, swipe, or scroll.
         XCTAssertFalse(ReaderConfirmedTap.isConfirmedTap(movement: 10, duration: 0.1))
         XCTAssertFalse(ReaderConfirmedTap.isConfirmedTap(movement: 60, duration: 0.1))
-        // At or beyond 0.4s the touch is a press-and-hold.
         XCTAssertFalse(ReaderConfirmedTap.isConfirmedTap(movement: 0, duration: 0.4))
         XCTAssertFalse(ReaderConfirmedTap.isConfirmedTap(movement: 0, duration: 0.8))
         XCTAssertFalse(ReaderConfirmedTap.isConfirmedTap(movement: 4, duration: 0.6))

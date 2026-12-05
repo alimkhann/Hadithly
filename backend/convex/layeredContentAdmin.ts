@@ -515,7 +515,6 @@ export const expireLayer = internalMutation({
   args: { releaseId: v.id("layeredContentReleases") },
   returns: v.null(),
   handler: async (ctx, { releaseId }) => {
-    // Scheduled jobs must clear their pointers even when delivery is disabled.
     const release = await ctx.db.get("layeredContentReleases", releaseId);
     if (!release || release.expiredAt !== undefined) return null;
     const grant = await ctx.db.get("contentReleaseGrants", release.grantId);

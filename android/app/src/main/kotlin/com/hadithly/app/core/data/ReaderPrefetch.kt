@@ -3,24 +3,13 @@ package com.hadithly.app.core.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Entry screens (Library/Home/Saved) warm only the most recent reading target's
- * outline and first page. The reader also warms adjacent volumes.
- *
- * Bounded (at most two entry fetches, at most two adjacent
- * volumes), silent (every fetch is individually guarded), offline-tolerant
- * (failures return normally), and UI-free (callers launch on
- * Dispatchers.IO; nothing here touches composition).
- */
 object ReaderPrefetch {
 
-    /** One entry fetch: an outline, or one volume's first page. */
     sealed interface EntryFetch {
         data class Outline(val collectionSlug: String) : EntryFetch
         data class FirstPage(val collectionSlug: String, val volumeId: String) : EntryFetch
     }
 
-    /** Unopened collections stay cold; only a real resume target justifies warming. */
     fun entryPlan(progress: List<ProgressEntry>): List<EntryFetch> {
         val target = progress.filter { it.hadith != null }.maxByOrNull { it.updatedAt }
             ?: return emptyList()
@@ -32,11 +21,6 @@ object ReaderPrefetch {
         }
     }
 
-    /**
-     * Adjacent source-provided volume ids around [selectedId] in outline
-     * order: previous then next, at most two. Empty when the selection is
-     * unknown or the outline holds one volume.
-     */
     fun adjacentVolumeIds(volumes: List<OutlineVolume>, selectedId: String?): List<String> {
         if (selectedId == null) return emptyList()
         val index = volumes.indexOfFirst { it.volumeId == selectedId }
@@ -47,11 +31,6 @@ object ReaderPrefetch {
         }
     }
 
-    /**
-     * Runs the entry plan with existing cache-first repository actions.
-     * Each fetch is guarded so one failure (offline, revoked session)
-     * never fails the batch or reaches the UI.
-     */
     suspend fun warmEntryCache(
         repository: ConvexRepository,
         progress: List<ProgressEntry>,
@@ -68,10 +47,6 @@ object ReaderPrefetch {
         )
     }
 
-    /**
-     * Executes one bounded plan; every fetch is individually guarded.
-     * Separated for unit pins on bounds and silent failure tolerance.
-     */
     suspend fun executePlan(
         plan: List<EntryFetch>,
         fetchOutline: suspend (String) -> Unit,
@@ -87,10 +62,6 @@ object ReaderPrefetch {
         }
     }
 
-    /**
-     * Background-caches the volumes adjacent to the reader's selection
-     * (first page each). Bounded to two fetches, silent, offline-tolerant.
-     */
     suspend fun warmAdjacentVolumes(
         repository: ConvexRepository,
         collectionSlug: String,

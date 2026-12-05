@@ -225,7 +225,6 @@ final class EvidenceProcessingLiveTests: XCTestCase {
             try await transfer.value
             XCTFail("Cancelled upload returned success")
         } catch is CancellationError {
-            // The submission sheet uses this error to keep the draft paused.
         }
         try await upload(draft, token: fixture.token)
         let quarantined = try await fetch(draft)

@@ -27,14 +27,8 @@ import org.junit.Test
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
-/**
- * R6A slice A (quiet page): grade-dot mapping across all four reader themes,
- * the corner-range rule, the volume-cache gate, short names, volume-title
- * parsing, chapter Arabic lookup, and the ICU plural resources.
- */
 class ReaderR6ATest {
 
-    // Grade mapping
 
     @Test
     fun `grade mapping is case-insensitive and trims`() {
@@ -79,7 +73,6 @@ class ReaderR6ATest {
         }
     }
 
-    // Corner range rule
 
     private fun outline() = listOf(
         OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 58.0),
@@ -125,7 +118,6 @@ class ReaderR6ATest {
                 ),
             ),
         )
-        // Skipped-by-jump placeholders (page == 0) are not a full cache.
         assertFalse(
             ReaderViewModel.isVolumeFullyCached(
                 listOf(
@@ -144,7 +136,6 @@ class ReaderR6ATest {
         )
     }
 
-    // Short names and volume titles
 
     @Test
     fun `short names cover every collection slug`() {
@@ -173,7 +164,6 @@ class ReaderR6ATest {
         assertNull(ReaderViewModel.volumeTitleNumber("My Volume 2"))
     }
 
-    // Chapter Arabic lookup
 
     @Test
     fun `arabic title returns only when present and different`() {
@@ -189,7 +179,6 @@ class ReaderR6ATest {
         assertNull(ReaderChapterBoundaries.arabicTitleFor(emptyList(), "Revelation"))
     }
 
-    // Plural resources
 
     private fun pluralQuantities(dir: String, pluralName: String): Set<String> {
         val file = File("src/main/res/$dir/strings.xml")
@@ -244,7 +233,6 @@ class ReaderR6ATest {
         }
     }
 
-    // Menu actions and TalkBack equivalence
 
     private fun menuActions(
         isBookmarked: Boolean = false,
@@ -353,7 +341,6 @@ class ReaderR6ATest {
         assertEquals(listOf("bookmark", "favorite", "note", "copy", "share", "suggest"), calls)
     }
 
-    // R6A owner fixes: corner text, narrator gating, saved mini markers
 
     private fun cachedPages(): List<ReaderPageResult> = listOf(
         ReaderPageResult(items = emptyList(), page = 1.0),
@@ -362,7 +349,6 @@ class ReaderR6ATest {
 
     @Test
     fun `corner text shows the whole volume range only when fully cached`() {
-        // Volume 2 of the fixture outline spans 59–102.
         assertEquals(
             "Volume 2: 59–102",
             volumeCornerText("Volume 2", outline(), "2", cachedPages()),
@@ -375,7 +361,6 @@ class ReaderR6ATest {
 
     @Test
     fun `corner text is title-only until computable`() {
-        // Still loading: hasMore outstanding.
         assertEquals(
             "Volume 2",
             volumeCornerText(
@@ -385,13 +370,9 @@ class ReaderR6ATest {
                 listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true)),
             ),
         )
-        // No pages yet.
         assertEquals("Volume 2", volumeCornerText("Volume 2", outline(), "2", emptyList()))
-        // Unknown volume.
         assertEquals("Volume 9", volumeCornerText("Volume 9", outline(), "9", cachedPages()))
-        // No volume selected.
         assertEquals("Volume 2", volumeCornerText("Volume 2", outline(), null, cachedPages()))
-        // Uncomputable counts.
         assertEquals(
             "Volume 1",
             volumeCornerText(
@@ -487,6 +468,5 @@ class ReaderR6ATest {
             savedMiniMarkers(true, true, true),
         )
         assertTrue(savedMiniMarkers(false, false, false).isEmpty())
-        // Bookmark and favorite keep their order; the green note dot trails.
     }
 }

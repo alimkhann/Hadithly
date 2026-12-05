@@ -1,12 +1,9 @@
-// Run with playwright-cli -s=hadithly-d run-code --filename scripts/verify-marketing-preview.js.
-// The named Chrome session must already be open to the local preview.
 async (page) => {
   const base = 'http://127.0.0.1:8787';
   const paths = ['/', '/privacy/', '/terms/', '/support/', '/delete-account/', '/status/', '/hadith/'];
   const results = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  // All external services remain disconnected during local rendering checks.
   await page.route('https://**/*', route => route.abort());
   await page.route('**/operations-config.js', route => route.fulfill({contentType: 'application/javascript', body: 'window.HADITHLY_OPERATIONS={enabled:false};'}));
   for (const width of [1440, 768, 390, 320]) {
@@ -34,7 +31,6 @@ async (page) => {
       if (faults.length) throw new Error(`${width} ${path}: ${faults.join(', ')}`);
       results.push({width, path, result:'passed'});
       if (width === 1440 || width === 390) {
-        // Loading each page's images before capture also catches bad local asset paths.
         await page.locator('img').evaluateAll(async images => {
           await Promise.all(images.map(async image => {
             image.loading = 'eager';

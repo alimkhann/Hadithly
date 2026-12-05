@@ -4,8 +4,6 @@ import Observation
 import CryptoKit
 import CoreFoundation
 
-/// The merge request sent to `guestMerge:mergeGuestData`. Timestamps are
-/// milliseconds since the Unix epoch, which is what Convex stores.
 struct GuestMergePayload: Equatable, Sendable {
     struct Bookmark: Equatable, Sendable {
         let hadithId: String
@@ -100,13 +98,7 @@ struct GuestMergePayload: Equatable, Sendable {
     }
 }
 
-/// Builds the merge payload from local guest data. Pure and deterministic so
-/// the rules (dedupe, invalid-id filtering, ordering) are unit-testable
-/// without SwiftData or networking.
 enum GuestMergePlanner {
-    /// Convex document ids are fixed-length lowercase alphanumeric strings.
-    /// Anything else cannot reference a hadith and would make the whole
-    /// mutation fail Convex's validator, so those items are dropped here.
     static func isValidHadithId(_ id: String) -> Bool {
         !id.isEmpty
             && id.count == 32
@@ -185,7 +177,6 @@ enum GuestMergePlanner {
         )
     }
 
-    /// The same hadith bookmarked twice keeps its earliest record.
     private static func dedupeBookmarks(_ bookmarks: [GuestBookmarkDraft]) -> [GuestBookmarkDraft] {
         var earliestByHadith: [String: GuestBookmarkDraft] = [:]
         for bookmark in bookmarks {
@@ -197,7 +188,6 @@ enum GuestMergePlanner {
         return Array(earliestByHadith.values)
     }
 
-    /// The same hadith noted twice keeps the most recently edited version.
     private static func dedupeNotes(_ notes: [GuestNoteDraft]) -> [GuestNoteDraft] {
         var latestByHadith: [String: GuestNoteDraft] = [:]
         for note in notes {
@@ -209,7 +199,6 @@ enum GuestMergePlanner {
         return Array(latestByHadith.values)
     }
 
-    /// The same hadith favorited twice keeps its earliest record.
     private static func dedupeFavorites(_ favorites: [GuestFavoriteDraft]) -> [GuestFavoriteDraft] {
         var earliestByHadith: [String: GuestFavoriteDraft] = [:]
         for favorite in favorites {
@@ -221,7 +210,6 @@ enum GuestMergePlanner {
         return Array(earliestByHadith.values)
     }
 
-    /// One entry per collection, keeping the newest position.
     private static func dedupeProgress(
         _ progress: [GuestReadingProgressDraft]
     ) -> [GuestReadingProgressDraft] {
@@ -1159,7 +1147,7 @@ final class LibrarySync {
     func savedFacts(continuation: String?, context: LibrarySavedReadContext) async throws -> SavedFactsReply {
         let reply = try await transport.savedFacts(savedCapability(context), continuation)
         try Task.checkCancellation(); _ = try savedCapability(context)
-        return reply // The durable collector validates source position, identity and completion.
+        return reply
     }
     func savedReference(hadithID: String, context: LibrarySavedReadContext) async throws -> LibrarySavedReferenceState {
         try LibrarySavedReadPolicy.target(hadithID)
@@ -1374,7 +1362,6 @@ final class LibrarySync {
                 }
                 let reply = try await transport.send(binding.capability, frame)
                 await waitBeforeReceiptSettlement()
-                // A late A receipt can settle only A's still-existing partition.
                 try store.settleSyncExchange(reply, requested: frame, owner: owner, now: now())
                 onPartitionChange(owner)
                 try check(session, epoch: epoch)
@@ -1402,7 +1389,6 @@ final class LibrarySync {
     }
 
     private func waitBeforeReceiptSettlement() async {
-        // Cancellation must not drop a late receipt for the captured owner's existing partition.
         try? await readerMotion.waitForQuiet()
     }
 
@@ -1419,7 +1405,6 @@ final class LibrarySync {
 }
 
 
-/// The same durable deletion state machine drives production and controlled tests.
 @MainActor
 struct LibraryAccountDeletion {
     let store: GuestDataStore
@@ -1451,7 +1436,6 @@ struct LibraryAccountDeletion {
     }
 }
 
-// Private Saved page policy. Collection/preparation never grants the production Saved barrier.
 enum LibrarySavedContinuation: Codable, Equatable, Sendable {
     case next(String), complete(String)
     var token: String { switch self { case .next(let value), .complete(let value): value } }
@@ -2004,7 +1988,6 @@ struct LibrarySavedViewFolderTicket: Sendable { let stamp: LibrarySavedViewStamp
 struct LibrarySavedViewFolderPage: Sendable { let stamp: LibrarySavedViewStamp; let folders: [SyncFolderRow]; let next: LibrarySavedViewFolderTicket? }
 
 
-// Integrity of a compiled snapshot is distinct from current server/queue coverage.
 struct LibrarySavedViewManifest: Codable, Equatable, Sendable {
     let items: Int
     let folders: Int
