@@ -299,8 +299,6 @@ def main():
         check("stale/removed hadith renders the not-found state", stale)
 
         def resolver_downgrade():
-            # When the resolver is unreachable, the page must degrade to a
-            # quiet message, never render a wrong state or crash.
             def failing(route):
                 route.abort()
 

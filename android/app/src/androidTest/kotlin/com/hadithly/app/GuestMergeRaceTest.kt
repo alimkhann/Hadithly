@@ -18,7 +18,6 @@ class GuestMergeRaceTest {
 
     @Test fun clonedGuestWritersPreserveAllAcceptedNotes() = runBlocking {
         isolated { store, reopen, _ ->
-            // Establish existing storage before launching independently opened writers.
             store.snapshots()
             val writers = (0 until 16).map { reopen() }; val ready = java.util.concurrent.atomic.AtomicInteger(); val start = CompletableDeferred<Unit>()
             val results = writers.mapIndexed { index, writer -> async(Dispatchers.Default) {
@@ -59,7 +58,6 @@ class GuestMergeRaceTest {
             val partitions = (0 until 19).map { LibrarySyncPartition(LibrarySyncOwner("owner-$it", "subject-$it").storageKey, "subject-$it", LibraryPartitionState(nextSequence = it + 1.0)) }
             val json = Json { encodeDefaults = true; explicitNulls = false }
             val legacy = GuestStoreFile(notes = listOf(GuestNoteDraft("guest", "مرحبا Қазақша", 1.0, 2.0)), syncPartitions = partitions)
-            // Old installed JSON can omit the UUID default. Normalize it only once.
             val tree = json.parseToJsonElement(json.encodeToString(legacy)) as kotlinx.serialization.json.JsonObject
             val rows = tree.getValue("syncPartitions") as kotlinx.serialization.json.JsonArray
             val raw = kotlinx.serialization.json.JsonObject(tree + ("syncPartitions" to kotlinx.serialization.json.JsonArray(rows.map { row ->
@@ -156,7 +154,6 @@ class GuestMergeRaceTest {
             assertEquals(drafts.take(2), claimed.pending.map { (it.source as LibraryLocalSource.Note).value })
             assertEquals(LibraryRecovery.Invalid(LibraryLocalSource.Note(drafts.last())), claimed.recovery.single())
             assertTrue(recovered.snapshots().notes.isEmpty()); recovered.claimGuestForSync(owner); assertEquals(claimed, recovered.syncPartition(owner))
-            // A restored legacy copy is never authoritative after Ready or claim.
             File(directory, "guest_store.json").writeText(Json.encodeToString(legacy))
             assertTrue(reopen().snapshots().notes.isEmpty()); assertEquals(claimed, reopen().syncPartition(owner))
         }
@@ -368,7 +365,6 @@ class GuestMergeRaceTest {
             source.items.chunked(8).forEach { stamp = db.writeSavedViewRows(stamp, it) }
             source.folders.chunked(8).forEach { stamp = db.writeSavedViewRows(stamp, emptyList(), it) }
             db.close()
-            // Actual v7 head migration keeps all already-built rows and indexes.
             sql(directory) { old ->
                 old.beginTransaction()
                 try {
@@ -395,7 +391,6 @@ class GuestMergeRaceTest {
             val fence = store.prepareOutcomeExport(owner) { true }; assertEquals(audit, db.savedViewAuditStep(stamp)); store.validateOutcomeExport(fence)
             val old = stamp; stamp = db.writeSavedViewRows(stamp, listOf(source.items.first()))
             assertNull(db.savedViewAudit(stamp)); try { db.savedViewAudit(old); fail("Stale integrity proof survived write") } catch (_: LibrarySavedViewChanged) { }
-            // Integrity never publishes a private generation or changes production mode.
             assertNull(store.activeSavedGeneration(owner))
             sql(directory) { sql -> sql.rawQuery("SELECT row_mode FROM saved_assemblies", null).use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) } }
             db.close()
@@ -438,13 +433,11 @@ class GuestMergeRaceTest {
             val peer = db.writeSavedViewRows(db.createSavedViewRows(scope), listOf(source.items.first())); db.createSavedViewRows(scope)
             try { db.createSavedViewRows(scope); fail("Draft capacity exceeded") } catch (_: LibrarySyncFailure) { }
             val initialAudit = db.beginSavedViewAudit(stamp, LibrarySavedViewManifest.make(stamp.identity, source))
-            // A real statement failure rolls back the persisted audit and its export clock.
             val fence = store.prepareOutcomeExport(owner) { true }
             sql(directory) { it.execSQL("CREATE TRIGGER refuse_view_audit BEFORE UPDATE ON saved_view_heads BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END") }
             try { db.savedViewAuditStep(stamp); fail("Aborted audit advanced") } catch (_: android.database.sqlite.SQLiteException) { }
             assertEquals(initialAudit, db.savedViewAudit(stamp)); store.validateOutcomeExport(fence)
             sql(directory) { it.execSQL("DROP TRIGGER refuse_view_audit") }
-            // Failure after the retiring mark also rolls back admission and child deletion.
             sql(directory) { it.execSQL("CREATE TRIGGER refuse_view_discard BEFORE DELETE ON saved_view_indexes BEGIN SELECT RAISE(ABORT, 'injected discard failure'); END") }
             try { db.discardSavedViewStep(stamp); fail("Aborted discard succeeded") } catch (_: android.database.sqlite.SQLiteException) { }
             assertEquals(stamp, db.draftSavedViewStamp(stamp.identity)); store.validateOutcomeExport(fence)
@@ -505,7 +498,6 @@ class GuestMergeRaceTest {
             assertEquals(1_000.0, db.draftSavedViewItem(stamp, "target-0")!!.value.createdAt, 0.0)
             assertEquals(LibrarySavedViewAuditPhase.Verified, db.savedViewAudit(stamp)!!.phase)
             assertNull(store.activeSavedGeneration(owner)); assertEquals(6, current.pending.size)
-            // Even a fully prepared build remains draft-only until atomic runtime publication.
             sql(directory) { sql -> sql.rawQuery("SELECT row_mode FROM saved_assemblies", null).use { it.moveToFirst(); assertEquals(0, it.getInt(0)) } }
             db.close()
         }
@@ -553,7 +545,6 @@ class GuestMergeRaceTest {
             try { db.advanceSavedViewBuild(session); fail("Failed binding advanced") } catch (_: android.database.sqlite.SQLiteException) { }
             assertEquals(base, db.savedViewBuildProgress(session)); assertTrue(session.bindings.isEmpty()); assertEquals(1, count(directory, "saved_view_rows")); assertEquals(2, count(directory, "saved_view_indexes")); store.validateOutcomeExport(checkpointFence)
             sql(directory) { it.execSQL("DROP TRIGGER refuse_binding_checkpoint") }
-            // Steps use only the captured cut plus account revision, never a joined-payload decode.
             val original = sqlPayloadForBuildTest(directory, owner)
             sql(directory) { it.execSQL("UPDATE local_accounts SET payload=X'00' WHERE key=?", arrayOf(owner.storageKey)) }
             try { db.advanceSavedViewBuild(session) } finally { sql(directory) { it.execSQL("UPDATE local_accounts SET payload=? WHERE key=?", arrayOf(original, owner.storageKey)) } }
@@ -774,7 +765,6 @@ class GuestMergeRaceTest {
         isolated { store, _, directory ->
             val owner = LibrarySyncOwner("owner-a", "subject-a"); store.claimGuestForSync(owner); val privateLease = store.beginSavedAssembly(owner)
             val state = viewState(owner, 2_001); val source = LibrarySavedViewPolicy.captureLegacy(state, owner, observation(state))
-            // The immediate predecessor schema has private/local state but no view tables.
             sql(directory) { db -> for (table in listOf("saved_view_heads", "saved_view_rows", "saved_view_indexes")) db.execSQL("DROP TABLE $table"); removeSavedPublicationColumnsForFixture(db); db.version = 6 }
             var db = journal(directory)
             var stamp = db.createSavedViewRows(privateLease); val identity = stamp.identity

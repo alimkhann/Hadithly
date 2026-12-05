@@ -45,14 +45,6 @@ data class FolderDeletionResult(val name: String, val hadithIds: List<String>, v
 @kotlinx.serialization.Serializable
 data class InitialNotificationPreferences(val enabled: Boolean, val dailyTime: String, val initialized: Boolean)
 
-/**
- * Single gateway to Convex. The app talks only to Convex; Sunnah.now and
- * Gemini live behind Convex actions with server-side keys.
- *
- * Note on numbers: the client encodes Int/Long as the Convex `$integer`
- * wrapper, which `v.number()` validators reject (same trap as on iOS).
- * Numeric arguments travel as Double.
- */
 class ConvexRepository internal constructor(
     context: Context,
     val convex: ConvexClientWithAuth<String>
@@ -83,7 +75,6 @@ class ConvexRepository internal constructor(
     val isAuthenticated: Boolean
         get() = convex.authState.value is AuthState.Authenticated
 
-    /** Observes a query with args, re-emitting on server updates. */
     inline fun <reified T> subscribe(name: String, args: Map<String, Any?> = emptyMap()): Flow<T> =
         convex.subscribe<T>(name, args).map { it.getOrThrow() }
 
@@ -126,7 +117,6 @@ class ConvexRepository internal constructor(
         convex.mutation<SyncAckReply>("librarySync:acknowledge", mapOf("capability" to capability, "acknowledgement" to acknowledgement.toConvexArgument()))
     }
 
-    // Reading
 
     suspend fun getCollectionOutline(
         collectionSlug: String,
@@ -298,18 +288,6 @@ class ConvexRepository internal constructor(
             )
         }
 
-    /**
-     * R6 reader-menu search over cached provider English text only (no AI,
-     * no generation). The backend owns the 1..25 clamp and returns [] for
-     * blank text; this wrapper short-circuits blank input too so no
-     * subscription opens, runs on Dispatchers.IO, and names its return
-     * type explicitly (reified-call rule).
-     */
-    /**
-     * O2: latest base manifests for every collection plus the packs for one
-     * translation locale. Identity-free server side; one call drives the
-     * storage screen without N+1 queries.
-     */
     suspend fun getOfflineManifests(
         translationLocale: String?,
     ): com.hadithly.app.core.offline.OfflineManifestsResponse =
@@ -512,7 +490,6 @@ class ConvexRepository internal constructor(
         )
     }
 
-    // Account + guest merge
 
     suspend fun ensureCurrentUser(preferredLanguage: String? = null, readerPreferences: Map<String, Any?>? = null, capability: String? = null) {
         val args = mutableMapOf<String, Any?>()
@@ -527,7 +504,6 @@ class ConvexRepository internal constructor(
     suspend fun updateReaderPreferences(prefs: Map<String, Any?>, capability: String) =
         mutation("users:updateReaderPreferences", mapOf("readerPreferences" to prefs, "capability" to capability))
 
-    /** One-shot read so the device can adopt the authoritative stored state. */
     suspend fun getCurrentUserPreferences(capability: String): UserPreferencesResult? =
         withContext(Dispatchers.IO) {
             subscribe<UserPreferencesResult>("users:getCurrentUserPreferences", mapOf("capability" to capability)).firstOrNull()
@@ -542,7 +518,6 @@ class ConvexRepository internal constructor(
 
     fun observeSubscriptionStatus() = subscribe<SubscriptionStatusResult>("subscriptions:getStatus")
 
-    /** S1 subscription + quota status from the caller's own user row. */
     suspend fun getSubscriptionStatus(): SubscriptionStatusResult? =
         withContext(Dispatchers.IO) {
             subscribe<SubscriptionStatusResult>("subscriptions:getStatus").firstOrNull()
@@ -552,11 +527,6 @@ class ConvexRepository internal constructor(
         convex.action<Boolean>("actions/subscriptions:refresh", emptyMap())
     }
 
-    /**
-     * S1 portable export. Identity-scoped server side: contains only the
-     * caller's own data. Callers show an explicit confirm dialog first; a
-     * signed-out or expired session must sign in again (reauthentication).
-     */
     suspend fun exportUserData(capability: String): kotlinx.serialization.json.JsonObject? =
         withContext(Dispatchers.IO) {
             subscribe<kotlinx.serialization.json.JsonObject>("users:exportCurrentUserData", mapOf("capability" to capability)).firstOrNull()
@@ -613,7 +583,6 @@ class ConvexRepository internal constructor(
         }
     }
 
-    // Personal data (signed in)
 
     suspend fun toggleBookmark(hadithId: String) =
         mutation("library:toggleSavedBookmark", mapOf("hadithId" to hadithId))
@@ -652,7 +621,6 @@ class ConvexRepository internal constructor(
             mapOf("position" to position.toWireMap()),
         )
 
-    // Notifications
 
     suspend fun savePushToken(token: String, profile: DevicePushProfile) =
         mutation(

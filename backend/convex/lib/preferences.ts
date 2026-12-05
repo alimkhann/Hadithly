@@ -1,13 +1,5 @@
 import { v } from "convex/values";
 
-/**
- * Reader preference contracts (F2). Shared by both clients through the
- * `users` row. The wire shape is platform-neutral flat JSON.
- *
- * Locale rules (docs/PLAN.md): BCP 47 identifiers everywhere. UI fallback is
- * exact locale, base language, then English. A hadith translation never
- * changes language silently. Arabic, Urdu, and Persian scripts are RTL.
- */
 
 export const READER_PREFERENCES_SCHEMA_VERSION = 2;
 
@@ -51,7 +43,6 @@ export const readerPreferencesValidator = v.object({
   updatedAt: v.number(),
 });
 
-/** Stored v1 rows remain readable until their next explicit preference save. */
 export const legacyReaderPreferencesValidator = v.object({
   schemaVersion: v.literal(1), uiLocale: v.string(), translationLocale: v.string(),
   readingDirection: readingDirectionValidator, theme: themeValidator,
@@ -109,8 +100,6 @@ const RTL_BASE_LANGUAGES = new Set([
   "sdh",
 ]);
 
-/** Canonicalizes a BCP 47 tag: en → en, EN_us → en-US, pt-br → pt-BR.
- * Returns null for empty, malformed, or oversized input. */
 export function canonicalizeLocaleTag(tag: string): string | null {
   const trimmed = tag.trim();
   if (!trimmed || trimmed.length > 35) return null;
@@ -134,7 +123,6 @@ export function canonicalizeLocaleTag(tag: string): string | null {
   return LANGUAGE_TAG_PATTERN.test(joined) ? joined : null;
 }
 
-/** Fallback chain: exact locale, base language, then English. */
 export function localeFallbackChain(tag: string): string[] {
   const canonical = canonicalizeLocaleTag(tag);
   if (canonical === null) return ["en"];
@@ -144,7 +132,6 @@ export function localeFallbackChain(tag: string): string[] {
   return chain;
 }
 
-/** First entry of the chain that is in `supported`, or null. */
 export function resolveLocale(
   tag: string,
   supported: ReadonlySet<string>,
@@ -155,7 +142,6 @@ export function resolveLocale(
   return null;
 }
 
-/** The base language of a canonical or non-canonical BCP 47 tag. */
 export function baseLanguage(tag: string): string {
   const canonical = canonicalizeLocaleTag(tag);
   return (canonical ?? tag).split(/[-_]/)[0].toLowerCase();
@@ -165,11 +151,6 @@ export function isRTLLocale(tag: string): boolean {
   return RTL_BASE_LANGUAGES.has(baseLanguage(tag));
 }
 
-/**
- * Resolves the reading direction metadata. `auto` uses RTL for Arabic-only
- * reading, the translation script for translation-only reading, and the
- * translation language for mixed pages. Arabic blocks always stay RTL.
- */
 export function readingDirectionMetadata(preferences: {
   readingDirection: "auto" | "rtl" | "ltr";
   translationLocale: string;
@@ -192,7 +173,6 @@ export function readingDirectionMetadata(preferences: {
   return { pageDirection, arabicBlocksRTL: true };
 }
 
-/** Normalizes and validates one reader preference object at the boundary. */
 export function parseReaderPreferences(raw: {
   schemaVersion: number;
   uiLocale: string;
@@ -258,7 +238,6 @@ export function parseReaderPreferences(raw: {
   };
 }
 
-/** Default preference object seeded from one legacy language tag. */
 export function defaultReaderPreferences(
   localeTag: string,
   updatedAt: number,

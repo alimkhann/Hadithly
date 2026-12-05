@@ -10,11 +10,6 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
-/**
- * Reader preference contracts (F2). Mirrors backend/convex/lib/preferences.ts
- * and the iOS Core/Preferences port. The wire shape is flat JSON; numbers are
- * encoded as Double because Convex `v.number()` rejects integer wrappers.
- */
 
 @Serializable
 enum class ReadingDirection(val wire: String) {
@@ -77,7 +72,6 @@ enum class ArabicFont(val wire: String) {
     }
 }
 
-/** Lenient decode: a newer build's font id falls back to system, matching iOS. */
 object ArabicFontSerializer : KSerializer<ArabicFont> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("ArabicFont", PrimitiveKind.STRING)
@@ -141,10 +135,8 @@ data class ReaderPagingPolicy(val pageDirection: PageDirection) {
         }
 }
 
-/** Direction metadata consumed by R3 paging and R4 layout. */
 data class DirectionMetadata(
     val pageDirection: PageDirection,
-    /** Arabic blocks always lay out RTL, including inside mixed pages. */
     val arabicBlocksRtl: Boolean = true,
 )
 
@@ -231,15 +223,10 @@ data class ReaderPreferences(
         const val DEFAULT_ARABIC_FONT_SIZE = 26f
         const val DEFAULT_TRANSLATION_FONT_SIZE = 16f
 
-        /** The accessible Arabic type ladder behind the A−/A+ stepper. */
         val ARABIC_FONT_SIZE_STEPS = listOf(18f, 22f, 26f, 30f, 34f, 40f)
         val TRANSLATION_FONT_SIZE_STEPS = listOf(14f, 16f, 18f, 20f, 22f)
     }
 
-    /**
-     * The layout-affecting projection used to recompute the layout signature
-     * and re-anchor the semantic position when reading preferences change.
-     */
     val layoutProjection: String
         get() = listOf(
             translationLocale,
@@ -258,10 +245,6 @@ data class ReaderPreferences(
 
 object ReaderPreferencesValidator {
 
-    /**
-     * Normalizes a preference object at the boundary. Rejects the all-hidden
-     * visibility state in shared domain logic; clamps the font size.
-     */
     fun validated(preferences: ReaderPreferences): ReaderPreferences {
         val ui = LocaleFallback.canonicalizeLocaleTag(preferences.uiLocale)
             ?: throw PreferencesException.InvalidLocale(preferences.uiLocale)
@@ -283,10 +266,6 @@ object ReaderPreferencesValidator {
         )
     }
 
-    /**
-     * Resolves `auto` direction: RTL for Arabic-only reading, the
-     * translation script for translation-only and mixed pages.
-     */
     fun directionMetadata(preferences: ReaderPreferences): DirectionMetadata = when (preferences.readingDirection) {
         ReadingDirection.RTL -> DirectionMetadata(PageDirection.RTL)
         ReadingDirection.LTR -> DirectionMetadata(PageDirection.LTR)
@@ -302,7 +281,6 @@ object ReaderPreferencesValidator {
     }
 }
 
-/** Step helpers over the accessible Arabic type ladder. */
 object ArabicTypeSize {
     fun nearest(size: Float): Float =
         ReaderPreferences.ARABIC_FONT_SIZE_STEPS.minByOrNull { kotlin.math.abs(it - size) }
@@ -317,7 +295,6 @@ object ArabicTypeSize {
             ?: ReaderPreferences.MIN_ARABIC_FONT_SIZE
 }
 
-/** Convex wire encoding. All numbers travel as Double. */
 fun ReaderPreferences.toWireMap(includeTranslationFont: Boolean = false): Map<String, Any?> = mapOf(
     "schemaVersion" to schemaVersion.toDouble(),
     "uiLocale" to uiLocale,

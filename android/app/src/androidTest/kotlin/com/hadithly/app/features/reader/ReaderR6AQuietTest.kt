@@ -61,12 +61,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * R6A slice A on the hadithly emulator: the Sajda-quiet page. No dividers,
- * no overflow button, dim provider-number markers, grade dot plus compact
- * label, source sheet, volume corner/header, and the adjacent chevron
- * cluster — with the long-press menu and TalkBack actions intact.
- */
 class ReaderR6AQuietTest {
     @get:Rule
     val compose = createComposeRule()
@@ -306,8 +300,6 @@ class ReaderR6AQuietTest {
         compose.onNodeWithTag("reader.reference").assertDoesNotExist()
         compose.onNodeWithTag("reader.authenticity").assertDoesNotExist()
         compose.onNodeWithText("Hadith 57", substring = true).assertDoesNotExist()
-        // The dim bare-number marker and the bottom compact label are gone:
-        // one top header per hadith, no duplication.
         compose.onNodeWithTag("reader.hadithMarker").assertDoesNotExist()
     }
 
@@ -324,8 +316,6 @@ class ReaderR6AQuietTest {
         var opened = 0
         compose.setContent { block(onShowSource = { opened += 1 }) }
 
-        // One header per hadith: no bare-number marker, no grade-dot marker
-        // tag — the dot is an untagged part of the header tap target.
         compose.onNodeWithTag("reader.gradeDot", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("reader.hadithMarker", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("reader.hadithLabel").assertIsDisplayed()
@@ -338,8 +328,6 @@ class ReaderR6AQuietTest {
     fun narratorShowsAtLeadingEdgeWhenTranslationVisible() {
         compose.setContent { block() }
 
-        // Plain-text children merge into the block's clickable node, so
-        // assert them in the unmerged tree.
         compose.onNodeWithTag("reader.narrator", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Narrated Abu Huraira:").assertIsDisplayed()
     }
@@ -350,7 +338,6 @@ class ReaderR6AQuietTest {
             block(preferences = ReaderPreferences(translationVisible = false))
         }
 
-        // Arabic-only mode shows the provider's Arabic narrator line.
         compose.onNodeWithTag("reader.narrator", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("رواه أبو هريرة:").assertIsDisplayed()
         compose.onNodeWithText("Narrated Abu Huraira:").assertDoesNotExist()
@@ -366,7 +353,6 @@ class ReaderR6AQuietTest {
             )
         }
 
-        // Missing narratorAr stays hidden in Arabic-only mode.
         compose.onNodeWithTag("reader.narrator", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("reader.arabic", useUnmergedTree = true).assertIsDisplayed()
     }
@@ -529,9 +515,6 @@ class ReaderR6AQuietTest {
 
     @Test
     fun volumeHeaderShowsLocalizedCount() {
-        // Resolve the expectation through the framework ICU plural table in
-        // the same configuration (the emulator may run a non-English system
-        // locale); the XML quantities per locale are proven in ReaderR6ATest.
         var expectedCount = ""
         compose.setContent {
             HadithlyTheme {
@@ -581,7 +564,6 @@ class ReaderR6AQuietTest {
                 ReaderChapterHeader(title = "Belief", arabicTitle = "Belief")
             }
         }
-        // Exactly one Belief node: no duplicate Arabic second line.
         compose.onAllNodesWithText("Belief").assertCountEquals(1)
     }
 
@@ -750,7 +732,6 @@ class ReaderR6AQuietTest {
 
     @Test
     fun longPressOpensMenuWithAllActions() {
-        // A loaded non-English translation gates the Report item in.
         val loaded = TranslationUiState.Loaded(
             com.hadithly.app.core.data.ReaderTranslation(
                 translationId = "t1",
@@ -783,9 +764,4 @@ class ReaderR6AQuietTest {
         }
     }
 
-    // TalkBack custom actions ride on the same seven-action list as the
-    // long-press menu (one code path in HadithBlock); their label-for-label
-    // equivalence and invocation are proven in ReaderR6ATest, since this
-    // Compose version keeps the CustomActions storage key private and the
-    // test API cannot read it back. The menu side is proven on-device above.
 }

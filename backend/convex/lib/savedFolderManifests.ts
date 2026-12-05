@@ -17,7 +17,6 @@ export type FolderManifestPreparation = { kind: "manifest"; id: Header["_id"]; g
 export type FolderManifestStep = { kind: "ignored" } | { kind: "scanning" | "prepared"; count: number; read: number }
   | { kind: "abandoned"; reason: Reason };
 
-/** Internal domain entry. The later frame adapter supplies its verified owner and validated operation. */
 export async function prepareFolderManifest(ctx: MutationCtx, userId: Id<"users">,
   operation: { id: string; at: number; folderId: Id<"savedFolders"> }): Promise<FolderManifestPreparation> {
   if (!await ctx.db.get(userId)) return { kind: "conflict", reason: "missing_owner" };
@@ -63,7 +62,6 @@ async function abandon(ctx: MutationCtx, header: Header, reason: Reason): Promis
   return { kind: "abandoned", reason };
 }
 
-/** One transaction/page. Expected step is a compare-and-swap fence for duplicate workers. */
 export async function advanceFolderManifest(ctx: MutationCtx, request: { id: Header["_id"]; generation: string; step: number }): Promise<FolderManifestStep> {
   const header = await ctx.db.get(request.id);
   if (!header || header.generation !== request.generation || header.state.kind !== "scanning" || header.state.step !== request.step) return { kind: "ignored" };
@@ -88,7 +86,6 @@ export async function advanceFolderManifest(ctx: MutationCtx, request: { id: Hea
   return { kind: state.kind, count, read: page.page.length };
 }
 
-/** Facts have no authority without a still-existing, prepared owner header. */
 export async function readPreparedFolderManifest(ctx: QueryCtx | MutationCtx, userId: Id<"users">,
   request: { id: Header["_id"]; generation: string; cursor: string | null }) {
   const header = await ctx.db.get(request.id);
@@ -99,7 +96,6 @@ export async function readPreparedFolderManifest(ctx: QueryCtx | MutationCtx, us
     .paginate({ cursor: request.cursor, numItems: FOLDER_MANIFEST_PAGE, maximumRowsRead: FOLDER_MANIFEST_PAGE, maximumBytesRead: 64 * 1024 });
 }
 
-/** Safe after owner erasure too. A live preparation's facts cannot be removed. */
 export async function purgeFolderManifestMembers(ctx: MutationCtx, request: { id: Header["_id"]; generation: string }): Promise<{ deleted: number }> {
   const header = await ctx.db.get(request.id);
   if (header && header.generation !== request.generation) return { deleted: 0 };

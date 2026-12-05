@@ -101,12 +101,10 @@ if (!process.argv.includes('--apply')) {
     ['LA2 · Offline and notifications', { x: 0, y: 36, w: 12, h: 8 }],
     ['LA2 · Translation demand', { x: 0, y: 44, w: 12, h: 8 }],
   ]);
-  // Include every existing tile: omitted tiles would be removed by this endpoint.
   await request(`/dashboards/${dashboard.id}/`, 'PATCH', { tiles: readback.tiles.map(tile => {
     const box = placement.get(tile.insight?.name);
     return box ? { id: tile.id, layouts: { sm: box } } : { id: tile.id };
   }) });
-  // Query execution is separate from configuration. Do not call configuration a pass.
   for (const panel of specification.panels) await request('/query/', 'POST', { query: panel.query.source });
   console.log(`Dashboard ${dashboard.id}: configured and queried six ${environment} panels. Verify dashboard readback and native journeys before declaring LA2 passed.`);
 }

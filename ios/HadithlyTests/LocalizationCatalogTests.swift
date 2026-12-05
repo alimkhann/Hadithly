@@ -2,9 +2,6 @@ import ClerkKit
 import XCTest
 @testable import Hadithly
 
-/// Proves the String Catalog foundations compile from source: the F2 keys
-/// exist with English, Arabic, and Urdu localizations, and the plural fixture
-/// carries the Arabic plural categories.
 final class LocalizationCatalogTests: XCTestCase {
     func testAuthFailureSelectionUsesCodesAndNeverProviderText() throws {
         let cases: [(String, AuthFailureMessage)] = [
@@ -177,8 +174,6 @@ final class LocalizationCatalogTests: XCTestCase {
     }
 
     func testCompiledAppBundleResolvesArabicAndUrduStrings() throws {
-        // The test host is the app bundle, so its generated .lproj folders
-        // prove the catalog compiled into real localizations.
         for (code, key, expectedPrefix) in [
             ("ar", "Choose your language", "اختر"),
             ("ur", "Choose your language", "اپنی"),

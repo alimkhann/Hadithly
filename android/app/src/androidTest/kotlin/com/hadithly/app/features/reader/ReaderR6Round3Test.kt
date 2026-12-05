@@ -54,10 +54,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * R6 round 3 on the hadithly emulator: axis-locked drag paging, menu
- * order/cards, search flow, the green note marker, and the sheet tags.
- */
 class ReaderR6Round3Test {
     @get:Rule
     val compose = createComposeRule()
@@ -120,7 +116,6 @@ class ReaderR6Round3Test {
         }
     }
 
-    // Axis-locked drag paging
 
     @Composable
     private fun pager(
@@ -165,8 +160,6 @@ class ReaderR6Round3Test {
         compose.setContent { pager(onUserDragStart = { drags += 1 }) }
 
         compose.onNodeWithTag("page-1").assertIsDisplayed()
-        // Mostly vertical with a small horizontal component: the page must
-        // not turn and the pager must not claim the drag.
         compose.onNodeWithTag("long-page-1").performTouchInput {
             swipe(
                 start = center,
@@ -211,8 +204,6 @@ class ReaderR6Round3Test {
         compose.setContent { pager() }
 
         compose.onNodeWithTag("page-1").assertIsDisplayed()
-        // Pre-rendered neighbors exist in the tree for drags with
-        // cancel-back; only the current page is displayed.
         compose.onNodeWithTag("page-0").assertExists()
         compose.onNodeWithTag("page-2").assertExists()
         compose.onNodeWithTag("page-0").assertIsNotDisplayed()
@@ -224,9 +215,6 @@ class ReaderR6Round3Test {
         compose.setContent { pager() }
 
         compose.onNodeWithTag("page-1").assertIsDisplayed()
-        // A short drag below the paging threshold: settle-or-cancel must
-        // snap back with the outgoing page's content intact (no flicker to
-        // an empty page) and neighbors still composed.
         compose.onNodeWithTag("pager").performTouchInput {
             swipe(start = center, end = center.copy(x = center.x - 60), durationMillis = 200)
         }
@@ -240,10 +228,7 @@ class ReaderR6Round3Test {
     fun p1VerticalLandingMatrixShowsHeaderIdentifiersAfterManualTurns() {
         compose.setContent { pager() }
 
-        // The initial Library-like page is an ordinary page with its corner.
         compose.onNodeWithTag("reader.volumeCorner").assertIsDisplayed()
-        // Scroll it before leaving; a later manual revisit must still expose
-        // its header identifier rather than retaining the old list position.
         compose.onNodeWithTag("long-page-1").performTouchInput {
             swipe(start = center, end = center.copy(y = top + 160), durationMillis = 300)
         }
@@ -252,21 +237,17 @@ class ReaderR6Round3Test {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("reader.volumeHeader").assertIsDisplayed()
-        // Returning to the loaded page preserves its page-top identifier.
         compose.onNodeWithTag("pager").performTouchInput {
             swipe(start = centerLeft, end = centerRight, durationMillis = 250)
         }
         compose.waitForIdle()
         compose.onNodeWithTag("reader.volumeCorner").assertIsDisplayed()
-        // The other boundary is also a volume-header landing.
         compose.onNodeWithTag("pager").performTouchInput {
             swipe(start = centerLeft, end = centerRight, durationMillis = 250)
         }
         compose.waitForIdle()
         compose.onNodeWithTag("reader.volumeHeader").assertIsDisplayed()
 
-        // A semantic continuation is deliberately distinct from every
-        // manual turn: it names the saved hadith and offset, not a cache.
         val continuation = ReaderVerticalLandingRequest(
             token = 9,
             page = ReaderVerticalLandingPage("2", 1),
@@ -296,7 +277,6 @@ class ReaderR6Round3Test {
         assertEquals(bookmarkHeight, searchHeight)
     }
 
-    // Menu order and cards
 
     @Test
     fun menuFollowsVideoOrderWithNoExcess() {
@@ -322,16 +302,12 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.menu.settings").assertIsDisplayed()
         compose.onNodeWithTag("reader.menu.bookmark").assertIsDisplayed()
         compose.onNodeWithTag("reader.menu.search").assertIsDisplayed()
-        // The location card is deleted; the Note bottom-row card is gone
-        // (notes stay in the long-press menu).
         compose.onNodeWithText("Current location").assertDoesNotExist()
         compose.onNodeWithText("Reader settings").assertDoesNotExist()
         compose.onNodeWithText("Settings").assertIsDisplayed()
         compose.onNodeWithText("Bookmarks & Notes").assertIsDisplayed()
         compose.onNodeWithText("Sunnah.now English text").assertDoesNotExist()
 
-        // Video order: Contents, Bookmarks & Notes, Settings, then the
-        // Bookmark + Search bottom row.
         val titles = listOf("Contents", "Bookmarks & Notes", "Settings")
         val tops = titles.map { title ->
             compose.onNodeWithText(title).fetchSemanticsNode().positionInRoot.y
@@ -373,7 +349,6 @@ class ReaderR6Round3Test {
         compose.onNodeWithContentDescription("Remove bookmark for positioned hadith").assertIsDisplayed()
     }
 
-    // Bookmark placement
 
     @Test
     fun bookmarkPlacementOffersPageStartAndPositioned() {
@@ -399,7 +374,6 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.bookmarkSheet.cancel").assertIsDisplayed()
         compose.onNodeWithText("Sahih al-Bukhari · Hadith 57").assertIsDisplayed()
         compose.onNodeWithText("Sahih al-Bukhari · Hadith 58").assertIsDisplayed()
-        // The already-bookmarked positioned hadith renders filled amber.
         compose.onNodeWithContentDescription("Bookmarked").assertIsDisplayed()
 
         compose.onNodeWithTag("reader.bookmarkSheet.pageStart").performClick()
@@ -407,7 +381,6 @@ class ReaderR6Round3Test {
         assertEquals(false, dismissed)
     }
 
-    // Search flow
 
     private val searchHits = listOf(
         EnglishSearchResult(
@@ -476,16 +449,12 @@ class ReaderR6Round3Test {
 
         compose.onNodeWithTag("reader.search.sheet").assertIsDisplayed()
         compose.onNodeWithTag("reader.search.field").performTextInput("mercy")
-        // The sheet debounces 350 ms; advance the test clock past it.
         compose.mainClock.advanceTimeBy(1000)
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(1, queries) }
 
         compose.onNodeWithTag("reader.search.results").assertIsDisplayed()
         compose.onNodeWithTag("reader.search.result.sunnah_now:bukhari:57").assertIsDisplayed()
-        // Every result is labeled as Sunnah.now English text (the card is
-        // clickable, so child semantics merge into the card node: assert
-        // the merged text, one label per result card).
         compose.onAllNodesWithTag("reader.search.sourceLabel", useUnmergedTree = true).assertCountEquals(2)
 
         compose.onNodeWithTag("reader.search.result.sunnah_now:bukhari:58").performClick()
@@ -540,7 +509,6 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.search.empty").assertDoesNotExist()
     }
 
-    // Note marker
 
     @Test
     fun noteMarkerShowsInlineByHeader() {
@@ -558,7 +526,6 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.savedNote", useUnmergedTree = true).assertDoesNotExist()
     }
 
-    // Sheet tags
 
     @Test
     fun contentsSheetKeepsTagsAndClose() {

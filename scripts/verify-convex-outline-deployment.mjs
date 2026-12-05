@@ -69,7 +69,6 @@ if (values.mode === "baseline") {
   assert.deepEqual(baseline.outlines.map(row => row.slug), slugs);
   const evidence = { deployment: values.deployment, scope: "approved live outline conversion and full public response readback",
     startedAtUtc: stamp(), completedAtUtc: null, allPublicPayloadsIdentical: false, results: [] };
-  // Check every response before any mutation, so an outdated baseline stops the rollout.
   for (const row of baseline.outlines) assert.ok(isDeepStrictEqual(await query(row.slug), row.publicDocument), "Live outline changed since baseline; raw content withheld");
   for (const row of baseline.outlines) {
     const args = JSON.stringify({ collectionSlug: row.slug, format: "packed" });
@@ -84,7 +83,6 @@ if (values.mode === "baseline") {
     evidence.results.push({ collectionSlug: row.slug, publicPayloadSha256: digest(result),
       publicPayloadIdentical: true, identityAndFreshnessIdentical: true, conversionIdempotent: true,
       queryStartedAtUtc, queryCompletedAtUtc, legacyStoredDocumentBytes: row.storedDocumentBytes });
-    // Keep verified partial progress reviewable if a later collection fails.
     await writeFile(resolve(values.output), JSON.stringify(evidence, null, 2) + "\n");
     process.stdout.write(row.slug + ": converted; exact public response and retry verified\n");
   }

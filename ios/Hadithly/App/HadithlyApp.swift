@@ -24,9 +24,6 @@ struct HadithlyApp: App {
     }
 }
 
-/// Reads locale and direction inside the observable view tree. Keeping these
-/// environment values here makes a live RTL-to-LTR switch update the existing
-/// window instead of relying on the App scene body to be reevaluated.
 private struct LocalizedAppRoot: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.scenePhase) private var scenePhase
@@ -55,9 +52,6 @@ private struct LocalizedAppRoot: View {
     }
 }
 
-/// One palette owner for all app content, presented sheets, tabs, and bars.
-/// Updating the preference only invalidates this environment; it never changes
-/// a view identity, so NavigationStack and Reader state remain in place.
 private struct AppPaletteRoot<Content: View>: View {
     @Environment(\.colorScheme) private var systemScheme
     let theme: ReaderTheme

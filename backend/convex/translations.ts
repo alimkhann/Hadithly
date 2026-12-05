@@ -20,8 +20,6 @@ export async function availableDefault(ctx: QueryCtx | MutationCtx, hadith: Doc<
 
 export async function deleteContribution(ctx: MutationCtx, translation: Doc<"translations">) {
   const revision = translation.evidencePublicationId ? await ctx.db.get(translation.evidencePublicationId) : null;
-  // Keep surviving replacements connected to earlier defaults when an
-  // intermediate contributor deletes their account.
   for (const isDefault of [false, true]) {
     const descendants = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", translation.hadithId).eq("language", translation.language).eq("isDefault", isDefault)).collect();
     for (const descendant of descendants) {
@@ -64,7 +62,6 @@ export const watchPublications = query({
   },
 });
 
-/** Cache-only page read: guests can reuse the exact selected locale. */
 export const getReaderDefaults = query({
   args: { hadithInternalIds: v.array(v.string()), language: v.string() },
   handler: async (ctx, args) => {
@@ -72,7 +69,6 @@ export const getReaderDefaults = query({
     const language = generationLanguage(args.language);
     return Promise.all([...new Set(args.hadithInternalIds)].map(async internalId => {
       const hadith = await ctx.db.query("hadiths").withIndex("by_canonical_id", q => q.eq("canonicalId", internalId)).unique();
-      // Pre-F1 cache rows may lack canonicalId.
       const parts = internalId.split(":");
       const legacy = !hadith && parts.length === 3 && parts[0] === "sunnah_now" ? await ctx.db.query("hadiths")
         .withIndex("by_provider_ref", q => q.eq("provider", "sunnah_now").eq("collectionSlug", parts[1]).eq("providerHadithId", parts[2])).unique() : null;
@@ -83,7 +79,6 @@ export const getReaderDefaults = query({
   },
 });
 
-/** Public: the default live translation for a hadith + language. */
 export const getDefaultForProviderRef = query({
   args: {
     provider: v.union(
@@ -113,18 +108,11 @@ export const getDefaultForProviderRef = query({
   },
 });
 
-/** Internal: resolve a translation before accepting a replacement/report. */
 export const getById = internalQuery({
   args: { translationId: v.id("translations") },
   handler: async (ctx, args) => await ctx.db.get(args.translationId),
 });
 
-/**
- * The cache lookup used by Today.  It intentionally returns only a live,
- * default translation for one exact locale: Today must never silently change
- * the reader's selected language, and merely opening home must never trigger
- * a new AI generation.
- */
 export const getDefaultForHadithLanguage = internalQuery({
   args: { hadithId: v.id("hadiths"), language: v.string() },
   handler: async (ctx, args) => {
@@ -134,11 +122,6 @@ export const getDefaultForHadithLanguage = internalQuery({
   },
 });
 
-/**
- * Internal: every live default translation for a hadith + language. The
- * notification resolver sorts approved/official text before reusable cached
- * AI so a single-row lookup can never shadow an approved translation.
- */
 export const listLiveDefaultsForHadithLanguage = internalQuery({
   args: { hadithId: v.id("hadiths"), language: v.string() },
   handler: async (ctx, args) => {

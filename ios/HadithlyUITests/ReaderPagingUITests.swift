@@ -35,8 +35,6 @@ final class ReaderPagingUITests: XCTestCase {
         )
         app.swipeLeft(velocity: .fast)
         assertPage(3, in: app, "fast LTR")
-        // UIKit cancellation is deterministic in ReaderPagingTests. XCUITest
-        // has no public API for cancelling an in-flight touch sequence.
     }
 
     func testVerticalScrollOnLongPageDoesNotTurnPage() {
@@ -74,9 +72,6 @@ final class ReaderPagingUITests: XCTestCase {
         )
     }
 
-    /// R4 gate: the language × theme matrix (en, ar, ur × System, Light,
-    /// Paper, Dark) with the revealed chrome, plus compact progress, large
-    /// content, and the accessible chapter header.
     func testR4LanguageThemeAndAccessibilityMatrix() {
         let languages: [(String, String)] = [
             ("en", "Actions are judged by intentions."),
@@ -91,9 +86,6 @@ final class ReaderPagingUITests: XCTestCase {
                     FixtureCase("matrix \(locale)-\(theme)", locale: locale, arabic: true, translation: true, direction: "auto", leftPage: 2),
                     theme: theme
                 )
-                // Revealed chrome: expanded progress pill and the quiet
-                // name-only chapter line participate in the accessibility
-                // tree.
                 let pill = app.staticTexts["r4.progressPill"]
                 XCTAssertTrue(pill.waitForExistence(timeout: timeout), "pill \(locale)-\(theme)")
                 XCTAssertEqual(pill.label, "Page 2 of 3", "pill label \(locale)-\(theme)")
@@ -115,7 +107,6 @@ final class ReaderPagingUITests: XCTestCase {
             }
         }
 
-        // Hidden chrome: the compact thin bar replaces the expanded pill.
         let app = launch(
             FixtureCase("compact hidden chrome", locale: "en", arabic: true, translation: true, direction: "ltr", leftPage: 2),
             chrome: false
@@ -124,8 +115,6 @@ final class ReaderPagingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["r3.page"].exists, "page must remain reachable")
         app.terminate()
 
-        // Large content: Dynamic Type accessibility sizes keep the reading
-        // text hittable and the chrome navigable.
         let large = launch(
             FixtureCase("large content", locale: "en", arabic: true, translation: true, direction: "ltr", leftPage: 2),
             largeContent: true

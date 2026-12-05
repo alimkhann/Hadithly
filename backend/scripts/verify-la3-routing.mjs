@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Approved owner-only forwarding proof. Never sends an authentication message.
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

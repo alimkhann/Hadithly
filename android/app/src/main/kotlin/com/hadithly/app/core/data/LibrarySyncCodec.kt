@@ -45,7 +45,6 @@ private fun libraryArgument(value: JsonElement): Any? = when (value) {
     }
 }
 
-/** Only provider fields are removed; notes containing these words remain intact. */
 fun JsonElement.withoutProviderPassages(): JsonElement = when (this) {
     is JsonObject -> JsonObject(filterKeys { it !in setOf("arabicText", "englishText", "capability") }.mapValues { it.value.withoutProviderPassages() })
     is JsonArray -> JsonArray(map { it.withoutProviderPassages() })

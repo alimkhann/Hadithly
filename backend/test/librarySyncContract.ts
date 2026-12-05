@@ -8,7 +8,6 @@ type WireValidator =
   | { type: "union"; value: WireValidator[] }
   | { type: "object"; value: Record<string, { fieldType: WireValidator; optional: boolean }> };
 
-/** Export only the public validator metadata supported by the native wire generator. */
 export function syncValidatorContract(validator: Validator<unknown, "required" | "optional", string>): WireValidator {
   switch (validator.kind) {
     case "string": case "boolean": case "null": return { type: validator.kind };

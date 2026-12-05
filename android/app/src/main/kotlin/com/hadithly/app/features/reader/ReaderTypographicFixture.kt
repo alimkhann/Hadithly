@@ -38,12 +38,6 @@ import com.hadithly.app.core.theme.ArabicTypefaces
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.ReaderPalettes
 
-/**
- * Deterministic fixture for the R4 typography, theme, and visibility
- * screenshot and accessibility matrix (and the R3 paging tests). R3_*
- * variables keep their paging meaning; R4_* variables select the reader
- * chrome to render: theme, font, size, and whether the revealed chrome shows.
- */
 @Composable
 fun ReaderTypographicFixture(extras: android.os.Bundle?) {
     val preferences = ReaderPreferences(
@@ -65,9 +59,6 @@ fun ReaderTypographicFixture(extras: android.os.Bundle?) {
     val pageIndex = 1
 
     CompositionLocalProvider(LocalHadithlyColors provides colors) {
-        // The matrix drives the reading language directly, so the fixture
-        // pins its layout direction to the translation script rather than
-        // the device locale.
         CompositionLocalProvider(
             LocalLayoutDirection provides if (LocaleFallback.isRTL(preferences.translationLocale)) {
                 LayoutDirection.Rtl

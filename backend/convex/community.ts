@@ -7,7 +7,6 @@ import { v } from "convex/values";
 import { optionalIdentity, requireIdentity } from "./lib/identity";
 import { acceptTranslationReport } from "./evidenceCases";
 
-/** Internal: record a translation report (called from the AI action). */
 export const insertReport = internalMutation({
   args: {
     translationId: v.id("translations"),
@@ -20,7 +19,6 @@ export const insertReport = internalMutation({
   },
 });
 
-/** Verified operator capability for the optional exception tool. */
 export const canModerate = query({
   args: {},
   handler: async (ctx) => {
@@ -34,9 +32,6 @@ export const canModerate = query({
   },
 });
 
-/**
- * Retired manual publication route. Automated evidence review owns publication.
- */
 export const approveSubmission = mutation({
   args: { submissionId: v.id("communitySubmissions") },
   handler: async (): Promise<never> => {
@@ -51,7 +46,6 @@ export const rejectSubmission = mutation({
   },
 });
 
-/** Dashboard/CLI bootstrap only; clients cannot grant admin access. */
 export const setAdmin = internalMutation({
   args: { clerkId: v.string(), isAdmin: v.boolean() },
   handler: async (ctx, args) => {

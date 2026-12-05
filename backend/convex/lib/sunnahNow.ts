@@ -1,11 +1,3 @@
-/**
- * Sunnah.now provider logic, adapted from legacy packages/hadith-provider.
- * Pure TypeScript (no Node APIs) so Node actions can import it directly.
- *
- * Only Convex actions make provider requests.
- * The API key lives in Convex env vars (SUNNAH_NOW_API_KEY) and never
- * reaches a client.
- */
 
 import {
   READER_COLLECTIONS,
@@ -204,10 +196,6 @@ type ChunkableHadith = {
   narratorAr?: string;
 };
 
-/**
- * Reader pages are chunked by content size (not a fixed count) so long
- * Arabic + translation pairs never produce an overwhelming screen.
- */
 export function chunkReaderHadiths<T extends ChunkableHadith>(
   items: T[],
   requestedPageSize: number,
@@ -317,10 +305,6 @@ async function readVolumePages(params: VolumeRequest, path: string): Promise<Had
   return [];
 }
 
-/**
- * The seven legacy editions order their volume rows by source chapter,
- * then provider label. Bukhari and Ibn Majah labels alone change that order.
- */
 export function orderSunnahNowVolume<T extends { chapterId?: string; providerHadithId: string }>(rows: T[]): T[] {
   const hasChapterOrder = rows.every(row => row.chapterId !== undefined && /^\d+$/.test(row.chapterId));
   return rows.sort((left, right) => {
@@ -411,11 +395,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * One source-provided chapter inside a volume. Chapters come only from
- * provider metadata (`metadata.chapter`); Hadithly never invents one.
- * `firstProviderHadithId` is the jump target for contents navigation.
- */
 export type ChapterOutlineEntry = {
   chapterId?: string;
   title: string;
@@ -435,12 +414,6 @@ export type VolumeOutlineEntry = {
   chapters: ChapterOutlineEntry[];
 };
 
-/**
- * Aggregates normalized provider hadiths into a volume outline in source
- * order. Pure (no provider calls) so contents navigation can be tested
- * without network access. Hadiths without a volume are skipped; hadiths
- * without chapter identity still count toward the volume total.
- */
 export function aggregateVolumeOutline(
   items: HadithRecord[],
 ): VolumeOutlineEntry[] {

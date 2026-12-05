@@ -1,15 +1,10 @@
 import Foundation
 import SwiftData
 
-/// A hadith the reader wants to find again, saved while reading as a guest.
-/// Stored only on-device until the user signs in, at which point it merges
-/// into Convex and is cleared locally.
 @Model
 final class GuestBookmark {
     var hadithId: String
     var createdAt: Date
-    // Display metadata captured at save time so the Saved tab renders
-    // without a server round trip. Optional so older local stores migrate.
     var collectionName: String?
     var referenceDisplay: String?
     var volumeId: String?
@@ -32,8 +27,6 @@ final class GuestBookmark {
     }
 }
 
-/// A note written on a hadith while reading as a guest. Same lifecycle as
-/// GuestBookmark: local-only until sign-in, then merged and cleared.
 @Model
 final class GuestNote {
     var hadithId: String
@@ -66,7 +59,6 @@ final class GuestNote {
     }
 }
 
-/// A hadith marked as a favorite while reading as a guest.
 @Model
 final class GuestFavorite {
     var hadithId: String
@@ -93,7 +85,6 @@ final class GuestFavorite {
     }
 }
 
-/// A private, device-local Saved folder. `localId` exists only until merge.
 @Model
 final class GuestSavedFolder {
     @Attribute(.unique) var localId: String
@@ -107,7 +98,6 @@ final class GuestSavedFolder {
     }
 }
 
-/// Membership is separate from facets so one guest target has zero or one folder.
 @Model
 final class GuestSavedMembership {
     @Attribute(.unique) var hadithId: String
@@ -121,8 +111,6 @@ final class GuestSavedMembership {
     }
 }
 
-/// Private per-collection reading position. Progress is never shared or
-/// ranked; it exists only so the reader can offer "continue reading".
 @Model
 final class GuestReadingProgress {
     var collectionSlug: String
@@ -131,7 +119,6 @@ final class GuestReadingProgress {
     var volumeId: String?
     var hadithNumber: String?
     var referenceDisplay: String?
-    /// JSON-encoded ReadingPosition V1. Optional for pre-R1 SwiftData rows.
     var positionData: Data?
     var updatedAt: Date
 
@@ -156,9 +143,6 @@ final class GuestReadingProgress {
     }
 }
 
-/// Plain-value snapshots of the guest items. SwiftData models stay inside the
-/// store; everything downstream (merge planning, tests, Saved tab) works on
-/// these.
 struct GuestBookmarkDraft: Codable, Equatable, Sendable {
     let hadithId: String
     let createdAt: Date
@@ -423,8 +407,6 @@ final class GuestAccountDeletion {
     }
 }
 
-/// JSON at the portable-export boundary. User text is preserved verbatim;
-/// provider passages are removed by their structural field names only.
 enum LibraryExportValue: Codable, Equatable, Sendable {
     case object([String: LibraryExportValue]), array([LibraryExportValue]), string(String), number(Double), bool(Bool), null
 

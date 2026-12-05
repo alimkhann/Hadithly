@@ -1,9 +1,6 @@
 import Foundation
 import WidgetKit
 
-/// The only data a widget may read. It is intentionally separate from Saved
-/// data: no account identifiers, notes, folders, or raw profile fields cross
-/// this boundary.
 struct WidgetDailySnapshot: Codable, Equatable {
     let collectionSlug: String
     let providerHadithId: String
@@ -22,7 +19,6 @@ struct WidgetDailySnapshot: Codable, Equatable {
 }
 
 // BEGIN GENERATED WIDGET COPY
-// Generated interface drafts; native review pending.
 enum WidgetCopy {
     enum Key: String { case dailyTitle, dailyEmpty, dailyLocked, dailyAI, dailyOffline, dailyStale, continueTitle, continueResume, continueProgressPartial, continueProgressTotal, continueEmpty, continueLocked, continueStale, dailyGalleryDescription, continueGalleryDescription, notificationChannelTitle, notificationChannelDescription }
     private static let values: [String: [Key: String]] = [
@@ -54,8 +50,6 @@ enum WidgetCopy {
 }
 // END GENERATED WIDGET COPY
 
-/// Mirrors the public W1 payload and intentionally cannot represent a Saved
-/// item, account field, Arabic fallback, or private reading position.
 struct DailyWidgetPayload: Codable, Equatable {
     let collectionSlug: String
     let providerHadithId: String
@@ -100,8 +94,6 @@ struct WidgetContinueSnapshot: Codable, Equatable {
     let updatedAt: Date
 }
 
-/// The widget stores presentation only. The authoritative private position
-/// remains in UserLibraryModel and is resolved after the app opens.
 enum ContinueWidgetProgress: String, Codable, Equatable {
     case inProgress = "in_progress"
 

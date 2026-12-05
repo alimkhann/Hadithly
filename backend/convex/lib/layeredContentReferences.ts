@@ -104,7 +104,6 @@ export function reviewedAliasLookup(
       ),
     );
   }
-  // A missing alias leaves the original Reader identity available to callers.
   return (address: CorpusAddress) => lookup.get(addressKey(address)) ?? null;
 }
 

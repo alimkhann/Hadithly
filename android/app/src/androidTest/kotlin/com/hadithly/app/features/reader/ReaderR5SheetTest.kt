@@ -38,11 +38,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/**
- * R5 on the hadithly emulator: contents chapters + jump field, and the
- * per-hadith context menu via long-press and via the quiet overflow button
- * (same content, one code path).
- */
 class ReaderR5SheetTest {
     @get:Rule
     val compose = createComposeRule()
@@ -152,8 +147,6 @@ class ReaderR5SheetTest {
         }
 
         compose.onNodeWithText("Belief").performClick()
-        // The sheet passes the volume through; the caller (ReaderScreen)
-        // selects the volume, targets the chapter's first hadith, dismisses.
         assertEquals("1", selected?.first)
         assertEquals("8", selected?.second?.firstProviderHadithId)
     }
@@ -199,7 +192,6 @@ class ReaderR5SheetTest {
         assertTrue(dismissed)
     }
 
-    // Context menu: long-press and overflow open the same content.
 
     private val menuActions = listOf(
         HadithMenuAction(testTag = "reader.bookmark", label = "Bookmark") {},

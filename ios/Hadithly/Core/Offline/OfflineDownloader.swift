@@ -112,7 +112,6 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
     private weak var operation: OfflineDownloadOperation?
     private let destination: OfflineDownloadDestination
     private let progress: @Sendable (Double) -> Void
-    // URLSession serializes response, data and completion callbacks.
     private var bytes = Data()
     private var handle: FileHandle?
     private var written: Int64 = 0

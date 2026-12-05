@@ -27,7 +27,6 @@ type SavedTextReply = Infer<typeof savedTextReply>;
 type TargetRequest = { capability: string; hadithId: Id<"hadiths"> };
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
-/** A live change trigger. It never proves that a native private generation is complete. */
 export async function readSavedHead(ctx: QueryCtx, request: { capability: string }): Promise<SavedReadHead> {
   const { user } = await requireSavedReadBinding(ctx, request.capability);
   const version = await libraryVersion(ctx, user._id, "saved");
@@ -54,7 +53,6 @@ function reference(hadith: Doc<"hadiths">): Infer<typeof savedHadithReference> {
     ...(hadith.volumeId === undefined ? {} : { volumeId: hadith.volumeId }) };
 }
 
-/** One cached public reference, independent of private collection and revision observation. */
 export async function readSavedReference(ctx: QueryCtx, request: TargetRequest): Promise<SavedReferenceReply> {
   const { hadith, ...target } = await cachedTarget(ctx, request);
   if (!hadith) return { kind: "missing", ...target };
@@ -62,7 +60,6 @@ export async function readSavedReference(ctx: QueryCtx, request: TargetRequest):
   return bytes(result) <= SAVED_REFERENCE_BYTES ? result : { kind: "unavailable", ...target, reason: "reference_too_large" };
 }
 
-/** Full passages on demand. No provider fetch, private read barrier or silent truncation. */
 export async function readSavedText(ctx: QueryCtx, request: TargetRequest): Promise<SavedTextReply> {
   const { hadith, ...target } = await cachedTarget(ctx, request);
   if (!hadith) return { kind: "missing", ...target };

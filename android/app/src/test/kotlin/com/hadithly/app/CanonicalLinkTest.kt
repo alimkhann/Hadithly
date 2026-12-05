@@ -6,11 +6,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * F3 gate: canonical App Link parsing on the Android boundary. Mirrors
- * `backend/convex/lib/canonicalLinks.ts` and the iOS CanonicalLinkTests so
- * all three surfaces accept and reject the same links.
- */
 class CanonicalLinkTest {
 
     @Test

@@ -27,8 +27,6 @@ struct ReadingLanguage: Identifiable, Hashable {
     }
 }
 
-/// Languages the app actively supports for translations. English is the
-/// default source language; the rest map to PRD phase-one priorities.
 enum SupportedLanguages {
     static let all: [ReadingLanguage] = [
         ReadingLanguage(code: "en", name: "English"),

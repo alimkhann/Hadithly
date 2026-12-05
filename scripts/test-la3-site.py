@@ -23,8 +23,6 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / "support-fallback.png"), full_page=True)
     page.unroute("**/operations-config.js")
     page.route("**/operations-config.js", lambda route: route.fulfill(content_type="application/javascript", body='window.HADITHLY_OPERATIONS={enabled:true,endpoint:"https://festive-cobra-664.eu-west-1.convex.site/support/request",turnstileSiteKey:"synthetic-sitekey"};'))
-    # The widget is a deterministic test double. The backend suite separately
-    # exercises Siteverify hostname/action/failure validation and the real HTTP route.
     page.route("https://challenges.cloudflare.com/**", lambda route: route.fulfill(content_type="application/javascript", body='window.turnstile={render:(selector,options)=>{options.callback("synthetic-token");return 1;},reset:()=>{}};window.onSupportTurnstile();'))
     requests = []
     def endpoint(route):

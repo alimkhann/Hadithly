@@ -82,6 +82,5 @@ export function tokenCostMicroUsd(input: { inputTokens: number; outputTokens: nu
   for (const count of [input.inputTokens, input.outputTokens, input.thinkingTokens]) {
     if (!Number.isSafeInteger(count) || count < 0 || count > 2_000_000) throw new Error("INVALID_COST_TELEMETRY");
   }
-  // $0.10/$0.40 per million = 0.10/0.40 microdollars per token.
   return Math.ceil(input.inputTokens * 0.1 + (input.outputTokens + input.thinkingTokens) * 0.4);
 }

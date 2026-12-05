@@ -1,7 +1,5 @@
 import XCTest
 
-/// Monochrome review set: Today, Library, and Saved render with the neutral
-/// chrome and keep their layouts. Saved is empty when signed out.
 final class TabChromeUITests: XCTestCase {
     private let timeout: TimeInterval = 10
 

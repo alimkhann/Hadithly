@@ -83,7 +83,6 @@ def collect(video, output):
                           caption_end_seconds=end_ms / 1000, transcript=str(transcript),
                           transcript_sha256=hashlib.sha256(transcript.read_bytes()).hexdigest())
     except (subprocess.SubprocessError, OSError, ValueError) as error:
-        # Do not write signed stream/caption URLs or request headers to the evidence log.
         result['access_error'] = type(error).__name__
         if isinstance(error, subprocess.CalledProcessError):
             result['exit_code'] = error.returncode
@@ -95,7 +94,6 @@ def collect(video, output):
 def frames(video_id, times, output):
     folder = output / video_id
     info = video_info(video_id, folder)
-    # Extract the same frames-only path Pi uses. No Gemini fallback.
     formats = [f for f in info.get('formats', [])
                if f.get('vcodec') != 'none' and f.get('ext') == 'mp4'
                and f.get('protocol') in ['https', 'http'] and f.get('height', 9999) <= 480]

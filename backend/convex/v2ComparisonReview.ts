@@ -82,7 +82,6 @@ async function verifiedPacket(ctx: ActionCtx, args: ReviewArgs): Promise<Infer<t
 
 const boundPass = v.object({ ...reviewPass.fields, packetSHA256: v.string() });
 
-/** A trusted, rights-scoped workflow requests exact bytes explicitly before invoking any reviewer. */
 export const prepare = internalAction({
   args: reviewArgs,
   returns: preparedPacket,
@@ -95,7 +94,6 @@ const appliedReview = v.object({
   packetSHA256: v.string(),
 });
 
-/** Verify and record two supplied review passes. This action never dispatches a provider. */
 export const apply = internalAction({
   args: {
     ...reviewArgs,

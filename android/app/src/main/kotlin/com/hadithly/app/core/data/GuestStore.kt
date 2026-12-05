@@ -15,7 +15,6 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
-/** Private local drafts. Guest and account state share the outcome journal's SQLite transaction. */
 @Serializable
 data class GuestBookmarkDraft(
     val hadithId: String,
@@ -86,7 +85,6 @@ data class GuestReadingProgressDraft(
         get() = readingPosition?.updatedAt ?: updatedAt
 }
 
-/** A device-local folder identity. It is mapped to a private server folder at merge time. */
 @Serializable
 data class GuestSavedFolderDraft(
     val localId: String,
@@ -94,7 +92,6 @@ data class GuestSavedFolderDraft(
     val createdAt: Double,
 )
 
-/** One zero-or-one folder placement for a canonical guest hadith target. */
 @Serializable
 data class GuestSavedMembership(
     val hadithId: String,
@@ -126,14 +123,12 @@ data class GuestStoreFile(
     val favorites: List<GuestFavoriteDraft> = emptyList(),
     val notes: List<GuestNoteDraft> = emptyList(),
     val progress: List<GuestReadingProgressDraft> = emptyList(),
-    // Defaults make V1 JSON files decode as an empty-folder V2 store.
     val savedFolders: List<GuestSavedFolderDraft> = emptyList(),
     val savedMemberships: List<GuestSavedMembership> = emptyList(),
     val syncPartitions: List<LibrarySyncPartition> = emptyList(),
     val deletions: List<LibraryDeletionIntent> = emptyList(),
 )
 
-/** The merge request sent to `guestMerge:mergeGuestData`. Timestamps are milliseconds. */
 data class GuestMergePayload(
     val bookmarks: List<GuestBookmarkDraft> = emptyList(),
     val notes: List<GuestNoteDraft> = emptyList(),
@@ -183,7 +178,7 @@ class GuestDataStore(context: Context) {
         }
         withContext(Dispatchers.IO) {
             outcomeJournal.cleanupLocalImportStep()
-            try { clearLegacyFiles() } catch (_: LibrarySyncFailure.StoreUnavailable) { /* Deletion retries this strictly before identity cleanup. */ }
+            try { clearLegacyFiles() } catch (_: LibrarySyncFailure.StoreUnavailable) {   }
         }
     }
     private suspend fun <T> withStorage(block: suspend () -> T): T {
@@ -414,7 +409,6 @@ class GuestDataStore(context: Context) {
     suspend fun clearDeletion(subject: String, namespace: String) = withStorage {
         withContext(Dispatchers.IO) { outcomeJournal.clearLocalDeletion(subject, namespace) }
     }
-    // Fixture only. Normal erasure remains scoped by its durable deletion intent.
     suspend fun resetSyncPartitionForTesting(owner: LibrarySyncOwner) = withStorage {
         withContext(Dispatchers.IO) {
             outcomeJournal.beginSavedErase(owner.subject, owner.namespace, owner.storageKey)
@@ -668,14 +662,8 @@ class GuestDataStore(context: Context) {
     private fun nowMillis(): Double = System.currentTimeMillis().toDouble()
 }
 
-/**
- * Builds the merge payload from local guest data. Pure and deterministic so
- * the rules (dedupe, invalid-id filtering, ordering) are unit-testable
- * without Android or networking. Port of the iOS GuestMergePlanner.
- */
 object GuestMergePlanner {
 
-    /** Convex document ids are 32 lowercase alphanumeric characters. */
     fun isValidHadithId(id: String): Boolean =
         id.length == 32 && id.all { c -> c in 'a'..'z' || c in '0'..'9' }
 
@@ -729,7 +717,6 @@ object GuestMergePlanner {
         return name.isNotEmpty() && name.codePointCount(0, name.length) <= 64 && name.none { it.isISOControl() }
     }
 
-    /** The same hadith bookmarked/favorited twice keeps its earliest record. */
     private inline fun <T> dedupeEarliest(items: List<T>, key: (T) -> Pair<String, Double>): List<T> {
         val byKey = LinkedHashMap<String, T>()
         for (item in items) {
@@ -740,7 +727,6 @@ object GuestMergePlanner {
         return byKey.values.toList()
     }
 
-    /** The same hadith noted twice keeps the most recently edited version. */
     private inline fun <T> dedupeLatest(items: List<T>, key: (T) -> Pair<String, Double>): List<T> {
         val byKey = LinkedHashMap<String, T>()
         for (item in items) {

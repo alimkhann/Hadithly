@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Generate only local API references. This deliberately never initializes the
-// Convex CLI's credential/deployment context or calls a deployment.
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -15,8 +13,6 @@ const [{ apiCodegen }, { compareModulePaths }] = await Promise.all([
 ]);
 const prettier = requireBackend("prettier");
 const functions = path.join(root, "backend/convex");
-// Same file eligibility as this SDK's bundler entryPoints. Use only the pure
-// template: the published CLI bundles its other internal dependencies.
 const extensions = new Set([".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".jsx"]);
 async function entryPoints(directory, relative = "") {
   const entries = await readdir(directory, { withFileTypes: true });

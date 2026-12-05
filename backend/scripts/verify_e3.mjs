@@ -12,7 +12,6 @@ const run = (name, args = {}) => cli(['run', name, JSON.stringify(args)]);
 const tables = ['communitySubmissions','evidenceItems','evidenceExtractions','evidenceReviewJobs','evidenceReviewPasses','evidenceProvenance','evidenceLicenseAssessments','evidencePermissionGrants','evidencePublicationRevisions','translations','users'];
 const rows = table => cli(['data', table, '--format', 'json', '--limit', '100']);
 const before = Object.fromEntries(await Promise.all(tables.map(async table => [table, (await rows(table)).map(row=>row._id).sort()])));
-// Start both opt-in native E3 tests after this line appears. Existing Clerk sessions are required.
 await run('e3Verification:seed');
 console.log('E3 synthetic fixture ready. Run the two opt-in native tests now.');
 let completed = false;
@@ -30,7 +29,6 @@ try {
       console.log('Two native uploads → real private OCR → four independent model passes → two publication revisions passed');
       console.log(JSON.stringify({modelVersions:[...new Set(readback.passes.map(pass=>pass.modelVersion))], confidence:readback.passes.map(pass=>pass.confidence)}));
       completed = true;
-      // Give native subscriptions time to read the materialized result before cleanup.
       await new Promise(resolve=>setTimeout(resolve,12000));
       break;
     }

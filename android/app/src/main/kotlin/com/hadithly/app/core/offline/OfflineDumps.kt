@@ -4,11 +4,6 @@ import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.MessageDigest
 
-/**
- * O1 offline dump decoders. Mirrors `backend/convex/lib/offlineDumps.ts`
- * and `ios/Hadithly/Core/Offline/OfflineDump.swift`.
- * Decode + fixture validation only; O2 owns download, activation, and UI.
- */
 class OfflineDumpException(val code: String, message: String) : IllegalArgumentException(message)
 
 @Serializable
@@ -153,9 +148,6 @@ object OfflineDumps {
     const val MANIFEST_FORMAT = "hadithly-offline-manifest"
 
     private val collectionSlug = Regex("[a-z][a-z0-9-]{1,31}")
-    // Mirrors the backend dump pattern, deliberately wider than the F3 link
-    // pattern: Sunnah.now serves real content (e.g. Muslim's Muqaddimah)
-    // under id "0", and R1 positions already accept the same shape.
     private val providerHadithId = Regex("[0-9]{1,12}(\\.[0-9]{1,12})*")
     private val sha256Hex = Regex("[0-9a-f]{64}")
     private val contentVersion = Regex("od1:[0-9a-f]{64}")
@@ -388,10 +380,6 @@ object OfflineDumps {
         )
     }
 
-    /**
-     * Activation gate: schema, license, checksum, then pack compatibility.
-     * Throws so callers cannot ignore the reason. O2 calls this pre-activation.
-     */
     fun assertValidForBytes(
         manifest: OfflineManifest,
         bytes: ByteArray,

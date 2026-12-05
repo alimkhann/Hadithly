@@ -20,6 +20,5 @@ export function appealAllowed(status: string, deadline: number | undefined, alre
   return ["held", "rejected", "review_unavailable", "revoked"].includes(status) && deadline !== undefined && deadline > now && !alreadyRequested;
 }
 export function sampleAudit(receipt: string): boolean {
-  // Stable 5% sampling. Random receipts are assigned by trusted mutations.
   return /^[0-9a-f]$/.test(receipt[0] ?? "") && parseInt(receipt.slice(0, 8), 16) % 20 === 0;
 }

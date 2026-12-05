@@ -68,7 +68,6 @@ for path, marker in [('docs/PLAN.md', '## A4 local closure, October 31'),
                      ('docs/PRODUCT_PROGRAM.md', '## Owner order, October 26')]:
     before = git('show', baseline + ':' + path).decode()
     after = Path(path).read_text()
-    # The owner's expanded goal authorizes the A5 engineering checkbox only.
     after = after.replace('- [x] A5. Resolve reproduced', '- [ ] A5. Resolve reproduced')
     assert before[before.index(marker):] == after[after.index(marker):], 'Historical requirements changed: ' + path
 preserved = {}

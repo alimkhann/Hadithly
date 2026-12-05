@@ -1,8 +1,5 @@
 import XCTest
 
-/// S1 gate: signed-out Settings shows every row, each row opens a finished
-/// destination (no dead placeholders), and the admin queue stays out of the
-/// consumer app. One pass walks all ten signed-out destinations.
 final class SettingsS1UITests: XCTestCase {
     private let timeout: TimeInterval = 10
 
@@ -19,7 +16,6 @@ final class SettingsS1UITests: XCTestCase {
         takeScreenshot(named: "s1-today-after")
         tabs.tap()
 
-        // Guest card offers sign-in; profile stays a signed-in destination.
         XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: timeout))
         XCTAssertFalse(app.buttons["settings.row.profile"].exists)
 
@@ -37,7 +33,6 @@ final class SettingsS1UITests: XCTestCase {
         ]
 
         for (row, probe) in rows {
-            // List rows virtualize: scroll until the row enters the hierarchy.
             var rowButton = app.buttons[row]
             var found = rowButton.waitForExistence(timeout: 2)
             for _ in 0..<10 where !found {
@@ -59,7 +54,6 @@ final class SettingsS1UITests: XCTestCase {
             )
         }
 
-        // The admin queue must not ship in consumer Settings.
         XCTAssertFalse(app.buttons["settings.translationReview"].exists)
         takeScreenshot(named: "s1-settings-after")
     }

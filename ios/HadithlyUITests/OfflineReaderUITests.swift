@@ -1,6 +1,5 @@
 import XCTest
 
-/// Download Bukhari, then relaunch with the reader's network fetch disabled.
 final class OfflineReaderUITests: XCTestCase {
     private let timeout: TimeInterval = 20
 
@@ -14,7 +13,6 @@ final class OfflineReaderUITests: XCTestCase {
         app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
         app.launch()
 
-        // 1. Download Bukhari through the real online pipeline.
         XCTAssertTrue(app.tabBars.buttons["Settings"].waitForExistence(timeout: timeout))
         app.tabBars.buttons["Settings"].tap()
         var offlineRow = app.buttons["settings.row.offlineStorage"]

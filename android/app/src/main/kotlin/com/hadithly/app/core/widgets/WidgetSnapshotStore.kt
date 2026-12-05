@@ -10,10 +10,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/**
- * A deliberately narrow, device-local cache for widgets. Saved notes,
- * account/profile fields, and folder names are not representable here.
- */
 @Serializable
 data class DailyWidgetSnapshot(
     val collectionSlug: String,
@@ -33,7 +29,6 @@ data class DailyWidgetSnapshot(
 )
 
 // BEGIN GENERATED WIDGET COPY
-// Generated interface drafts; native review pending.
 object WidgetCopy {
     enum class Key { dailyTitle, dailyEmpty, dailyLocked, dailyAI, dailyOffline, dailyStale, continueTitle, continueResume, continueProgressPartial, continueProgressTotal, continueEmpty, continueLocked, continueStale, dailyGalleryDescription, continueGalleryDescription, notificationChannelTitle, notificationChannelDescription }
     private val values = mapOf(
@@ -65,7 +60,6 @@ object WidgetCopy {
 }
 // END GENERATED WIDGET COPY
 
-/** Public W1 payload; its shape cannot carry notes, accounts, or positions. */
 @Serializable
 data class DailyWidgetPayload(
     val collectionSlug: String,

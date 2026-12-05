@@ -32,7 +32,6 @@ fun currentLibrarySession(): LibrarySyncSession? {
     return LibrarySyncSession(session.id, subject)
 }
 
-/** Owns activation for the captured active Clerk session. LibrarySync owns data. */
 class SessionManager(
     private val context: Context,
     scope: CoroutineScope,

@@ -33,7 +33,6 @@ final class ReaderEntryUITests: XCTestCase {
         }
     }
 
-    /// Exercise the real sheet and Liquid Glass controls, not only the Paper swatch or palette.
     func testPaperNativeReaderChromeRemainsReadableAfterRelaunch() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-ReaderEntryJourneyFixture", "-IsolatedReaderFixture"]
@@ -60,7 +59,6 @@ final class ReaderEntryUITests: XCTestCase {
 
         func openSettings() throws {
             let menu = app.buttons["reader.menu"]
-            // Tap unobstructed page space if the Reader has hidden its transient chrome.
             for y in [0.72, 0.62, 0.80] where !menu.exists {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap()
                 if menu.waitForExistence(timeout: 1) { break }
@@ -107,7 +105,6 @@ final class ReaderEntryUITests: XCTestCase {
             ] {
                 let pill = app.buttons[id]
                 try requireVisible(pill)
-                // Exclude the larger counter at the leading edge: the suffix was the unreadable label.
                 try assertChromeContrast(
                     pill, name: title, sample: .paperPrimary,
                     region: CGRect(x: 0.43, y: 0.39, width: 0.35, height: 0.22), minimum: 4.5)
@@ -124,8 +121,6 @@ final class ReaderEntryUITests: XCTestCase {
 
         let systemScheme = try openReader()
         XCTAssertTrue(systemScheme == "dark" || systemScheme == "light")
-        // An ordinary light-mode CI simulator still exercises dark native chrome through the explicit override.
-        // An OS-dark simulator exercises the reported Match Device path instead.
         let mode = systemScheme == "dark" ? "Match Device" : "Dark"
         try openSettings()
         app.buttons["reader.quickTheme.paper"].tap()
@@ -162,7 +157,6 @@ final class ReaderEntryUITests: XCTestCase {
         }
     }
 
-    /// Use the rendered pixel colors, not the app's resolver or scheme, as the regression oracle.
     private func assertChromeContrast(
         _ element: XCUIElement, name: String, sample: ChromeGlyph,
         region: CGRect = CGRect(x: 0.15, y: 0.39, width: 0.70, height: 0.22),

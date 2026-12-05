@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// One private Saved list. A row may carry every saved meaning without being repeated.
 struct SavedView: View {
     let readerEntry: ReaderEntryPresentation
 

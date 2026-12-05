@@ -94,7 +94,6 @@ def safe_url(raw: str) -> str:
         pass
     else:
         raise Rejected("ip literal")
-    # Match the canonical origins used by Convex URL.origin before access checks.
     host = parts.hostname.lower().encode("idna").decode("ascii")
     path = parts.path or "/"
     if re.search(r"%2f|%5c|\\", path, re.IGNORECASE) or any(segment.lower() in {".", "..", "%2e", "%2e%2e", ".%2e", "%2e."} for segment in path.split("/")):
@@ -146,8 +145,6 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         self.address = address
 
     def connect(self) -> None:
-        # The socket never repeats DNS resolution. SNI and certificate checks
-        # still use the URL hostname, not the vetted numeric address.
         raw = socket.create_connection((self.address, 443), timeout=self.timeout)
         try:
             self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
@@ -558,7 +555,6 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, format: str, *args: object) -> None:
-        # Requests contain private URLs; do not put them in platform logs.
         return
 
 

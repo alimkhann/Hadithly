@@ -77,10 +77,6 @@ private class TabContentPadding(
         content.calculateBottomPadding() + measuredDock.calculateBottomPadding() + 8.dp
 }
 
-/**
- * Use this inside the actual scroll container (not on its viewport). The bottom
- * value is read at measure time, including a transient undo banner exactly once.
- */
 @Composable
 internal fun mainTabContentPadding(content: PaddingValues = NoTabDock): PaddingValues {
     val dock = LocalTabDock.current
@@ -103,8 +99,6 @@ internal fun RootTabScaffold(
         containerColor = background,
         bottomBar = {
             Box {
-                // The shelf can show content through it; Android's gesture handle still needs
-                // the stable screen background, independently of any scrolling book cover.
                 Spacer(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .windowInsetsBottomHeight(WindowInsets.navigationBars)
@@ -167,12 +161,10 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Keep real type size. On a wide short window there is room for the
-        // full labels alongside icons, so don't spend a second row of height.
         val singleRow = if (largeText) {
             maxWidth >= 720.dp && maxHeight < 480.dp
         } else {
-            maxWidth >= 192.dp // Four full 48dp touch targets, even in split screen.
+            maxWidth >= 192.dp
         }
         val columns = if (singleRow) 4 else 2
         Surface(
@@ -244,8 +236,6 @@ private fun RootTabCell(
             .testTag(destination.tag),
         contentAlignment = Alignment.Center
     ) {
-        // Paint the measured cell, without letting the highlight change layout or touch bounds.
-        // Color follows the finger without a travelling animation, including Reduce Motion.
         if (highlighted) {
             Box(Modifier.matchParentSize().padding(DockSelectionInset)) {
                 Box(

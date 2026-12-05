@@ -46,8 +46,6 @@ async function permissionFor(ctx: Ctx, input: { kind: PermissionGrant["sourceKin
   for await (const row of grants) {
     if (row.grant.sourceKind === input.kind && assessPermission({ ...args, grant: row.grant }) === "affirmative" && policy?.policy.assessment.kind !== "avoid") return { status: "affirmative" as const, grant: row.grant, grantId: row._id, policy, textSha256 };
   }
-  // A reviewed source policy grants rights. Exact canonical reference checks
-  // and retained hashes bind the individual page without another manual grant.
   const assessed = policy?.policy.assessment;
   const [, collection] = input.canonicalId.split(":");
   const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\p{M}/gu, "").replace(/[أإآ]/g, "ا").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -392,7 +390,6 @@ const applyCorrectionArgs = {
   grantId: v.optional(v.id("v2TranslationSharingGrants")),
 };
 
-/** Import independent review results for a prepared packet without invoking a reviewer. */
 export const applyV2Correction = internalAction({
   args: applyCorrectionArgs,
   returns: correctionResult,
@@ -810,7 +807,6 @@ export const finish = internalMutation({
       await appendEvidenceAudit(ctx, { receipt: submission.auditReceipt ?? crypto.randomUUID(), actor: automatedActor, reason: "review", before: "under_review", after: decision.kind === "reject" ? "rejected" : "held", models });
       return false;
     }
-    // Replace the old publication only after the new snapshot passed. A report
     // alone is not authority to remove licensed content while review is pending.
     await revokeEvidencePublication(ctx, submission._id, "review", automatedActor, models, true);
     const hadithId = submission.hadithId;
@@ -875,7 +871,6 @@ export const dispatch = internalMutation({
     await dispatchV2Reviews(ctx);
     const rows = await ctx.db.query("communitySubmissions").withIndex("by_status", q => q.eq("status", "evidence_ready")).take(10);
     for (const row of rows) await ctx.scheduler.runAfter(0, internal.actions.evidenceReview.reviewSubmission, { submissionId: row._id });
-    // Adopt completed uncertain reviews from the pre-E4 pipeline once. New jobs
     // already bind their case, so recovery cannot replenish a retry budget.
     const held = await ctx.db.query("communitySubmissions").withIndex("by_status", q => q.eq("status", "held")).take(10);
     for (const submission of held) {

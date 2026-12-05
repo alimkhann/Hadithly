@@ -28,7 +28,6 @@ export const getTranslationAllowance = query({
   },
 });
 
-/** Fixed one-minute abuse buckets; they are not usage or entitlement counters. */
 export async function admitRate(ctx: MutationCtx, key: string, limit: number, userId?: Id<"users">): Promise<number | null> {
   const now = Date.now();
   const bucket = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", key)).unique();
@@ -75,7 +74,6 @@ export const admit = internalMutation({
     const identity = await generationIdentity(hadith, language, references.map(reference => reference.binding));
     const job = await ctx.db.query("aiGenerationJobs").withIndex("by_key", q => q.eq("generationKey", identity.generationKey)).unique();
     if (job?.status === "pending" && job.expiresAt > now) return { kind: "busy", retryAt: job.expiresAt };
-    // A withdrawn result must not be recreated under an already-successful key.
     const success = await ctx.db.query("aiUsageEvents").withIndex("by_key", q => q.eq("generationKey", identity.generationKey)).unique();
     if (success) return { kind: "rejected", code: "AI_TRANSLATION_UNAVAILABLE", retryAt: null };
     const license = hadith.licenseRecordId ? await ctx.db.get(hadith.licenseRecordId) : null;
@@ -115,7 +113,6 @@ export async function reserveGenerationAttempt(
   const globalBucket = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", "generation:global")).unique();
   if (globalBucket && now < globalBucket.startedAt + 60000 && globalBucket.count >= 60)
     return { kind: "rejected" as const, code: "AI_RATE_LIMITED", retryAt: globalBucket.startedAt + 60000 };
-  // The global daily bound includes failed provider attempts, unlike allowance.
   const dailyRetry = await admitDailySpend(ctx, now, false);
   if (dailyRetry) return { kind: "rejected" as const, code: "AI_SERVICE_LIMIT", retryAt: dailyRetry };
   const freePool = !user || generationLimit(user, now) === 5;
@@ -154,9 +151,6 @@ async function admitDailySpend(ctx: MutationCtx, now: number, consume: boolean) 
   return null;
 }
 
-// Reserve above the maximum source/output size at the pinned token rates.
-// Unknown and abandoned attempts keep the reservation. Known usage releases
-// unused money, so ordinary short translations do not hit a tiny attempt cap.
 async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: boolean): Promise<
   { kind: "reserved"; monthKey: string; reservedMicroUsd: number } | { kind: "rejected"; retryAt: number }
 > {
@@ -164,7 +158,6 @@ async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: bool
   const reservedMicroUsd = 20_000;
   const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", monthKey)).unique();
   if ((budget?.committedMicroUsd ?? 0) + reservedMicroUsd > budgetMicroUsd) return { kind: "rejected", retryAt: next };
-  // Pre-Q2 spend has no pool attribution. Count it as free until this month ends.
   const freeCommitted = budget?.freeCommittedMicroUsd ?? budget?.committedMicroUsd ?? 0;
   if (freePool && freeCommitted + reservedMicroUsd > freeLimit) return { kind: "rejected", retryAt: next };
   const key = "generation:monthly";
@@ -240,7 +233,6 @@ export const finish = internalMutation({
         if (!text || text.length > 24_000 || !Number.isFinite(args.output.confidence) || args.output.confidence < 0 || args.output.confidence > 1 || args.output.riskFlags.length > 30)
           throw new Error("INVALID_GENERATION_OUTPUT");
         const references = await currentGenerationReferences(ctx, hadith, job.referenceBindings ?? []);
-        // Unknown IDs are ignored, while duplicate or excessive offered IDs remain invalid.
         const reportedIds = args.output.usedReferenceIds ?? [];
         const usedIds = references ? reportedIds.filter(id => references.some((_, index) => id === `reference:${index}`)) : [];
         const validIds = usedIds.length <= 3 && new Set(usedIds).size === usedIds.length;

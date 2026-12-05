@@ -16,8 +16,8 @@ if not math.isfinite(args.floor) or not 0 <= args.floor < 1:
     raise SystemExit("FAIL: margin floor must be a finite fraction below one")
 TOKEN_COST = (2000 * 0.10 + 500 * 0.40) / 1_000_000
 RC_FEE = 0.01  # Reserve even below the free MTR threshold.
-PAID_INFRA = 0.10  # Planning reserve per paid account/month, not measured billing.
-FREE_INFRA = 0.02  # Planning reserve per free active account/month.
+PAID_INFRA = 0.10
+FREE_INFRA = 0.02
 MONTH_DAYS = 365.25 / 12
 
 
@@ -62,7 +62,6 @@ for fee, tax in [(0.15, 0), (0.30, .25)]:
     floor_ratio = max(0, (paid_contribution - args.floor * (row[0] - row[1] - row[2] - row[3])) / free_cost)
     print(f"Annual full typical quota, {fee:.0%} fee/{tax:.0%} tax: break-even {ratio:.1f} free per Pro ({conversion:.1%} paying), before fixed overhead; {args.floor:.0%} margin allows {floor_ratio:.1f} free per Pro.")
 
-# A byte upper bound is intentionally conservative across source scripts/tokenizers.
 max_call = (65_000 * .1 + 8192 * .4) / 1_000_000
 print(f"\nLong-source stress: <=65,000 modeled input + 8,192 output gives ${max_call:.6f}/attempt;")
 print(f"500 successes in a 31-day month would cost ${500 * max_call:.4f}. Prices do NOT cover this stress without the shared budget pause.")

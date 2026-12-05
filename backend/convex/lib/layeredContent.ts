@@ -54,7 +54,6 @@ function validReceipt(receipt: ArtifactReceipt, limit: number): boolean {
 }
 
 export function validateLayerManifest(value: unknown): LayerManifest {
-  // A wire decoder must also cap raw response bytes before parsing.
   assertWireShape(value, layerManifestValidator, "layer manifest");
   const { edition, kind, license, locale, shards } = value;
   requireValid(encodeLayeredJSON(value).length <= LAYERED_LIMITS.manifestBytes, "manifest size");

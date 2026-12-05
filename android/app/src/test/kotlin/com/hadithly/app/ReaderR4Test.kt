@@ -15,10 +15,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * R4: reader themes, Arabic type ladder, source-provided chapter boundaries,
- * and the layout projection that recomputes layout signatures.
- */
 class ReaderR4Test {
     @Test fun wordSpacingPreservesTextAndStylesOnlySpaces() {
         val original = "One  اثنان\u00a0trois\u202ffour\nthree"
@@ -45,7 +41,6 @@ class ReaderR4Test {
     }
 
 
-    // Themes
 
     @Test
     fun `resolved palettes follow the theme preference`() {
@@ -85,12 +80,6 @@ class ReaderR4Test {
         }
     }
 
-    /**
-     * Monochrome restyle gate: the palette-aware interactive tint keeps WCAG
-     * AA contrast (4.5) for glyphs/links on every surface, and filled
-     * interactive controls keep contrast with their foreground, on all
-     * reader themes. A white accent on cream would fail this.
-     */
     @Test
     fun `interactive tint meets contrast on every palette`() {
         listOf(ReaderPalettes.dark, ReaderPalettes.light, ReaderPalettes.paper).forEach { palette ->
@@ -109,7 +98,6 @@ class ReaderR4Test {
         }
     }
 
-    // Arabic type ladder
 
     @Test
     fun `type size ladder stays inside the preference clamp`() {
@@ -127,7 +115,6 @@ class ReaderR4Test {
         assertEquals(34f, ArabicTypeSize.nearest(36f))
     }
 
-    // Layout projection
 
     @Test
     fun `layout projection tracks layout-affecting preferences`() {
@@ -172,7 +159,6 @@ class ReaderR4Test {
         assertEquals(baseline, preferences.layoutProjection)
     }
 
-    // Chapter boundaries
 
     private fun hadith(id: String, chapter: String?) = com.hadithly.app.core.data.ReaderHadith(
         _id = id,

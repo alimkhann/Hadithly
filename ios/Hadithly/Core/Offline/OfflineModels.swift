@@ -1,8 +1,5 @@
 import Foundation
 
-/// O2 download-management domain. Mirrors `backend/convex/lib/offlineDumps.ts`
-/// for identity rules and `chunkReaderHadiths` for offline paging. Pure and
-/// testable: no URLSession, no Convex, no UI.
 enum OfflineDownloadState: String, Codable, Equatable, Sendable {
     case queued
     case downloading
@@ -11,11 +8,8 @@ enum OfflineDownloadState: String, Codable, Equatable, Sendable {
     case failed
 }
 
-/// One in-flight or interrupted download. Persisted in the registry so a
-/// crash or process death resumes (or cleanly restarts) instead of leaving
-/// a half-written file the reader could mistake for data.
 struct OfflineDownloadRecord: Codable, Equatable, Sendable {
-    var kind: String // "base" or "pack"
+    var kind: String
     var contentVersion: String
     var locale: String?
     var state: OfflineDownloadState
@@ -24,23 +18,16 @@ struct OfflineDownloadRecord: Codable, Equatable, Sendable {
     var protectedAccountSubject: String? = nil
 }
 
-/// Per-collection registry entry. `activeBase` is the only version the
-/// reader may touch. `stagedBase` holds a verified replacement until the
-/// position-migration check passes and the pointer flips. The previous
-/// active version stays on disk until the next successful activation, so
-/// rollback is a pointer flip, never a re-download.
 struct OfflineCollectionRecord: Codable, Equatable, Sendable {
     var activeBase: String?
     var activeBaseGeneratedAt: Double?
     var previousBase: String? = nil
-    var activePacks: [String: String]  // locale -> contentVersion
+    var activePacks: [String: String]
     var stagedBase: String?
     var stagedPacks: [String: String]
     var download: OfflineDownloadRecord?
 }
 
-/// Device-local registry. Never synced, never exported, never merged:
-/// download choices stay on the device.
 struct OfflineRegistry: Codable, Equatable, Sendable {
     static let currentVersion = 1.0
 
@@ -61,8 +48,6 @@ struct OfflineRegistry: Codable, Equatable, Sendable {
     }
 }
 
-/// User-facing status derived from registry + manifests. The UI renders
-/// this; it never stores UI state back into the registry.
 enum OfflineCollectionStatus: Equatable, Sendable {
     case notInstalled
     case queued(progress: Double)
@@ -75,13 +60,10 @@ enum OfflineCollectionStatus: Equatable, Sendable {
 }
 
 enum OfflineModels {
-    /// Sanitizes `od1:<hex>` for use as a directory name.
     static func directoryName(for contentVersion: String) -> String {
         contentVersion.replacingOccurrences(of: ":", with: "-")
     }
 
-    /// Compares dotted-decimal provider hadith ids ("2" < "4.5" < "10").
-    /// Mirrors `compareProviderHadithIds` on the backend.
     static func compareProviderHadithIds(_ left: String, _ right: String) -> Bool {
         let lParts = left.split(separator: ".").compactMap { Int($0) }
         let rParts = right.split(separator: ".").compactMap { Int($0) }
@@ -93,8 +75,6 @@ enum OfflineModels {
         return false
     }
 
-    /// Mirrors `chunkReaderHadiths`: at most 10 items or 5,200 chars per
-    /// page so offline pages match the server's content-sized paging.
     static func chunkHadiths<T>(
         _ items: [T],
         arabicText: (T) -> String,
@@ -122,8 +102,6 @@ enum OfflineModels {
         return pages
     }
 
-    /// Compares semantic versions ("0.2.0" > "0.1.0"). Non-numeric parts
-    /// compare as 0 so a malformed string fails closed toward "older".
     static func compareAppVersions(_ left: String, _ right: String) -> ComparisonResult {
         let lParts = left.split(separator: ".").map { Int($0) ?? 0 }
         let rParts = right.split(separator: ".").map { Int($0) ?? 0 }
@@ -136,7 +114,6 @@ enum OfflineModels {
         return .orderedSame
     }
 
-    /// True when the running app satisfies the manifest's minimum version.
     static func appVersion(_ current: String, satisfiesMinimum minimum: String) -> Bool {
         compareAppVersions(current, minimum) != .orderedAscending
     }
@@ -147,9 +124,6 @@ enum OfflineModels {
         return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
     }
 
-    /// Bounds a network fetch so a hung socket cannot strand the reader on
-    /// a spinner when a verified dump is on disk. The winner's value (or
-    /// error) is returned; the loser is cancelled.
     static func withFetchTimeout<T: Sendable>(
         seconds: Double,
         work: @Sendable @escaping () async throws -> T

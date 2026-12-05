@@ -4,15 +4,9 @@ import LocalAuthentication
 import PhotosUI
 import SwiftUI
 
-// MARK: - Shared pieces (native)
 
-// Monochrome: interactive elements resolve to white; semantic colors
-// (red destructive, amber bookmark, pink favorite, emerald grade dots and
-// success) keep their meaning. No other hue is used for chrome.
 private var settingsTint: Color { Theme.accent }
 
-/// Subscription fields decoded from the identity-scoped `users:getCurrentUser`
-/// row. Unknown row fields are ignored by synthesis.
 private struct SubscriptionStatus: Decodable {
     var subscriptionTier: String?
     var entitlementExpiresAt: Double?
@@ -20,7 +14,6 @@ private struct SubscriptionStatus: Decodable {
     var store: String?
 }
 
-/// Native grouped-list container shared by every destination.
 struct SettingsList<Content: View>: View {
     @Environment(\.readerPalette) private var palette
     let title: String
@@ -91,7 +84,6 @@ private struct SettingsLinkRow: View {
     }
 }
 
-// MARK: - Profile
 
 struct ProfileView: View {
     @Environment(\.locale) private var uiLocale
@@ -281,7 +273,6 @@ struct ProfileView: View {
     }
 }
 
-// MARK: - Appearance
 
 struct AppearanceView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -321,7 +312,6 @@ struct AppearanceView: View {
     }
 }
 
-// MARK: - Languages
 
 private struct LanguageListView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -392,7 +382,6 @@ struct TranslationLanguageView: View {
     }
 }
 
-// MARK: - Reading & type (F2 controls)
 
 struct ReadingTypeView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -439,7 +428,6 @@ struct ReadingTypeView: View {
     }
 }
 
-// MARK: - Offline storage (O2 download management)
 
 struct OfflineStorageView: View {
     @Environment(AppEnvironment.self) private var environment
@@ -601,8 +589,6 @@ struct OfflineStorageView: View {
     }
 }
 
-/// One collection's download state and actions. Base and translation-pack
-/// rows share the same state machine; deleting either removes files only.
 struct OfflineCollectionRow: View {
     @Environment(\.locale) private var uiLocale
     @Environment(AppEnvironment.self) private var environment
@@ -814,7 +800,6 @@ struct OfflineCollectionRow: View {
     }
 }
 
-// MARK: - Notifications
 
 struct NotificationsView: View {
     @Environment(Clerk.self) private var clerk
@@ -961,7 +946,6 @@ struct NotificationsView: View {
     }
 }
 
-// MARK: - Subscription
 
 struct SubscriptionView: View {
     @Environment(\.locale) private var locale
@@ -1055,7 +1039,6 @@ struct SubscriptionView: View {
     }
 }
 
-// MARK: - Privacy & data (export + deletion)
 
 struct AccountDeletionWarning: View {
     var body: some View {
@@ -1255,9 +1238,6 @@ struct PrivacyDataView: View {
         preparedExport = nil
     }
 
-    /// Device reauthentication precedes the export whenever the device can
-    /// enforce it; the query itself additionally requires a valid Clerk
-    /// session, so an expired sign-in forces a fresh sign-in first.
     private func exportWithReauth(_ captured: LibraryWriteContext) async {
         isExporting = true
         defer { isExporting = false }
@@ -1306,7 +1286,6 @@ struct PrivacyDataView: View {
     }
 }
 
-// MARK: - Help & support
 
 struct HelpSupportView: View {
     @Environment(\.locale) private var locale
@@ -1349,7 +1328,6 @@ struct HelpSupportView: View {
     }
 }
 
-// MARK: - About & legal
 
 struct AboutLegalView: View {
     @Environment(AppEnvironment.self) private var environment

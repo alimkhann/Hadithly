@@ -153,7 +153,6 @@ private fun curlReleaseWeight(amount: Float, releasedAmount: Float): Float =
 
 private fun curlFrontDistance(distance: Float, radius: Float): Float {
     val front = maxOf(distance, -PI.toFloat() * radius * .5f)
-    // Keep hidden mesh cells from collapsing and reversing; the front clip hides this extension.
     return if (front >= 0f) front else radius * sin(front / radius) + .1f * (distance - front)
 }
 

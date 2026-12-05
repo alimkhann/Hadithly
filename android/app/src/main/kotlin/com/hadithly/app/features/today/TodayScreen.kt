@@ -94,7 +94,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-/** Legacy character heuristic, retained for compatibility. DailyCard uses its rendered text layout. */
 object TodayContentPolicy {
     const val COLLAPSED_CHARACTER_LIMIT = 680
     fun needsCollapsedPreview(arabic: String, translation: String?): Boolean =
@@ -375,7 +374,6 @@ private sealed interface DailyPresentation {
     data object Empty : DailyPresentation
 }
 
-/** Only reached by explicitly requested Debug previews; never provider content. */
 private fun dailyInterfaceExample(): DailyHadith = DailyHadith(
     _id = "visual-preview", provider = "fixture", canonicalId = "fixture:preview:1", providerHadithId = "1",
     collectionSlug = "fixture", collectionName = "Prepared interface preview",

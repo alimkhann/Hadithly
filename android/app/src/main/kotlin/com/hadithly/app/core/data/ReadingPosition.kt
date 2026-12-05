@@ -267,11 +267,6 @@ object ReadingPositionResolver {
     }
 }
 
-/**
- * Entry-aware reader routing, mirrored with iOS. Chrome decides how to show
- * this source in R4; R2 only guarantees that an untrusted/public entry point
- * cannot borrow unrelated private progress.
- */
 enum class ReaderTargetSource {
     COLLECTION,
     TODAY,

@@ -246,7 +246,6 @@ def csv_details(path, index, receipts, url):
     with path.open(encoding="utf-8-sig", newline="") as file:
         metadata = next(csv.reader(file))[0]
         rows = {int(row["id"]): row for row in csv.DictReader(file)}
-    # Publisher rearranges typography between some exports. Compare passage fields before binding versions.
     comparable = [(key, row, index[key]) for key, row in rows.items() if key in index]
     release = re.search(r"Last update: ([0-9 :\-]+) \((v[\d.]+)\)", metadata)
     comparison = {

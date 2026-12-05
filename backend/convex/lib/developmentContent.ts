@@ -78,7 +78,6 @@ function objectUrl(
   return `${artifactOrigin}/${value[field]}`;
 }
 
-/** A local operator supplies the generated manifest. Cloud deployments cannot enable it. */
 export function developmentContentManifest(
   cloudUrl: string | undefined, input: string | undefined, configuredOrigin?: string,
 ): DevelopmentContentManifest | null {

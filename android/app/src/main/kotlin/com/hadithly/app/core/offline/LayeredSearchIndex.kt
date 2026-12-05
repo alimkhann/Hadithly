@@ -7,7 +7,6 @@ import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 
-/** A disposable index of one immutable installed layer. The installation owns its authorization. */
 internal class LayeredSearchIndex(file: File, create: Boolean = false) : AutoCloseable {
     private val db = SQLiteDatabase.openDatabase(
         file.path,

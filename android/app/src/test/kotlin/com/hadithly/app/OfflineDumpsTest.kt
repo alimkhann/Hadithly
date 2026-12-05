@@ -27,12 +27,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/**
- * O1 gate: native manifest/dump decoders plus fixture validation.
- * Mirrors `backend/convex/offlineDumps.test.ts` and iOS `OfflineDumpsTests`.
- * O2 owns download UI; this proves corrupt, incompatible, and unlicensed
- * fixtures fail before anything activates.
- */
 class OfflineDumpsTest {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -385,8 +379,6 @@ class OfflineDumpsTest {
 
     @Test
     fun `accepts provider id zero`() {
-        // Sunnah.now serves real collection content (e.g. Muslim's
-        // Muqaddimah) under id "0"; the dump must carry it, ordered first.
         val zero = baseDumpJson
             .replace("\"sunnah_now:bukhari:7\"", "\"sunnah_now:bukhari:0\"")
             .replace("\"providerHadithId\":\"7\"", "\"providerHadithId\":\"0\"")

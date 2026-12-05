@@ -1,16 +1,5 @@
 "use node";
 
-/**
- * O1 offline dump generation — the only place dump bytes are built.
- * Reads cached hadiths/outlines/translations, validates fail-closed,
- * stores immutable JSON in Convex storage, and upserts manifest rows.
- *
- * Determinism: row ordering, canonical JSON, and content versions depend
- * only on table contents plus the injected `generatedAt`. Two runs over
- * unchanged data with the same `generatedAt` produce identical bytes and
- * hashes; the upsert then reuses the existing row instead of storing a
- * second blob (idempotent publish).
- */
 
 import { createHash } from "node:crypto";
 import { v } from "convex/values";
@@ -79,7 +68,6 @@ async function loadLicense(
     sourceUrl: record.sourceUrl,
     terms: record.terms,
   };
-  // Fail closed before any bytes are built.
   assertOfflineLicense(descriptor);
   return { descriptor, recordId: record._id };
 }
@@ -88,8 +76,6 @@ export const generateCollectionDump = internalAction({
   args: {
     collectionSlug: v.string(),
     translationLocales: v.array(v.string()),
-    // Injected (never Date.now() inside the builders) so a rebuild over
-    // unchanged data reproduces byte-identical artifacts.
     generatedAt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<DumpGenerationSummary> => {
@@ -176,7 +162,6 @@ export const generateCollectionDump = internalAction({
       baseSha256 = sha256Hex(baseBytes);
     }
 
-    // Translation packs bind to this base content version.
     const packSummaries: DumpGenerationSummary["packs"] = [];
     const packContentVersions: string[] = [];
     for (const locale of args.translationLocales) {
@@ -204,8 +189,6 @@ export const generateCollectionDump = internalAction({
         left.canonicalId < right.canonicalId ? -1 : 1,
       );
       if (entries.length === 0) {
-        // No live default translations: nothing to pack, and the native
-        // decoders reject empty packs. The base dump still publishes.
         continue;
       }
       const packContentVersion = contentVersionForPayload(
@@ -300,8 +283,6 @@ export const generateCollectionDump = internalAction({
       finalBaseBytes = existingBase.byteSize;
     }
 
-    // The manifest itself is validated at publish time so a malformed
-    // descriptor can never reach clients.
     if (baseStorageId !== undefined) {
       buildManifest({
         kind: "base",

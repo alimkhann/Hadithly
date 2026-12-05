@@ -24,7 +24,6 @@ export function layeredR2Available(): boolean {
 async function readExact(response: Response, size: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const length = response.headers.get("Content-Length");
   const encoding = response.headers.get("Content-Encoding");
-  // Convex can omit Content-Length for a decoded stream. The signed receipt bounds the read.
   if (response.status !== 200 || !response.body || length !== null && length !== String(size) ||
     encoding !== null && encoding !== "identity") {
     await response.body?.cancel();

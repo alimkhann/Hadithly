@@ -165,8 +165,6 @@ describe("offline dump fail-closed validation", () => {
   });
 
   test("accepts provider id 0 and orders it before 1", () => {
-    // Sunnah.now serves real collection content (e.g. Muslim's Muqaddimah)
-    // under id "0"; the dump must carry exactly what the reader shows.
     const payload = canonicalRowsPayload(
       "bukhari",
       [makeRow({ providerHadithId: "2" }), makeRow({ providerHadithId: "0" })],
@@ -463,7 +461,6 @@ describe("offline artifact storage", () => {
       permitsOfflineDistribution: true,
     });
 
-    // A later E3-grade record must survive a repeat run.
     const upgradedAt = 1_800_000_000_000;
     await t.run(async (ctx) => {
       if (!stored) throw new Error("missing license row");

@@ -190,7 +190,6 @@ describe("H3 Saved dual-read migration fixtures", () => {
     expect(snapshot.items).toHaveLength(3);
     expect(snapshot.items.filter((item) => item.hadithId === hadithIds[0])).toHaveLength(1);
     expect(snapshot.items.find((item) => item.hadithId === hadithIds[0])).toMatchObject({ bookmarkCreatedAt: 10, favoriteCreatedAt: 11, noteContent: "newest" });
-    // The legacy projection remains readable for a rollback client.
     expect(await asUser.query(api.library.listBookmarksDetailed, {})).toHaveLength(2);
 
     const folderId = await asUser.mutation(api.library.createSavedFolder, { name: "  Read later  " });

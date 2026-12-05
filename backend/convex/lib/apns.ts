@@ -1,25 +1,11 @@
 "use node";
 
-/**
- * APNs client for the daily hadith push. Node-only (HTTP/2), called from
- * actions/daily.ts. Credentials live in Convex env vars:
- *
- *   APNS_KEY_ID       key id of the .p8 signing key
- *   APNS_TEAM_ID      Apple Developer team id
- *   APNS_PRIVATE_KEY  PEM contents of the .p8 key (\n escapes fine)
- *   APNS_ENVIRONMENT  "sandbox" (default) or "production"
- *   APNS_TOPIC        defaults to the iOS bundle id com.hadithly.app
- *
- * Nothing is sent (and nothing throws) when the credentials are absent, so
- * the cron can ship before the Apple-side key is provisioned.
- */
 
 import * as crypto from "node:crypto";
 import * as http2 from "node:http2";
 
 export type ApnsPayload = {
   alert: { title: string; subtitle?: string; body: string };
-  /** Arbitrary app metadata delivered with the notification. */
   custom?: Record<string, string>;
 };
 
@@ -39,13 +25,7 @@ function base64Url(input: Buffer | string): string {
     .replace(/=+$/, "");
 }
 
-/**
- * DER → raw r||s. APNs (like all JOSE ES256 verifiers) expects the 64-byte
- * concatenated form, while node's createSign emits ASN.1 DER.
- */
 function derIntegerBytes(field: Buffer): Buffer {
-  // DER pads integers whose top bit is set with a leading zero (~50% of
-  // signatures per integer); strip it so r||s stays exactly 64 bytes.
   let start = 0;
   while (start < field.length - 1 && field[start] === 0) start += 1;
   const out = field.subarray(start);
@@ -53,7 +33,6 @@ function derIntegerBytes(field: Buffer): Buffer {
   return out;
 }
 
-/** Exported for tests: DER → 64-byte raw r||s for APNs (JOSE ES256). */
 export function derSignatureToRaw(der: Buffer): Buffer {
   if (der[0] !== 0x30) throw new Error("Unexpected ECDSA signature encoding");
   let offset = 2;
@@ -90,10 +69,6 @@ function providerToken(): string {
   return `${signingInput}.${base64Url(derSignatureToRaw(der))}`;
 }
 
-/**
- * Sends one push. Resolves with the APNs HTTP status; throws on transport
- * failure so the caller can decide whether to retry later.
- */
 export function sendApnsPush(deviceToken: string, payload: ApnsPayload): Promise<number> {
   const host =
     process.env.APNS_ENVIRONMENT === "production"

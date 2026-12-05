@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Keep UIKit-owned menus and controls in the same appearance as SwiftUI content.
 struct NativeAppearanceBoundary: ViewModifier {
     @Environment(\.readerTheme) private var theme
     @Environment(\.colorScheme) private var inheritedScheme
@@ -9,7 +8,6 @@ struct NativeAppearanceBoundary: ViewModifier {
     let preferredScheme: ColorScheme?
     let statusHidden: Bool?
 
-    // Reader has a separate resolved appearance; app-level callers keep the legacy theme fallback.
     private var overrideScheme: ColorScheme? {
         preferredScheme ?? ReaderPalette.preferredColorScheme(for: theme)
     }

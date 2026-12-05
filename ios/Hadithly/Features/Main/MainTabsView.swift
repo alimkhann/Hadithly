@@ -128,8 +128,6 @@ struct MainTabsView: View {
         .onChange(of: environment.preferences.preferences) { _, _ in
             writeContinueWidget()
         }
-        // The reader shortcut sheet's EDIT affordance dismisses the reader
-        // and lands here on the Saved tab.
         .onReceive(NotificationCenter.default.publisher(for: .hadithlyOpenSavedTab)) { _ in
             selection = 2
         }

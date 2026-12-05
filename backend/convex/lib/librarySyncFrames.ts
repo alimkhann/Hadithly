@@ -35,7 +35,6 @@ export function existingFrameExchange(ownerKey: string, frame: SyncFrame, digest
   return { kind: "accepted", committed: slot.committed };
 }
 
-/** Called only after the public adapter validates owner, frame and current stream. */
 export async function holdFolderFrame(ctx: MutationCtx, userId: Id<"users">, frame: SyncFrame,
   work: { id: Id<"savedFolderManifests">; generation: string }): Promise<SyncExchange> {
   if (!await ctx.db.get(userId)) throw new Error("SYNC_ACCOUNT_MISSING");
@@ -69,7 +68,6 @@ export async function holdFolderFrame(ctx: MutationCtx, userId: Id<"users">, fra
   return { kind: "pending", ownerKey: userId, pending };
 }
 
-/** Failure proof commits before temporary work can be purged; no library effect is claimed. */
 export async function failHeldFolderFrame(ctx: MutationCtx, header: Doc<"savedFolderManifests">,
   reason: "changed" | "missing_folder" | "expired"): Promise<void> {
   const outcome: SyncOutcome = reason === "changed" ? { kind: "superseded", reason: "changed_since_delete" }

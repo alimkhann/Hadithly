@@ -438,8 +438,6 @@ export const locateLayeredPassage = query({
     const canonicalId = "canonicalId" in target ? target.canonicalId : alias?.canonicalId;
     if (!canonicalId || !CORPUS_ID.test(canonicalId)) return null;
 
-    // A canonical passage may have several reviewed aliases. Return an old
-    // Saved ID only for the exact address or one unambiguous legacy address.
     const legacy = alias?.address.kind === "legacy" ? alias.address :
       await unambiguousLegacy(ctx, release.manifest.collectionId, canonicalId);
     return resolvePassage(ctx, release, canonicalId, legacy);

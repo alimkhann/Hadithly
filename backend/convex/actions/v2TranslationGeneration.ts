@@ -92,7 +92,6 @@ export const run = internalAction({
         }
       }
     } catch {
-      // Send only stage and cost receipts. Provider exceptions may include source data.
     }
     await ctx.runMutation(internal.v2TranslationJobs.finish, {
       ...attempt,

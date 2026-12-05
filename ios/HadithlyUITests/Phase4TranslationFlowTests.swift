@@ -33,14 +33,10 @@ final class Phase4TranslationFlowTests: XCTestCase {
         app.buttons["reader.close"].tap()
         app.tabBars.buttons["Settings"].tap()
 
-        // S1 moved the admin queue out of the consumer app (E4 owns the
-        // secured exception tool): Settings must not expose a review entry.
         XCTAssertFalse(
             app.buttons["settings.translationReview"].waitForExistence(timeout: 3),
             "Admin review must not ship in consumer Settings"
         )
-        // E1 quarantine is tested through its authenticated upload flow;
-        // publication remains unavailable until the later evidence sessions.
     }
 
     func testReportRemainsPrivateWhenStoredTranslationIsAvailable() throws {
@@ -96,15 +92,9 @@ final class Phase4TranslationFlowTests: XCTestCase {
         let russian = app.buttons["reader.language.ru"]
         XCTAssertTrue(russian.waitForExistence(timeout: timeout))
         russian.tap()
-        // The Sajda-styled settings sheet closes with its X circle.
         app.buttons["reader.settings.close"].tap()
     }
 
-    /// The reader restores the last saved position, so the first block in
-    /// the hierarchy may be far off-screen. This flow is hadith-agnostic:
-    /// any on-screen hadith works, so settle on whichever block is
-    /// reachable instead of assuming Hadith 1. Slice A deleted the R5
-    /// ellipsis, so reachability means hittable Arabic text to long-press.
     private func hittableHadithText(_ app: XCUIApplication) -> XCUIElement? {
         let query = app.staticTexts.matching(identifier: "reader.arabic")
         for index in 0..<query.count {
@@ -116,8 +106,6 @@ final class Phase4TranslationFlowTests: XCTestCase {
         return nil
     }
 
-    /// Brings some hadith block on screen without opening any menu, so the
-    /// polling loop below never scrolls while a menu is involved.
     private func settleReaderOnAnyHadith(_ app: XCUIApplication) {
         if hittableHadithText(app) != nil {
             return
@@ -146,17 +134,10 @@ final class Phase4TranslationFlowTests: XCTestCase {
         text.press(forDuration: 1.0)
     }
 
-    /// Toggles an open context menu closed with a tap outside it.
     private func dismissMoreActions(_ app: XCUIApplication) {
         app.tap()
     }
 
-    /// Opens the long-press menu and waits for the stored translation to
-    /// load, signaled by the Report item. Retries because an open menu
-    /// does not reliably gain items that arrive later: a menu opened
-    /// before the translation arrives may have no Report row. Never
-    /// scrolls while polling, so every attempt targets the same settled
-    /// block.
     private func openMoreActionsWaitingForReport(_ app: XCUIApplication) -> Bool {
         settleReaderOnAnyHadith(app)
         let deadline = Date().addingTimeInterval(timeout)
@@ -165,9 +146,6 @@ final class Phase4TranslationFlowTests: XCTestCase {
             if app.buttons["reader.reportTranslation"].firstMatch.waitForExistence(timeout: 3) {
                 return true
             }
-            // The menu is still open but lacks Report: tap outside to
-            // dismiss it, then poll again once the translation may have
-            // arrived.
             dismissMoreActions(app)
             if Date() >= deadline { return false }
             Thread.sleep(forTimeInterval: 2)
@@ -178,7 +156,6 @@ final class Phase4TranslationFlowTests: XCTestCase {
         for _ in 0..<12 where !element.isHittable {
             app.swipeUp()
         }
-        // The target may sit above the settled position; come back down.
         for _ in 0..<24 where !element.isHittable {
             app.swipeDown()
         }

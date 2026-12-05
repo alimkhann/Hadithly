@@ -10,8 +10,6 @@ afterEach(() => vi.useRealTimers());
 const open = makeFunctionReference<"mutation", Record<string, never>, SyncBinding>("librarySync:openBinding");
 const apply = makeFunctionReference<"mutation", { capability: string; frame: SyncFrame }, SyncExchange>("librarySync:applyBatch");
 
-// Default preserves the installed v1 safety contract. The required-support mode
-// exercises the binding used by current native clients and its bounded receipt.
 test("a 501-member folder is never partially removed or silently truncated", async () => {
   vi.useFakeTimers(); vi.setSystemTime(1_000_000);
   const requireManifest = process.env.HADITHLY_REQUIRE_LARGE_FOLDER_SUPPORT === "1";

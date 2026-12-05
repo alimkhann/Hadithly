@@ -45,7 +45,6 @@ final class ReaderPreferencesTests: XCTestCase {
                 .allHiddenVisibility
             )
         }
-        // Either single layer alone remains valid.
         preferences.arabicVisible = true
         XCTAssertNoThrow(try ReaderPreferencesValidator.validated(preferences))
         preferences.arabicVisible = false
@@ -98,7 +97,6 @@ final class ReaderPreferencesTests: XCTestCase {
     }
 
     func testDecodingUnknownFontIdAndMissingFieldsFallsBackSafely() throws {
-        // A newer build wrote a font id this build does not know.
         let json = """
         {
           "schemaVersion": 1,
@@ -118,7 +116,6 @@ final class ReaderPreferencesTests: XCTestCase {
         XCTAssertEqual(decoded.theme, .dark)
         XCTAssertEqual(decoded.updatedAt, 99)
 
-        // A partial payload (older writer) decodes to full defaults.
         let partial = try JSONDecoder().decode(
             ReaderPreferences.self,
             from: Data(#"{"schemaVersion": 1}"#.utf8)
@@ -129,7 +126,6 @@ final class ReaderPreferencesTests: XCTestCase {
     func testDirectionMetadataMatrix() {
         var preferences = ReaderPreferences()
 
-        // Arabic-only reading auto-resolves RTL.
         preferences.arabicVisible = true
         preferences.translationVisible = false
         XCTAssertEqual(
@@ -137,7 +133,6 @@ final class ReaderPreferencesTests: XCTestCase {
             DirectionMetadata(pageDirection: .rtl, arabicBlocksRTL: true)
         )
 
-        // Translation-only follows the translation script.
         preferences.arabicVisible = false
         preferences.translationVisible = true
         preferences.translationLocale = "ur"
@@ -151,7 +146,6 @@ final class ReaderPreferencesTests: XCTestCase {
             .ltr
         )
 
-        // Mixed pages follow the translation language; Arabic blocks stay RTL.
         preferences.arabicVisible = true
         preferences.translationLocale = "en"
         XCTAssertEqual(
@@ -168,7 +162,6 @@ final class ReaderPreferencesTests: XCTestCase {
             .rtl
         )
 
-        // Explicit direction overrides auto.
         preferences.translationLocale = "ar"
         preferences.readingDirection = .ltr
         XCTAssertEqual(

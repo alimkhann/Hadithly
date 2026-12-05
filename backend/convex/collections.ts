@@ -36,7 +36,6 @@ export const upsertCollection = internalMutation({
   },
 });
 
-/** Public: cached collections in canonical reading order. */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -98,7 +97,6 @@ export const scheduleOutlineRefresh = internalMutation({
   },
 });
 
-/** Public: cached volume outline for a collection. */
 export const getOutline = query({
   args: { collectionSlug: v.string() },
   handler: async (ctx, args) => {

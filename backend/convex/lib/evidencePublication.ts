@@ -54,8 +54,6 @@ export async function publicTranslationAvailable(ctx: QueryCtx | MutationCtx, ro
   if (budget && !budget.spend(2)) return false;
   const hadith = await ctx.db.get(row.hadithId);
   if (!hadith) return false;
-  // Standalone suitability affects first reading only; a known meaning reversal
-  // must also disappear from ordinary reader, cache and publication reads.
   if (await knownMeaningReversal(ctx, hadith, row.language, row.content)) return false;
   if (row.generationReferences?.length && (row.source !== "gemini_ai" ||
     !await currentGenerationReferences(ctx, hadith, row.generationReferences, budget))) return false;

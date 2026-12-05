@@ -1,12 +1,7 @@
 import XCTest
 @testable import Hadithly
 
-/// R5: canonical-URL builder, copy formatter, chapter-outline decoding, and
-/// jump-to-reference validation. The builder round-trips through
-/// `CanonicalHadithLink.parse` so share output and inbound routing can never
-/// disagree.
 final class ReaderR5Tests: XCTestCase {
-    // MARK: - Canonical URL builder
 
     func testCanonicalURLBuilderProducesCleanURL() {
         let url = ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: "57")
@@ -33,7 +28,6 @@ final class ReaderR5Tests: XCTestCase {
         XCTAssertNil(ReaderShare.canonicalURL(collectionSlug: "bukhari", providerHadithId: ""))
     }
 
-    // MARK: - Copy formatter
 
     private func hadith() -> ReaderHadith {
         ReaderHadith(
@@ -151,7 +145,6 @@ final class ReaderR5Tests: XCTestCase {
         XCTAssertEqual(text, "Deeds are by intentions.\n\n— Sahih al-Bukhari · Hadith 57 · Sunnah.now")
     }
 
-    // MARK: - Chapter decoding
 
     func testChapterDecodeWithDoubleCounts() throws {
         let json = """
@@ -222,7 +215,6 @@ final class ReaderR5Tests: XCTestCase {
         XCTAssertEqual(chapters[0].firstProviderHadithId, "8")
     }
 
-    // MARK: - Jump validation
 
     func testJumpValidationAcceptsWellFormedNumbers() {
         XCTAssertTrue(ReaderShare.isValidReferenceNumber("57"))

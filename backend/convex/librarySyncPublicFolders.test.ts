@@ -221,7 +221,6 @@ test.each([false, true])("late alias conflict produces a terminal receipt and un
   const restore = f.restoreFrame(), pending = held(await f.a.mutation(api.librarySync.applyBatch, { capability: f.v2, frame: restore }));
   await expect(f.a.mutation(api.librarySync.applyBatch, { capability: f.v1, frame: { ...restore, clientKey: "legacy-undo", sequence: 1 } })).rejects.toThrow("SYNC_CLIENT_UPGRADE_REQUIRED");
   const winner = await f.a.mutation(api.library.createSavedFolder, { name: "Other winning folder" });
-  // Model an older in-flight writer or repaired legacy alias without weakening current admission.
   await f.t.run(ctx => ctx.db.insert("librarySyncFolderKeys", { userId: f.userId, key: "restore:public-delete-op", folderId: winner }));
   await f.t.finishAllScheduledFunctions(vi.runAllTimers);
   const terminal = await f.a.query(api.librarySync.pollPending, { capability: f.v2, pending });

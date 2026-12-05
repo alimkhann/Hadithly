@@ -1,9 +1,6 @@
 import XCTest
 @testable import Hadithly
 
-/// F3 gate: canonical Universal Link parsing on the iOS boundary. Mirrors
-/// `backend/convex/lib/canonicalLinks.ts` and the Android parser so all
-/// three surfaces accept and reject the same links.
 final class CanonicalLinkTests: XCTestCase {
     func testParsesCanonicalLink() {
         let link = CanonicalHadithLink.parse(URL(string: "https://hadithly.app/hadith/bukhari/57")!)
@@ -97,9 +94,6 @@ final class CanonicalLinkTests: XCTestCase {
     }
 }
 
-/// N1 gate: translated exact-target pushes route through the same canonical
-/// boundary as Universal Links. Extra N1 keys (volumeId, locale, ai) ride
-/// along harmlessly; malformed or stale targets never displace the reader.
 final class NotificationTargetTests: XCTestCase {
     @MainActor
     func testNotificationRoutesToExactTarget() {
@@ -122,25 +116,20 @@ final class NotificationTargetTests: XCTestCase {
     @MainActor
     func testNotificationRejectsMalformedTargets() {
         let router = LinkRouter()
-        // Malformed: non-numeric hadith id.
         XCTAssertFalse(router.handleNotification([
             "collectionSlug": "bukhari",
             "providerHadithId": "57abc",
         ]))
-        // Malformed: slug breaks the canonical shape.
         XCTAssertFalse(router.handleNotification([
             "collectionSlug": "Bukhari",
             "providerHadithId": "57",
         ]))
-        // Missing identity entirely.
         XCTAssertFalse(router.handleNotification(["locale": "kk"]))
         XCTAssertNil(router.consumePending())
     }
 
     @MainActor
     func testNotificationWithUnknownSlugStillQueuesForReaderFallback() {
-        // A well-formed but unknown slug queues; the reader degrades to the
-        // first volume start (F3 stale-target fallback) instead of stalling.
         let router = LinkRouter()
         XCTAssertTrue(router.handleNotification([
             "collectionSlug": "nope",
@@ -160,8 +149,6 @@ final class NotificationTargetTests: XCTestCase {
     }
 }
 
-/// F3: a canonical link carries no volume, so the reader locates the volume
-/// holding the hadith from the source-provided outline counts.
 final class CanonicalLinkVolumeTests: XCTestCase {
     private let outline = [
         OutlineVolume(volumeId: "1", title: "Volume 1", firstChapterTitle: nil, hadithCount: 7),
@@ -199,6 +186,5 @@ final class CanonicalLinkVolumeTests: XCTestCase {
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "18", in: sparse))
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "zero", in: outline))
         XCTAssertNil(ReaderModel.volumeId(forHadithNumber: "", in: outline))
-        // A nil result keeps the reader on the first volume at page 1.
     }
 }

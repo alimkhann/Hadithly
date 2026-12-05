@@ -1,6 +1,5 @@
 import Foundation
 
-/// Pure comparison of the real monthly and annual store amounts.
 enum PaywallPricing {
     static func localizedAnnualMonthlyEquivalent(
         annualPrice: Decimal,

@@ -5,10 +5,6 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/**
- * Small preference store backing the reader and onboarding. Mirrors the iOS
- * UserDefaults keys so behavior matches feature for feature.
- */
 class AppSettings internal constructor(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("hadithly", Context.MODE_PRIVATE))
 

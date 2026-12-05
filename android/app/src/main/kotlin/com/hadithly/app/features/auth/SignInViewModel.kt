@@ -93,30 +93,15 @@ data class SignInUiState(
     val completedCreation: Boolean? = null,
 )
 
-/**
- * Standard email + password auth with Apple/Google parity where the platform
- * supports it. Sign-up requires an email address (verified with a one-time
- * code) and a password; a username is generated from the email address and
- * can be changed later in Settings. Sign-in accepts the email address or the
- * username with the password; email-code sign-in stays as a fallback and
- * password reset uses the emailed code. Every path ends in flowComplete,
- * which runs the post-sign-in sync and dismisses.
- */
 class SignInViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state
 
-    /** The screen reacts to completion once, then resets the flag. */
     fun consumeCompletion() {
         _state.update { it.copy(flowComplete = false) }
     }
 
-    /**
-     * Starts every presentation from the method list. The ViewModel is scoped
-     * to the Activity, so without this a reopened sheet would resume a stale
-     * mid-flow state (e.g. the code screen) after sign-out.
-     */
     fun resetForPresentation() {
         _state.value = SignInUiState()
     }
@@ -197,12 +182,6 @@ class SignInViewModel : ViewModel() {
             )
         }
 
-    /**
-     * Google runs through Clerk hosted authentication (Account Portal). The
-     * browser-based OAuth redirect handshake loses the rotating-token nonce
-     * on the callback, so the custom flow cannot complete; hosted auth
-     * returns the activated session directly.
-     */
     fun signInWithGoogle() {
         viewModelScope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
@@ -254,11 +233,6 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    /**
-     * Creates the sign-up with a generated username (Clerk usernames must be
-     * unique), appending a numeric suffix and retrying once if the derived
-     * name is already taken, then moves to the email-code step.
-     */
     private fun createSignUp(email: String, password: String, username: String, retried: Boolean = false) {
         viewModelScope.launch {
             Clerk.auth.signUp {
@@ -288,11 +262,6 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    /**
-     * The user never types a username: it is derived from the email local
-     * part (letters and digits only, at least 3 characters) so OAuth-created
-     * and password-created accounts stay consistent. Changeable in Settings.
-     */
     private fun generatedUsername(email: String): String {
         val base = email.substringBefore('@')
             .filter { it.isLetterOrDigit() }
@@ -463,10 +432,6 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    /**
-     * A retry after the verification already succeeded (e.g. the completion
-     * step was interrupted). If the flow is complete, finish it.
-     */
     private fun handleAlreadyVerified(isSignUp: Boolean) {
         if (isSignUp) {
             val signUp = Clerk.auth.currentSignUp

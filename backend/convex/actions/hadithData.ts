@@ -65,7 +65,6 @@ type ReaderPageResult = {
   pageKey: string;
 };
 
-/** Public: list the collections (cached from the provider). */
 export const listBooks = action({
   args: {},
   handler: async (ctx): Promise<CollectionDoc[]> => {
@@ -151,7 +150,6 @@ export const getReaderPage = action({
     volumeId: v.optional(v.string()),
     page: v.optional(v.number()),
     pageSize: v.optional(v.number()),
-    // A matching hadith's volume page takes precedence over `page`.
     targetHadithNumber: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<ReaderPageResult> => {

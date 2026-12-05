@@ -41,12 +41,6 @@ import java.io.File
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
 
-/**
- * O2 gate: fault-injection tests proving interruption or corruption never
- * replaces usable data. Every test drives the real OfflineStore against a
- * temporary directory with a fake transport and fake manifests. Mirrors the
- * iOS `OfflineStoreTests`.
- */
 class OfflineStoreTest {
 
     @Test fun measureUnchangedHadeethEncPublishedManifest() = runBlocking {
@@ -252,7 +246,6 @@ class OfflineStoreTest {
         }
     }
 
-    // MARK: - Happy path
 
     @Test
     fun downloadVerifiesAndActivates() = runBlocking {
@@ -272,7 +265,6 @@ class OfflineStoreTest {
         assertEquals(OfflineEnqueueResult.AlreadyActive, store.enqueue("bukhari", "base", null))
     }
 
-    // MARK: - Corruption never replaces usable data
 
     @Test
     fun corruptUpdateKeepsPreviousVersionActive() = runBlocking {
@@ -289,7 +281,6 @@ class OfflineStoreTest {
         waitUntil { store.recordFor("bukhari").activeBase != null }
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
 
-        // v2 arrives with one flipped byte: same size, wrong hash.
         val cleanV2 = baseBytes(hex('b'), listOf("1", "2"), generatedAt = 1700000100000.0)
         val corruptV2 = cleanV2.copyOf().also { it[it.size - 20] = (it[it.size - 20].toInt() xor 0xFF).toByte() }
         transport.handler = { corruptV2 }
@@ -301,7 +292,6 @@ class OfflineStoreTest {
         val status = store.status("bukhari", null)
         assertTrue(status is OfflineCollectionStatus.Failed)
         assertTrue((status as OfflineCollectionStatus.Failed).reason.contains("checksum"))
-        // Previous version is still active and still reads.
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
         assertEquals(2, store.loadActiveDump("bukhari")?.hadiths?.size)
     }
@@ -441,7 +431,6 @@ class OfflineStoreTest {
         val (store, root) = makeStore(
             transport, server,
             anchors = setOf("sunnah_now:bukhari:1", "sunnah_now:bukhari:2"),
-            // Keep commands and download activation on one dispatcher, as in the app.
             scope = this
         )
         assertEquals(OfflineEnqueueResult.Started, store.enqueue("bukhari", "base", null))
@@ -452,7 +441,6 @@ class OfflineStoreTest {
             File(root, "bukhari/base/$directory/dump.json").writeBytes(installedReplacement)
         }
 
-        // v2 is valid but drops hadith 2, which the user saved.
         val v2 = baseBytes(hex('c'), listOf("1", "3"), generatedAt = 1700000100000.0)
         transport.handler = { v2 }
         val m2 = manifest(hex('c'), v2, generatedAt = 1700000100000.0)
@@ -486,7 +474,7 @@ class OfflineStoreTest {
             schemaVersion = 1.0,
             collectionSlug = "bukhari",
             language = "ur",
-            baseContentVersion = "od1:${hex('b')}", // targets a base we do not have
+            baseContentVersion = "od1:${hex('b')}",
             contentVersion = "od1:${hex('d')}",
             generatedAt = 1700000100000.0,
             license = license,
@@ -548,8 +536,6 @@ class OfflineStoreTest {
 
     @Test
     fun twoCollectionsDownloadConcurrently() = runBlocking {
-        // Regression: one shared run job meant starting a second collection
-        // cancelled the first, so only one could download.
         val bytesBukhari = baseBytes(hex('a'), listOf("1"))
         val bytesMuslim = baseBytes(hex('a'), listOf("1"), slug = "muslim")
         val server = FakeManifests(
@@ -578,12 +564,6 @@ class OfflineStoreTest {
 
     @Test
     fun offlinePagesCarryLegacyWireValues() = runBlocking {
-        // Regression (device crash in saveProgress): offline pages claimed
-        // the dump's od1: version and an "offline-…" page key, which the R1
-        // ReadingPosition require() rejects. Offline chunking is
-        // approximate, so pages carry "legacy" and restoration resolves by
-        // semantic anchor. Building the position exactly like saveProgress
-        // does must not throw.
         val bytes = baseBytes(hex('a'), listOf("1", "2"))
         val server = FakeManifests(listOf(manifest(hex('a'), bytes)))
         val transport = FakeTransport()
@@ -596,7 +576,6 @@ class OfflineStoreTest {
         assertNotNull(page)
         assertEquals("legacy", page!!.contentVersion)
         assertEquals("legacy", page.pageKey)
-        // Same construction as ReaderViewModel.saveProgress.
         val anchor = page.items.first()
         com.hadithly.app.core.data.ReadingPosition(
             anchor = com.hadithly.app.core.data.ReadingPositionAnchor(
@@ -645,7 +624,6 @@ class OfflineStoreTest {
         assertEquals(listOf("242", "135"), page?.items?.map { it.providerHadithId })
     }
 
-    // MARK: - Interruption and process death
 
     @Test
     fun pauseThenRetryCompletesWithoutClobbering() = runBlocking {
@@ -663,8 +641,6 @@ class OfflineStoreTest {
             OfflineDownloadState.DOWNLOADING.wire,
             store.recordFor("bukhari").download?.state,
         )
-        // Pause cancels the suspended run; an immediate retry must win over
-        // the stale run's resume (the iOS-found generation-guard regression).
         store.pause("bukhari")
         assertEquals(
             OfflineDownloadState.PAUSED.wire,
@@ -689,7 +665,6 @@ class OfflineStoreTest {
         waitUntil { store.recordFor("bukhari").activeBase != null }
         assertEquals("od1:${hex('a')}", store.recordFor("bukhari").activeBase)
 
-        // Simulate process death: a fresh store over the same root.
         val store2 = OfflineStore(
             root = root,
             transport = FakeTransport(),
@@ -701,7 +676,6 @@ class OfflineStoreTest {
         assertEquals(1, store2.loadActiveDump("bukhari")?.hadiths?.size)
     }
 
-    // MARK: - Refusals
 
     @Test
     fun providerRollbackIsBlocked() = runBlocking {
@@ -754,7 +728,6 @@ class OfflineStoreTest {
         assertTrue(store.status("bukhari", null) is OfflineCollectionStatus.NotInstalled)
     }
 
-    // MARK: - Pure domain
 
     @Test
     fun chunkingMirrorsServerPaging() {

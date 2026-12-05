@@ -41,7 +41,6 @@ async function payloadFor(
   return new TextEncoder().encode(payload).byteLength <= MAX_BYTES ? payload : null;
 }
 
-/** A separately recorded offline approval covers one exact release, locale, and set of public heads. */
 export const authorize = internalMutation({
   args: {
     ...target, members: v.array(member), offlineAccessUntil: v.number(), approvalReceipt: v.string(),
@@ -126,7 +125,6 @@ export const download = query({
     if (!overlay || overlay.revokedAt !== undefined || overlay.expiredAt !== undefined || overlay.offlineAccessUntil <= now) {
       return { state: "absent" as const };
     }
-    // A random cache validator cannot force a fresh read of all the shared texts.
     if (knownVersion !== undefined && knownVersion !== overlay.version) return { state: "changed" as const };
     const payload = await payloadFor(ctx, release, locale, overlay.members, overlay.offlineAccessUntil, now);
     if (!payload || await translationTextDigest(payload) !== overlay.version) return { state: "absent" as const };

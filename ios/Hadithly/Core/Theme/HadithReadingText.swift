@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// Shared card-free rendering for the Arabic original and a supplied translation.
-/// Source, authenticity, and translation provenance stay with each feature row.
 struct HadithReadingText: View {
     let arabicText: String
     let translation: String?

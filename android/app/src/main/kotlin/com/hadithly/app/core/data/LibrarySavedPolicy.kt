@@ -33,7 +33,6 @@ val SavedFact.targetID: String get() = when (this) { is SavedFact.Folder -> valu
 private val savedPolicyJson = Json { encodeDefaults = true; explicitNulls = false }
 fun SavedFact.savedFingerprint(): String = librarySemanticDigest(savedPolicyJson.encodeToJsonElement(this), "library-saved-fact-v1:")
 
-/** Pure boundary/reducer kernel. Neither collection nor terminal receipt grants a production Saved barrier. */
 object LibrarySavedPolicy {
     const val maxInteger = 9_007_199_254_740_991.0
     fun integer(value: Double): Long {
@@ -322,7 +321,6 @@ object LibrarySavedReadPolicy {
     }
 }
 
-// Ephemeral authority selected by the native store. Never serialize a copied revision into the account queue.
 class LibrarySavedObservation private constructor(val owner: LibrarySyncOwner, private val source: Source) {
     private sealed interface Source {
         data object Unavailable : Source

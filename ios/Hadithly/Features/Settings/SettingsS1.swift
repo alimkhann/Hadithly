@@ -1,9 +1,5 @@
 import Foundation
 
-/// S1 Settings information architecture. Every row in the Settings root maps
-/// to exactly one destination or one immediate action — no dead placeholders.
-/// The enum drives both the UI and the navigation unit tests so a row without
-/// a finished destination fails the gate instead of shipping silently.
 enum SettingsDestination: String, CaseIterable, Identifiable {
     case profile
     case appearance
@@ -70,8 +66,6 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     var accessibilityID: String { "settings.row.\(rawValue)" }
 }
 
-/// Canonical external destinations. The site pages are live on hadithly.app
-/// (docs/PLAN.md); the client never invents a policy URL.
 enum SettingsLinks {
     static let privacy = URL(string: "https://hadithly.app/privacy")!
     static let terms = URL(string: "https://hadithly.app/terms")!
@@ -88,9 +82,6 @@ enum SettingsLinks {
     }
 }
 
-/// Deletion keeps its own subscription warning, separate from the generic
-/// data-removal copy, so a Pro reader never deletes without knowing the
-/// store subscription survives.
 enum SettingsDeletionCopy {
     static let title = "Delete account permanently?"
     static let message =
@@ -102,9 +93,6 @@ enum SettingsDeletionCopy {
         "Account subscriptions first if you do not want to keep paying."
 }
 
-/// Portable-export helpers. The payload comes from the identity-scoped
-/// `users:exportCurrentUserData` query — callers never add device tokens,
-/// other users, or audit rows.
 enum SettingsExport {
     static func fileName(date: Date = Date()) -> String {
         let formatter = DateFormatter()
@@ -121,11 +109,9 @@ enum SettingsExport {
         }
     }
 
-    /// Structural keys excluded from the portable export.
     static let forbiddenFragments = ["pushTokens", "adminAuditLog", "revenueCatAppUserId"]
 }
 
-/// Subscription display derived from the `users:getCurrentUser` row.
 enum SettingsSubscription {
     static func displayName(tier: String?) -> String {
         switch tier {

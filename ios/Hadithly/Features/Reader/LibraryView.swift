@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// The Library is collection browsing, not a second progress dashboard.
-/// Progress receives a deliberately empty visual slot until H2 supplies an
-/// authoritative collection summary.
 struct LibraryView: View {
     let readerEntry: ReaderEntryPresentation
 

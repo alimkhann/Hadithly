@@ -1,13 +1,7 @@
 import XCTest
 @testable import Hadithly
 
-/// Slice A (R6): the quiet-page view-model contract — grade-dot mapping,
-/// compact source labels, bracketed header text, narrator visibility,
-/// saved-state markers, chapter subtitles, volume corner/range rules, the
-/// per-block action set, and position-reanchor survival across the density
-/// restyle. All pure logic; no network, no layout.
 final class ReaderR6ATests: XCTestCase {
-    // MARK: - Fixtures
 
     private func hadith(
         providerHadithId: String = "57",
@@ -66,7 +60,6 @@ final class ReaderR6ATests: XCTestCase {
         )
     }
 
-    // MARK: - Grade mapping
 
     func testGradeMappingCoversKnownGrades() {
         XCTAssertEqual(ReaderGradeKind(normalizedGrade: "sahih"), .sahih)
@@ -95,8 +88,6 @@ final class ReaderR6ATests: XCTestCase {
         let lightHex = kinds.map { ReaderGradeDot.hex(for: $0, dark: false) }
         XCTAssertEqual(Set(darkHex).count, 4, "every grade needs its own dark dot")
         XCTAssertEqual(Set(lightHex).count, 4, "every grade needs its own light dot")
-        // Theme-aware: dark and light variants differ so the dot stays
-        // visible on both dark and light/paper reader themes.
         for kind in kinds {
             XCTAssertNotEqual(
                 ReaderGradeDot.hex(for: kind, dark: true),
@@ -106,7 +97,6 @@ final class ReaderR6ATests: XCTestCase {
         }
     }
 
-    // MARK: - Source label and marker
 
     func testShortNamesForAllSevenCollections() {
         let cases: [(slug: String, name: String, short: String)] = [
@@ -151,18 +141,14 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderSourceLabel.headerText(for: hadith()).contains("Hadith"))
     }
 
-    // MARK: - Narrator visibility (round 2: every mode)
 
     func testNarratorShowsInAllThreeVisibilityModes() {
-        // Mixed mode: both layers visible.
         XCTAssertTrue(ReaderNarratorLine.shouldShow(
             narrator: "Narrated by Umar", arabicVisible: true, translationVisible: true
         ))
-        // Arabic-only mode: the narrator stays, above the Arabic block.
         XCTAssertTrue(ReaderNarratorLine.shouldShow(
             narrator: "Narrated by Umar", arabicVisible: true, translationVisible: false
         ))
-        // Translation-only mode: the narrator keeps its leading-edge line.
         XCTAssertTrue(ReaderNarratorLine.shouldShow(
             narrator: "Narrated by Umar", arabicVisible: false, translationVisible: true
         ))
@@ -175,14 +161,11 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderNarratorLine.shouldShow(
             narrator: "  ", arabicVisible: true, translationVisible: true
         ))
-        // Both layers hidden is rejected by the F2 contract before render;
-        // the rule still hides the narrator there.
         XCTAssertFalse(ReaderNarratorLine.shouldShow(
             narrator: "Narrated by Umar", arabicVisible: false, translationVisible: false
         ))
     }
 
-    // MARK: - Narrator placement
 
     func testNarratorPlacementAboveArabicOnlyInArabicOnlyMode() {
         XCTAssertEqual(
@@ -200,7 +183,6 @@ final class ReaderR6ATests: XCTestCase {
         )
     }
 
-    // MARK: - Saved-state mini markers
 
     func testSavedMarkersBookmarkThenFavorite() {
         XCTAssertEqual(
@@ -221,7 +203,6 @@ final class ReaderR6ATests: XCTestCase {
         )
     }
 
-    // MARK: - Action set
 
     func testAllSevenActionsWithLoadedTranslation() {
         XCTAssertEqual(ReaderHadithActions.available(hasLoadedTranslation: true).count, 7)
@@ -233,12 +214,10 @@ final class ReaderR6ATests: XCTestCase {
         let actions = ReaderHadithActions.available(hasLoadedTranslation: false)
         XCTAssertEqual(actions.count, 6)
         XCTAssertFalse(actions.contains(.report))
-        // The sighted long-press menu and the VoiceOver set stay identical.
         XCTAssertTrue(actions.contains(.share))
         XCTAssertTrue(actions.contains(.suggest))
     }
 
-    // MARK: - Chapter subtitles
 
     func testArabicSubtitleOnlyWhenDifferent() {
         XCTAssertEqual(
@@ -295,7 +274,6 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertNil(ReaderChapterLine.arabicTitle(forChapterId: "42", in: [], volumeId: "2"))
     }
 
-    // MARK: - Volume corner and range
 
     func testFullyCachedRequiresCompletePages() {
         XCTAssertTrue(ReaderVolumeRange.isFullyCached(pages: [page(ids: ["57"])]))
@@ -344,7 +322,6 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertFalse(ReaderVolumeHeader.showsCornerLabel(pageIndex: 0))
     }
 
-    // MARK: - Bottom pills (round 2)
 
     private var pillVolumes: [OutlineVolume] {
         [
@@ -374,8 +351,6 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testPillsAtVolumeEdgesNameTheNeighborVolume() {
-        // First page of Volume 2: the previous pill names Volume 1 in
-        // full and targets its last page; the next pill stays a neighbor.
         let first = ReaderPagePills.state(
             pageIndex: 0,
             hasPreviousPage: false,
@@ -390,8 +365,6 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertTrue(first.previous?.crossesVolume == true)
         XCTAssertEqual(first.next?.label, "Page 2")
 
-        // Last page of Volume 2: the next pill names Volume 3 in full and
-        // targets its first page; the previous pill stays a neighbor.
         let last = ReaderPagePills.state(
             pageIndex: 1,
             hasPreviousPage: true,
@@ -432,8 +405,6 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testPillsFollowOutlineOrderWithFullTitles() {
-        // Volume order is the outline order, and titles are never reduced
-        // to bare numbers.
         let reordered = [pillVolumes[2], pillVolumes[0], pillVolumes[1]]
         let state = ReaderPagePills.state(
             pageIndex: 0,
@@ -453,7 +424,6 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testPillsHideCrossVolumeTargetsUntilLoaded() {
-        // A placeholder page still fetching must not offer a volume jump.
         let state = ReaderPagePills.state(
             pageIndex: 0,
             hasPreviousPage: false,
@@ -473,7 +443,6 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertEqual(ReaderPagePills.chevronImage(for: .next, pageDirection: .rtl), "chevron.left")
     }
 
-    // MARK: - String Catalog plurals
 
     func testVolumeCountPluralEntryExists() throws {
         let catalogURL = URL(fileURLWithPath: #filePath)
@@ -492,12 +461,7 @@ final class ReaderR6ATests: XCTestCase {
         XCTAssertNotNil(plural["other"], "English needs the other category (10 hadiths)")
     }
 
-    // MARK: - Position survival across the density restyle
 
-    /// Slice A changes spacing, alignment, and chrome but keeps the R1/R2
-    /// position path byte-identical: the reanchored projection preserves
-    /// the semantic anchor and offsets against the current layout
-    /// signature, so restoration lands exactly where reading stopped.
     func testReanchorPreservesAnchorAcrossRestyle() {
         let anchor = hadith(providerHadithId: "57")
         let layout = ReadingLayout(
@@ -527,8 +491,6 @@ final class ReaderR6ATests: XCTestCase {
     }
 
     func testScrollRestorationMathUnchanged() {
-        // Tall item: the normalized offset maps into the scrollable range
-        // as offset / (itemHeight - viewportHeight), unclamped.
         XCTAssertEqual(
             ReaderScrollRestoration.anchorY(normalizedOffset: 0, itemHeight: 2000, viewportHeight: 700),
             0, accuracy: 1e-9
@@ -537,7 +499,6 @@ final class ReaderR6ATests: XCTestCase {
             ReaderScrollRestoration.anchorY(normalizedOffset: 1, itemHeight: 2000, viewportHeight: 700),
             2000 / 1300, accuracy: 1e-9
         )
-        // Short items and empty viewports anchor at the top, as before.
         XCTAssertEqual(
             ReaderScrollRestoration.anchorY(normalizedOffset: 0.5, itemHeight: 400, viewportHeight: 700),
             0, accuracy: 1e-9

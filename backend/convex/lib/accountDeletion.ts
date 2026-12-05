@@ -12,7 +12,6 @@ export async function requireAccountNotDeleting(ctx: MutationCtx | QueryCtx, sub
   if (marker) throw new Error("ACCOUNT_DELETION_PENDING");
 }
 
-/** Creates no account and starts no erasure, even if the client token changed. */
 export async function prepareAccountDeletion(ctx: MutationCtx): Promise<SyncDeletionAuthorization> {
   const identity = await requireIdentity(ctx), now = Date.now();
   const subjectDigest = await textDigest(identity.clerkId);
@@ -28,7 +27,6 @@ export async function prepareAccountDeletion(ctx: MutationCtx): Promise<SyncDele
   return { subject: identity.clerkId, authorization, validUntil };
 }
 
-/** JWT plus the captured subject's opaque authorization precede every effect. */
 export async function authorizeAccountDeletion(ctx: MutationCtx, authorization: string) {
   const identity = await requireIdentity(ctx);
   const subjectDigest = await textDigest(identity.clerkId);

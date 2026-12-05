@@ -1,6 +1,5 @@
 import { localeFallbackChain } from "./preferences";
 
-// Draft UI copy. Approval is tracked with the L1 native copy, not corpus rights.
 const aiTranslationLabels: Readonly<Record<string, string>> = {
   en: "AI translation",
   ar: "ترجمة بالذكاء الاصطناعي",

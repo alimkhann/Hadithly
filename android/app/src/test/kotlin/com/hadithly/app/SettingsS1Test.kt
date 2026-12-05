@@ -18,11 +18,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * S1 gate: every Settings row resolves to a finished destination, deletion
- * keeps its separate subscription warning, and export filenames stay stable.
- * Mirrors iOS SettingsS1Tests.
- */
 class SettingsS1Test {
     @Test fun profileFailuresUseCodesAndBoundUnknownDetails() {
         for (code in listOf("form_username_in_use", "form_identifier_exists", "unknown_provider_code")) {

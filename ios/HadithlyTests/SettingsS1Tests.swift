@@ -1,8 +1,6 @@
 import XCTest
 @testable import Hadithly
 
-/// S1 gate: every Settings row resolves to a finished destination, deletion
-/// keeps its separate subscription warning, and export filenames stay stable.
 final class SettingsS1Tests: XCTestCase {
     func testOfflineNoticeBoundaryKeepsArgumentsAndBoundsDiagnostics() {
         let locale = Locale(identifier: "en")
@@ -67,8 +65,6 @@ final class SettingsS1Tests: XCTestCase {
         XCTAssertTrue(
             SettingsDeletionCopy.message.localizedCaseInsensitiveContains("cannot be undone")
         )
-        // The generic message must not absorb the store warning: they are
-        // shown as two separate blocks in PrivacyDataView.
         XCTAssertFalse(SettingsDeletionCopy.message.contains("App Store"))
     }
 

@@ -3,9 +3,6 @@ import ClerkConvex
 import ConvexMobile
 @testable import Hadithly
 
-/// O2 gate: fault-injection tests proving interruption or corruption never
-/// replaces usable data. Every test drives the real OfflineStore against a
-/// temporary directory with a fake transport and fake manifests.
 @MainActor
 final class OfflineStoreTests: XCTestCase {
     func testProtectedSavedOriginAndAccountBindingSurviveManifestCoding() async throws {
@@ -432,7 +429,6 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(restarted.registry.record(for: slug).activeBase, manifest.contentVersion)
     }
 
-    // MARK: - Happy path
 
     func testDownloadVerifiesAndActivates() async {
         let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "2"])
@@ -454,11 +450,9 @@ final class OfflineStoreTests: XCTestCase {
         } else {
             XCTFail("expected active status")
         }
-        // Idempotent re-enqueue of the same version is a no-op.
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .alreadyActive)
     }
 
-    // MARK: - Corruption never replaces usable data
 
     func testInstalledVersionOnePackCannotBypassRevocationIdentity() async throws {
         let baseVersion = String(repeating: "a", count: 64)
@@ -508,7 +502,6 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
 
-        // v2 arrives with one flipped byte: same size, wrong hash.
         var v2 = Self.baseDump(versionHex: String(repeating: "b", count: 64), ids: ["1", "2"])
         v2[v2.count - 20] ^= 0xFF
         let m2 = Self.manifest(
@@ -526,7 +519,6 @@ final class OfflineStoreTests: XCTestCase {
         } else {
             XCTFail("expected failed status")
         }
-        // Previous version is still active and still reads.
         XCTAssertEqual(
             store.registry.record(for: "bukhari").activeBase,
             "od1:\(String(repeating: "a", count: 64))"
@@ -671,7 +663,6 @@ final class OfflineStoreTests: XCTestCase {
             try installedReplacement.write(to: installed)
         }
 
-        // v2 is valid but drops hadith 2, which the user saved.
         let v2 = Self.baseDump(versionHex: String(repeating: "c", count: 64), ids: ["1", "3"])
         let m2 = Self.manifest(
             versionHex: String(repeating: "c", count: 64), bytes: v2, generatedAt: 1_700_000_100_000
@@ -694,7 +685,6 @@ final class OfflineStoreTests: XCTestCase {
         }
     }
 
-    // MARK: - Interruption and process death
 
     func testCancelKeepsPartialBytesAndResumeCompletes() async {
         let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1"])
@@ -718,8 +708,6 @@ final class OfflineStoreTests: XCTestCase {
     }
 
     func testTwoCollectionsDownloadConcurrently() async {
-        // Regression: one shared run task meant starting a second
-        // collection cancelled the first, so only one could download.
         let hexA = String(repeating: "a", count: 64)
         let bytesBukhari = Self.baseDump(slug: "bukhari", versionHex: hexA, ids: ["1"])
         let bytesMuslim = Self.baseDump(slug: "muslim", versionHex: hexA, ids: ["1"])
@@ -758,7 +746,6 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store.enqueue(slug: "bukhari", kind: "base", locale: nil), .started)
         await waitUntil(store.registry.record(for: "bukhari").activeBase != nil)
 
-        // Simulate process death mid-queue: fresh store over the same root.
         let store2 = OfflineStore(
             rootURL: root, transport: FakeTransport(), appVersion: "0.1.0",
             manifestProvider: { _ in OfflineManifestsResponse(bases: [manifest], packs: []) }
@@ -770,7 +757,6 @@ final class OfflineStoreTests: XCTestCase {
         XCTAssertEqual(store2.loadActiveDump(slug: "bukhari")?.hadiths.count, 1)
     }
 
-    // MARK: - Refusals
 
     func testProviderRollbackIsBlocked() async {
         let v1 = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1"])
@@ -800,7 +786,6 @@ final class OfflineStoreTests: XCTestCase {
         let manifest = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: bytes, minAppVersion: "99.0.0")
         let server = FakeManifests(bases: [manifest])
         let (store, _) = makeStore(manifests: server)
-        // Store was built with appVersion 0.1.0: note the manifest in directly.
         store.noteManifests(bases: [manifest])
         if case .blocked(let reason) = store.enqueue(slug: "bukhari", kind: "base", locale: nil) {
             XCTAssertTrue(reason.contains("Update Hadithly"), reason)
@@ -833,7 +818,6 @@ final class OfflineStoreTests: XCTestCase {
         }
     }
 
-    // MARK: - Pure domain
 
     func testChunkingMirrorsServerPaging() {
         struct Row {
@@ -862,10 +846,6 @@ final class OfflineStoreTests: XCTestCase {
     }
 
     func testOfflinePagesCarryLegacyWireValues() async {
-        // Regression (device crash): offline pages claimed the dump's od1:
-        // version and an "offline-…" page key, which the R1 position
-        // contract rejects. Offline chunking is approximate, so pages carry
-        // nil (→ "legacy") and restoration resolves by semantic anchor.
         let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: ["1", "2"])
         let manifest = Self.manifest(versionHex: String(repeating: "a", count: 64), bytes: bytes)
         let transport = FakeTransport()
@@ -969,11 +949,8 @@ final class OfflineStoreTests: XCTestCase {
     }
 
     func testFetchTimeoutBoundsAHungSocket() async {
-        // Fast work passes through untouched.
         let fast = try? await OfflineModels.withFetchTimeout(seconds: 5) { "ok" }
         XCTAssertEqual(fast, "ok")
-        // A fetch that never resolves throws in bounded time instead of
-        // stranding the reader on a spinner.
         let start = Date.now
         do {
             _ = try await OfflineModels.withFetchTimeout(seconds: 0.2) { () -> String in
@@ -987,14 +964,11 @@ final class OfflineStoreTests: XCTestCase {
     }
 
     func testProbeReportsUnreachableQuickly() async {
-        // 127.0.0.1:9 (discard) refuses immediately: no route, no server.
-        // A hanging backend must instead hit the 3 s probe bound, never wedge.
         await OfflineProbe.shared.reset()
         let start = Date.now
         let reachable = await OfflineProbe.shared.isReachable(URL(string: "https://127.0.0.1:9")!)
         XCTAssertFalse(reachable)
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 10)
-        // Cached verdict answers instantly without re-probing.
         let again = await OfflineProbe.shared.isReachable(URL(string: "https://127.0.0.1:9")!)
         XCTAssertFalse(again)
         await OfflineProbe.shared.reset()

@@ -1147,7 +1147,6 @@ class ReaderPendingTurnTest {
                         for (x in (if (reverse) first.width * 3 / 5 else first.width / 8) until (if (curl && !reverse) first.width / 2 else first.width * 7 / 8) step 3) {
                             val a = first.getPixel(x, y)
                             val b = second.getPixel(x, y)
-                            // Bitmap capture can shift antialiasing by a few channel values without moving text.
                             if (maxOf(
                                 kotlin.math.abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)),
                                 kotlin.math.abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)),

@@ -1,8 +1,6 @@
 import CryptoKit
 import Foundation
 
-/// O1 offline dump decoders. Mirrors `backend/convex/lib/offlineDumps.ts`.
-/// Decode + fixture validation only; O2 owns download, activation, and UI.
 enum OfflineDumpValidation {
     static let schemaVersion = 1.0
     static let baseFormat = "hadithly-base-dump"
@@ -13,9 +11,6 @@ enum OfflineDumpValidation {
         slug.wholeMatch(of: /^[a-z][a-z0-9-]{1,31}$/) != nil
     }
 
-    /// Mirrors the backend dump pattern, deliberately wider than the F3 link
-    /// pattern: Sunnah.now serves real content (e.g. Muslim's Muqaddimah)
-    /// under id "0", and R1 positions already accept the same shape.
     static func validProviderHadithId(_ id: String) -> Bool {
         id.wholeMatch(of: /^[0-9]{1,12}(\.[0-9]{1,12})*$/) != nil
     }
@@ -422,8 +417,6 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         }
     }
 
-    /// Activation gate: schema, license, checksum, then pack compatibility.
-    /// Throws so callers cannot ignore the reason. O2 calls this pre-activation.
     func assertValid(for bytes: Data, expectedBaseContentVersion: String? = nil) throws {
         guard schemaVersion == OfflineDumpValidation.schemaVersion || schemaVersion == 2 else {
             throw OfflineDumpError.unsupportedSchema(schemaVersion)

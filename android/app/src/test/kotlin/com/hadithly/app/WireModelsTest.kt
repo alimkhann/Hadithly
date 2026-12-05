@@ -11,10 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Wire decoding checks against representative Convex JSON. The real client
- * uses the same kotlinx.serialization with ignoreUnknownKeys enabled.
- */
 class WireModelsTest {
 
     private val json = Json { ignoreUnknownKeys = true }

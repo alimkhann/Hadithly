@@ -1,5 +1,3 @@
-// Temporary internal verification module. The controller installs it only on
-// development and removes it after cleanup. It is never a mobile API.
 import { internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 function developmentOnly() {

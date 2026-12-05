@@ -99,8 +99,6 @@ fun SavedUndoBanner(modifier: Modifier = Modifier, testTag: String = "saved.undo
 @Composable
 private fun CountdownRing(progress: Animatable<Float, *>, tint: androidx.compose.ui.graphics.Color) {
     Canvas(modifier = Modifier.size(16.dp)) {
-        // Read the animation in the draw phase so ticking only invalidates
-        // this ring, not the banner's text and button composition.
         val fraction = progress.value
         val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
         drawCircle(color = tint.copy(alpha = 0.25f), radius = size.minDimension / 2f, style = stroke)

@@ -57,8 +57,6 @@ internal fun localScopeDeleting(db: SQLiteDatabase, subject: String, namespace: 
 internal fun hasLocalAccountRows(db: SQLiteDatabase, subject: String, namespace: String): Boolean =
     db.rawQuery("SELECT 1 FROM local_accounts WHERE subject=? AND namespace=? LIMIT 1", arrayOf(subject, namespace)).use { it.moveToFirst() }
 
-// BLOB substr windows avoid Android's CursorWindow row-size ceiling. An owned
-// payload is still decoded as a whole; queue/guest byte scalability is separate.
 private fun readPayload(db: SQLiteDatabase, table: String, key: String): Pair<Long, ByteArray>? {
     val metadata = db.rawQuery("SELECT revision,size,digest,length(payload) FROM $table WHERE key=?", arrayOf(key)).use {
         if (!it.moveToFirst()) null else {

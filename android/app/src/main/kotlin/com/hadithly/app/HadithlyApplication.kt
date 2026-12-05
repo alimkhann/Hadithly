@@ -42,10 +42,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Process-wide dependency graph. Views observe auth through Clerk flows;
- * personal data follows the Convex auth state, never Clerk's alone.
- */
 class HadithlyApplication : Application() {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -111,14 +107,12 @@ class HadithlyApplication : Application() {
         appScope.launch {
             try { guestData.clearAbandonedOutcomeExports() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { /* Export retries cleanup before creating an artifact. */ }
+            catch (_: Exception) {   }
         }
         librarySync = LibrarySync(guestData, repository, appScope, ::currentLibrarySession)
         library = UserLibraryModel(repository, guestData, appScope, librarySync, ::currentLibrarySession)
         librarySync.onOwnerChange = { library.refresh() }
         librarySync.onPartitionChange = library::partitionChanged
-        // W2: widgets receive a bounded display snapshot only. The private
-        // R1 position stays in the library and is resolved after a generic tap.
         appScope.launch {
             library.progress.collect { rows ->
                 val current = preferences.preferences.value
@@ -153,7 +147,6 @@ class HadithlyApplication : Application() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    // The cached widget stays usable while Convex reconnects.
                     delay(5_000)
                 }
             }
@@ -324,8 +317,6 @@ class HadithlyApplication : Application() {
             }
         }
 
-        // Explicit preference changes sync to Convex while signed in; while
-        // signed out they stay device-local and merge on the next sign-in.
         preferences.onPreferencesChanged = { updated ->
             val entry = library.continueReading
             val ordinal = entry?.hadith?.hadithNumber?.toDoubleOrNull()
@@ -356,8 +347,6 @@ class HadithlyApplication : Application() {
                     if (currentLibrarySession() != capturedSession) return@launch
                     runCatching { repository.updateReaderPreferences(updated.toWireMap(includeTranslationFont = preferences.translationFontSyncSession == capturedSession), librarySync.capability(context)) }
                     if (currentLibrarySession() != capturedSession) return@launch
-                    // N1: a locale change must also reach this device's push
-                    // row so the next notification uses the new translation.
                     runCatching { push.syncToken() }
                 }
             }
@@ -366,12 +355,6 @@ class HadithlyApplication : Application() {
 
     fun isSignedIn(): Boolean = currentLibrarySession() != null
 
-    /**
-     * Canonical ids the O2 activation gate must find in a replacement dump
-     * before the pointer flips: every Saved hadith (`sunnah_now` is the only
-     * provider writing Saved rows today) plus every stored R1 position
-     * anchor for the collection.
-     */
     private fun offlineAnchors(slug: String): Set<String> {
         if (!::library.isInitialized) return emptySet()
         val anchors = mutableSetOf<String>()

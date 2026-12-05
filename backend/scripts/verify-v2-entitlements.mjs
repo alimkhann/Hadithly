@@ -209,7 +209,6 @@ try {
     terms: { kind: "verified", licenseName: "Synthetic", licenseUrl: "https://had49-fixture.invalid/terms",
       permitsDisplay: true, permitsOfflineDistribution: true, permitsRedistribution: true, verifiedAt: now },
     createdAt: now, updatedAt: now };
-  // Only the isolated temporary deployment has any rows when these imports run.
   const importRows = async (table, rows) => {
     const file = join(scratch, table + ".json");
     await writeFile(file, encode(rows));
@@ -242,7 +241,6 @@ try {
   const enqueue = async (target, clerkId) => {
     const context = await internal("v2TranslationJobs:requestContext", { target });
     assert.equal(context.state, "ready");
-    // This trusted fixture admission substitutes the platform verdict. The runner exercises signed clients for reads.
     return internal("v2TranslationJobs:enqueue", { target, clerkId, verifiedGenerationKey: context.generationKey, signal: "app_attest" });
   };
   const complete = async (target, subject, token, otherToken) => {

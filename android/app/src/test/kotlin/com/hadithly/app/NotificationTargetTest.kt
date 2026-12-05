@@ -8,11 +8,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.ZoneId
 
-/**
- * N1 gate: translated exact-target pushes resolve through the same
- * canonical boundary as App Links on cold and warm intents. Extra N1 keys
- * ride along harmlessly; malformed identity yields null (normal open).
- */
 class NotificationTargetTest {
 
     @Test

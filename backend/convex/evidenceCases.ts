@@ -157,9 +157,7 @@ export const dispatch = internalMutation({ args: {}, handler: async ctx => {
   for (const row of queued) {
     if (row.expiresAt <= Date.now()) { await ctx.db.patch(row._id, { state: { kind: "resolved", outcome: "expired", closedAt: Date.now() } }); continue; }
     if (row.target.kind === "translation") {
-      // An allegation cannot remove existing official/AI content. Without
       // licensed review provenance, resolve the incident privately. An actual
-      // rights/safety failure or an audited takedown has separate authority.
       await finishEvidenceCase(ctx, row._id, "private", []);
       continue;
     }

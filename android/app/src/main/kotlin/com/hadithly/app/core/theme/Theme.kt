@@ -19,12 +19,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 
-/**
- * Design tokens: near-black canvas, elevated dark surfaces, neutral-white
- * accent. Hierarchy comes from luminance, not hue; emerald survives only as
- * a semantic color (brand mark, grade dots, success states). Mirrors
- * ios/Hadithly/Core/Theme/Theme.swift — keep the two in sync.
- */
 object ThemeColors {
     val Background = Color(0xFF0D0D0D)
     val Surface = Color(0xFF1A1A1A)
@@ -36,14 +30,12 @@ object ThemeColors {
     val Accent = Color(0xFFFFFFFF)
     val AccentSoft = Color(0xFFFFFFFF).copy(alpha = 0.15f)
 
-    /** Semantic-only emerald: the brand mark. Never used for chrome. */
     val Brand = Color(0xFF10B981)
 
     val Bookmark = Color(0xFFF59E0B)
     val Favorite = Color(0xFFEC4899)
     val Destructive = Color(0xFFEF4444)
 
-    /** Semantic-only emerald: authenticity grade dots and success states. */
     val GradeSahih = Color(0xFF34D399)
 }
 
@@ -56,15 +48,8 @@ data class HadithlyColors(
     val accent: Color = ThemeColors.Accent,
     val accentSoft: Color = ThemeColors.AccentSoft,
     val brand: Color = ThemeColors.Brand,
-    /**
-     * Palette-aware monochrome interactive tint. App chrome uses the white
-     * accent; reader palettes override this per surface (dark stays white,
-     * light goes near-black, paper goes umber) so selections, links, and
-     * buttons keep contrast on every theme.
-     */
     val interactive: Color = ThemeColors.Accent,
     val interactiveSoft: Color = ThemeColors.AccentSoft,
-    /** Text/icons drawn on top of [interactive] fills. */
     val onInteractive: Color = Color(0xFF000000),
     val bookmark: Color = ThemeColors.Bookmark,
     val favorite: Color = ThemeColors.Favorite,
@@ -107,11 +92,6 @@ internal fun paletteSwitchColors(): SwitchColors {
     )
 }
 
-/**
- * Reader-scoped palettes (R4). The reader honors the F2 `ReaderTheme`
- * preference: System follows the OS appearance; Light, Paper, and Dark are
- * explicit. Mirrors ios/Hadithly/Core/Theme/ReaderPalette.swift.
- */
 object ReaderPalettes {
     val light = HadithlyColors(
         background = Color(0xFFFFFFFF),
@@ -176,7 +156,6 @@ object ReaderPalettes {
         return preset(style.preset, dark)
     }
 
-    /** Resolves the stored preference against the current OS appearance. */
     fun resolved(theme: com.hadithly.app.core.preferences.ReaderTheme, systemDark: Boolean): HadithlyColors =
         when (theme) {
             com.hadithly.app.core.preferences.ReaderTheme.SYSTEM -> if (systemDark) dark else light
@@ -186,10 +165,6 @@ object ReaderPalettes {
         }
 }
 
-/**
- * The app's vertical rhythm. Auth screens and onboarding standardize on
- * these steps so pages share one consistent spacing scale.
- */
 object Spacing {
     val xs = 4.dp
     val sm = 8.dp
@@ -199,7 +174,6 @@ object Spacing {
     val xxl = 32.dp
 }
 
-/** Native controls share every surface role with the app/reader palette. */
 internal fun nativeColorScheme(colors: HadithlyColors, dark: Boolean): androidx.compose.material3.ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(

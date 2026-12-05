@@ -149,8 +149,6 @@ export type OutlineRow = Infer<typeof outlineRows>[number];
 export type ArabicRow = Infer<typeof arabicRows>[number];
 export type TranslationRow = Infer<typeof translationRows>[number];
 
-// Convex uses these validators at function boundaries. Static objects need the
-// same closed shape independently of a Convex invocation.
 export function assertWireShape<V extends GenericValidator>(
   value: unknown,
   validator: V,

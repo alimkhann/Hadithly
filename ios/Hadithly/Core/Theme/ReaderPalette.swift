@@ -1,8 +1,5 @@
 import SwiftUI
 
-/// Resolved reader color palette (R4). The reader honors the F2 `ReaderTheme`
-/// preference: System follows the OS appearance, Light, Paper, and Dark are
-/// explicit. Accent, bookmark, favorite, and destructive stay shared tokens.
 struct ReaderPalette: Equatable {
     let background: Color
     let surface: Color
@@ -10,11 +7,8 @@ struct ReaderPalette: Equatable {
     let textPrimary: Color
     let textSecondary: Color
     let divider: Color
-    /// Monochrome interactive tint with guaranteed contrast on this palette's
-    /// surfaces: white on dark, near-black on light, umber on paper.
     let interactive: Color
     let interactiveSoft: Color
-    /// Text/icons drawn on top of `interactive` fills.
     let onInteractive: Color
 
     static let dark = ReaderPalette(
@@ -112,7 +106,6 @@ struct ReaderPalette: Equatable {
         return isDark(local.appearance, systemDark: systemScheme == .dark)
     }
 
-    /// Resolves the stored preference against the current OS appearance.
     static func resolved(_ theme: ReaderTheme, systemDark: Bool) -> ReaderPalette {
         switch theme {
         case .system: systemDark ? .dark : .light
@@ -122,9 +115,6 @@ struct ReaderPalette: Equatable {
         }
     }
 
-    /// The color scheme the reader should force for system chrome (status
-    /// bar, sheets): System and Dark render dark chrome, Light and Paper
-    /// render light chrome.
     static func preferredColorScheme(for theme: ReaderTheme) -> ColorScheme? {
         switch theme {
         case .system: nil
@@ -164,8 +154,6 @@ extension EnvironmentValues {
         set { self[ReaderPaletteKey.self] = newValue }
     }
 
-    /// The stored theme preference, so reader sheets can resolve their own
-    /// color scheme. Defaults to dark, matching the pre-R4 reader chrome.
     var readerTheme: ReaderTheme {
         get { self[ReaderThemeKey.self] }
         set { self[ReaderThemeKey.self] = newValue }
@@ -182,8 +170,6 @@ extension EnvironmentValues {
     }
 }
 
-/// The Arabic type size ladder behind the A−/A+ stepper. Six accessible steps
-/// spanning the F2 clamp (18–40 pt).
 enum ArabicTypeSize {
     static let steps: [Double] = [18, 22, 26, 30, 34, 40]
 
@@ -203,8 +189,6 @@ enum ArabicTypeSize {
 extension ReaderPreferences {
     static let defaultArabicFontSize: Double = 26
 
-    /// The layout-affecting projection used to recompute the layout signature
-    /// and re-anchor the semantic position when reading preferences change.
     var layoutProjection: String {
         var parts = [
             translationLocale,

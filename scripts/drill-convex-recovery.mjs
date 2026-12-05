@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Real Convex ZIP export/restore against an isolated, anonymous local backend.
 import { mkdtemp, cp, writeFile, symlink, rm, readFile, lstat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, dirname, join } from "node:path";

@@ -1,10 +1,6 @@
 import SwiftUI
 import ClerkKit
 
-/// Top-level routing: onboarding (welcome → language → straight in) or main tabs.
-/// Guest mode is a first-class state — reading works without an account.
-/// This view owns the sign-in sheet and the post-sign-in sync so every
-/// auth method (Apple, Google, email) converges on the same completion path.
 struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk: Clerk?
@@ -102,17 +98,12 @@ struct RootView: View {
     }
 
     private func observeAuthEvents() async {
-        // Local fixture/unit hosts do not start account writes automatically.
-        // Explicit live tests call completeSignIn after their own authorization.
         guard !AutomationContext.isActive, let clerk else { return }
-        // Clerk restores its client asynchronously; wait for it before
-        // reading the session or a restored sign-in is missed.
         for _ in 0..<100 {
             if clerk.isLoaded { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
 
-        // A session restored from a previous launch still needs its sync.
         if clerk.session != nil, !hasSyncedLaunchSession {
             hasSyncedLaunchSession = true
             Task { await environment.completeSignIn() }

@@ -37,7 +37,6 @@ def nawawi_records(root):
             continue
         if tag == "h2" and element_id == current_number * 2 + 1:
             heading = visible_text(html)
-            # The publisher's HTML places the whole #25 body inside its subtitle.
             if current_number == 25:
                 if len(heading) <= NAWAWI_25_TITLE_LENGTH:
                     raise ValueError("Unexpected heading for hadith 25")
@@ -93,7 +92,6 @@ def riyadh_records(root):
         for paragraph in paragraphs[previous_end:index]:
             if RIYADH_CHAPTER.fullmatch(paragraph):
                 chapter = paragraph
-        # The paragraph after the last narration begins the book's closing section.
         limit = matches[position + 1][0] if position + 1 < len(matches) else index + 2
         end = index + 1
         while end < limit:

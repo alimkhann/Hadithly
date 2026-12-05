@@ -84,7 +84,6 @@ export function volumeMetadata(volumes: OutlineVolume[]): Infer<typeof outlineVo
 }
 
 export async function packVolumes(volumes: OutlineVolume[]): Promise<PackedOutline> {
-  // Convex's wire encoding preserves special Float64 values and absent optional fields.
   if (getConvexSize(volumes) > MAX_CONVEX_VALUE_BYTES) return invalid();
   const bytes = strToU8(JSON.stringify(convexToJson(volumes)));
   if (bytes.byteLength > MAX_EXPANDED_BYTES) return invalid();
@@ -115,7 +114,6 @@ export async function unpackVolumes(packed: PackedOutline): Promise<OutlineVolum
       written += chunk.byteLength;
     });
     const input = new Uint8Array(packed.data);
-    // Small input chunks bound work before an oversized stream can be rejected.
     for (let offset = 0; offset < input.byteLength; offset += 256) {
       decoder.push(input.subarray(offset, offset + 256), offset + 256 >= input.byteLength);
     }

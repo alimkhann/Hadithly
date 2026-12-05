@@ -13,7 +13,7 @@ import { localDateInTimezone } from "./lib/dailyEligibility";
 const modules = import.meta.glob("./**/*.ts");
 
 const TEST_TOKEN_IDENTIFIER = "https://clerk.hadithly.app|notify_test";
-const NOW = Date.parse("2026-09-18T03:05:00Z"); // 08:05 Asia/Almaty.
+const NOW = Date.parse("2026-09-18T03:05:00Z");
 
 function identity(subject: string) {
   return { subject, tokenIdentifier: TEST_TOKEN_IDENTIFIER };
@@ -83,9 +83,7 @@ async function persistToday(
 
 function stubIo(t: ReturnType<typeof convexTest>) {
   return {
-    // oxlint-disable-next-line @typescript-eslint/no-explicit-any
     runQuery: (fn: any, args: any) => (t as any).query(fn, args),
-    // oxlint-disable-next-line @typescript-eslint/no-explicit-any
     runMutation: (fn: any, args: any) => (t as any).mutation(fn, args),
     runAction: () => {
       throw new Error("service generation is unreachable in tests");
@@ -174,8 +172,6 @@ describe("N1 push token registration", () => {
         translationLocale: "!!",
       }),
     ).rejects.toThrow("Invalid locale");
-    // Pre-N1 clients send only the fixed offset: still accepted, but the
-    // row stays un-schedulable until the client sends an IANA zone.
     const tokenId = await asUser.mutation(api.library.savePushToken, {
       token: "legacy-offset-token",
       platform: "android",
@@ -589,7 +585,6 @@ describe("N1 cron loop", () => {
     expect(senders.fcm).toHaveLength(1);
     expect(senders.fcm[0].body).toContain("Actions are only by intentions.");
     expect(senders.fcm[0].body).not.toContain("إنما");
-    // Same tick again: the stamped local date suppresses the duplicate.
     const second = await runDuePushes(stubIo(t), NOW, recordingSenders(), {
       hasApns: true,
       hasFcm: true,
@@ -618,7 +613,6 @@ describe("N1 cron loop", () => {
       hasApns: true,
       hasFcm: true,
     });
-    // No cached kk text and no reachable service generation in tests.
     expect(result.sent).toBe(0);
     expect(result.skippedReasons["unresolved-translation"]).toBe(1);
     expect(senders.apns).toHaveLength(0);
@@ -781,8 +775,6 @@ describe("N1 cron loop", () => {
       hasApns: true,
       hasFcm: true,
     });
-    // First send hits backpressure and halts the run; the second token
-    // stays unstamped for the next tick.
     expect(result.failed).toBe(1);
     expect(result.sent).toBe(0);
     expect(senders.fcm).toHaveLength(0);

@@ -16,10 +16,6 @@ export const getHadithId = internalQuery({
   },
 });
 
-/**
- * Keeps the first eligible choice for a local day. If an old stored choice is
- * no longer eligible, the next eligible choice replaces it.
- */
 export const persist = internalMutation({
   args: {
     localDate: v.string(),

@@ -2,7 +2,6 @@ import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { SYNC_OUTCOME_BYTES, SYNC_OUTCOME_PAGE, type SyncOutcomePage, type SyncOutcomePageRequest } from "./librarySyncPolicy";
 
-/** A terminal receipt is the authority for this page, never a caller's member list. */
 export async function readLibraryOutcomePage(ctx: QueryCtx, userId: Id<"users">, request: SyncOutcomePageRequest): Promise<SyncOutcomePage> {
   if (!Number.isSafeInteger(request.start) || request.start < 0) throw new Error("SYNC_INVALID_OUTCOME_PAGE");
   const unavailable = (reason: "proof_unavailable" | "detail_unavailable"): SyncOutcomePage => ({ kind: "unavailable", ownerKey: userId, request, reason });

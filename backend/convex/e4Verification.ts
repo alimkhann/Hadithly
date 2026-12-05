@@ -1,4 +1,3 @@
-// Disposable development proof. This changes only E3's self-authored fixtures.
 import { internalMutation, internalQuery } from "./_generated/server";
 import { APPEAL_WINDOW_MS } from "./lib/evidenceCasePolicy";
 import { revokeEvidencePublication, queueEvidenceCase } from "./evidenceCases";
@@ -40,14 +39,11 @@ export const prepareAppeals = internalMutation({ args: {}, handler: async ctx =>
       const cases = await ctx.db.query("evidenceCases").withIndex("by_submission", q => q.eq("target.submissionId", submission._id)).collect();
       const reportResolved = cases.some(row => row.kind === "report" && row.state.kind === "resolved" && row.state.outcome === "published");
       if (submission.legacyStatus === "e4_fixture_decision" && submission.status === "rejected" && !reportResolved) {
-        // Older proof controllers counted failed pass rows as a resolved report.
-        // Repair only that synthetic state through a fresh guarded recheck.
         await ctx.db.patch(submission._id, { legacyStatus: undefined, status: "held" });
         await queueEvidenceCase(ctx, { kind: "recheck", target: { kind: "submission", submissionId: submission._id }, reason: "review", expiresAt: submission.expiresAt ?? Date.now() + APPEAL_WINDOW_MS });
         continue;
       }
       if (submission.status !== "approved" || !reportResolved || submission.legacyStatus === "e4_fixture_decision" || (submission.reviewedAt ?? Date.now()) + 8000 > Date.now()) continue;
-      // Seed a private adverse decision to exercise the real owned appeal API.
       // No model verdict, scan result, or permission is fabricated here.
       await revokeEvidencePublication(ctx, submission._id, "review");
       await ctx.db.patch(submission._id, { status: "rejected", firstRejectedAt: Date.now(), expiresAt: Date.now() + APPEAL_WINDOW_MS, legacyStatus: "e4_fixture_decision" });
