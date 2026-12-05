@@ -30,6 +30,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.LayeredContentClient
+import com.hadithly.app.core.offline.LayeredInstallation
+import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
@@ -40,6 +43,8 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReaderPageTransition
+import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
@@ -58,6 +63,91 @@ import java.net.URL
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition(
+        "fawaz-ara-nawawi",
+        42,
+        "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+    )
+
+    @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition(
+        "samt-ibnabishaybah",
+        40_757,
+        "692e6bad-32ee-5b9a-b632-f30a2359e175"
+    )
+
+    private fun measureRenderedArabicEdition(
+        slug: String,
+        expectedCount: Int,
+        firstIdentity: String
+    ) {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val app = compose.activity.application as HadithlyApplication
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        prepare(app)
+        compose.runOnIdle {
+            app.preferences.setTranslationLocale("ar")
+            app.preferences.setReadingDirection(ReadingDirection.LTR)
+            app.preferences.setVisibility(arabic = true)
+            app.readerExperience.setPageTransition(ReaderPageTransition.SLIDE)
+        }
+        val referenceRoot = java.nio.file.Files.createTempDirectory(
+            app.cacheDir.toPath(),
+            "render-expected"
+        ).toFile()
+        val fragments = try {
+            runBlocking {
+                val selection = checkNotNull(client.selection(slug, "ar"))
+                assertEquals(expectedCount, selection.arabic.manifest.passageCount)
+                val reader = LayeredReaderSession(
+                    selection,
+                    LayeredInstallation(referenceRoot, "0.1.0"),
+                    client,
+                    "0.1.0"
+                )
+                val volume = selection.arabic.manifest.shards.first().volumeId
+                (0..10).map { index ->
+                    val passage = reader.page(volume, index).items.single()
+                    if (index == 0) assertEquals(firstIdentity, passage.canonicalId)
+                    val text = passage.arabicText.trim()
+                    text.drop(text.length / 2).take(35)
+                }
+            }
+        } finally {
+            referenceRoot.deleteRecursively()
+        }
+        check(fragments.distinct().size == fragments.size)
+        fun rendered(index: Int) {
+            val node = hasTestTag("reader.arabic") and hasText(fragments[index], substring = true)
+            compose.waitUntil(20_000) {
+                val renderedNodes = compose.onAllNodes(node, useUnmergedTree = true)
+                renderedNodes.fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onNode(node, useUnmergedTree = true).isDisplayed()
+            }
+        }
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
+        compose.onNodeWithTag("tabs.library").performClick()
+        waitFor("library.layoutToggle")
+        val tag = "library.collection.$slug"
+        reveal(tag, maximumSwipes = 16)
+        val started = SystemClock.elapsedRealtime()
+        compose.onNodeWithTag(tag).performClick()
+        rendered(0)
+        val openMs = SystemClock.elapsedRealtime() - started
+        val beforePss = android.os.Debug.getPss()
+        val turns = (1..10).map { index ->
+            val turn = SystemClock.elapsedRealtime()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            rendered(index)
+            SystemClock.elapsedRealtime() - turn
+        }.sorted()
+        val afterPss = android.os.Debug.getPss()
+        Log.i(
+            "HAD73_RENDER",
+            "edition=$slug openMs=$openMs turnP50Ms=${turns[4]} turnP95Ms=${turns[9]} " +
+                "pssBeforeKiB=$beforePss pssAfterKiB=$afterPss"
+        )
+    }
 
     @Test fun layeredLibraryOpensReaderAndReviewedReference() {
         assumeTrue(
@@ -319,6 +409,102 @@ class DevelopmentContentJourneyTest {
                 compose.onAllNodes(landing, useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
+        }
+    }
+
+    @Test fun pinnedBukhariPrefetchWarmsExactEdges() {
+        assumeTrue(
+            BuildConfig.CONVEX_URL in setOf("http://127.0.0.1:18754", "http://127.0.0.1:18762")
+        )
+        val app = compose.activity.application as HadithlyApplication
+        val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "prefetch")
+            .toFile()
+        try {
+            val store = OfflineStore(root, layeredLocalApi = BuildConfig.CONVEX_URL)
+            runBlocking { store.refreshContentCatalog() }
+            check(store.isLayeredCollection("bukhari"))
+            for ((volume, expected) in listOf(
+                "volume-1" to "sunnah-now-bukhari-1",
+                "volume-92" to "sunnah-now-bukhari-6785"
+            )) {
+                lateinit var model: ReaderViewModel
+                var started = 0L
+                compose.runOnIdle {
+                    started = System.currentTimeMillis()
+                    model = ReaderViewModel(
+                        app,
+                        "bukhari",
+                        volume,
+                        null,
+                        null,
+                        ReaderTargetSource.COLLECTION,
+                        offlineStore = store,
+                        hasDefaultNetwork = { true }
+                    )
+                }
+                try {
+                    compose.waitUntil(10_000) {
+                        model.currentPageHadiths().firstOrNull()?.canonicalId == expected
+                    }
+                    val foreground = System.currentTimeMillis()
+                    SystemClock.sleep(1500)
+                    val state = model.state.value
+                    Log.i(
+                        "HAD73_PREFETCH",
+                        "volume=$volume started=$started foreground=$foreground " +
+                            "finished=${System.currentTimeMillis()} " +
+                            "adjacentCompletions=${state.preparedCacheRevision}"
+                    )
+                    assertEquals(expected, model.currentPageHadiths().first().canonicalId)
+                    if (volume == "volume-1") {
+                        assertEquals(0, state.preparedCacheRevision)
+                        for (reference in 2..7) {
+                            compose.waitUntil(10_000) {
+                                compose.runOnIdle {
+                                    val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                    neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                        "sunnah-now-bukhari-$reference"
+                                }
+                            }
+                            compose.runOnIdle { model.onPageSettled(reference - 1) }
+                            compose.waitUntil(10_000) {
+                                model.currentPageHadiths().firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-$reference"
+                            }
+                        }
+                        compose.waitUntil(10_000) {
+                            compose.runOnIdle {
+                                val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-8"
+                            }
+                        }
+                        compose.runOnIdle {
+                            val next = checkNotNull(model.preparedNeighbor(ReaderPageTurn.NEXT))
+                            check(model.commitPreparedNeighbor(next))
+                            assertEquals(
+                                "sunnah-now-bukhari-8",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                            val previous = checkNotNull(
+                                model.preparedNeighbor(ReaderPageTurn.PREVIOUS)
+                            )
+                            check(model.commitPreparedNeighbor(previous))
+                            assertEquals(
+                                "sunnah-now-bukhari-7",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                        }
+                    }
+                } finally {
+                    compose.runOnIdle {
+                        model.closeReaderSession()
+                        model.viewModelScope.cancel()
+                    }
+                }
+            }
+        } finally {
+            root.deleteRecursively()
         }
     }
 
