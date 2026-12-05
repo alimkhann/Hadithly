@@ -874,13 +874,7 @@ private fun OfflineCollectionRow(
                         TextButton(
                             onClick = {
                                 scope.launch {
-                                    if (store.isPublishedCollection(
-                                            slug
-                                        )
-                                    ) {
-                                        store.refreshPublishedManifest(slug)
-                                    }
-                                    store.update(slug, locale)
+                                    report(store.update(slug, locale))
                                 }
                             },
                             modifier = Modifier.testTag("settings.offline.$slug.update"),

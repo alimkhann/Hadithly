@@ -753,19 +753,20 @@ class OfflineStore(
             }
         }.getOrNull()
 
-    suspend fun refreshPublishedManifest(slug: String) {
-        val provider = publishedContentProvider ?: return
-        if (!DevelopmentContent.collectionSlug.matches(slug)) return
+    suspend fun refreshPublishedManifest(slug: String): Boolean {
+        val provider = publishedContentProvider ?: return false
+        if (!DevelopmentContent.collectionSlug.matches(slug)) return false
         val generation = (publishedRefreshGenerations[slug] ?: 0) + 1
         publishedRefreshGenerations[slug] = generation
         val cached = readPublishedManifest(slug)
+        var verified = false
         try {
             val requestedAccount = publishedAccountSubject
             val response = withTimeout(3_000) { provider.manifest(slug) }
             if (publishedRefreshGenerations[slug] != generation ||
                 publishedAccountSubject != requestedAccount
             ) {
-                return
+                return false
             }
             val path = publishedManifestFile(slug)
             if (response == null) {
@@ -777,21 +778,26 @@ class OfflineStore(
                 publishedManifests.remove(slug)
                 bases = bases - slug
                 changed()
-                return
+                return false
             }
-            val index = response.index ?: return
+            val index = response.index ?: return false
             if (response.collectionSlug != slug || response.offlineAccessUntil == null ||
                 !response.isWithinOfflineAccessWindow() || !allowsPublishedAccount(response)
             ) {
-                return
+                return false
             }
-            val manifest = if (cached != null && cached.copy(chunks = emptyList()) == response) {
-                cached
-            } else {
-                withContext(Dispatchers.IO) { loadDevelopmentIndex(response, index) }
+            val manifest =
+                if (cached != null && cached.copy(chunks = emptyList()) == response) {
+                    cached
+                } else {
+                    withContext(Dispatchers.IO) { loadDevelopmentIndex(response, index) }
+                }
+            if (publishedRefreshGenerations[slug] != generation ||
+                publishedAccountSubject != requestedAccount ||
+                !manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest)
+            ) {
+                return false
             }
-            if (publishedRefreshGenerations[slug] != generation) return
-            if (!manifest.isWithinOfflineAccessWindow() || !allowsPublishedAccount(manifest)) return
             if (manifest !== cached) {
                 val known = cached?.chunks.orEmpty().associateBy { it.number }
                 if (!manifest.chunks.all { entry ->
@@ -801,12 +807,13 @@ class OfflineStore(
                             (saved == null || saved == entry.savedHadithId)
                     }
                 ) {
-                    return
+                    return false
                 }
                 writeAtomically(path, json.encodeToString(manifest).encodeToByteArray())
             }
             publishedManifests[slug] = manifest
             bases = bases + (slug to manifest)
+            verified = true
         } catch (error: Exception) {
             if (error is CancellationException &&
                 error !is kotlinx.coroutines.TimeoutCancellationException
@@ -828,6 +835,7 @@ class OfflineStore(
             }
         }
         changed()
+        return verified
     }
 
     private fun denialFile(manifest: OfflineManifest) = File(
@@ -861,13 +869,23 @@ class OfflineStore(
         }
     }
 
-    private suspend fun refreshInstalledAccess(manifest: OfflineManifest): Boolean {
+    private fun currentInstalledAuthorization(manifest: OfflineManifest): OfflineManifest =
+        publishedManifests[manifest.collectionSlug]?.takeIf {
+            it.contentVersion == manifest.contentVersion && it.protectedAccountSubject == manifest.protectedAccountSubject &&
+                (it.offlineAccessUntil ?: 0.0) > (manifest.offlineAccessUntil ?: 0.0)
+        } ?: manifest
+
+    private suspend fun refreshInstalledAccess(
+        manifest: OfflineManifest,
+        requirePublisherSelection: Boolean = false,
+    ): Boolean {
         val provider = publishedContentProvider ?: return false
         if (!manifest.isWithinOfflineAccessWindow() ||
             !allowsPublishedAccount(manifest)
         ) {
             return false
         }
+        val requested = currentInstalledAuthorization(manifest)
         try {
             val access = withTimeout(3_000) {
                 withContext(Dispatchers.IO) {
@@ -877,8 +895,15 @@ class OfflineStore(
                     ).first()
                 }
             }
-            if (!allowsPublishedAccount(manifest)) return false
-            noteInstalledAccess(access, manifest)
+            if (!allowsPublishedAccount(manifest) || currentInstalledAuthorization(manifest) != requested) {
+                return false
+            }
+            if (requirePublisherSelection &&
+                (publishedManifests[manifest.collectionSlug] != manifest || access?.matches(manifest) != true)
+            ) {
+                return false
+            }
+            noteInstalledAccess(access, requested)
         } catch (error: Exception) {
             if (error is CancellationException &&
                 error !is kotlinx.coroutines.TimeoutCancellationException
@@ -894,12 +919,22 @@ class OfflineStore(
         val provider = publishedContentProvider ?: return false
         if (manifest.offlineAccessUntil == null) return false
         if (!allowsPublishedAccount(manifest)) return true
+        val requested = currentInstalledAuthorization(manifest)
         return try {
-            val denial = withContext(Dispatchers.IO) {
-                provider.installedAccess(manifest.collectionSlug, manifest.contentVersion)
-                    .first { it?.matches(manifest) != true }
+            val denial =
+                withContext(Dispatchers.IO) {
+                    provider
+                        .installedAccess(manifest.collectionSlug, manifest.contentVersion)
+                        .first { it?.matches(manifest) != true }
+                }
+            if (allowsPublishedAccount(manifest)) {
+                val current = currentInstalledAuthorization(manifest)
+                if (current == requested) {
+                    noteInstalledAccess(denial, requested)
+                } else {
+                    refreshInstalledAccess(current)
+                }
             }
-            if (allowsPublishedAccount(manifest)) noteInstalledAccess(denial, manifest)
             true
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -1536,7 +1571,18 @@ class OfflineStore(
 
     // MARK: - Download lifecycle
 
-    fun enqueue(slug: String, kind: String, locale: String?): OfflineEnqueueResult {
+    fun enqueue(
+        slug: String,
+        kind: String,
+        locale: String?,
+    ): OfflineEnqueueResult = enqueue(slug, kind, locale, publisherSelectionVerified = false)
+
+    private fun enqueue(
+        slug: String,
+        kind: String,
+        locale: String?,
+        publisherSelectionVerified: Boolean,
+    ): OfflineEnqueueResult {
         val record = recordFor(slug)
         record.download?.let { download ->
             if (download.protectedAccountSubject?.let { it != publishedAccountSubject } == true) {
@@ -1566,13 +1612,10 @@ class OfflineStore(
         if (!OfflineModels.appVersionSatisfiesMinimum(appVersion, manifest.minAppVersion)) {
             return OfflineEnqueueResult.Blocked("Update Hadithly to download this collection.")
         }
-        if (kind == "base" && manifest.contentVersion != record.activeBase &&
-            record.activeBase != null && record.activeBaseGeneratedAt != null &&
-            manifest.generatedAt < record.activeBaseGeneratedAt!!
-        ) {
-            return OfflineEnqueueResult.Blocked(
-                "The server offers an older file than your installed copy. Your copy stays active.",
-            )
+        if (kind == "base") {
+            baseUpdateBlock(manifest, record, publisherSelectionVerified)?.let {
+                return OfflineEnqueueResult.Blocked(it)
+            }
         }
         storageError(manifest)?.let { return OfflineEnqueueResult.Blocked(it) }
         updateRecord(slug) {
@@ -1662,13 +1705,43 @@ class OfflineStore(
         changed()
     }
 
-    /**
-     * Queues a base update and remembers the translation locale so the
-     * runner chains the matching pack update once the base is staged.
-     */
-    fun update(slug: String, translationLocale: String?) {
-        if (recordFor(slug).download != null) return
-        enqueue(slug, "base", translationLocale)
+    private fun isRetainedProtectedVersion(
+        manifest: OfflineManifest,
+        record: OfflineCollectionRecord,
+    ): Boolean =
+        manifest.schemaVersion == 2.0 && manifest.restrictedToAccount == true &&
+            manifest.protectedAccountSubject != null && manifest.contentVersion == record.previousBase
+
+    private fun baseUpdateBlock(
+        manifest: OfflineManifest,
+        record: OfflineCollectionRecord,
+        publisherSelectionVerified: Boolean,
+    ): String? {
+        val activeAt = record.activeBaseGeneratedAt ?: return null
+        if (record.activeBase == null || manifest.generatedAt >= activeAt) return null
+        if (!isRetainedProtectedVersion(manifest, record)) {
+            return "The server offers an older file than your installed copy. Your copy stays active."
+        }
+        return if (publisherSelectionVerified && hasPublishedAccess(manifest)) {
+            null
+        } else {
+            "This file's license could not be verified."
+        }
+    }
+
+    suspend fun update(
+        slug: String,
+        translationLocale: String?,
+    ): OfflineEnqueueResult {
+        val publisherSelectionVerified = isPublishedCollection(slug) && refreshPublishedManifest(slug)
+        val selected = publishedManifests[slug]
+        if (publisherSelectionVerified && selected != null &&
+            isRetainedProtectedVersion(selected, recordFor(slug)) && !hasPublishedAccess(selected)
+        ) {
+            refreshInstalledAccess(selected, requirePublisherSelection = true)
+        }
+        val selectionIsCurrent = publisherSelectionVerified && publishedManifests[slug] == selected
+        return enqueue(slug, "base", translationLocale, selectionIsCurrent)
     }
 
     // MARK: - Download runner (idempotent)
@@ -1707,9 +1780,10 @@ class OfflineStore(
                 pause(slug)
                 return
             }
+            val publisherSelectionVerified: Boolean
             if (download.kind == "base" && isPublishedCollection(slug)) {
                 val expectedRefresh = (publishedRefreshGenerations[slug] ?: 0) + 1
-                refreshPublishedManifest(slug)
+                publisherSelectionVerified = refreshPublishedManifest(slug)
                 if (!isCurrentRun(slug, generation)) return
                 if (publishedRefreshGenerations[slug] != expectedRefresh) {
                     updateRecord(slug) {
@@ -1719,8 +1793,9 @@ class OfflineStore(
                     }
                     return
                 }
-            } else if (!refreshDownloadManifests(download, slug, generation)) {
-                return
+            } else {
+                publisherSelectionVerified = false
+                if (!refreshDownloadManifests(download, slug, generation)) return
             }
             if (!isCurrentRun(slug, generation)) return
             val manifest = currentManifest(slug, download)
@@ -1746,13 +1821,12 @@ class OfflineStore(
                 failDownload(slug, "Update Hadithly to download this collection.")
                 return
             }
-            val activeAt = record.activeBaseGeneratedAt
-            if (download.kind == "base" && activeAt != null && manifest.generatedAt < activeAt) {
-                failDownload(
-                    slug,
-                    "The server offers an older file than your installed copy. Your copy stays active."
-                )
-                return
+            if (download.kind == "base") {
+                val selectionIsCurrent = publisherSelectionVerified && download.contentVersion == manifest.contentVersion
+                baseUpdateBlock(manifest, record, selectionIsCurrent)?.let {
+                    failDownload(slug, it)
+                    return
+                }
             }
             if (manifest.contentVersion != download.contentVersion) {
                 tmpFile(slug, record)?.delete()
@@ -2072,6 +2146,16 @@ class OfflineStore(
                 "This file failed validation. Your installed copy still works."
             }
             return@withContext stageFailure
+        }
+        if (failure == null && download.kind == "base" &&
+            isRetainedProtectedVersion(manifest, recordFor(slug))
+        ) {
+            val selectionIsCurrent =
+                refreshPublishedManifest(slug) && publishedManifests[slug] == manifest
+            baseUpdateBlock(manifest, recordFor(slug), selectionIsCurrent)?.let {
+                failDownload(slug, it)
+                return
+            }
         }
         when {
             failure == null && manifest.offlineAccessUntil != null &&

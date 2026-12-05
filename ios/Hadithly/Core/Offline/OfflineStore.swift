@@ -665,16 +665,19 @@ final class OfflineStore {
         return manifest
     }
 
-    func refreshPublishedManifest(_ slug: String) async {
-        guard let provider = publishedContentProvider, OfflineDumpValidation.validCollectionSlug(slug) else { return }
+    @discardableResult
+    func refreshPublishedManifest(_ slug: String) async -> Bool {
+        guard let provider = publishedContentProvider, OfflineDumpValidation.validCollectionSlug(slug)
+        else { return false }
         let generation = (publishedRefreshGenerations[slug] ?? 0) + 1
         publishedRefreshGenerations[slug] = generation
         let cached = readPublishedManifest(slug)
         do {
             let requestedAccount = publishedAccountSubject
             let response = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.manifest(slug) }
-            guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation else { return }
-            guard publishedAccountSubject == requestedAccount else { return }
+            guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
+                publishedAccountSubject == requestedAccount
+            else { return false }
             let path = publishedManifestURL(for: slug)
             guard var manifest = response else {
                 if (try? Data("null".utf8).write(to: path, options: .atomic)) == nil {
@@ -682,15 +685,15 @@ final class OfflineStore {
                 }
                 publishedManifests[slug] = nil
                 bases[slug] = nil
-                return
+                return false
             }
             guard manifest.collectionSlug == slug, manifest.offlineAccessUntil != nil,
                 manifest.isWithinOfflineAccessWindow(), allowsPublishedAccount(manifest), let index = manifest.index
-            else { return }
+            else { return false }
             if let cached, cached.matchesDevelopmentAuthorization(manifest) {
                 publishedManifests[slug] = cached
                 bases[slug] = cached
-                return
+                return true
             }
             let indexAuthorization = try await protectedAuthorization(
                 manifest,
@@ -701,17 +704,19 @@ final class OfflineStore {
             try manifest.attachDevelopmentIndex(indexBytes, referenceBytes: references)
             let known = Dictionary(uniqueKeysWithValues: (cached?.chunks ?? []).map { ($0.number, $0) })
             guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
+                publishedAccountSubject == requestedAccount,
                 manifest.isWithinOfflineAccessWindow(), allowsPublishedAccount(manifest),
                 manifest.chunks.allSatisfy({ entry in
                     guard let prior = known[entry.number] else { return true }
                     return prior.canonicalId == entry.canonicalId
                         && (prior.savedHadithId == nil || prior.savedHadithId == entry.savedHadithId)
                 })
-            else { return }
+            else { return false }
             try fileManager.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(manifest).write(to: path, options: .atomic)
             publishedManifests[slug] = manifest
             bases[slug] = manifest
+            return true
         } catch {
             if !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
                 let cached, cached.isWithinOfflineAccessWindow(), allowsPublishedAccount(cached)
@@ -719,6 +724,7 @@ final class OfflineStore {
                 publishedManifests[slug] = cached
                 bases[slug] = cached
             }
+            return false
         }
     }
 
@@ -754,10 +760,22 @@ final class OfflineStore {
         }
     }
 
-    private func refreshInstalledAccess(_ manifest: OfflineManifest) async -> Bool {
+    private func currentInstalledAuthorization(_ manifest: OfflineManifest) -> OfflineManifest {
+        guard let selected = publishedManifests[manifest.collectionSlug],
+            selected.contentVersion == manifest.contentVersion,
+            selected.protectedAccountSubject == manifest.protectedAccountSubject,
+            (selected.offlineAccessUntil ?? 0) > (manifest.offlineAccessUntil ?? 0)
+        else { return manifest }
+        return selected
+    }
+
+    private func refreshInstalledAccess(
+        _ manifest: OfflineManifest, requirePublisherSelection: Bool = false
+    ) async -> Bool {
         guard let provider = publishedContentProvider, manifest.isWithinOfflineAccessWindow(),
             allowsPublishedAccount(manifest)
         else { return false }
+        let requested = currentInstalledAuthorization(manifest)
         do {
             let access = try await OfflineModels.withFetchTimeout(seconds: 3) {
                 for try await access in provider.installedAccess(manifest.collectionSlug, manifest.contentVersion) {
@@ -765,8 +783,15 @@ final class OfflineStore {
                 }
                 throw OfflineDownloadError.noData
             }
-            guard !Task.isCancelled, allowsPublishedAccount(manifest) else { return false }
-            noteInstalledAccess(access, for: manifest)
+            guard !Task.isCancelled, allowsPublishedAccount(manifest),
+                currentInstalledAuthorization(manifest) == requested
+            else { return false }
+            if requirePublisherSelection,
+                publishedManifests[manifest.collectionSlug] != manifest || access?.matches(manifest) != true
+            {
+                return false
+            }
+            noteInstalledAccess(access, for: requested)
         } catch {
             // A transport failure retains a still-current prior decision.
         }
@@ -776,11 +801,17 @@ final class OfflineStore {
     func awaitPublishedDenial(_ manifest: OfflineManifest) async -> Bool {
         guard let provider = publishedContentProvider, manifest.offlineAccessUntil != nil else { return false }
         if !allowsPublishedAccount(manifest) { return true }
+        let requested = currentInstalledAuthorization(manifest)
         do {
             for try await access in provider.installedAccess(manifest.collectionSlug, manifest.contentVersion) {
                 guard !Task.isCancelled else { return false }
                 if !allowsPublishedAccount(manifest) { return true }
-                noteInstalledAccess(access, for: manifest)
+                let current = currentInstalledAuthorization(manifest)
+                if current != requested {
+                    _ = await refreshInstalledAccess(current)
+                    return true
+                }
+                noteInstalledAccess(access, for: requested)
                 if access?.matches(manifest) != true { return true }
             }
         } catch {
@@ -1283,6 +1314,12 @@ final class OfflineStore {
 
     @discardableResult
     func enqueue(slug: String, kind: String, locale: String?) -> OfflineEnqueueResult {
+        enqueue(slug: slug, kind: kind, locale: locale, publisherSelectionVerified: false)
+    }
+
+    private func enqueue(
+        slug: String, kind: String, locale: String?, publisherSelectionVerified: Bool
+    ) -> OfflineEnqueueResult {
         let record = registry.record(for: slug)
         if let download = record.download {
             if let account = download.protectedAccountSubject, account != publishedAccountSubject {
@@ -1307,12 +1344,11 @@ final class OfflineStore {
         if !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion) {
             return .blocked(reason: "Update Hadithly to download this collection.")
         }
-        if let active = record.activeBase, kind == "base",
-           manifest.contentVersion != active,
-           let activeAt = record.activeBaseGeneratedAt,
-           manifest.generatedAt < activeAt
+        if kind == "base",
+            let reason = baseUpdateBlock(
+                manifest, record: record, publisherSelectionVerified: publisherSelectionVerified)
         {
-            return .blocked(reason: "The server offers an older file than your installed copy. Your copy stays active.")
+            return .blocked(reason: reason)
         }
         if let storageReason = storageError(for: manifest) {
             return .blocked(reason: storageReason)
@@ -1337,7 +1373,7 @@ final class OfflineStore {
         guard registry.record(for: slug).download != nil else { return }
         invalidateRun(slug: slug)
         setRecord(slug) {
-            if $0.download?.state == .downloading || $0.download?.state == .queued {
+            if $0.download?.state == .downloading || $0.download?.state == .queued || $0.download?.state == .verifying {
                 $0.download?.state = .paused
             }
         }
@@ -1388,11 +1424,39 @@ final class OfflineStore {
         saveRegistry()
     }
 
-    /// Queues a base update and remembers the translation locale so the
-    /// runner chains the matching pack update once the base is staged.
-    func update(slug: String, translationLocale: String?) {
-        guard registry.record(for: slug).download == nil else { return }
-        enqueue(slug: slug, kind: "base", locale: translationLocale)
+    private func isRetainedProtectedVersion(_ manifest: OfflineManifest, record: OfflineCollectionRecord) -> Bool {
+        manifest.schemaVersion == 2 && manifest.restrictedToAccount == true
+            && manifest.protectedAccountSubject != nil && manifest.contentVersion == record.previousBase
+    }
+
+    private func baseUpdateBlock(
+        _ manifest: OfflineManifest, record: OfflineCollectionRecord, publisherSelectionVerified: Bool
+    ) -> String? {
+        guard let activeAt = record.activeBaseGeneratedAt, record.activeBase != nil, manifest.generatedAt < activeAt
+        else { return nil }
+        guard isRetainedProtectedVersion(manifest, record: record) else {
+            return "The server offers an older file than your installed copy. Your copy stays active."
+        }
+        return publisherSelectionVerified && hasPublishedAccess(manifest)
+            ? nil : "This file's license could not be verified."
+    }
+
+    func update(slug: String, translationLocale: String?) async -> OfflineEnqueueResult {
+        let publisherSelectionVerified =
+            if isPublishedCollection(slug) {
+                await refreshPublishedManifest(slug)
+            } else {
+                false
+            }
+        let selected = publishedManifests[slug]
+        if publisherSelectionVerified, let selected,
+            isRetainedProtectedVersion(selected, record: registry.record(for: slug)), !hasPublishedAccess(selected)
+        {
+            _ = await refreshInstalledAccess(selected, requirePublisherSelection: true)
+        }
+        return enqueue(
+            slug: slug, kind: "base", locale: translationLocale,
+            publisherSelectionVerified: publisherSelectionVerified && publishedManifests[slug] == selected)
     }
 
     // MARK: - Download runner (idempotent)
@@ -1452,15 +1516,17 @@ final class OfflineStore {
             // getOfflineManifests returns every base plus the packs for one
             // locale, so a single call serves both kinds. Bounded: a hung
             // subscription fails the run instead of queueing forever.
+            let publisherSelectionVerified: Bool
             if download.kind == "base", isPublishedCollection(slug) {
                 let expectedRefresh = (publishedRefreshGenerations[slug] ?? 0) + 1
-                await refreshPublishedManifest(slug)
+                publisherSelectionVerified = await refreshPublishedManifest(slug)
                 guard isCurrentRun(slug: slug, generation: generation) else { return }
                 if publishedRefreshGenerations[slug] != expectedRefresh {
                     setRecord(slug) { $0.download?.state = .paused }
                     return
                 }
             } else {
+                publisherSelectionVerified = false
                 guard await refreshDownloadManifests(download: download, slug: slug, generation: generation)
                 else { return }
             }
@@ -1488,11 +1554,14 @@ final class OfflineStore {
                 }
                 return
             }
-            if download.kind == "base", let activeAt = record.activeBaseGeneratedAt, manifest.generatedAt < activeAt {
+            let selectionIsCurrent = publisherSelectionVerified && download.contentVersion == manifest.contentVersion
+            if download.kind == "base",
+                let reason = baseUpdateBlock(
+                    manifest, record: record, publisherSelectionVerified: selectionIsCurrent)
+            {
                 setRecord(slug) {
                     $0.download?.state = .failed
-                    $0.download?.reason =
-                        "The server offers an older file than your installed copy. Your copy stays active."
+                    $0.download?.reason = reason
                 }
                 return
             }
@@ -1712,6 +1781,21 @@ final class OfflineStore {
                         $0.stagedBase = nil
                     }
                     try? fileManager.removeItem(at: tmp)
+                    return
+                }
+            }
+            if download.kind == "base", isRetainedProtectedVersion(manifest, record: record) {
+                let refreshed = await refreshPublishedManifest(slug)
+                let current = registry.record(for: slug)
+                guard !Task.isCancelled, current.download == record.download else { return }
+                let selectionIsCurrent = refreshed && publishedManifests[slug] == manifest
+                if let reason = baseUpdateBlock(
+                    manifest, record: current, publisherSelectionVerified: selectionIsCurrent)
+                {
+                    setRecord(slug) {
+                        $0.download?.state = .failed
+                        $0.download?.reason = reason
+                    }
                     return
                 }
             }

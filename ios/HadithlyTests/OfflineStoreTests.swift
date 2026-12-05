@@ -792,6 +792,8 @@ final class OfflineStoreTests: XCTestCase {
         } else {
             XCTFail("expected rollback block, got \(result)")
         }
+        let updateResult = await store.update(slug: "bukhari", translationLocale: nil)
+        XCTAssertEqual(updateResult, result)
         XCTAssertNil(store.registry.record(for: "bukhari").download)
     }
 

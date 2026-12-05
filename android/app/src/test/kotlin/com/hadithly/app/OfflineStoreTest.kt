@@ -720,6 +720,7 @@ class OfflineStoreTest {
         val result = store.enqueue("bukhari", "base", null)
         assertTrue(result is OfflineEnqueueResult.Blocked)
         assertTrue((result as OfflineEnqueueResult.Blocked).reason.contains("older"))
+        assertEquals(result, store.update("bukhari", null))
         assertNull(store.recordFor("bukhari").download)
     }
 
