@@ -40,7 +40,7 @@ struct ContinueReadingRail: View {
     }
 
     private func collectionPosition(_ slug: String) -> Int {
-        (ReaderModels.collections.firstIndex(where: { $0.slug == slug }) ?? 0) + 1
+        ReaderModels.collections.firstIndex(where: { $0.slug == slug }).map { $0 + 1 } ?? 0
     }
 }
 
