@@ -1,3 +1,5 @@
+import ClerkConvex
+import ConvexMobile
 import Foundation
 import XCTest
 
@@ -152,6 +154,55 @@ final class LayeredContentTests: XCTestCase {
                     + " turns=\(turns.count) offlineP50=\(turns[turns.count / 2]) offlineP95=\(offlineP95)"
                     + " indexMs=\(indexMs) indexBytes=\(searchBytes) searchWarmP95=\(warmQueries[18])")
         }
+    }
+
+    @MainActor
+    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
+            "Requires the owner-local pinned Sunnah.now registry")
+        let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredLocalAPI: endpoint)
+        await store.refreshContentCatalog()
+        let client = ConvexClientWithAuth(
+            deploymentUrl: endpoint.absoluteString, authProvider: ClerkConvexAuthProvider())
+        let reader = ReaderModel(
+            convex: client, collectionSlug: "bukhari", collectionName: "Bukhari", language: "ar", isSignedIn: { false })
+        reader.offlineStore = store
+        reader.start()
+        defer { reader.stop() }
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(condition())
+        }
+
+        try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-1" }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(reader.preparedPageRevision, 0)
+        for reference in 2...7 {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
+            let warmed = try XCTUnwrap(reader.renderedNeighbor(.next))
+            XCTAssertTrue(reader.commitRenderedPage(warmed))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
+        try await waitUntil {
+            reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == "sunnah-now-bukhari-8"
+        }
+        let next = try XCTUnwrap(reader.renderedNeighbor(.next))
+        XCTAssertTrue(reader.commitRenderedPage(next))
+        XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-8")
+        let previous = try XCTUnwrap(reader.renderedNeighbor(.previous))
+        XCTAssertTrue(reader.commitRenderedPage(previous))
+        XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-7")
     }
 
     func testOfflineReceiptFallbackRequiresAConnectivityFailure() {

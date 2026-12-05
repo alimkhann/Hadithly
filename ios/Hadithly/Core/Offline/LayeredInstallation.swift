@@ -25,6 +25,10 @@ actor LayeredInstallation {
     private let availableBytes: @Sendable (URL) -> Int64?
     private let now: @Sendable () -> Date
     private var changing = false
+    private struct StaleSearchIndex: Error { let layer: AuthorizedLayer }
+
+    private var installedSearchBusy = false
+    private var installedSearchWaiters: [CheckedContinuation<Void, Never>] = []
     private var hostedDownloads: [String: Task<Void, Error>] = [:]
     private let deniedDigests = OSAllocatedUnfairLock(initialState: Set<String>())
 
@@ -104,22 +108,68 @@ actor LayeredInstallation {
 
     func search(
         collection: String, arabicDigest: String, locale: String, text: String, limit: Int, referencesOnly: Bool = false
-    ) throws -> [EnglishSearchResult] {
+    ) async throws -> [EnglishSearchResult] {
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
-        guard let selection = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
-        else { throw Failure.denied }
-        do {
-            return try search(
-                selection: selection, collection: collection, text: text, limit: limit, referencesOnly: referencesOnly
-            )
-        } catch let error as LayeredSearchIndex.Failure where error.corrupt {
-            for layer in [selection.arabic, selection.translation].compactMap({ $0 }) {
-                let file = searchFile(layer)
-                if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        await acquireInstalledSearch()
+        defer { releaseInstalledSearch() }
+        try Task.checkCancellation()
+
+        var retriedCorruption = false
+        for _ in 0..<3 {
+            guard
+                let selection = try searchSelection(
+                    collection: collection, arabicDigest: arabicDigest, locale: locale
+                )
+            else {
+                throw Failure.denied
             }
-            return try search(
-                selection: selection, collection: collection, text: text, limit: limit, referencesOnly: referencesOnly
-            )
+            let layers = [selection.arabic, selection.translation].compactMap { $0 }
+            let fs = FileManager.default
+            var needed = layers.filter { !fs.fileExists(atPath: searchFile($0).path) }
+            if needed.isEmpty {
+                do {
+                    return try search(
+                        selection: selection, collection: collection, text: text, limit: limit,
+                        referencesOnly: referencesOnly)
+                } catch let error as StaleSearchIndex {
+                    try fs.removeItem(at: searchFile(error.layer))
+                    needed = [error.layer]
+                } catch let error as LayeredSearchIndex.Failure where error.corrupt && !retriedCorruption {
+                    retriedCorruption = true
+                    for layer in layers {
+                        let file = searchFile(layer)
+                        if fs.fileExists(atPath: file.path) { try fs.removeItem(at: file) }
+                    }
+                    needed = layers
+                }
+            } else {
+                for layer in layers {
+                    let file = searchFile(layer)
+                    if fs.fileExists(atPath: file.path) {
+                        try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: file.path)
+                    }
+                }
+            }
+            for layer in needed {
+                try await buildSearchIndex(layer, collection: collection, arabicDigest: arabicDigest, locale: locale)
+            }
+        }
+        throw LayeredContentError.invalidArtifact
+    }
+
+    private func acquireInstalledSearch() async {
+        if installedSearchBusy {
+            await withCheckedContinuation { installedSearchWaiters.append($0) }
+        } else {
+            installedSearchBusy = true
+        }
+    }
+
+    private func releaseInstalledSearch() {
+        if installedSearchWaiters.isEmpty {
+            installedSearchBusy = false
+        } else {
+            installedSearchWaiters.removeFirst().resume()
         }
     }
 
@@ -127,7 +177,7 @@ actor LayeredInstallation {
         selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool
     ) throws -> [EnglishSearchResult] {
         let base = selection.arabic
-        let arabic = try searchIndex(for: base)
+        let arabic = try openSearchIndex(for: base)
         defer { arabic.close() }
         var results: [EnglishSearchResult] = []
         var seen = Set<String>()
@@ -150,7 +200,7 @@ actor LayeredInstallation {
                 seen.insert(hit.id)
             }
         }
-        let translated = try selection.translation.map(searchIndex)
+        let translated = try selection.translation.map(openSearchIndex)
         defer { translated?.close() }
         if let translated, let translation = selection.translation {
             try append(translated.exact(text, limit: limit), from: translation)
@@ -274,31 +324,63 @@ actor LayeredInstallation {
         searchDirectory(layer.manifest.collectionId).appendingPathComponent(layer.access.manifestSHA256 + ".sqlite")
     }
 
-    private func searchIndex(for layer: AuthorizedLayer) throws -> LayeredSearchIndex {
+    private func buildSearchIndex(
+        _ layer: AuthorizedLayer, collection: String, arabicDigest: String, locale: String
+    ) async throws {
         let file = searchFile(layer)
-        let directory = file.deletingLastPathComponent()
         let fs = FileManager.default
         if fs.fileExists(atPath: file.path) {
-            let existing = try LayeredSearchIndex(file: file)
-            defer { existing.close() }
-            if try !existing.supportsPrintedReferences() { try fs.removeItem(at: file) }
+            try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: file.path)
+            return
         }
-        if !fs.fileExists(atPath: file.path) {
-            try fs.createDirectory(at: directory, withIntermediateDirectories: true)
-            let temporary = directory.appendingPathComponent("building")
-            try? fs.removeItem(at: temporary)
-            defer { try? fs.removeItem(at: temporary) }
-            do {
-                let database = try LayeredSearchIndex(file: temporary, create: true)
-                defer { database.close() }
-                try fs.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
-                try database.build(layer.manifest, read: object)
+        try fs.createDirectory(at: searchRoot, withIntermediateDirectories: true)
+        trimSearchCache()
+        let temporary = searchRoot.appendingPathComponent("installed-\(UUID().uuidString).partial")
+        defer { try? fs.removeItem(at: temporary) }
+        let digest = layer.access.manifestSHA256
+        let build = Task.detached(priority: .utility) {
+            let database = try LayeredSearchIndex(file: temporary, create: true)
+            defer { database.close() }
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
+            try database.build(layer.manifest) { receipt in
+                guard !self.isDenied(arabicDigest), !self.isDenied(digest) else { throw Failure.denied }
+                guard let value = try self.stored(receipt) else { throw LayeredContentError.invalidArtifact }
+                return value
             }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await build.value
+            } onCancel: {
+                build.cancel()
+            }
+        } catch Failure.denied where digest != arabicDigest && !isDenied(arabicDigest) {
+            return
+        }
+        try Task.checkCancellation()
+        guard let current = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
+        else { throw Failure.denied }
+        guard digest == arabicDigest || digest == current.translation?.access.manifestSHA256 else { return }
+        if !fs.fileExists(atPath: file.path) {
+            try fs.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fs.moveItem(at: temporary, to: file)
             trimSearchCache()
         }
+    }
+
+    private func openSearchIndex(for layer: AuthorizedLayer) throws -> LayeredSearchIndex {
+        let file = searchFile(layer)
+        let fs = FileManager.default
         try? fs.setAttributes([.modificationDate: now()], ofItemAtPath: file.path)
-        return try LayeredSearchIndex(file: file)
+        let index = try LayeredSearchIndex(file: file)
+        do {
+            guard try index.supportsPrintedReferences() else { throw StaleSearchIndex(layer: layer) }
+            return index
+        } catch {
+            index.close()
+            throw error
+        }
     }
 
     private func pruneSearch(collection: String, active: Edition?) {
@@ -858,7 +940,7 @@ actor LayeredInstallation {
         return data
     }
 
-    private func stored(_ receipt: LayeredArtifact) throws -> Data? {
+    private nonisolated func stored(_ receipt: LayeredArtifact) throws -> Data? {
         guard receipt.isValid(limit: 2 * 1024 * 1024) else { throw LayeredContentError.invalidArtifact }
         let path = objects.appendingPathComponent(receipt.sha256)
         let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize

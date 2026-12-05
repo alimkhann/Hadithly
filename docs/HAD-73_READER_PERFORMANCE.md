@@ -112,6 +112,134 @@ in both captures. The storage and database counters are local execution
 measurements. CDN transfer and hosted billing need a separate matched run.
 [Convex usage fields](https://docs.convex.dev/platform-apis/track-usage)
 
+## Adjacent-volume lookahead
+
+The Reader warms the exact previous or next layered volume edge once the
+reader is within two pages. It skips edges already in the prepared page
+cache. On iPhone and Android, cached sequential turns from Bukhari 1 through
+7 warmed the exact next page. The tests followed the prepared pages through
+Bukhari 7 → 8 → 7.
+
+Against the real Bukhari loopback fixture, the Android probe created a fresh
+Reader at volume 1 and another at volume 92. The logged window ends 1.5 s
+after each exact first passage appears. This exploratory comparison covers
+one opening per volume and build.
+
+| Two cold opens and lookahead | Eager adjacent warming | Boundary warming |
+| --- | ---: | ---: |
+| Artifact HTTP requests | 21 | 13 |
+| Stored artifact bytes read | 654,639 | 332,503 |
+| Artifact-authorization DB documents read | 88 | 64 |
+| Artifact-authorization DB I/O bytes | 903,387 | 659,853 |
+
+The transport and database figures come from local completion logs.
+The two-opening sample supports the request and byte comparison. Foreground
+latency needs a larger matched sample. Reproduce the exact edge
+check with Android's `DevelopmentContentJourneyTest.pinnedBukhariPrefetchWarmsExactEdges`
+or iOS's `LayeredContentTests.testPinnedBukhariWarmsOnlyTheAdjacentEdge`.
+The iOS test uses `TEST_RUNNER_HAD73_REAL_BUKHARI=1`, or additionally
+`TEST_RUNNER_HAD73_MULTI_EDITION=1` for the owner-local port 18762 registry.
+
+## Small and large rendered Android editions
+
+The Android 16 emulator opened Fawaz Arabic Nawawi and Samt Ibn Abi Shaybah
+from Library on the approved local registry. The probe checks displayed
+Arabic against distinct excerpts from the first 11 verified source passages.
+It times the collection tap through visible text and ten actual horizontal
+swipes with Slide selected. Time includes animation, Compose test synchronization and polling.
+PSS samples include the instrumentation process.
+
+| Edition | Tap to visible Arabic, ms | Ten turns p50/p95, ms | Before/after PSS, KiB |
+| --- | ---: | ---: | ---: |
+| Fawaz Arabic Nawawi | 733 | 366 / 741 | 329,167 / 309,280 |
+| Samt Ibn Abi Shaybah | 583 | 251 / 445 | 312,646 / 316,917 |
+
+These are single runs on one emulator. With the port 18762 real-edition
+registry, run `DevelopmentContentJourneyTest#rendersPreparedFawazEdition`
+and `DevelopmentContentJourneyTest#rendersPreparedSamtEdition`. Collect
+`HAD73_RENDER` logs. Warmed registry data, the render test process and the
+device's graphics implementation affect the timing.
+
+### Frame timing with data already loaded
+
+The Android frame probe performs three vertical drags on an existing
+synthetic fixture with a preloaded long Arabic passage. It made one page
+request for the original load and none during the drags. On the 60 Hz
+SwiftShader emulator, 49 of 98 frames reached or exceeded their measured
+frame-duration budgets. Measured durations were 66 ms at the median and
+150 ms at p95. This isolates loaded rendering on the emulator.
+
+The original probe read the asynchronously saved scroll position too early.
+Both screenshots showed that the page had scrolled, while the probe
+reported zero movement. The fixed probe waits for the saved position
+after frame recording ends. It still requires movement over 100 pixels,
+the same page, and a single load.
+
+Run `ReaderScrollingPerformanceTest#loadedProductionReaderScrollingPerformance`
+on the guarded Android emulator. Pull
+`/data/local/tmp/reader-scroll-metrics.json` and pass it to
+`python3 scripts/check-reader-scroll-metrics.py --android-json`.
+
+Repeating the same test APK three times per graphics backend on the same
+API 36 Pixel 7 AVD produced these distributions. The app and test APKs,
+display size and density, gestures, and data fixture matched. The guest
+reported the RTX 3060 as its renderer in host graphics mode.
+
+| Android emulator renderer | Median of run medians | Median of run p95 | Frames at or over deadline |
+| --- | ---: | ---: | ---: |
+| SwiftShader software | 50 ms | 186 ms | 113 / 219 |
+| Host RTX 3060 | 27 ms | 66 ms | 55 / 389 |
+
+The first host run still had a 222 ms p95. All six runs passed movement
+and page assertions, recorded one data request, and reported zero lost
+frame reports. Renderer choice and run-to-run variability both affected
+the result. These runs keep a physical-phone frame budget open.
+
+### iPhone simulator text visibility
+
+A December 5 replay on the retained iPhone 18 Pro and iOS 27.0 opened the
+real Fawaz and Samt editions through Library. It used the combined paired
+reads and bounded prefetch candidate on main `3eb5a205`. The driver checked
+pinned Arabic fragments for every expected passage. Its timing starts with
+the tap and ends when XCTest finds the expected Arabic text. Time spent
+scrolling to expose the Next control was excluded from turn samples.
+
+| Edition | Tap to first visible Arabic | Exact turns p50 / p95 |
+| --- | ---: | ---: |
+| Fawaz Arabic Nawawi | 2,130 ms | 2,278 / 2,374 ms over ten Next taps |
+| Samt Ibn Abi Shaybah, normal motion | 2,469 ms | Run stopped during repeated idle waits |
+| Samt Ibn Abi Shaybah, Reduced Motion | 2,563 ms | 2,248 / 2,279 ms over ten Next taps |
+
+Samt's normal-motion driver logged at least four 60-second idle waits around
+its first three tap commands. That run was stopped after recording the wait
+and the first visible passage. The completed Reduced Motion replay used the
+same retained simulator and reviewed Reader source at `511f96f0`, with a
+local XCTest probe. The probe selected the Library tab by identifier and
+verified every expected Arabic passage through page 11. Each rendered
+duration includes XCTest overhead. The [data-path results](#native-benchmark-and-regression)
+use separate clocks that stop when the Reader data is ready to present.
+
+## Reader-adjacent database costs
+
+The legacy launch replay read 836 documents and 1,262,170 database bytes for
+Daily selection with an empty selection cache. Daily now scans bounded pages
+of eligible candidates and loads the chosen passage by ID. In a local replay
+with 812 real Bukhari records, the query results crossing the internal
+boundary fell from 1,820,827 to 86,712 bytes for the same pick and the same
+database read volume. The full 7,277-record selection now completes in eight
+pages after previously hitting the database read limit.
+[Daily cache-miss measurements](HAD-10_READER_COST_BASELINE.md#had-73-daily-cache-miss-follow-up)
+
+The original launch replay also read 1,248,100 database bytes for a legacy
+Reader volume. The schema 3 artifact counts above describe the newer
+Reader route.
+
+The signed-in compatibility Saved query read 77 documents and 50,878 database
+bytes for 25 bookmarks. Study usage frequency and owner-scoped cache reuse
+under HAD-10 before changing that access path. The probe used a locally
+verified test account and exercised the query with and without its
+credentials. [HAD-10 Reader cost baseline](HAD-10_READER_COST_BASELINE.md)
+
 ## Verified installation footprint
 
 Add `--verify-installation` to the artifact comparison to read the full set of
@@ -177,6 +305,15 @@ process measured 248,979 to 261,340 KiB PSS immediately before the installs
 and 250,473 to 257,044 KiB after the install, offline-read and search checks.
 These process samples include their harnesses. The separate rendered Reader
 sample below describes the UI path.
+
+A second Android replay used the release-derived `diagnosticsVerification`
+build on the same emulator and original manifests. Cold data-path medians
+were 140–147 ms across the four editions, warm medians were 0.25–0.67 ms,
+and offline turn p95 values were 0.47–0.97 ms. The full Samt search index
+and first query completed in 4.19 s. App process PSS ranged from 54 to
+68 MiB at the recorded checkpoints with instrumentation present. Installed
+object sizes matched the Debug replay. The memory and timing comparisons
+across build types include configuration and harness differences.
 
 ## Paired remote Arabic shard reads
 
@@ -271,9 +408,20 @@ still required for a frame-time or process-memory budget.
 
 ## Remaining acceptance
 
-Release-device frame timing and memory, physical-device timings, current
-hosted Convex reads and delivery bytes, and rendered replay for the small
-Fawaz and large Samt editions remain open. The [HAD-10 receipt](HAD-10_READER_COST_BASELINE.md)
-describes the legacy database and relay traffic. The [HAD-64 receipt](HAD-64_INSTALLED_SEARCH.md)
-records index build time, storage and search latency. Neither receipt meters
-the new Reader path on the hosted deployment.
+- Run the same pinned editions on release-like physical Android and iPhone
+  builds with fixed text sizes and motion settings. Measure the foreground
+  data path, time to visible text, actual frame deadlines and app-process
+  memory. Include a long bilingual page, fast turns, Reduced Motion and
+  cancellation. The simulator harness includes application overhead and
+  cannot set a physical-device frame or memory ceiling.
+  [HAD-12 native Reader traces](https://linear.app/hadithly/issue/HAD-12/measure-native-reader-scrolling-and-page-swipe-latency)
+- Repeat the fixed cold/warm, prefetch, installation and withdrawal journeys
+  against the approved Cloud Development and pre-release hosted artifacts
+  with the Mac corpus lane. Match exact manifest digests and collect Convex
+  database I/O, function/cache counts and R2 client transfer. The local
+  receipts contain logical bytes and local database activity.
+  [HAD-63 hosted delivery](https://linear.app/hadithly/issue/HAD-63/verify-hadeethenc-https-delivery-on-r2-with-measured-cost-and)
+- Capture Samt's normal-motion iPhone turns with frame instrumentation or a
+  driver that can observe the expected text through XCTest idle waits. The
+  [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records complete index
+  build, storage and search latency.
