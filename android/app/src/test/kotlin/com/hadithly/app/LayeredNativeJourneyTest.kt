@@ -15,7 +15,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -113,7 +115,7 @@ class LayeredNativeJourneyTest {
                 LayeredInstallation(root, "0.1.0"),
                 disconnected,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             val address = mapOf("canonicalId" to read.canonicalId)
             val target = reopened.location(address, volumeHint = read.volumeId)
@@ -212,8 +214,10 @@ class LayeredNativeJourneyTest {
                     layer
                 ->
                 client.artifact(receipt, base, layer).also {
-                    downloaded += layer.manifestSHA256
-                    downloadedBytes += it.size
+                    synchronized(downloaded) {
+                        downloaded += layer.manifestSHA256
+                        downloadedBytes += it.size
+                    }
                 }
             }, client::check, client::reviewedAliases, report = { installProgress.add(it) })
             val firstInstallTime = measureTimeMillis { installEnglish() }
@@ -250,23 +254,57 @@ class LayeredNativeJourneyTest {
                 installation.active(slug, "en")?.translation?.access
             )
 
+            val firstRussianShard = checkNotNull(russian.translation).manifest.shards.first()
+            val retainedPack = root.resolve("objects/${firstRussianShard.pack.sha256}")
+            assertFalse(retainedPack.exists())
+            val interruptedIndex = runCatching {
+                installation.install(russian, "ru", { receipt, base, layer ->
+                    if (receipt == firstRussianShard.index) {
+                        withTimeout(5_000) {
+                            while (!retainedPack.isFile) delay(10)
+                        }
+                        throw IOException("Fixture interrupted the paired index")
+                    }
+                    assertEquals(firstRussianShard.pack, receipt)
+                    client.artifact(receipt, base, layer)
+                }, client::check)
+            }
+            assertEquals(
+                "Fixture interrupted the paired index",
+                interruptedIndex.exceptionOrNull()?.message
+            )
+            firstRussianShard.pack.verify(retainedPack.readBytes())
+            assertEquals(
+                english.translation?.access,
+                installation.active(slug, "en")?.translation?.access
+            )
+            assertNull(installation.active(slug, "ru")?.translation)
+
             downloaded.clear()
             downloadedBytes = 0
             val russianInstallTime = measureTimeMillis {
                 installation.install(russian, "ru", { receipt, base, layer ->
+                    assertFalse(receipt == firstRussianShard.pack)
                     client.artifact(receipt, base, layer).also {
-                        downloaded += layer.manifestSHA256
-                        downloadedBytes += it.size
+                        synchronized(downloaded) {
+                            downloaded += layer.manifestSHA256
+                            downloadedBytes += it.size
+                        }
                     }
                 }, client::check)
             }
-            assertEquals(32, downloaded.size)
+            assertEquals(31, downloaded.size)
             assertFalse(downloaded.contains(english.arabic.access.manifestSHA256))
             val reopened = LayeredInstallation(root, "0.1.0")
             val disconnected = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
             val installed = checkNotNull(reopened.active(slug, "ru"))
-            val local =
-                LayeredReaderSession(installed, reopened, disconnected, "0.1.0", installed = true)
+            val local = LayeredReaderSession(
+                installed,
+                reopened,
+                disconnected,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             val offlineStarted = System.nanoTime()
             local.outline()
             val firstOffline = local.page("volume-1", 0)

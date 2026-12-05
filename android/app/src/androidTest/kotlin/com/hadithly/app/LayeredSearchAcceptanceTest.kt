@@ -23,6 +23,120 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LayeredSearchAcceptanceTest {
+    @Test fun measureRepresentativeArabicReaderEditions(): Unit = runBlocking {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val offline = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        data class Edition(
+            val slug: String,
+            val count: Int,
+            val first: String,
+            val installedBytes: Long
+        )
+        val editions = listOf(
+            Edition(
+                "fawaz-ara-nawawi",
+                42,
+                "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d",
+                63_223
+            ),
+            Edition("bukhari", 7_277, "sunnah-now-bukhari-1", 11_708_393),
+            Edition("hadeethenc-pilot", 3_581, "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b", 21_940_112),
+            Edition(
+                "samt-ibnabishaybah",
+                40_757,
+                "692e6bad-32ee-5b9a-b632-f30a2359e175",
+                27_516_053
+            )
+        )
+        for ((slug, count, exact, storageBudget) in editions) {
+            val selection = checkNotNull(client.selection(slug, "ar"))
+            val manifest = selection.arabic.manifest
+            assertEquals(count, manifest.passageCount)
+            val root = Files.createTempDirectory(context.cacheDir.toPath(), "reader-multi").toFile()
+            try {
+                val installation = LayeredInstallation(root, "0.1.0")
+                val firstVolume = manifest.shards.first().volumeId
+                val coldSamples = mutableListOf<Double>()
+                val warmSamples = mutableListOf<Double>()
+                repeat(5) {
+                    val reader = LayeredReaderSession(selection, installation, client, "0.1.0")
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val outline = reader.outline().volumes
+                    val page = reader.page(firstVolume, 0)
+                    coldSamples += millisSince(start)
+                    assertEquals(
+                        listOf(firstVolume),
+                        outline.filter { it.title.isNotEmpty() }.map { it.volumeId }
+                    )
+                    assertEquals(exact, page.items.single().canonicalId)
+                    val warmStart = SystemClock.elapsedRealtimeNanos()
+                    val same = reader.page(firstVolume, 0)
+                    warmSamples += millisSince(warmStart)
+                    assertEquals(exact, same.items.single().canonicalId)
+                }
+                val before = android.os.Debug.getPss()
+                val installStart = SystemClock.elapsedRealtimeNanos()
+                installation.install(
+                    selection,
+                    "ar",
+                    client::artifact,
+                    client::check,
+                    client::reviewedAliases
+                )
+                val installMs = millisSince(installStart)
+                val installedBytes = File(root, "objects").listFiles().orEmpty()
+                    .sumOf { it.length() }
+                assertTrue("$slug stored $installedBytes B", installedBytes in 1..storageBudget)
+                val local = LayeredReaderSession(
+                    selection,
+                    LayeredInstallation(root, "0.1.0"),
+                    offline,
+                    "0.1.0",
+                    source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+                )
+                val offlineStart = SystemClock.elapsedRealtimeNanos()
+                val outline = local.outline().volumes
+                val first = local.page(firstVolume, 0)
+                val offlineOpenMs = millisSince(offlineStart)
+                assertEquals(exact, first.items.single().canonicalId)
+                val turnVolume = outline.maxBy { it.hadithCount }
+                val turns = (0 until minOf(100, turnVolume.hadithCount.toInt())).map { index ->
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    val page = local.page(turnVolume.volumeId, index)
+                    val time = millisSince(start)
+                    assertEquals(index + 1, page.pageNumber)
+                    time
+                }.sorted()
+                val searchStart = SystemClock.elapsedRealtimeNanos()
+                val hits = local.search("الله", "ar")
+                val buildMs = millisSince(searchStart)
+                assertTrue(hits.isNotEmpty())
+                val searchBytes = File(root, "search-v1/$slug").listFiles().orEmpty()
+                    .sumOf { it.length() }
+                assertTrue("$slug indexed $searchBytes B", searchBytes in 1..(32L * 1024 * 1024))
+                val warm = (1..20).map {
+                    val start = SystemClock.elapsedRealtimeNanos()
+                    assertTrue(local.search("الله", "ar").isNotEmpty())
+                    millisSince(start)
+                }.sorted()
+                val offlineP95 = turns[(turns.size * 95 + 99) / 100 - 1]
+                Log.i(
+                    "HAD73_CORPORA",
+                    "edition=$slug count=$count first=$exact cold=$coldSamples warm=$warmSamples " +
+                        "installMs=$installMs installBytes=$installedBytes " +
+                        "offlineOpenMs=$offlineOpenMs turns=${turns.size} " +
+                        "offlineP50=${turns[turns.size / 2]} offlineP95=$offlineP95 " +
+                        "indexMs=$buildMs indexBytes=$searchBytes searchWarmP95=${warm[18]} " +
+                        "androidPssBeforeKiB=$before androidPssAfterKiB=${android.os.Debug.getPss()}"
+                )
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+    }
+
     @Test fun pinnedBukhariHostedSearchBeforeInstall(): Unit = runBlocking {
         assumeTrue(
             "Requires the isolated pinned Bukhari search registry",
@@ -134,7 +248,7 @@ class LayeredSearchAcceptanceTest {
                 installation,
                 unavailable,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             assertEquals(97, offline.outline().volumes.size)
             val first = offline.page("volume-1", 0).items.single()
@@ -187,8 +301,13 @@ class LayeredSearchAcceptanceTest {
                 client::reviewedAliases
             )
             val reopened = LayeredInstallation(root, "0.1.0")
-            val reader =
-                LayeredReaderSession(selection, reopened, offline, "0.1.0", installed = true)
+            val reader = LayeredReaderSession(
+                selection,
+                reopened,
+                offline,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             assertEquals(listOf("ar", "en"), reader.searchCoverage("en"))
 
             val reviewed = mapOf(
