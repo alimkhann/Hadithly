@@ -59,7 +59,9 @@ class LayeredSearchAcceptanceTest {
                 installed = true
             )
             val volume = "volume-2"
-            val nextVolume = selection.arabic.manifest.shards.first { it.volumeId != volume }.volumeId
+            val nextVolume = selection.arabic.manifest.shards.first {
+                it.volumeId != volume
+            }.volumeId
             val opening = reader.page(volume, 0)
             assertEquals("692e6bad-32ee-5b9a-b632-f30a2359e175", opening.items.single().canonicalId)
             fun building() = installedSearchIsBuilding(root, slug)
