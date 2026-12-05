@@ -12,7 +12,8 @@ enum LocaleFallback {
     static func canonicalizeLocaleTag(_ tag: String) -> String? {
         let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || trimmed.count > 35 { return nil }
-        let parts = trimmed.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+        let parts = trimmed.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "-" || $0 == "_" })
+            .map(String.init)
         if parts.count > 8 { return nil }
         guard let language = parts.first, language.range(of: "^[A-Za-z]{2,3}$", options: .regularExpression) != nil else {
             return nil
