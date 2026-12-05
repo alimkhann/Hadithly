@@ -110,17 +110,18 @@ internal class LayeredInstallation(
     suspend fun searchCoverage(
         collection: String,
         arabicDigest: String,
-        locale: String
+        locale: String,
+        translationDigest: String? = null
     ): List<String> = withContext(Dispatchers.IO) {
         recordWrites.withLock {
             val selection =
                 searchSelection(collection, arabicDigest, locale) ?: return@withLock emptyList()
-            listOfNotNull(
-                selection.arabic.manifest.locale,
-                selection.translation?.takeUnless {
-                    isDenied(it.access.manifestSHA256)
-                }?.manifest?.locale
-            )
+            val translated = selection.translation?.takeUnless { isDenied(it.access.manifestSHA256) }
+            if (translationDigest != null) {
+                val matching = translated?.takeIf { it.access.manifestSHA256 == translationDigest }
+                return@withLock listOfNotNull(matching?.manifest?.locale)
+            }
+            listOfNotNull(selection.arabic.manifest.locale, translated?.manifest?.locale)
         }
     }
 
@@ -143,7 +144,8 @@ internal class LayeredInstallation(
         locale: String,
         text: String,
         limit: Int,
-        referencesOnly: Boolean = false
+        referencesOnly: Boolean = false,
+        translationDigest: String? = null
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
         if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) {
             return@withContext emptyList()
@@ -154,6 +156,9 @@ internal class LayeredInstallation(
                 val missing = recordWrites.withLock {
                     val selection = searchSelection(collection, arabicDigest, locale)
                         ?: throw IOException("Collection is not installed")
+                    if (translationDigest != null && selection.translation?.access?.manifestSHA256 != translationDigest) {
+                        throw IOException("Selected translation index is no longer installed")
+                    }
                     val layers = listOfNotNull(selection.arabic, selection.translation)
                     val unavailable = layers.filterNot { searchFile(it).isFile }
                     if (unavailable.isNotEmpty()) {
@@ -163,7 +168,7 @@ internal class LayeredInstallation(
                         return@withLock unavailable
                     }
                     try {
-                        return@searchLock search(selection, collection, text, limit, referencesOnly)
+                        return@searchLock search(selection, collection, text, limit, referencesOnly, translationDigest == null)
                     } catch (error: StaleSearchIndex) {
                         if (!SQLiteDatabase.deleteDatabase(searchFile(error.layer))) throw error
                         listOf(error.layer)
@@ -187,7 +192,8 @@ internal class LayeredInstallation(
         collection: String,
         text: String,
         limit: Int,
-        referencesOnly: Boolean
+        referencesOnly: Boolean,
+        includeArabic: Boolean
     ): List<EnglishSearchResult> {
         val base = selection.arabic
         val results = mutableListOf<EnglishSearchResult>()
@@ -230,14 +236,14 @@ internal class LayeredInstallation(
             val translation = selection.translation
             translation?.let(::openSearchIndex).use { translated ->
                 if (translated != null && translation != null) {
-                    append(translated.exact(text, limit), translation)
+                    append(translated.exact(text, limit, referencesOnly), translation)
                 }
-                if (results.size < limit) append(arabic.exact(text, limit, referencesOnly), base)
+                if (includeArabic && results.size < limit) append(arabic.exact(text, limit, referencesOnly), base)
                 if (!referencesOnly && results.isEmpty()) {
                     if (translated != null && translation != null) {
                         append(translated.lexical(text, limit), translation)
                     }
-                    if (results.size < limit) append(arabic.lexical(text, limit), base)
+                    if (includeArabic && results.size < limit) append(arabic.lexical(text, limit), base)
                 }
             }
         }

@@ -1307,6 +1307,8 @@ class ReaderViewModel(
     suspend fun jumpToLayeredReference(number: String): Boolean {
         val session = layeredSession ?: return false
         if (number.isBlank() || '\u0000' in number) return false
+        val preferences = app.preferences.preferences.value
+        val locale = if (preferences.translationVisible) preferences.translationLocale else "ar"
         val location = try {
             val legacy = if (CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) {
                 session.location(
@@ -1320,14 +1322,15 @@ class ReaderViewModel(
             } else {
                 null
             }
-            legacy ?: session.search(number, "ar", referencesOnly = true).singleOrNull()
-                ?.let { session.searchLocation(it, "ar") }
+            legacy ?: session.printedReference(number, locale)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             null
         } ?: return false
-        if (layeredSession !== session) return false
+        val current = app.preferences.preferences.value
+        val currentLocale = if (current.translationVisible) current.translationLocale else "ar"
+        if (layeredSession !== session || locale != currentLocale) return false
         firstLayeredTarget = location
         jumpToHadith(location.volumeId, location.canonicalId)
         return true

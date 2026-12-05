@@ -107,7 +107,8 @@ actor LayeredInstallation {
     }
 
     func search(
-        collection: String, arabicDigest: String, locale: String, text: String, limit: Int, referencesOnly: Bool = false
+        collection: String, arabicDigest: String, locale: String, text: String, limit: Int,
+        referencesOnly: Bool = false, translationDigest: String? = nil
     ) async throws -> [EnglishSearchResult] {
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         await acquireInstalledSearch()
@@ -123,6 +124,9 @@ actor LayeredInstallation {
             else {
                 throw Failure.denied
             }
+            if let translationDigest, selection.translation?.access.manifestSHA256 != translationDigest {
+                throw Failure.denied
+            }
             let layers = [selection.arabic, selection.translation].compactMap { $0 }
             let fs = FileManager.default
             var needed = layers.filter { !fs.fileExists(atPath: searchFile($0).path) }
@@ -130,7 +134,7 @@ actor LayeredInstallation {
                 do {
                     return try search(
                         selection: selection, collection: collection, text: text, limit: limit,
-                        referencesOnly: referencesOnly)
+                        referencesOnly: referencesOnly, includeArabic: translationDigest == nil)
                 } catch let error as StaleSearchIndex {
                     try fs.removeItem(at: searchFile(error.layer))
                     needed = [error.layer]
@@ -174,7 +178,8 @@ actor LayeredInstallation {
     }
 
     private func search(
-        selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool
+        selection: LayeredSelection, collection: String, text: String, limit: Int, referencesOnly: Bool,
+        includeArabic: Bool
     ) throws -> [EnglishSearchResult] {
         let base = selection.arabic
         let arabic = try openSearchIndex(for: base)
@@ -203,16 +208,16 @@ actor LayeredInstallation {
         let translated = try selection.translation.map(openSearchIndex)
         defer { translated?.close() }
         if let translated, let translation = selection.translation {
-            try append(translated.exact(text, limit: limit), from: translation)
+            try append(translated.exact(text, limit: limit, referencesOnly: referencesOnly), from: translation)
         }
-        if results.count < limit {
+        if includeArabic, results.count < limit {
             try append(arabic.exact(text, limit: limit, referencesOnly: referencesOnly), from: base)
         }
         if !referencesOnly && results.isEmpty {
             if let translated, let translation = selection.translation {
                 try append(translated.lexical(text, limit: limit), from: translation)
             }
-            if results.count < limit { try append(arabic.lexical(text, limit: limit), from: base) }
+            if includeArabic, results.count < limit { try append(arabic.lexical(text, limit: limit), from: base) }
         }
         try Task.checkCancellation()
         let checkedAt = now()
