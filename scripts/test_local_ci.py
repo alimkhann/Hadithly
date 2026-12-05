@@ -108,6 +108,44 @@ class DocumentLinkTests(unittest.TestCase):
         (self.root / "target.md").write_text("# Different On Disk\n")
         runner.check_document_links(self.base, head)
 
+    def test_repeated_headings_support_same_file_and_cross_file_links(self):
+        (self.root / "target.md").write_text("# Setup\n## SETUP\n### Setup\n")
+        (self.root / "README.md").write_text(
+            "# Setup\n## Setup\n\n"
+            "[First setup](#setup)\n"
+            "[Second setup](#setup-1)\n"
+            "[Third setup elsewhere](target.md#setup-2)\n"
+        )
+        runner.check_document_links(self.base, self.commit())
+
+    def test_numbered_headings_can_collide_with_generated_anchors(self):
+        (self.root / "README.md").write_text(
+            "# Setup\n# Setup-1\n# Setup\n"
+            "# Install\n# Install\n# Install-1\n\n"
+            "[Skip the reserved anchor](#setup-2)\n"
+            "[Suffix the colliding numbered heading](#install-1-1)\n"
+        )
+        runner.check_document_links(self.base, self.commit())
+
+    def test_missing_numbered_heading_fails(self):
+        (self.root / "README.md").write_text("# Setup\n## Setup\n\n[Missing setup](#setup-2)\n")
+        with self.assertRaisesRegex(ValueError, r"missing Markdown heading #setup-2\."):
+            runner.check_document_links(self.base, self.commit())
+
+    def test_fenced_examples_do_not_consume_heading_numbers(self):
+        for marker in ("`", "~"):
+            with self.subTest(marker=marker):
+                fence = marker * 4
+                (self.root / "target.md").write_text(
+                    f"# Setup\n{fence}md\n# Setup\n{marker * 3}\n"
+                    f"# Setup\n{fence}\n## Setup\n"
+                )
+                (self.root / "README.md").write_text("[Second](target.md#setup-1)\n")
+                runner.check_document_links(self.base, self.commit())
+                (self.root / "README.md").write_text("[Missing](target.md#setup-2)\n")
+                with self.assertRaisesRegex(ValueError, "missing Markdown heading"):
+                    runner.check_document_links(self.base, self.commit())
+
     def test_ignored_local_link_fails(self):
         (self.root / "local-config.md").write_text("# Local only\n")
         (self.root / "README.md").write_text("[Config](local-config.md)\n")

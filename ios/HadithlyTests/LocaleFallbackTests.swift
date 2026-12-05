@@ -19,6 +19,13 @@ final class LocaleFallbackTests: XCTestCase {
         XCTAssertNil(LocaleFallback.canonicalizeLocaleTag(String(repeating: "a-b-", count: 10)))
     }
 
+    func testCanonicalizeRejectsEmptyLocaleComponents() {
+        for tag in ["pt--BR", "zh__Hans", "en-", "_en", "pt-_BR"] {
+            XCTAssertNil(LocaleFallback.canonicalizeLocaleTag(tag), tag)
+        }
+        XCTAssertEqual(LocaleFallback.canonicalizeLocaleTag("pt_BR"), "pt-BR")
+    }
+
     func testFallbackChainEndsAtEnglish() {
         XCTAssertEqual(LocaleFallback.fallbackChain(for: "ur-PK"), ["ur-PK", "ur", "en"])
         XCTAssertEqual(LocaleFallback.fallbackChain(for: "en"), ["en"])
