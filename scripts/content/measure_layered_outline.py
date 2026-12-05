@@ -11,7 +11,38 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def measure(manifest_path, parallelism):
+def verified_object(manifest_path, receipt):
+    digest = receipt["sha256"]
+    data = manifest_path.with_name(digest + ".json").read_bytes()
+    if len(data) != receipt["byteSize"] or sha256(data) != digest:
+        raise ValueError(f"Installation object receipt mismatch: {digest}")
+    return data
+
+
+def installation_objects(manifest_path, manifest):
+    receipts = [
+        receipt
+        for shard in manifest["shards"]
+        for receipt in (shard["index"], shard["pack"])
+    ]
+    receipts.extend(shard["object"] for shard in manifest["outline"])
+    verified = {}
+    for receipt in receipts:
+        digest = receipt["sha256"]
+        size = receipt["byteSize"]
+        if digest in verified:
+            if verified[digest] != size:
+                raise ValueError(f"Conflicting object sizes: {digest}")
+            continue
+        verified_object(manifest_path, receipt)
+        verified[digest] = size
+    return {
+        "uniqueObjectCount": len(verified),
+        "immutableObjectBytes": sum(verified.values()),
+    }
+
+
+def measure(manifest_path, parallelism, verify_installation=False):
     raw = manifest_path.read_bytes()
     manifest = json.loads(raw)
     digest = sha256(raw)
@@ -30,9 +61,7 @@ def measure(manifest_path, parallelism):
 
     summaries = []
     for key, receipt in first_shards.items():
-        data = manifest_path.with_name(receipt["sha256"] + ".json").read_bytes()
-        if len(data) != receipt["byteSize"] or sha256(data) != receipt["sha256"]:
-            raise ValueError(f"Outline receipt mismatch in volume {key}")
+        data = verified_object(manifest_path, receipt)
         heading = json.loads(data)[0]
         if heading["kind"] != "volume" or heading["id"] != key:
             raise ValueError(f"Missing opening heading in volume {key}")
@@ -40,9 +69,9 @@ def measure(manifest_path, parallelism):
 
     opening = next(key for key in first_shards if counts[key])
     count = len(first_shards)
-    return {
+    result = {
         "manifestSHA256": digest,
-        "passages": counts.total(),
+        "passages": sum(counts.values()),
         "volumes": count,
         "manifestBytes": len(raw),
         "beforeSerialOutlineRequests": count,
@@ -54,12 +83,20 @@ def measure(manifest_path, parallelism):
         "lazyOpeningOutlineRequests": 1,
         "lazyOpeningOutlineBodyBytes": first_shards[opening]["byteSize"],
     }
+    if verify_installation:
+        result["installation"] = installation_objects(manifest_path, manifest)
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("edition", nargs="+", help="NAME=/path/to/digest-addressed Arabic manifest JSON")
     parser.add_argument("--parallelism", type=int, default=4)
+    parser.add_argument(
+        "--verify-installation",
+        action="store_true",
+        help="Verify all objects and calculate the immutable install footprint",
+    )
     args = parser.parse_args()
     if args.parallelism < 1:
         parser.error("--parallelism must be positive")
@@ -68,7 +105,7 @@ def main():
         name, separator, path = argument.partition("=")
         if not separator or not name or not path or name in editions:
             parser.error("every edition must have a unique NAME and path")
-        editions[name] = measure(Path(path), args.parallelism)
+        editions[name] = measure(Path(path), args.parallelism, args.verify_installation)
     print(json.dumps({"parallelism": args.parallelism, "editions": editions}, indent=2))
 
 

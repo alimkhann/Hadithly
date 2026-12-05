@@ -57,11 +57,103 @@ final class LayeredContentTests: XCTestCase {
         }
         let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
         let offline = LayeredReaderSession(
-            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0", installed: true)
+            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0",
+            source: .offlineReceipt)
         let volumes = try await offline.outline().volumes
         XCTAssertEqual(volumes.count, 97)
         let page = try await offline.page(volume: "volume-1", index: 0)
         XCTAssertEqual(page.items.first?.canonicalId, "sunnah-now-bukhari-1")
+    }
+
+    func testMeasureRepresentativeArabicReaderEditions() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18762")))
+        let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let editions = [
+            (
+                "fawaz-ara-nawawi", 42, "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d",
+                63_223
+            ),
+            ("bukhari", 7_277, "sunnah-now-bukhari-1", 11_708_393),
+            ("hadeethenc-pilot", 3_581, "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b", 21_940_112),
+            ("samt-ibnabishaybah", 40_757, "692e6bad-32ee-5b9a-b632-f30a2359e175", 27_516_053),
+        ]
+        func ms(_ started: TimeInterval) -> Double { (ProcessInfo.processInfo.systemUptime - started) * 1_000 }
+        for (slug, count, exact, storageBudget) in editions {
+            let selected = try await client.selection(collection: slug, locale: "ar")
+            let selection = try XCTUnwrap(selected)
+            let manifest = selection.arabic.manifest
+            XCTAssertEqual(manifest.passageCount, count)
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let install = LayeredInstallation(root: root, appVersion: "0.1.0")
+            let firstVolume = try XCTUnwrap(manifest.shards.first?.volumeId)
+            var coldTimes: [Double] = []
+            var warmTimes: [Double] = []
+            for _ in 0..<5 {
+                let reader = LayeredReaderSession(
+                    selection: selection, installation: install, client: client, appVersion: "0.1.0")
+                let start = ProcessInfo.processInfo.systemUptime
+                let outline = try await reader.outline().volumes
+                let first = try await reader.page(volume: firstVolume, index: 0)
+                coldTimes.append(ms(start))
+                XCTAssertEqual(outline.filter { !$0.title.isEmpty }.map(\.volumeId), [firstVolume])
+                XCTAssertEqual(first.items.first?.canonicalId, exact)
+                let begin = ProcessInfo.processInfo.systemUptime
+                let warm = try await reader.page(volume: firstVolume, index: 0)
+                warmTimes.append(ms(begin))
+                XCTAssertEqual(warm.items.first?.canonicalId, exact)
+            }
+            let installStart = ProcessInfo.processInfo.systemUptime
+            try await install.install(
+                selection, locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+            let installMs = ms(installStart)
+            func directoryBytes(_ name: String) throws -> Int {
+                let contents = try FileManager.default.contentsOfDirectory(
+                    at: root.appendingPathComponent(name), includingPropertiesForKeys: [.fileSizeKey])
+                return try contents.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+            }
+            let installBytes = try directoryBytes("objects")
+            XCTAssertTrue((1...storageBudget).contains(installBytes), "\(slug) stored \(installBytes) B")
+            let local = LayeredReaderSession(
+                selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+                client: unavailable, appVersion: "0.1.0", source: .offlineReceipt)
+            let offlineStart = ProcessInfo.processInfo.systemUptime
+            let outline = try await local.outline().volumes
+            let first = try await local.page(volume: firstVolume, index: 0)
+            let offlineOpen = ms(offlineStart)
+            XCTAssertEqual(first.items.first?.canonicalId, exact)
+            let volume = try XCTUnwrap(outline.max { $0.hadithCount < $1.hadithCount })
+            var turns: [Double] = []
+            for index in 0..<min(100, volume.hadithCount) {
+                let start = ProcessInfo.processInfo.systemUptime
+                let page = try await local.page(volume: volume.volumeId, index: index)
+                turns.append(ms(start))
+                XCTAssertEqual(page.page, index + 1)
+            }
+            turns.sort()
+            let searchStart = ProcessInfo.processInfo.systemUptime
+            let hits = try await local.search("الله", locale: "ar", limit: 25)
+            let indexMs = ms(searchStart)
+            XCTAssertFalse(hits.isEmpty)
+            let searchBytes = try directoryBytes("search-v1/\(slug)")
+            XCTAssertTrue((1...(32 * 1024 * 1024)).contains(searchBytes), "\(slug) indexed \(searchBytes) B")
+            var warmQueries: [Double] = []
+            for _ in 0..<20 {
+                let start = ProcessInfo.processInfo.systemUptime
+                let same = try await local.search("الله", locale: "ar", limit: 25)
+                warmQueries.append(ms(start))
+                XCTAssertFalse(same.isEmpty)
+            }
+            warmQueries.sort()
+            let offlineP95 = turns[(turns.count * 95 + 99) / 100 - 1]
+            print(
+                "HAD73_CORPORA edition=\(slug) count=\(count) first=\(exact) cold=\(coldTimes) warm=\(warmTimes)"
+                    + " installMs=\(installMs) installBytes=\(installBytes) offlineOpenMs=\(offlineOpen)"
+                    + " turns=\(turns.count) offlineP50=\(turns[turns.count / 2]) offlineP95=\(offlineP95)"
+                    + " indexMs=\(indexMs) indexBytes=\(searchBytes) searchWarmP95=\(warmQueries[18])")
+        }
     }
 
     @MainActor
@@ -254,7 +346,7 @@ extension LayeredContentTests {
 
         let reopened = LayeredReaderSession(
             selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
-            client: disconnected, appVersion: "0.1.0", installed: true)
+            client: disconnected, appVersion: "0.1.0", source: .offlineReceipt)
         let found = try await reopened.location(
             target: ["canonicalId": passage.canonicalId], volumeHint: passage.volumeId)
         let target = try XCTUnwrap(found)
@@ -372,11 +464,40 @@ extension LayeredContentTests {
             let retained = try await installation.active(collection: slug, locale: "en")
             XCTAssertEqual(retained?.translation?.access.manifestSHA256, english.translation?.access.manifestSHA256)
         }
+        let firstRussianShard = try XCTUnwrap(russian.translation?.manifest.shards.first)
+        let retainedPack = root.appendingPathComponent("objects/\(firstRussianShard.pack.sha256)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: retainedPack.path))
+        do {
+            try await installation.install(
+                russian, locale: "ru",
+                fetch: { receipt, base, layer in
+                    if receipt == firstRussianShard.index {
+                        let deadline = ContinuousClock.now + .seconds(5)
+                        while !FileManager.default.fileExists(atPath: retainedPack.path),
+                            ContinuousClock.now < deadline
+                        {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertTrue(FileManager.default.fileExists(atPath: retainedPack.path))
+                        throw CancellationError()
+                    }
+                    XCTAssertEqual(receipt, firstRussianShard.pack)
+                    return try await client.artifact(receipt, arabic: base, layer: layer)
+                }, check: client.check)
+            XCTFail("Interrupted index activated a new release")
+        } catch is CancellationError {
+            try firstRussianShard.pack.verify(Data(contentsOf: retainedPack))
+            let englishStillActive = try await installation.active(collection: slug, locale: "en")
+            XCTAssertEqual(
+                englishStillActive?.translation?.access.manifestSHA256, english.translation?.access.manifestSHA256)
+            let russianStillMissing = try await installation.active(collection: slug, locale: "ru")
+            XCTAssertNil(russianStillMissing?.translation)
+        }
         let russianMeasure = DownloadMeasure()
         let russianTime = try await install(
             russian, locale: "ru", using: client, in: installation, measure: russianMeasure)
         let secondMeasurement = await russianMeasure.result
-        XCTAssertEqual(secondMeasurement.requests, 32)
+        XCTAssertEqual(secondMeasurement.requests, 31)
         XCTAssertFalse(secondMeasurement.layers.contains(english.arabic.access.manifestSHA256))
 
         let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
@@ -384,7 +505,7 @@ extension LayeredContentTests {
         let retained = try await reopened.active(collection: slug, locale: "ru")
         let local = LayeredReaderSession(
             selection: try XCTUnwrap(retained), installation: reopened, client: disconnected, appVersion: "0.1.0",
-            installed: true
+            source: .offlineReceipt
         )
         let offlineBegan = ProcessInfo.processInfo.systemUptime
         _ = try await local.outline()
