@@ -61,6 +61,7 @@ internal class LayeredReaderSession(
 
     @Volatile private var translationLayer = selection.translation
     private var checkedTranslation = selection.translation != null
+    private var translationResolutionUnavailable = false
 
     @Volatile private var arabicRevoked = false
     private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
@@ -486,7 +487,9 @@ internal class LayeredReaderSession(
     }
 
     suspend fun printedReference(number: String, locale: String): LayeredPassageLocation? {
-        val edition = if (locale == "ar") null else mutex.withLock { translationLayer(locale) }
+        val edition = if (locale == "ar") null else mutex.withLock {
+            translationLayer(locale, requireKnownEdition = true)
+        }
         if (edition != null) {
             val digest = edition.access.manifestSHA256
             val translated = search(number, locale, referencesOnly = true, translationDigest = digest)
@@ -758,8 +761,13 @@ internal class LayeredReaderSession(
             }
         }
 
-    private suspend fun translationLayer(locale: String): AuthorizedLayer? {
-        if (checkedTranslation && translationLocale == locale) return translationLayer
+    private suspend fun translationLayer(locale: String, requireKnownEdition: Boolean = false): AuthorizedLayer? {
+        if (checkedTranslation && translationLocale == locale &&
+            (!requireKnownEdition || !translationResolutionUnavailable)
+        ) {
+            return translationLayer
+        }
+        var resolutionError: IOException? = null
         val base = selection.arabic.manifest
         val installed = installation.active(base.collectionId, locale)
         val selected = try {
@@ -777,21 +785,24 @@ internal class LayeredReaderSession(
                     it.validate(base.collectionId, locale, appVersion, System.currentTimeMillis())
                 }
             }
-            checkedTranslation = true
             active?.translation
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
             if (!isLayeredNetworkUnavailable(error)) throw error
-            checkedTranslation = true
-            installation.active(base.collectionId, locale)?.takeIf {
+            val retained = installation.active(base.collectionId, locale)?.takeIf {
                 it.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
             }?.translation
+            if (retained == null) resolutionError = error
+            retained
         }
+        checkedTranslation = true
+        translationResolutionUnavailable = resolutionError != null
         translationLocale = locale
         translationLayer = selected
         translationIndexes.clear()
         translatedShard = null
+        if (requireKnownEdition && resolutionError != null) throw resolutionError
         return selected
     }
 

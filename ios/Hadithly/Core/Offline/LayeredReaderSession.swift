@@ -38,6 +38,7 @@ actor LayeredReaderSession {
     private var translationLocale: String?
     private var translationLayer: AuthorizedLayer?
     private var checkedTranslation = false
+    private var translationResolutionUnavailable = false
     private var arabicRevoked = false
     private var hostedSearchDigests: [String: Set<String>] = [:]
 
@@ -431,7 +432,7 @@ actor LayeredReaderSession {
     }
 
     func printedReference(_ number: String, locale: String) async throws -> LayeredPassageLocation? {
-        if locale != "ar", let edition = try await resolvedTranslationLayer(locale: locale) {
+        if locale != "ar", let edition = try await resolvedTranslationLayer(locale: locale, requireKnownEdition: true) {
             let digest = edition.access.manifestSHA256
             let translated = try await search(number, locale: locale, limit: 2, referencesOnly: true,
                                               translationDigest: digest)
@@ -627,9 +628,16 @@ actor LayeredReaderSession {
         }
     }
 
-    private func resolvedTranslationLayer(locale: String) async throws -> AuthorizedLayer? {
-        if checkedTranslation, translationLocale == locale { return translationLayer }
+    private func resolvedTranslationLayer(locale: String, requireKnownEdition: Bool = false) async throws
+        -> AuthorizedLayer?
+    {
+        if checkedTranslation, translationLocale == locale,
+            !requireKnownEdition || !translationResolutionUnavailable
+        {
+            return translationLayer
+        }
         let layer: AuthorizedLayer?
+        let resolutionError: Error?
         let base = selection.arabic.manifest
         let installed = try await installation.active(collection: base.collectionId, locale: locale)
         do {
@@ -649,18 +657,21 @@ actor LayeredReaderSession {
                     collection: base.collectionId, locale: locale, appVersion: appVersion, now: Date())
                 layer = remote?.translation
             }
-            checkedTranslation = true
-        } catch  where isLayeredNetworkUnavailable(error) {
+            resolutionError = nil
+        } catch where isLayeredNetworkUnavailable(error) {
             let retained = try await installation.active(collection: base.collectionId, locale: locale)
             layer =
                 retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
                 ? retained?.translation : nil
-            checkedTranslation = true
+            resolutionError = layer == nil ? error : nil
         }
+        checkedTranslation = true
+        translationResolutionUnavailable = resolutionError != nil
         translationLocale = locale
         translationLayer = layer
         translationIndexes.removeAll()
         translatedShard = nil
+        if requireKnownEdition, let resolutionError { throw resolutionError }
         return layer
     }
 
