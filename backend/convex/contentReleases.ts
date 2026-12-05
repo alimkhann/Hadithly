@@ -73,6 +73,13 @@ async function replaceAccountPointers(
   }
 }
 
+async function clearPointerToRelease(ctx: MutationCtx, release: Doc<"contentReleases">) {
+  const pointer = await findPointer(ctx, release.collectionSlug);
+  if (pointer?.releaseId !== release._id) return;
+  if (pointer.visibleTo === cohortVisibility) await replaceAccountPointers(ctx, release.collectionSlug);
+  await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
+}
+
 export const issueProtectedGrant = internalMutation({
   args: { licenseId: v.id("licenseRecords"), scope: offlineReleaseGrantScope },
   returns: v.id("contentReleaseGrants"),
@@ -91,6 +98,51 @@ export const issueProtectedGrant = internalMutation({
   },
 });
 
+export const renewExpiredProtectedGrant = internalMutation({
+  args: {
+    releaseId: v.id("contentReleases"),
+    expectedGrantId: v.id("contentReleaseGrants"),
+    offlineAccessUntil: v.number(),
+  },
+  returns: v.id("contentReleaseGrants"),
+  handler: async (ctx, { releaseId, expectedGrantId, offlineAccessUntil }) => {
+    const now = Date.now();
+    if (!Number.isSafeInteger(offlineAccessUntil) || offlineAccessUntil <= now ||
+      offlineAccessUntil - now > 24 * 60 * 60 * 1000) throw new Error("INVALID_PROTECTED_CONTENT_RENEWAL");
+    const release = await ctx.db.get("contentReleases", releaseId);
+    const previous = await ctx.db.get("contentReleaseGrants", expectedGrantId);
+    if (!release || release.withdrawnAt !== undefined || !previous || "kind" in previous.scope ||
+      !previous.scope.audience || !isValidAudience(previous.scope.audience) ||
+      previous.scope.offlineAccessUntil > now) throw new Error("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+
+    const license = await ctx.db.get("licenseRecords", previous.licenseId);
+    const previousRelease = { ...release, offlineAccessUntil: previous.scope.offlineAccessUntil };
+    if (license?.terms.kind !== "verified" || license.terms.verifiedAt > now ||
+      !releaseHasGrant(previousRelease, previous, license)) throw new Error("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+
+    if (release.grantId !== expectedGrantId) {
+      const current = await releasePolicy(ctx, release);
+      if (release.renewedFromGrantId === expectedGrantId && release.offlineAccessUntil === offlineAccessUntil &&
+        current?.license._id === previous.licenseId &&
+        current.audience && canonicalJson(current.audience) === canonicalJson(previous.scope.audience)) {
+        return release.grantId;
+      }
+      throw new Error("PROTECTED_CONTENT_GRANT_CHANGED");
+    }
+    if (release.offlineAccessUntil !== previous.scope.offlineAccessUntil) {
+      throw new Error("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+    }
+    await clearPointerToRelease(ctx, release);
+    const grantId = await ctx.db.insert("contentReleaseGrants", {
+      licenseId: previous.licenseId, scope: { ...previous.scope, offlineAccessUntil },
+    });
+    await ctx.db.patch("contentReleases", releaseId, {
+      grantId, offlineAccessUntil, renewedFromGrantId: expectedGrantId, expiredAt: undefined, publishedAt: undefined,
+    });
+    return grantId;
+  },
+});
+
 export const prepareSavedReferenceUpload = internalMutation({
   args: {},
   returns: v.string(),
@@ -104,7 +156,7 @@ export const stage = internalMutation({
     assertContentRelease(release);
     const existing = await findRelease(ctx, release.collectionSlug, release.contentVersion);
     if (existing) {
-      const { _id, _creationTime: _created, publishedAt: _published, withdrawnAt: _withdrawn,
+      const { _id, _creationTime: _created, renewedFromGrantId: _renewedFrom, publishedAt: _published, withdrawnAt: _withdrawn,
         expiredAt: _expired, ...receipt } = existing;
       if (canonicalJson(receipt) !== canonicalJson(release)) throw new Error("IMMUTABLE_CONTENT_RELEASE");
       return _id;
@@ -124,13 +176,19 @@ export const stage = internalMutation({
 });
 
 export const activate = internalMutation({
-  args: { releaseId: v.id("contentReleases"), expectedActiveVersion: v.union(v.string(), v.null()) },
+  args: {
+    releaseId: v.id("contentReleases"),
+    expectedActiveVersion: v.union(v.string(), v.null()),
+    expectedGrantId: v.optional(v.id("contentReleaseGrants")),
+  },
   returns: v.null(),
-  handler: async (ctx, { releaseId, expectedActiveVersion }) => {
+  handler: async (ctx, { releaseId, expectedActiveVersion, expectedGrantId }) => {
     const release = await ctx.db.get("contentReleases", releaseId);
     if (!release || release.offlineAccessUntil <= Date.now()) {
       throw new Error("CONTENT_RELEASE_UNAVAILABLE");
     }
+    if ((release.renewedFromGrantId !== undefined || expectedGrantId !== undefined) &&
+      release.grantId !== expectedGrantId) throw new Error("PROTECTED_CONTENT_GRANT_CHANGED");
     const policy = await releasePolicy(ctx, release);
     const origin = policy?.audience ? protectedContentOrigin() : contentReleaseOrigin();
     if (!policy || !origin || !authorizedReleaseManifest(release, policy.license, origin) ||
@@ -169,11 +227,7 @@ export const expireActive = internalMutation({
     const release = await ctx.db.get("contentReleases", releaseId);
     if (!release || release.expiredAt !== undefined || release.offlineAccessUntil > Date.now()) return null;
     await ctx.db.patch("contentReleases", releaseId, { expiredAt: Date.now() });
-    const pointer = await findPointer(ctx, release.collectionSlug);
-    if (pointer?.releaseId === releaseId) {
-      if (pointer.visibleTo === cohortVisibility) await replaceAccountPointers(ctx, release.collectionSlug);
-      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
-    }
+    await clearPointerToRelease(ctx, release);
     return null;
   },
 });
@@ -184,11 +238,7 @@ export const withdraw = internalMutation({
   handler: async (ctx, { releaseId }) => {
     const release = await ctx.db.get("contentReleases", releaseId);
     if (!release || release.withdrawnAt !== undefined) return null;
-    const pointer = await findPointer(ctx, release.collectionSlug);
-    if (pointer?.releaseId === releaseId) {
-      if (pointer.visibleTo === cohortVisibility) await replaceAccountPointers(ctx, release.collectionSlug);
-      await ctx.db.patch("contentReleasePointers", pointer._id, { releaseId: undefined, active: false, visibleTo: undefined });
-    }
+    await clearPointerToRelease(ctx, release);
     await ctx.db.patch("contentReleases", releaseId, { withdrawnAt: Date.now() });
     return null;
   },

@@ -305,6 +305,104 @@ describe("versioned content releases", () => {
     expect(await removed.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
   });
 
+  test("renews an expired protected release without changing its audience, bytes, or Saved references", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    vi.stubEnv("CONVEX_SITE_URL", "https://qa.convex.site");
+    const db = deployment();
+    const issuer = "https://issuer.example.test";
+    const members = ["owner", "reader"].map(subject => ({ subject, tokenIdentifier: `${issuer}|${subject}` }));
+    const release = await fixture(db, "protected-replay", "a", false, members.map(member => member.tokenIdentifier));
+    const originalGrant = await db.run(ctx => ctx.db.get("contentReleaseGrants", release.grantId));
+    if (!originalGrant || "kind" in originalGrant.scope) throw new Error("Missing protected release grant");
+    const unattachedGrantId = await db.mutation(operator.issueProtectedGrant, {
+      licenseId: originalGrant.licenseId, scope: originalGrant.scope,
+    });
+    const saved = JSON.stringify({ indexSHA256: release.index.sha256, ids: ["kept-anchor"] });
+    const savedReferences = {
+      storageId: await db.run(ctx => ctx.storage.store(new Blob([saved], { type: "application/json" }))),
+      sha256: createHash("sha256").update(saved).digest("hex"),
+      byteSize: new TextEncoder().encode(saved).byteLength,
+    };
+    const releaseId = await db.mutation(operator.stage, { release: { ...release, savedReferences } });
+    const args = { collectionSlug: release.collectionSlug, accountRestricted: true };
+    const access = { ...args, contentVersion: release.contentVersion };
+    const reader = db.withIdentity(members[0]);
+    const outsider = db.withIdentity({ subject: members[0].subject, tokenIdentifier: "https://other.example.test|owner" });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    const oldManifest = await reader.query(delivery.getPublishedManifest, args);
+    expect(oldManifest?.savedReferences?.sha256).toBe(savedReferences.sha256);
+    const renewal = {
+      releaseId, expectedGrantId: release.grantId, offlineAccessUntil: release.offlineAccessUntil + 30_000,
+    };
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, renewal))
+      .rejects.toThrow("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+
+    // Reopen before the old expiry job has removed the pointer.
+    vi.setSystemTime(release.offlineAccessUntil);
+    const nextGrant = await db.mutation(operator.renewExpiredProtectedGrant, renewal);
+    expect(nextGrant).not.toBe(release.grantId);
+    expect(await db.mutation(operator.renewExpiredProtectedGrant, renewal)).toBe(nextGrant);
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      ...renewal, expectedGrantId: unattachedGrantId,
+    })).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      ...renewal, offlineAccessUntil: renewal.offlineAccessUntil + 1,
+    })).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    expect(await db.query(delivery.getPublishedManifest, args)).toBeNull();
+    expect(await reader.query(delivery.getPublishedManifest, args)).toBeNull();
+    expect(await reader.query(delivery.getInstalledAccess, access)).toBeNull();
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(3))).toHaveLength(0);
+
+    const activation = { releaseId, expectedActiveVersion: null };
+    await expect(db.mutation(operator.activate, activation)).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await expect(db.mutation(operator.activate, { ...activation, expectedGrantId: release.grantId }))
+      .rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await db.mutation(operator.activate, { ...activation, expectedGrantId: nextGrant });
+    await db.mutation(operator.expireActive, { releaseId });
+    const renewedManifest = await reader.query(delivery.getPublishedManifest, args);
+    expect(renewedManifest).toEqual({ ...oldManifest, offlineAccessUntil: renewal.offlineAccessUntil });
+    expect(await db.withIdentity(members[1]).query(delivery.getInstalledAccess, access)).toEqual({
+      indexSHA256: release.index.sha256, packSHA256: release.pack.sha256, offlineAccessUntil: renewal.offlineAccessUntil,
+    });
+    for (const client of [db, outsider]) {
+      expect(await client.query(delivery.getPublishedManifest, args)).toBeNull();
+      expect((await client.query(delivery.listPublishedCatalog, { accountRestricted: true })).items).toHaveLength(0);
+    }
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await db.finishInProgressScheduledFunctions();
+    expect(await reader.query(delivery.getInstalledAccess, access)).toBeNull();
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(3))).toHaveLength(0);
+  });
+
+  test("rejects renewals for public, withdrawn, revoked, or differently scoped releases", async () => {
+    vi.useFakeTimers();
+    const db = deployment();
+    const audience = "https://issuer.example.test|owner";
+    const publicRelease = await fixture(db, "public-replay");
+    const withdrawn = await fixture(db, "withdrawn-replay", "a", false, audience);
+    const revoked = await fixture(db, "revoked-replay", "a", false, audience);
+    const other = await fixture(db, "other-replay", "a", false, audience);
+    const entries = await Promise.all([publicRelease, withdrawn, revoked, other].map(async release => ({
+      release, releaseId: await db.mutation(operator.stage, { release }),
+    })));
+    await db.mutation(operator.withdraw, { releaseId: entries[1].releaseId });
+    await db.run(ctx => ctx.db.patch("contentReleaseGrants", revoked.grantId, { revokedAt: Date.now() }));
+    vi.setSystemTime(other.offlineAccessUntil);
+    const offlineAccessUntil = Date.now() + 60_000;
+    for (const [position, entry] of entries.entries()) {
+      const expectedGrantId = position === 3 ? withdrawn.grantId : entry.release.grantId;
+      await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+        releaseId: entry.releaseId, expectedGrantId, offlineAccessUntil,
+      })).rejects.toThrow("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+    }
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      releaseId: entries[3].releaseId, expectedGrantId: other.grantId, offlineAccessUntil: Date.now() + 86_400_001,
+    })).rejects.toThrow("INVALID_PROTECTED_CONTENT_RENEWAL");
+  });
+
   test("rejects an oversized cohort imported with its release", async () => {
     vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
     vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");

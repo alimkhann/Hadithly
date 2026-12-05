@@ -143,6 +143,30 @@ def check_scope(base, head):
     return scopes.pop() if len(scopes) == 1 else "all"
 
 
+def github_heading_anchors(content):
+    suffixes = {}
+    fence = None
+    for line in content.splitlines():
+        marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence is not None:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = None
+            continue
+        if marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+            continue
+        heading = re.fullmatch(r"#{1,6} +(.+)", line)
+        if not heading:
+            continue
+        base = re.sub(r"[^\w -]", "", heading[1]).strip().lower().replace(" ", "-")
+        anchor = base
+        while anchor in suffixes:
+            suffixes[base] += 1
+            anchor = f"{base}-{suffixes[base]}"
+        suffixes[anchor] = 0
+    return suffixes.keys()
+
+
 def check_document_links(base, head):
     paths = run("git", "diff", "--name-only", "--no-renames", "--diff-filter=AM", "-z", base, head, capture=True)
     for name in paths.split("\0"):
@@ -165,12 +189,7 @@ def check_document_links(base, head):
                     raise ValueError(f"{name} links to missing repository path {link}.") from error
                 if parts.fragment and target.endswith(".md"):
                     content = run("git", "show", ref, capture=True)
-                    headings = re.findall(r"^#{1,6} +(.+)$", content, re.MULTILINE)
-                    anchors = {
-                        re.sub(r"[^\w -]", "", heading).strip().lower().replace(" ", "-")
-                        for heading in headings
-                    }
-                    if unquote(parts.fragment) not in anchors:
+                    if unquote(parts.fragment) not in github_heading_anchors(content):
                         raise ValueError(f"{name} links to missing Markdown heading {link}.")
 
 
@@ -184,7 +203,7 @@ def check_environment():
 
 def run_workflow_checks():
     env = check_environment()
-    run("python3", "scripts/test_local_ci.py", env=env)
+    run("python3", "-B", "scripts/test_local_ci.py", env=env)
     run(
         "uvx", "--from", "ruff==0.14.14", "ruff", "check", "--select", "E4,E7,E9,F,I",
         "scripts/local-ci.py", "scripts/test_local_ci.py", env=env,
