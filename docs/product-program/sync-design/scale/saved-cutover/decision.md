@@ -5,12 +5,12 @@ design, not current implementation or release status. See
 [HAD-35](https://linear.app/hadithly/issue/HAD-35) for current Saved sync,
 installed-client compatibility, and deletion acceptance.
 
-The [independent judgment](archive/judgment.md) scored
-[candidate A](archive/candidate-a.md) 21/25 and [candidate B](archive/candidate-b.md)
+The [independent judgment](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/judgment.md) scored
+[candidate A](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/candidate-a.md) 21/25 and [candidate B](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/candidate-b.md)
 18/25. The accepted design below combines parts of both; the proposals are not
-instructions. The original [scope](archive/frame.md),
-[code investigation](archive/grounding.md), and
-[runtime trace](archive/parent-grounding.md) are archived with them.
+instructions. The original [scope](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/frame.md),
+[code investigation](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/grounding.md), and
+[runtime trace](https://github.com/alimkhann/Hadithly/blob/b5507f7b30ee642649d19bb6010c152626553b3e/docs/product-program/sync-design/scale/saved-cutover/archive/parent-grounding.md) are archived with them.
 
 ## Accepted shape
 
