@@ -219,11 +219,17 @@ use separate clocks that stop when the Reader data is ready to present.
 ## Reader-adjacent database costs
 
 The legacy launch replay read 836 documents and 1,262,170 database bytes for
-Daily selection with an empty selection cache. Its existing fallback still
-reads collections through `hadiths:listByCollection` to compute the
-canonical pick. The same replay read 1,248,100 database bytes for a legacy
-Reader volume. Schema 3 reduces the new Reader's artifact fan-out. The two
-legacy paths retain their original cost and use separate inputs.
+Daily selection with an empty selection cache. Daily now scans bounded pages
+of eligible candidates and loads the chosen passage by ID. In a local replay
+with 812 real Bukhari records, the query results crossing the internal
+boundary fell from 1,820,827 to 86,712 bytes for the same pick and the same
+database read volume. The full 7,277-record selection now completes in eight
+pages after previously hitting the database read limit.
+[Daily cache-miss measurements](HAD-10_READER_COST_BASELINE.md#had-73-daily-cache-miss-follow-up)
+
+The original launch replay also read 1,248,100 database bytes for a legacy
+Reader volume. The schema 3 artifact counts above describe the newer
+Reader route.
 
 The signed-in compatibility Saved query read 77 documents and 50,878 database
 bytes for 25 bookmarks. Study usage frequency and owner-scoped cache reuse
