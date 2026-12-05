@@ -19,7 +19,7 @@ def project(collection, lines):
     first, *content = lines
     require(len(first) == 3 and first[0] == "collection" and first[2].strip(), "Missing publisher collection title")
     outline = [{"kind": "volume", "id": "edition", "title": first[2]}]
-    passages, introductions, quarantine = [], [], []
+    passages, introductions, quarantine, heading_exceptions = [], [], [], []
     book = chapter = None
     for number, line in enumerate(content, start=2):
         require(len(line) == 3, f"Malformed publisher row at line {number}")
@@ -31,7 +31,11 @@ def project(collection, lines):
         elif category == "chapter":
             require(book, f"Chapter has no book at line {number}")
             chapter = f"chapter-{number}"
-            outline.append({"kind": "chapter", "id": chapter, "title": text, "bookId": book})
+            title = text
+            if len(text.encode("utf-16-le")) > 1024:
+                heading_exceptions.append({"headingId": chapter, "sourceLine": number, "sourceTitle": text})
+                title = f"الباب · {number}"
+            outline.append({"kind": "chapter", "id": chapter, "title": title, "bookId": book})
         elif category == "book_intro":
             introductions.append({"sourceLine": number, "bookId": book, "chapterId": chapter, "text": text})
         elif not (book and label.strip() and text.strip()) or re.search(r"[\x00\ufffd]|</?[a-zA-Z]+[\s>]", text):
@@ -44,7 +48,10 @@ def project(collection, lines):
             if chapter:
                 passage["chapterId"] = chapter
             passages.append(passage)
-    return first[2], {"id": "edition", "outline": outline, "passages": passages}, introductions, quarantine
+    return (
+        first[2], {"id": "edition", "outline": outline, "passages": passages}, introductions, quarantine,
+        heading_exceptions,
+    )
 
 
 def build(source, output, books):
@@ -70,7 +77,7 @@ def build(source, output, books):
             collection = "hadithhub-" + key.replace("_", "-")
             source_url = f"https://github.com/GibreelAbdullah/hadith-db/blob/{revision}/data/books/{key}/ar.txt"
             text = files["ar.txt"]
-            name, volume, introductions, quarantine = project(collection, extract["hub_lines"](text))
+            name, volume, introductions, quarantine, headings = project(collection, extract["hub_lines"](text))
             layer = directory / collection
             manifest = build_arabic({
                 "edition": {
@@ -87,11 +94,13 @@ def build(source, output, books):
             identity = digest(encode(manifest))
             search = build_search(layer / f"{identity}.json", directory / f"{collection}-search")
             (directory / f"{collection}-editorial.json").write_bytes(encode(introductions) + b"\n")
+            if headings:
+                (directory / f"{collection}-source-headings.json").write_bytes(encode(headings) + b"\n")
             editions[collection] = {
                 "sourceUrl": source_url, "sourceSnapshotSHA256": manifest["edition"]["snapshotSHA256"],
                 "openitiVersion": uri, "openitiSourceUrl": url, "manifestSHA256": identity,
                 "passages": manifest["passageCount"], "editorialBlocks": len(introductions),
-                "quarantined": quarantine, "search": search,
+                "quarantined": quarantine, "oversizedSourceHeadings": len(headings), "search": search,
             }
         require(len(editions) == len(set(books)), "Missing requested OpenITI edition")
         result = {"archive": pin, "editions": editions}
