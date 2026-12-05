@@ -51,3 +51,48 @@ One synthetic owner with 25 bookmarks used the native clients' compatibility que
 3. **Saved compatibility snapshot.** Its 25 per-item hadith lookups add to the owner-scoped reads. This sample establishes the local cost at 25 bookmarks. Signed-in usage frequency remains open. [Saved read path](../backend/convex/library.ts)
 
 The smallest change worth testing is a local Bukhari-only Daily cache-miss comparison. Feed the existing day-based selection a compact, ordered list of eligible IDs and load the chosen record by ID. Use the current lookup as the fallback when that list is missing or stale. Repeat the same fresh-cache journeys and check database bytes and the selected canonical ID. Verify that eligibility and revocation still apply, and that translation provenance and quota behavior match the baseline. No optimization was applied.
+
+## HAD-73 Daily cache-miss follow-up
+
+An isolated local Convex instance imported the prepared Sunnah.now Bukhari
+snapshot through the normal cache upsert. The signed-out Today action picked
+from the first 42 records, the first 812 records, and the full 7,277 records.
+The runner cleared the saved Daily choice between attempts, invalidated the
+candidate query ranges for cold trials, and then repeated with cached
+candidate queries. Cron and external providers were disabled. The measured
+wall time starts at the local action request and ends at its parsed result.
+
+| Cached Bukhari records | Action cold p50 before → after | Backend result bytes before → after |
+| --- | ---: | ---: |
+| 42 | 66 → 52 ms | 117,818 → 4,436 |
+| 812 | 236 → 149 ms | 1,820,827 → 86,712 |
+| 7,277 | Read limit error → 774 ms | Read limit error → 793,767 across 8 pages |
+
+Result bytes are the uncompressed JSON values crossing the Convex query
+boundary. The 812-record case still reads 812 documents and 1,911,188
+database bytes on a cache miss. The 42- and 812-record picks matched the full
+public payload digest after dropping the isolated database ID. The full run
+matched the existing date-based choice calculated from the same 7,277
+source IDs. The failed baseline read had already scanned 6,908 records and
+17,219,686 database bytes. The candidate read all 7,277 records and
+18,236,556 bytes across eight queries, with at most 2,786,892 database
+bytes per query in this fixture. With the saved choice still cleared and
+the candidate query results cached, the full selection took a median
+80 ms across two repeats.
+
+For a repeat, use the same pinned private Sunnah.now snapshot on both local
+builds, seed through the existing provider mapper, and preserve the date and
+timezone. Clear the stored Daily selection and update only the cache metadata
+on one document per page to force query cache misses. Compare the Today
+payload and the query completion records. The regression test exercises the
+normal action with an eligible passage beyond a full ineligible page. A
+scratch mutation that stopped after page one failed this test because the
+action returned no passage. Each page asks Convex to read up to 1,024
+records or 4 MiB. The document that crosses the byte threshold can also
+count toward usage. A separate synthetic test with eight large documents
+forced real incomplete pages. Using the scanned row count to resize the
+first retry cut the selection from 11 queries and 39,865,631 bytes to
+three queries and 9,342,201 bytes. The selected payload digest matched.
+These local results measure internal serialization and bound individual
+database reads. Hosted usage, spending, and device rendering have
+separate acceptance checks. [Convex transaction limits](https://docs.convex.dev/production/state/limits#transactions)

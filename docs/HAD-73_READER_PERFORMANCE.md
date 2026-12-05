@@ -207,23 +207,32 @@ scrolling to expose the Next control was excluded from turn samples.
 | Edition | Tap to first visible Arabic | Exact turns p50 / p95 |
 | --- | ---: | ---: |
 | Fawaz Arabic Nawawi | 2,130 ms | 2,278 / 2,374 ms over ten Next taps |
-| Samt Ibn Abi Shaybah | 2,469 ms | Turn sample remains open |
+| Samt Ibn Abi Shaybah, normal motion | 2,469 ms | Run stopped during repeated idle waits |
+| Samt Ibn Abi Shaybah, Reduced Motion | 2,563 ms | 2,248 / 2,279 ms over ten Next taps |
 
 Samt's normal-motion driver logged at least four 60-second idle waits around
 its first three tap commands. That run was stopped after recording the wait
-and the first visible passage. The Reduced Motion retry on a fresh isolated
-simulator stopped at the Library selector before timing a passage. XCTest
-overhead is included in the Fawaz values. The [data-path results](#native-benchmark-and-regression)
+and the first visible passage. The completed Reduced Motion replay used the
+same retained simulator and reviewed Reader source at `511f96f0`, with a
+local XCTest probe. The probe selected the Library tab by identifier and
+verified every expected Arabic passage through page 11. Each rendered
+duration includes XCTest overhead. The [data-path results](#native-benchmark-and-regression)
 use separate clocks that stop when the Reader data is ready to present.
 
 ## Reader-adjacent database costs
 
 The legacy launch replay read 836 documents and 1,262,170 database bytes for
-Daily selection with an empty selection cache. Its existing fallback still
-reads collections through `hadiths:listByCollection` to compute the
-canonical pick. The same replay read 1,248,100 database bytes for a legacy
-Reader volume. Schema 3 reduces the new Reader's artifact fan-out. The two
-legacy paths retain their original cost and use separate inputs.
+Daily selection with an empty selection cache. Daily now scans bounded pages
+of eligible candidates and loads the chosen passage by ID. In a local replay
+with 812 real Bukhari records, the query results crossing the internal
+boundary fell from 1,820,827 to 86,712 bytes for the same pick and the same
+database read volume. The full 7,277-record selection now completes in eight
+pages after previously hitting the database read limit.
+[Daily cache-miss measurements](HAD-10_READER_COST_BASELINE.md#had-73-daily-cache-miss-follow-up)
+
+The original launch replay also read 1,248,100 database bytes for a legacy
+Reader volume. The schema 3 artifact counts above describe the newer
+Reader route.
 
 The signed-in compatibility Saved query read 77 documents and 50,878 database
 bytes for 25 bookmarks. Study usage frequency and owner-scoped cache reuse
@@ -296,6 +305,15 @@ process measured 248,979 to 261,340 KiB PSS immediately before the installs
 and 250,473 to 257,044 KiB after the install, offline-read and search checks.
 These process samples include their harnesses. The separate rendered Reader
 sample below describes the UI path.
+
+A second Android replay used the release-derived `diagnosticsVerification`
+build on the same emulator and original manifests. Cold data-path medians
+were 140–147 ms across the four editions, warm medians were 0.25–0.67 ms,
+and offline turn p95 values were 0.47–0.97 ms. The full Samt search index
+and first query completed in 4.19 s. App process PSS ranged from 54 to
+68 MiB at the recorded checkpoints with instrumentation present. Installed
+object sizes matched the Debug replay. The memory and timing comparisons
+across build types include configuration and harness differences.
 
 ## Paired remote Arabic shard reads
 
@@ -403,7 +421,7 @@ still required for a frame-time or process-memory budget.
   database I/O, function/cache counts and R2 client transfer. The local
   receipts contain logical bytes and local database activity.
   [HAD-63 hosted delivery](https://linear.app/hadithly/issue/HAD-63/verify-hadeethenc-https-delivery-on-r2-with-measured-cost-and)
-- Repeat Samt's iPhone simulator turn replay with a driver that can observe
-  exact page content without repeated XCTest idle timeouts.
-  The [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records complete
-  index build, storage and search latency.
+- Capture Samt's normal-motion iPhone turns with frame instrumentation or a
+  driver that can observe the expected text through XCTest idle waits. The
+  [HAD-64 search receipt](HAD-64_INSTALLED_SEARCH.md) records complete index
+  build, storage and search latency.
