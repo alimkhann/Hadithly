@@ -32,9 +32,10 @@ def project(collection, lines):
             require(book, f"Chapter has no book at line {number}")
             chapter = f"chapter-{number}"
             title = text
-            if len(text.encode("utf-16-le")) > 1024:
+            title_bytes = text.encode("utf-16-le")
+            if len(title_bytes) > 1024:
                 heading_exceptions.append({"headingId": chapter, "sourceLine": number, "sourceTitle": text})
-                title = f"الباب · {number}"
+                title = title_bytes[:1022].decode("utf-16-le", errors="ignore").rstrip() + "…"
             outline.append({"kind": "chapter", "id": chapter, "title": title, "bookId": book})
         elif category == "book_intro":
             introductions.append({"sourceLine": number, "bookId": book, "chapterId": chapter, "text": text})
