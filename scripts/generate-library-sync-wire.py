@@ -105,8 +105,6 @@ def kotlin(name,node):
     lines.append('}')
     return '\n'.join(lines)
 
-# Discover nested types before rendering either platform. Swift payload types stay
-# Swift-only; Kotlin serializable variants live inside their sealed interface.
 index=0
 while index < len(definitions):
     name=list(definitions)[index];swift(name,definitions[name]);index+=1

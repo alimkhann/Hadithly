@@ -21,7 +21,6 @@ identity = scope + ':' + framed(['epoch', 'generation']) + ':view'
 rank = f'{(~struct.unpack(">Q", struct.pack(">d", 4500.5))[0]) & ((1<<64)-1):016x}:' + 'target-Ω'.encode().hex()
 result = {'names': names, 'identity': identity, 'rank': rank,
           'prefix': identity + ':q:' + framed(['Bookmarks', 'folder', 'folder', 'collection', 'bukhari']) + ':'}
-# Independent semantic encoding shared with native row fingerprints.
 def semantic(value):
     if value is None:
         return 'z'

@@ -49,7 +49,6 @@ def parse_template(raw):
     value = "".join(pieces)
     if arguments:
         value = re.sub(r"%(?![0-9]+\$s)", "%%", value)
-    # Decode Kotlin's ordinary escapes, without touching Unicode characters.
     for escaped, actual in [(r"\n", "\n"), (r"\t", "\t"), (r'\"', '"'), (r"\'", "'"), (r"\\", "\\")]:
         value = value.replace(escaped, actual)
     return value, arguments
