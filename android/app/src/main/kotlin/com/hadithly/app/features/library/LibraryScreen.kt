@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -56,6 +57,7 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
@@ -138,23 +140,29 @@ internal fun LibraryContent(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(
                 start = 16.dp,
-                end = 8.dp,
+                end = 14.dp,
                 top = 16.dp,
                 bottom = 4.dp
             )
         ) {
-            Text(stringResource(R.string.app_library), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, modifier = Modifier.weight(1f))
+            RootTabHeading(stringResource(R.string.app_library), Modifier.weight(1f))
             IconButton(
                 onClick = { onShowsGridChange(!showsGrid) },
                 modifier = Modifier.testTag("library.layoutToggle").semantics {
                     contentDescription = layoutToggleLabel
                 },
             ) {
-                Icon(
-                    if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-                    null,
-                    tint = colors.textPrimary
-                )
+                Box(
+                    Modifier.size(44.dp).background(colors.surface, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                        null,
+                        modifier = Modifier.size(18.dp),
+                        tint = colors.textPrimary
+                    )
+                }
             }
         }
         if (showsGrid) {

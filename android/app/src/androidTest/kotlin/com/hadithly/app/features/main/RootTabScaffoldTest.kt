@@ -147,6 +147,10 @@ class RootTabScaffoldTest {
 
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val dock = bounds("tabs.bar")
+        with(compose.density) {
+            assertEquals(62.dp.toPx(), dock.height, 1.5f)
+            assertEquals(20.dp.toPx(), dock.left - bounds("tabs.viewport").left, 1.5f)
+        }
         val y = (dock.top + dock.height * 0.46f).toInt()
         val lightUnderlay = Color(image.getPixel((dock.left + dock.width * 0.07f).toInt(), y))
         val darkUnderlay = Color(image.getPixel((dock.right - dock.width * 0.07f).toInt(), y))

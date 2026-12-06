@@ -108,6 +108,7 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.paletteSwitchColors
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
@@ -207,7 +208,7 @@ private fun SettingsRoot(
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(16.dp)))
     ) {
-        Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = 4.dp))
         if (signedIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
