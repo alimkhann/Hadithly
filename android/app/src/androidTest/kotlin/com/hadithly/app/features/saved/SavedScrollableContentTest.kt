@@ -54,6 +54,7 @@ class SavedScrollableContentTest {
     @Test
     fun portraitFiltersLiveInOneDockAndLastItemClearsIt() {
         lateinit var density: Density
+        var folderRequests = 0
         compose.setContent {
             DeviceConfigurationOverride(
                 DeviceConfigurationOverride.ForcedSize(DpSize(402.dp, 810.dp))
@@ -73,7 +74,7 @@ class SavedScrollableContentTest {
                             SavedScrollableContent(
                                 filter = filter,
                                 onFilterSelect = { filter = it },
-                                onCreateFolder = {},
+                                onCreateFolder = { folderRequests++ },
                                 filterInDock = docked
                             ) {
                                 items(20) { index ->
@@ -87,6 +88,8 @@ class SavedScrollableContentTest {
         }
 
         compose.onNodeWithTag("saved.filter.trigger").assertDoesNotExist()
+        val folder = compose.onNodeWithTag("saved.createFolder").assertIsDisplayed()
+        val folderBounds = folder.fetchSemanticsNode().boundsInRoot
         val accessory = compose.onNodeWithTag("saved.filter.accessory").assertIsDisplayed()
         val accessoryBounds = accessory.fetchSemanticsNode().boundsInRoot
         val rootDock = compose.onNodeWithTag("tabs.bar").fetchSemanticsNode().boundsInRoot
@@ -105,6 +108,9 @@ class SavedScrollableContentTest {
         val last = compose.onNodeWithTag("saved.fixture.row.19")
             .assertTextContains("notes").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue(last.bottom <= accessoryBounds.top)
+        assertEquals(folderBounds, folder.fetchSemanticsNode().boundsInRoot)
+        folder.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, folderRequests) }
     }
 
     @Test

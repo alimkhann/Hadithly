@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -343,28 +344,37 @@ internal fun SavedScrollableContent(
     filterInDock: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
-    LazyColumn(
-        state = state,
-        modifier = Modifier.fillMaxSize().background(
-            LocalHadithlyColors.current.background
-        ).testTag("saved.list"),
-        contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item(key = "saved-toolbar", contentType = "heading") {
-            if (filterInDock) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SavedHeading(Modifier.weight(1f))
-                    SavedFolderAction(onCreateFolder)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize().background(
+                LocalHadithlyColors.current.background
+            ).testTag("saved.list"),
+            contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "saved-toolbar", contentType = "heading") {
+                if (filterInDock) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(end = 48.dp, bottom = 8.dp)
+                            .heightIn(min = 48.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        SavedHeading()
+                    }
+                } else {
+                    SavedToolbar(filter, onFilterSelect, onCreateFolder)
                 }
-            } else {
-                SavedToolbar(filter, onFilterSelect, onCreateFolder)
             }
+            content()
         }
-        content()
+        if (filterInDock) {
+            SavedFolderAction(
+                onCreateFolder,
+                Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp)
+            )
+        }
     }
 }
 
@@ -412,14 +422,16 @@ private fun SavedHeading(modifier: Modifier = Modifier) =
     RootTabHeading(stringResource(R.string.saved_title), modifier)
 
 @Composable
-private fun SavedFolderAction(onCreateFolder: () -> Unit) {
+private fun SavedFolderAction(onCreateFolder: () -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     IconButton(
         onClick = onCreateFolder,
-        modifier = Modifier.size(48.dp).testTag("saved.createFolder")
+        modifier = modifier.size(48.dp).testTag("saved.createFolder")
     ) {
         Box(
-            modifier = Modifier.size(44.dp).background(colors.surface, CircleShape),
+            modifier = Modifier.size(44.dp)
+                .background(colors.background.copy(alpha = 0.9f), CircleShape)
+                .border(0.5.dp, colors.divider.copy(alpha = 0.7f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
