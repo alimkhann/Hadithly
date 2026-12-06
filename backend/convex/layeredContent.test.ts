@@ -42,10 +42,23 @@ async function upload(t: Deployment, artifacts: FixtureArtifacts, receipt: { sha
   return { ...receipt, storageId };
 }
 
-async function fixture(t: Deployment, count = 20) {
+function sunnahFixtureEdition(locale: "ar" | "en") {
+  return {
+    editionId: `sunnah-now-bukhari-${locale}`,
+    publisher: "Sunnah.now",
+    revision: "v0.1.1",
+    sourceUrl: "https://github.com/sunnah-now/database/releases/download/v0.1.1/bukhari.zip",
+    snapshotSHA256: "a".repeat(64),
+  };
+}
+
+async function fixture(t: Deployment, count = 20, source: "synthetic" | "sunnah" = "synthetic") {
   const artifacts = new FixtureArtifacts();
   const volumes = syntheticVolumes(count);
-  const base = await buildArabic(artifacts, volumes);
+  const arabic = await buildArabic(
+    artifacts, volumes, verifiedLicense, source === "sunnah" ? "bukhari" : undefined
+  );
+  const base = source === "sunnah" ? { ...arabic, edition: sunnahFixtureEdition("ar") } : arabic;
   const stage = async (
     manifest: LayerManifest,
     options: {
@@ -87,6 +100,81 @@ async function fixture(t: Deployment, count = 20) {
 function asset(arabic: string, edition: string, object: string) {
   return `/content/layered/${arabic}/${edition}/${object}`;
 }
+
+test("serves translated chapter titles only as exact private English manifest members", async () => {
+  const t = deployment();
+  const f = await fixture(t, 20, "sunnah");
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const english = await buildTranslation(f.artifacts, f.base, "en");
+  const french = await buildTranslation(f.artifacts, f.base, "fr");
+  const differentLocale = await f.stage(french, { arabicReleaseId: base.id });
+  await f.publish(differentLocale.id);
+  const arabicHeading = f.volumes[0].outline.find(heading => heading.kind === "chapter")!;
+  const original = f.base.outline[0];
+  const rows = [{ headingId: arabicHeading.id, title: " Exact source title " }];
+  const translatedObject = await f.artifacts.store(rows);
+  const translatedOutline = [{
+    volumeId: original.volumeId,
+    arabicOutlineSHA256: original.object.sha256,
+    count: 1,
+    object: translatedObject,
+  }];
+  const pack = { ...english, edition: sunnahFixtureEdition("en"), translatedOutline };
+  await expect(f.stage(pack, { arabicReleaseId: base.id })).rejects.toThrow("LAYER_GRANT_MISMATCH");
+
+  const expiresAt = fixtureTime + 5_000;
+  const staged = await f.stage(pack, {
+    account: owner.tokenIdentifier, arabicReleaseId: base.id, expiresAt,
+  });
+  const ownerView = t.withIdentity(owner);
+  const url = asset(base.sha256, staged.sha256, translatedObject.sha256);
+  expect((await ownerView.fetch(url)).status).toBe(404);
+  await f.publish(staged.id);
+  const response = await ownerView.fetch(url);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(rows);
+  expect((await t.fetch(url)).status).toBe(404);
+  expect((await t.withIdentity(other).fetch(url)).status).toBe(404);
+  expect((await ownerView.fetch(asset(base.sha256, differentLocale.sha256, translatedObject.sha256))).status).toBe(404);
+  expect((await ownerView.fetch(asset(base.sha256, base.sha256, translatedObject.sha256))).status).toBe(404);
+  expect((await ownerView.fetch(asset(base.sha256, staged.sha256, "0".repeat(64)))).status).toBe(404);
+  vi.stubEnv("HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY", "true");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://fixture.convex.cloud");
+  expect((await ownerView.fetch(url)).status).toBe(404);
+  vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
+  vi.setSystemTime(expiresAt);
+  expect((await ownerView.fetch(url)).status).toBe(404);
+});
+
+test("rejects unbound, non-English, duplicated, and non-chapter translated outline inputs", async () => {
+  const t = deployment();
+  const f = await fixture(t, 20, "sunnah");
+  const base = await f.stage(f.base);
+  const english = await buildTranslation(f.artifacts, f.base, "en");
+  const original = f.base.outline[0];
+  const chapter = f.volumes[0].outline.find(heading => heading.kind === "chapter")!;
+  const book = f.volumes[0].outline.find(heading => heading.kind === "book")!;
+  const object = await f.artifacts.store([{ headingId: chapter.id, title: "Chapter" }]);
+  const shard = { volumeId: original.volumeId, arabicOutlineSHA256: original.object.sha256, count: 1, object };
+  const pack = { ...english, edition: sunnahFixtureEdition("en"), translatedOutline: [shard] };
+  const options = { account: owner.tokenIdentifier, arabicReleaseId: base.id };
+  await expect(f.stage({ ...pack, locale: "en-GB" }, options)).rejects.toThrow("LAYER_GRANT_MISMATCH");
+  await expect(f.stage({ ...pack, translatedOutline: [shard, shard] }, options))
+    .rejects.toThrow("LAYER_GRANT_MISMATCH");
+  await expect(f.stage({ ...pack, translatedOutline: [{ ...shard, arabicOutlineSHA256: "0".repeat(64) }] }, options))
+    .rejects.toThrow("translated outline Arabic shard membership");
+  const repeated = await f.artifacts.store([
+    { headingId: chapter.id, title: "First title" }, { headingId: chapter.id, title: "Second title" },
+  ]);
+  await expect(f.stage({ ...pack, translatedOutline: [{ ...shard, count: 2, object: repeated }] }, options))
+    .rejects.toThrow("translated outline chapter membership");
+  const bookObject = await f.artifacts.store([{ headingId: book.id, title: "Book" }]);
+  await expect(f.stage({ ...pack, translatedOutline: [{ ...shard, object: bookObject }] }, options))
+    .rejects.toThrow("translated outline chapter membership");
+  await expect(f.stage({ ...pack, edition: { ...pack.edition, snapshotSHA256: "b".repeat(64) } }, options))
+    .rejects.toThrow("translated outline Arabic edition");
+});
 
 test("renews an expired private grant for the same immutable edition without reactivating it", async () => {
   const t = deployment();

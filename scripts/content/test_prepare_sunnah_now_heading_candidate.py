@@ -63,8 +63,8 @@ class SunnahNowHeadingCandidateTest(unittest.TestCase):
             "chapterTitles": {key: entry["titles"] for key, entry in chapters.items()},
         }))
 
-    def prepare(self):
-        return prepare(self.archive, self.arabic, self.english, self.receipt, self.output, self.pin)
+    def prepare(self, **options):
+        return prepare(self.archive, self.arabic, self.english, self.receipt, self.output, self.pin, **options)
 
     def read_sealed(self, receipt):
         data = (self.output / f"{receipt['sha256']}.json").read_bytes()
@@ -107,6 +107,20 @@ class SunnahNowHeadingCandidateTest(unittest.TestCase):
             [shard["arabicOutlineSHA256"] for shard in candidate["shards"]],
             [shard["object"]["sha256"] for shard in originals],
         )
+
+    def test_new_english_manifest_is_separate_and_requires_a_compatible_client_version(self):
+        original = self.english.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Choose a newer minimum app version"):
+            self.prepare(compatible_client_version="0.1.0")
+        self.assertFalse(self.output.exists())
+        audit = self.prepare(compatible_client_version="0.1.1")
+        enhanced = self.read_sealed(audit["englishPackCandidate"])
+        candidate = self.read_sealed(audit["candidate"])
+        self.assertEqual(enhanced, {
+            **json.loads(original), "minAppVersion": "0.1.1", "translatedOutline": candidate["shards"],
+        })
+        self.assertEqual(self.english.read_bytes(), original)
+        self.assertNotEqual(self.english.stem, audit["englishPackCandidate"]["sha256"])
 
     def test_rejects_tampered_migration_receipt_even_with_unchanged_pin_and_content_digest(self):
         receipt = json.loads(self.receipt.read_bytes())
