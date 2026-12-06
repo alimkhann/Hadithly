@@ -104,9 +104,11 @@ function asset(arabic: string, edition: string, object: string) {
 test("serves translated chapter titles only as exact private English manifest members", async () => {
   const t = deployment();
   const f = await fixture(t, 20, "sunnah");
-  const base = await f.stage(f.base);
+  const base = await f.stage(f.base, { account: owner.tokenIdentifier });
   await f.publish(base.id);
-  const english = await buildTranslation(f.artifacts, f.base, "en");
+  const english = { ...await buildTranslation(f.artifacts, f.base, "en"), edition: sunnahFixtureEdition("en") };
+  const legacy = await f.stage(english, { arabicReleaseId: base.id, account: owner.tokenIdentifier });
+  await f.publish(legacy.id);
   const french = await buildTranslation(f.artifacts, f.base, "fr");
   const differentLocale = await f.stage(french, { arabicReleaseId: base.id });
   await f.publish(differentLocale.id);
@@ -120,17 +122,39 @@ test("serves translated chapter titles only as exact private English manifest me
     count: 1,
     object: translatedObject,
   }];
-  const pack = { ...english, edition: sunnahFixtureEdition("en"), translatedOutline };
+  const pack = { ...english, minAppVersion: "0.1.1", translatedOutline };
   await expect(f.stage(pack, { arabicReleaseId: base.id })).rejects.toThrow("LAYER_GRANT_MISMATCH");
 
   const expiresAt = fixtureTime + 5_000;
   const staged = await f.stage(pack, {
     account: owner.tokenIdentifier, arabicReleaseId: base.id, expiresAt,
   });
+  const wrongAudience = await f.stage({ ...pack, minAppVersion: "0.1.2" }, {
+    account: other.tokenIdentifier, arabicReleaseId: base.id,
+  });
+  await expect(f.publish(wrongAudience.id)).rejects.toThrow("INELIGIBLE_TRANSLATED_OUTLINE_AUDIENCE");
+
   const ownerView = t.withIdentity(owner);
+  const args = { ...wire, collectionId: f.base.collectionId, locale: "en" };
+  const optIn = { ...args, translatedOutlineVersion: 1 } as const;
+  expect((await ownerView.query(reader.getLayeredManifest, optIn))?.translation?.access.manifestSHA256)
+    .toBe(legacy.sha256);
   const url = asset(base.sha256, staged.sha256, translatedObject.sha256);
   expect((await ownerView.fetch(url)).status).toBe(404);
+  await expect(f.publish(staged.id, legacy.sha256)).rejects.toThrow("LAYER_POINTER_CHANGED");
   await f.publish(staged.id);
+  const oldApp = await ownerView.query(reader.getLayeredManifest, args);
+  expect(oldApp?.translation?.access.manifestSHA256).toBe(legacy.sha256);
+  expect(oldApp?.translation?.manifest).not.toHaveProperty("translatedOutline");
+  const updatedApp = await ownerView.query(reader.getLayeredManifest, optIn);
+  expect(updatedApp?.translation).toMatchObject({
+    manifest: { translatedOutline }, access: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
+  });
+  expect(updatedApp?.arabic).toEqual(oldApp?.arabic);
+  expect((await ownerView.query(reader.getLayeredManifest, { ...optIn, locale: "fr" }))
+    ?.translation?.access.manifestSHA256).toBe(differentLocale.sha256);
+  expect(await t.withIdentity(other).query(reader.getLayeredManifest, optIn)).toBeNull();
+  expect(await t.query(reader.getLayeredManifest, optIn)).toBeNull();
   const response = await ownerView.fetch(url);
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(rows);
@@ -145,6 +169,11 @@ test("serves translated chapter titles only as exact private English manifest me
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   vi.setSystemTime(expiresAt);
   expect((await ownerView.fetch(url)).status).toBe(404);
+  expect((await ownerView.query(reader.getLayeredManifest, optIn))?.translation?.access.manifestSHA256)
+    .toBe(legacy.sha256);
+  await t.mutation(admin.expireLayer, { releaseId: staged.id });
+  expect((await ownerView.query(reader.getLayeredManifest, args))?.translation?.access.manifestSHA256)
+    .toBe(legacy.sha256);
 });
 
 test("rejects unbound, non-English, duplicated, and non-chapter translated outline inputs", async () => {

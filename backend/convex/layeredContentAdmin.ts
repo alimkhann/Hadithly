@@ -372,10 +372,12 @@ async function layerPointer(ctx: MutationCtx, release: Doc<"layeredContentReleas
       } };
   }
   const pointer = await findLayeredLocale(ctx, collectionId, release.arabicContentSHA256, locale);
-  return { releaseId: pointer?.releaseId, set: async (releaseId?: Id<"layeredContentReleases">) => {
-    if (pointer) await ctx.db.patch("layeredContentLocales", pointer._id, { releaseId });
+  const slot = release.manifest.translatedOutline === undefined ? "releaseId" : "translatedOutlineReleaseId";
+  return { releaseId: pointer?.[slot], set: async (releaseId?: Id<"layeredContentReleases">) => {
+    const selection = { [slot]: releaseId };
+    if (pointer) await ctx.db.patch("layeredContentLocales", pointer._id, selection);
     else if (releaseId) await ctx.db.insert("layeredContentLocales", {
-      collectionId, arabicContentSHA256: release.arabicContentSHA256, locale, releaseId,
+      collectionId, arabicContentSHA256: release.arabicContentSHA256, locale, ...selection,
     });
   } };
 }
@@ -410,9 +412,14 @@ async function activationCandidate(ctx: QueryCtx, releaseId: Id<"layeredContentR
   if (release.manifest.kind === "pack") {
     const pointer = await findPointer(ctx, release.manifest.collectionId);
     const base = pointer?.layeredArabicReleaseId ? await ctx.db.get("layeredContentReleases", pointer.layeredArabicReleaseId) : null;
-    if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !await layeredGrant(ctx, base, now)) {
+    const baseGrant = base && await layeredGrant(ctx, base, now);
+    if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !baseGrant) {
       throw new Error("INELIGIBLE_ARABIC_DEPENDENCY");
     }
+    if (release.manifest.translatedOutline !== undefined && (
+      grant.audience.kind !== "account" || baseGrant.audience.kind !== "account" ||
+      baseGrant.audience.tokenIdentifier !== grant.audience.tokenIdentifier
+    )) throw new Error("INELIGIBLE_TRANSLATED_OUTLINE_AUDIENCE");
     objects = objects.concat(await availableReleaseObjects(ctx, base));
   }
   const r2 = new Map(objects.filter(object => "storage" in object).map(({ sha256, byteSize }) =>

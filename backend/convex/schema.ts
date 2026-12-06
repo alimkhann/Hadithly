@@ -767,6 +767,7 @@ export default defineSchema({
     arabicContentSHA256: v.string(),
     locale: v.string(),
     releaseId: v.optional(v.id("layeredContentReleases")),
+    translatedOutlineReleaseId: v.optional(v.id("layeredContentReleases")),
   }).index("by_collection_arabic_locale", ["collectionId", "arabicContentSHA256", "locale"]),
   layeredContentSearchIndexes: defineTable({
     index: layeredSearchIndex, grantId: v.id("contentReleaseGrants"), permissionRef: v.string(),
