@@ -177,6 +177,40 @@ class RootTabScaffoldTest {
     }
 
     @Test
+    fun singleRowPillTracksBetweenTabsBeforeTheReleaseCommits() {
+        val commits = mutableListOf<Int>()
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                var selected by remember { mutableIntStateOf(0) }
+                RootTabScaffold(selected = selected, onSelect = {
+                    commits += it
+                    selected = it
+                }) {}
+            }
+        }
+
+        val first = bounds("tabs.today").center
+        val second = bounds("tabs.library").center
+        val halfway = Offset((first.x + second.x) / 2f, first.y)
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(first)
+            moveTo(halfway)
+        }
+        assertEquals(halfway.x, bounds("tabs.travellingPill").center.x, 2f)
+        compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
+        compose.runOnIdle { assertTrue(commits.isEmpty()) }
+
+        root.performTouchInput {
+            moveTo(second)
+            up()
+        }
+        compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(1), commits) }
+        assertPillEncloses("tabs.library")
+    }
+
+    @Test
     fun twoRowRtlDragPreviewsThenCommitsExactlyOnceFromMeasuredTargets() {
         val commits = mutableListOf<Int>()
         setRtlLargeDock(commits)

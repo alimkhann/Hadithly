@@ -1,12 +1,22 @@
 package com.hadithly.app.features.saved
 
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Bookmark
@@ -14,19 +24,31 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
 import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
@@ -55,6 +77,7 @@ internal fun SavedFilterBar(
     onSelect: (Int) -> Unit,
     tagPrefix: String,
     modifier: Modifier = Modifier,
+    dockAccessory: Boolean = false
 ) {
     val labels = listOf(
         R.string.saved_all,
@@ -74,7 +97,7 @@ internal fun SavedFilterBar(
         Icons.Filled.Favorite,
         Icons.AutoMirrored.Filled.Notes,
     )
-    val destinations = remember(labels) {
+    val destinations = remember(labels, tagPrefix) {
         labels.mapIndexed { index, label ->
             QuietDestination(
                 label,
@@ -85,54 +108,115 @@ internal fun SavedFilterBar(
         }
     }
     val layoutDirection = LocalLayoutDirection.current
-    val columns = if (quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)) {
-        2
-    } else {
-        destinations.size
-    }
+    val largeText = quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)
+    val columns = if (!dockAccessory && largeText) 2 else destinations.size
     val currentOnSelect = rememberUpdatedState(onSelect)
     val currentSelected = rememberUpdatedState(selected)
-    QuietNavigationBar(
-        destinations = destinations,
-        selected = selected,
-        onSelect = onSelect,
-        modifier = modifier
-            .padding(horizontal = 6.dp)
-            .widthIn(max = 360.dp)
-            .fillMaxWidth()
-            .pointerInput(destinations.size, columns, layoutDirection) {
-                fun selectAt(position: Offset) {
-                    if (size.width <= 0 || size.height <= 0) return
-                    val rowCount = (destinations.size + columns - 1) / columns
-                    val rowFraction = (position.y / size.height).coerceIn(0f, 0.9999f)
-                    val first = (rowFraction * rowCount).toInt() * columns
-                    val rowSize = minOf(columns, destinations.size - first)
-                    val xFraction = (position.x / size.width).coerceIn(0f, 0.9999f)
-                    val column = (xFraction * rowSize).toInt()
-                    val index = first + if (layoutDirection == LayoutDirection.Rtl) {
-                        rowSize - 1 - column
-                    } else {
-                        column
-                    }
-                    if (index != currentSelected.value) {
-                        currentOnSelect.value(index)
-                    }
+    val scrub = Modifier.pointerInput(destinations.size, columns, layoutDirection, dockAccessory) {
+        val edge = if (dockAccessory) 4.dp.roundToPx() else 0
+        fun selectAt(position: Offset) {
+            if (size.width <= edge * 2 || size.height <= 0) return
+            val rowCount = (destinations.size + columns - 1) / columns
+            val rowFraction = (position.y / size.height).coerceIn(0f, 0.9999f)
+            val first = (rowFraction * rowCount).toInt() * columns
+            val rowSize = minOf(columns, destinations.size - first)
+            val x = (position.x - edge) / (size.width - edge * 2)
+            val column = (x.coerceIn(0f, 0.9999f) * rowSize).toInt()
+            val index = first + if (layoutDirection == LayoutDirection.Rtl) {
+                rowSize - 1 - column
+            } else {
+                column
+            }
+            if (index != currentSelected.value) currentOnSelect.value(index)
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) break
+                val delta = change.position - down.position
+                if (kotlin.math.abs(delta.x) > viewConfiguration.touchSlop &&
+                    kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
+                ) {
+                    selectAt(change.position)
+                    change.consume()
                 }
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val delta = change.position - down.position
-                        if (kotlin.math.abs(delta.x) > viewConfiguration.touchSlop &&
-                            kotlin.math.abs(delta.x) > kotlin.math.abs(delta.y)
-                        ) {
-                            selectAt(change.position)
-                            change.consume()
-                        }
-                    }
+            }
+        }
+    }
+    if (dockAccessory) {
+        SavedDockSegments(destinations, selected, onSelect, modifier.fillMaxWidth().then(scrub))
+    } else {
+        QuietNavigationBar(
+            destinations = destinations,
+            selected = selected,
+            onSelect = onSelect,
+            modifier = modifier
+                .padding(horizontal = 6.dp)
+                .widthIn(max = 360.dp)
+                .fillMaxWidth()
+                .then(scrub)
+        )
+    }
+}
+
+@Composable
+private fun SavedDockSegments(
+    destinations: List<QuietDestination>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier
+) {
+    val colors = LocalHadithlyColors.current
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = colors.surfaceElevated.copy(alpha = 0.86f),
+        border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.65f))
+    ) {
+        Row(
+            modifier = Modifier.selectableGroup().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            destinations.forEachIndexed { index, destination ->
+                val isSelected = index == selected
+                val tint = if (isSelected) colors.textPrimary else colors.textSecondary
+                val cell = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .selectable(
+                        selected = isSelected,
+                        interactionSource = null,
+                        indication = ripple(),
+                        role = Role.Tab,
+                        onClick = { onSelect(index) }
+                    )
+                    .testTag(destination.tag)
+                Column(
+                    modifier = if (isSelected) cell.background(colors.interactiveSoft) else cell,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    val icon = if (isSelected) destination.selectedIcon else destination.icon
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = tint
+                    )
+                    Text(
+                        destination.title,
+                        color = tint,
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center
+                    )
                 }
-            },
-    )
+            }
+        }
+    }
 }

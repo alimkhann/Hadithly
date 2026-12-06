@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
@@ -90,8 +91,38 @@ internal enum class SavedFilter(val titleRes: Int, val key: String) {
 
 private data class RemovalRequest(val facet: SavedFacet, val item: SavedItemEntry, val ref: HadithRef, val scope: String)
 
+internal fun useSavedFilterAccessory(width: Dp, height: Dp, fontScale: Float): Boolean =
+    width >= 360.dp && width < 600.dp && height >= 600.dp && height > width && fontScale < 1.3f
+
+@Composable
+internal fun SavedFilterAccessory(selected: SavedFilter, onSelect: (SavedFilter) -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        SavedFilterBar(
+            selected = selected.ordinal,
+            onSelect = { onSelect(SavedFilter.entries[it]) },
+            tagPrefix = "saved.filter",
+            modifier = Modifier.testTag("saved.filter.accessory"),
+            dockAccessory = true
+        )
+    }
+}
+
 @Composable
 fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
+    SavedScreen(filter, { filter = it }, filterInDock = false, onOpenTarget = onOpenTarget)
+}
+
+@Composable
+internal fun SavedScreen(
+    filter: SavedFilter,
+    onFilterSelect: (SavedFilter) -> Unit,
+    filterInDock: Boolean,
+    onOpenTarget: (ReaderOpenTarget) -> Unit
+) {
     val app = rememberApp()
     val writeScope = rememberCoroutineScope()
     val actionScope = app.library.actionScope
@@ -104,7 +135,6 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     val bookmarkRemoved = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemoved = stringResource(R.string.saved_favorite_removed)
     val noteDeleted = stringResource(R.string.saved_note_deleted)
-    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var folderId by remember { mutableStateOf<String?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var createScope by remember { mutableStateOf<String?>(null) }
@@ -145,7 +175,8 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     }
     SavedScrollableContent(
         filter = filter,
-        onFilterSelect = { filter = it },
+        onFilterSelect = onFilterSelect,
+        filterInDock = filterInDock,
         onCreateFolder = {
             createScope = actionScope
             showCreateFolder = true
@@ -309,6 +340,7 @@ internal fun SavedScrollableContent(
     onFilterSelect: (SavedFilter) -> Unit,
     onCreateFolder: () -> Unit,
     state: LazyListState = rememberLazyListState(),
+    filterInDock: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     LazyColumn(
@@ -320,7 +352,17 @@ internal fun SavedScrollableContent(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "saved-toolbar", contentType = "heading") {
-            SavedToolbar(filter, onFilterSelect, onCreateFolder)
+            if (filterInDock) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SavedHeading(Modifier.weight(1f))
+                    SavedFolderAction(onCreateFolder)
+                }
+            } else {
+                SavedToolbar(filter, onFilterSelect, onCreateFolder)
+            }
         }
         content()
     }
