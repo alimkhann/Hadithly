@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
@@ -22,7 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -159,7 +158,7 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle { app.preferences.setReadingDirection(ReadingDirection.LTR) }
         compose.onNodeWithTag("tabs.library").performClick()
         var began = 0L
-        openLibraryCollection(app, "synthetic-corpus", 0) { began = SystemClock.elapsedRealtime() }
+        openLibraryCollection(app, "synthetic-corpus") { began = SystemClock.elapsedRealtime() }
         waitForSyntheticPassage(1)
         Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
         val turns = (2..11).map { passage ->
@@ -232,7 +231,7 @@ class DevelopmentContentJourneyTest {
         prepare(app)
         assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, collection, 0)
+        openLibraryCollection(app, collection)
         waitFor("reader.arabic")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.contents").performClick()
@@ -273,9 +272,7 @@ class DevelopmentContentJourneyTest {
         compose.waitUntil(20_000) {
             app.offline.curatedCollections().any { it.first == collection }
         }
-        val libraryIndex = app.offline.curatedCollections().indexOfFirst { it.first == collection }
-        assertTrue(libraryIndex >= 0)
-        openLibraryCollection(app, collection, libraryIndex)
+        openLibraryCollection(app, collection)
         waitFor("reader.arabic")
         val vowelMark = Regex("[\\u064B-\\u0652]")
         compose.waitUntil(15_000) {
@@ -315,7 +312,7 @@ class DevelopmentContentJourneyTest {
         assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus("bukhari"))
         assertTrue(!app.offline.hasLayeredTranslation("bukhari", "en"))
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, "bukhari", 0)
+        openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
         val landing =
             hasTestTag("reader.hadithLabel") and hasContentDescription("6857", substring = true)
@@ -351,7 +348,7 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle { app.preferences.setTranslationLocale("kk") }
         val collection = "fawaz-ara-nawawi"
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, collection, 0)
+        openLibraryCollection(app, collection)
         waitFor("reader.arabic")
         assertEdition("Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
         openReaderMenu()
@@ -385,7 +382,7 @@ class DevelopmentContentJourneyTest {
             compose.waitUntil(75_000) { app.offline.hasLayeredTranslation("bukhari", "en") }
         }
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, "bukhari", 0)
+        openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
         openReaderMenu()
         compose.onNodeWithTag("reader.menu.search").performClick()
@@ -652,7 +649,7 @@ class DevelopmentContentJourneyTest {
             BuildConfig.CONVEX_URL.endsWith(":3266")
         )
         val application = compose.activity.application as HadithlyApplication
-        openReader(application, "synthetic-catalog-fixture", 1)
+        openReader(application, "synthetic-catalog-fixture")
         waitFor("reader.hadithLabel")
     }
 
@@ -662,7 +659,7 @@ class DevelopmentContentJourneyTest {
             BuildConfig.CONVEX_URL.endsWith(":3266")
         )
         val application = compose.activity.application as HadithlyApplication
-        openReader(application, "synthetic-catalog-fixture", 1)
+        openReader(application, "synthetic-catalog-fixture")
         waitFor("reader.hadithLabel")
         Log.i("HadithlyCatalogTest", "HAD58_ANDROID_READY_FOR_WITHDRAWAL")
         compose.waitUntil(100_000) {
@@ -686,7 +683,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         for (phase in listOf("cold", "warm")) {
             var started = 0L
-            openLibraryCollection(app, collection, 0) {
+            openLibraryCollection(app, collection) {
                 started = SystemClock.elapsedRealtime()
             }
             waitFor("reader.arabic")
@@ -1001,25 +998,23 @@ class DevelopmentContentJourneyTest {
 
     private fun openReader(
         app: HadithlyApplication = compose.activity.application as HadithlyApplication,
-        slug: String = DevelopmentContent.SLUG,
-        extraIndex: Int = 0
+        slug: String = DevelopmentContent.SLUG
     ) {
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, slug, extraIndex)
+        openLibraryCollection(app, slug)
     }
 
     private fun openLibraryCollection(
         app: HadithlyApplication,
         slug: String,
-        extraIndex: Int,
         beforeTap: () -> Unit = {}
     ) {
         compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
         val tag = "library.collection.$slug"
         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
-            compose.onNode(hasScrollToIndexAction())
-                .performScrollToIndex(com.hadithly.app.core.data.Collections.all.size + extraIndex)
+            compose.onNode(hasTestTag("library.grid") or hasTestTag("library.list"))
+                .performScrollToKey(slug)
         }
         waitFor(tag)
         beforeTap()

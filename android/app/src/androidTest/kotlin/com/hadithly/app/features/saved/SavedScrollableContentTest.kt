@@ -2,6 +2,7 @@ package com.hadithly.app.features.saved
 
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.then
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -39,6 +42,7 @@ import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
 import com.hadithly.app.features.main.HadithlyBottomNavigation
+import com.hadithly.app.features.main.RootTabScaffold
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,6 +50,68 @@ import org.junit.Test
 
 class SavedScrollableContentTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun portraitFiltersLiveInOneDockAndLastItemClearsIt() {
+        lateinit var density: Density
+        var folderRequests = 0
+        compose.setContent {
+            DeviceConfigurationOverride(
+                DeviceConfigurationOverride.ForcedSize(DpSize(402.dp, 810.dp))
+            ) {
+                LocalizedPreview(ReaderTheme.DARK, "en") {
+                    density = LocalDensity.current
+                    var filter by remember { mutableStateOf(SavedFilter.All) }
+                    BoxWithConstraints {
+                        val docked = useSavedFilterAccessory(maxWidth, maxHeight, density.fontScale)
+                        RootTabScaffold(
+                            selected = 2,
+                            onSelect = {},
+                            aboveDock = {
+                                if (docked) SavedFilterAccessory(filter) { filter = it }
+                            }
+                        ) {
+                            SavedScrollableContent(
+                                filter = filter,
+                                onFilterSelect = { filter = it },
+                                onCreateFolder = { folderRequests++ },
+                                filterInDock = docked
+                            ) {
+                                items(20) { index ->
+                                    Text(filter.key, Modifier.testTag("saved.fixture.row.$index"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("saved.filter.trigger").assertDoesNotExist()
+        val folder = compose.onNodeWithTag("saved.createFolder").assertIsDisplayed()
+        val folderBounds = folder.fetchSemanticsNode().boundsInRoot
+        val accessory = compose.onNodeWithTag("saved.filter.accessory").assertIsDisplayed()
+        val accessoryBounds = accessory.fetchSemanticsNode().boundsInRoot
+        val rootDock = compose.onNodeWithTag("tabs.bar").fetchSemanticsNode().boundsInRoot
+        val minTarget = with(density) { 48.dp.roundToPx() }
+        assertTrue(accessoryBounds.bottom <= rootDock.top)
+        assertEquals(with(density) { 56.dp.toPx() }, accessoryBounds.height, 1.5f)
+        SavedFilter.entries.forEach { option ->
+            val bounds = compose.onNodeWithTag("saved.filter.${option.key}")
+                .assertIsDisplayed().fetchSemanticsNode().size
+            assertTrue(bounds.width >= minTarget && bounds.height >= minTarget)
+        }
+
+        compose.onNodeWithTag("saved.filter.notes").performClick().assertIsSelected()
+        compose.onNodeWithTag("saved.filter.all").assertIsNotSelected()
+        compose.onNodeWithTag("saved.list").performScrollToIndex(20)
+        val last = compose.onNodeWithTag("saved.fixture.row.19")
+            .assertTextContains("notes").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(last.bottom <= accessoryBounds.top)
+        assertEquals(folderBounds, folder.fetchSemanticsNode().boundsInRoot)
+        folder.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, folderRequests) }
+    }
 
     @Test
     fun shortWideArabicLargeTextScrollsToSavedRowAndItsActions() {
