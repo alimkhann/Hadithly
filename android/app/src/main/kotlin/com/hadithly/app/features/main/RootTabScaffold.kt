@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
@@ -53,14 +52,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.LocalHadithlyColors
 
-private val DockCornerRadius = 28.dp
+private val DockCornerRadius = 30.dp
+private val DockCellHeight = 62.dp
 private val DockSelectionInset = 3.dp
 private val NoTabDock = PaddingValues(0.dp)
 private val LocalTabDock = staticCompositionLocalOf { NoTabDock }
@@ -86,6 +90,22 @@ internal fun mainTabContentPadding(content: PaddingValues = NoTabDock): PaddingV
     val dock = LocalTabDock.current
     return remember(content, dock) {
         if (dock === NoTabDock) content else TabContentPadding(content, dock)
+    }
+}
+
+@Composable
+internal fun RootTabHeading(title: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.heightIn(min = 44.dp).semantics { heading() },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            title,
+            fontSize = 34.sp,
+            lineHeight = 41.sp,
+            fontWeight = FontWeight.Bold,
+            color = LocalHadithlyColors.current.textPrimary
+        )
     }
 }
 
@@ -140,7 +160,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         RootDestination(stringResource(R.string.app_today), Icons.Filled.WbSunny, "tabs.today"),
         RootDestination(
             stringResource(R.string.app_library),
-            Icons.Filled.CollectionsBookmark,
+            ImageVector.vectorResource(R.drawable.ic_tab_library),
             "tabs.library"
         ),
         RootDestination(
@@ -164,7 +184,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         // Keep real type size. On a wide short window there is room for the
@@ -178,7 +198,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         Surface(
             modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
-            color = colors.surface.copy(alpha = if (dark) 0.92f else 0.94f),
+            color = colors.surfaceElevated.copy(alpha = if (dark) 0.80f else 0.76f),
             border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.55f))
         ) {
             Column(
@@ -201,6 +221,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
                             RootTabCell(
                                 destination = destination,
                                 leadingIcon = largeText,
+                                darkDock = dark,
                                 selected = selected == index,
                                 highlighted = (preview ?: selected) == index,
                                 onSelect = { onSelect(index) },
@@ -218,21 +239,23 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
 private fun RootTabCell(
     destination: RootDestination,
     leadingIcon: Boolean,
+    darkDock: Boolean,
     selected: Boolean,
     highlighted: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier
 ) {
     val colors = LocalHadithlyColors.current
-    val cellClip = RoundedCornerShape(24.dp)
+    val cellClip = RoundedCornerShape(DockCornerRadius)
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
     )
-    val tint = if (highlighted) colors.textPrimary else colors.textSecondary
+    val tint = if (highlighted) colors.textPrimary else colors.textPrimary.copy(alpha = 0.87f)
+    val capsule = if (darkDock) colors.background.copy(alpha = 0.86f) else colors.interactiveSoft
     Box(
         modifier
             .sizeIn(minWidth = 48.dp)
-            .heightIn(min = 64.dp)
+            .heightIn(min = DockCellHeight)
             .clip(cellClip)
             .selectable(
                 selected = selected,
@@ -250,7 +273,7 @@ private fun RootTabCell(
             Box(Modifier.matchParentSize().padding(DockSelectionInset)) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(colors.interactiveSoft, CircleShape)
+                        .background(capsule, CircleShape)
                         .testTag("${destination.tag}.pill")
                 )
             }
@@ -259,7 +282,7 @@ private fun RootTabCell(
             Icon(
                 destination.icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp).testTag("${destination.tag}.icon"),
+                modifier = Modifier.size(27.dp).testTag("${destination.tag}.icon"),
                 tint = tint
             )
         }
@@ -284,7 +307,7 @@ private fun RootTabCell(
             }
         } else {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
