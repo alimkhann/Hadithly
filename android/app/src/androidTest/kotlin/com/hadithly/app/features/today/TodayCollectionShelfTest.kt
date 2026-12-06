@@ -75,7 +75,7 @@ class TodayCollectionShelfTest {
         }
     }
 
-    @Test fun naturalCoverFramesShareTheTitleAndProgressEdgesAndTheLastTileOpens() {
+    @Test fun naturalCoversFitTheNativeArtworkSlotAndTheLastTileOpens() {
         val opens = mutableListOf<String>()
         compose.setContent {
             HadithlyTheme(ReaderTheme.LIGHT) {
@@ -87,7 +87,7 @@ class TodayCollectionShelfTest {
         for ((index, collection) in Collections.all.withIndex()) {
             compose.onNodeWithTag("today.library.shelf").performScrollToIndex(index)
             val slug = collection.first
-            assertUncroppedFrameAndSharedEdges(slug)
+            assertUncroppedFrameAndAlignedCaption(slug)
         }
 
         val last = Collections.all.last().first
@@ -115,7 +115,7 @@ class TodayCollectionShelfTest {
         assertFirstTwoTracksAlign()
         for ((index, collection) in Collections.all.withIndex()) {
             compose.onNodeWithTag("today.library.shelf").performScrollToIndex(index)
-            assertUncroppedFrameAndSharedEdges(collection.first)
+            assertUncroppedFrameAndAlignedCaption(collection.first)
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("collection.name.${index + 1}", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -135,13 +135,20 @@ class TodayCollectionShelfTest {
         assertEquals(titleNumber(1).top, titleNumber(2).top, 1f)
     }
 
-    private fun assertUncroppedFrameAndSharedEdges(slug: String) {
+    private fun assertUncroppedFrameAndAlignedCaption(slug: String) {
         val art = cover(slug)
         val rail = progress(slug)
         assertTrue(art.width > 0f)
         assertEquals(art.width * 1.5f, art.height, 1.5f)
-        assertEquals(art.left, rail.left, 1f)
-        assertEquals(art.right, rail.right, 1f)
+        val slot = with(compose.density) { 126.dp.toPx() }
+        val artHeight = with(compose.density) { 164.dp.toPx() }
+        assertEquals(artHeight, art.height, 1.5f)
+        assertTrue(art.left >= rail.left && art.right <= rail.right)
+        val artCenterFromStart = minOf(
+            art.center.x - rail.left,
+            rail.right - art.center.x
+        )
+        assertEquals(slot / 2f, artCenterFromStart, 1.5f)
         assertTrue(rail.top > art.bottom)
     }
 
