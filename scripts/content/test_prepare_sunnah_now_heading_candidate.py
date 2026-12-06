@@ -5,7 +5,12 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from ingest import digest, encode
-from ingest_layered import arabic_content_digest, build_arabic, build_translation, write_object
+from ingest_layered import (
+    arabic_content_digest,
+    build_arabic,
+    build_translation,
+    write_object,
+)
 from ingest_sunnah_now import RELEASE, describe, project
 from prepare_sunnah_now_heading_candidate import prepare
 from test_ingest_sunnah_now import passage
