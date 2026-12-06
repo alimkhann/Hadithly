@@ -266,7 +266,7 @@ private fun LibraryLayoutToggle(showsGrid: Boolean, onClick: () -> Unit, modifie
 
     IconButton(
         onClick = onClick,
-        modifier = modifier.testTag("library.layoutToggle").semantics {
+        modifier = modifier.size(48.dp).testTag("library.layoutToggle").semantics {
             contentDescription = label
         }
     ) {

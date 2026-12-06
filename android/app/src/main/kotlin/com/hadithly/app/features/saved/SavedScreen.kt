@@ -414,7 +414,10 @@ private fun SavedHeading(modifier: Modifier = Modifier) =
 @Composable
 private fun SavedFolderAction(onCreateFolder: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    IconButton(onClick = onCreateFolder, modifier = Modifier.testTag("saved.createFolder")) {
+    IconButton(
+        onClick = onCreateFolder,
+        modifier = Modifier.size(48.dp).testTag("saved.createFolder")
+    ) {
         Box(
             modifier = Modifier.size(44.dp).background(colors.surface, CircleShape),
             contentAlignment = Alignment.Center
