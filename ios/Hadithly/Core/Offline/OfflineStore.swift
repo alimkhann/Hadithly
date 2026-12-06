@@ -442,10 +442,13 @@ final class OfflineStore {
         }
     }
 
-    func openLayeredReader(_ slug: String, locale: String) async throws -> LayeredReaderSession? {
+    func openLayeredReader(
+        _ slug: String, locale: String, installedOnly: Bool = false
+    ) async throws -> LayeredReaderSession? {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
         let installed = try await layeredInstallation.active(collection: slug, locale: locale)
+        if installedOnly, installed == nil { return nil }
         let authorized: LayeredSelection?
         var usingOfflineReceipt = false
         if let installed {
@@ -466,6 +469,8 @@ final class OfflineStore {
         let selection: LayeredSelection?
         if let authorized {
             selection = authorized
+        } else if installedOnly {
+            return nil
         } else {
             selection = try await layeredClient.selection(collection: slug, locale: locale)
         }

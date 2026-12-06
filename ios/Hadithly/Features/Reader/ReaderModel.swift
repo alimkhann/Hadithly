@@ -956,14 +956,18 @@ final class ReaderModel {
 
     private func openLayeredOutline() async throws -> CollectionOutlineResult? {
         guard let offlineStore else { return nil }
+        offlineStore.layeredAccountChanged()
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
         let hasTarget = position != nil || openHadithNumber != nil
-        guard known || position?.provider == "layered" || offlineStore.permitsLocalLayeredDiscovery && hasTarget
-        else { return nil }
+        let canDiscoverRemotely = known || position?.provider == "layered"
+            || offlineStore.permitsLocalLayeredDiscovery && hasTarget
+        let installedOnly = !canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil
+        guard canDiscoverRemotely || installedOnly else { return nil }
         let session: LayeredReaderSession?
         do {
-            session = try await offlineStore.openLayeredReader(collectionSlug, locale: language)
+            session = try await offlineStore.openLayeredReader(
+                collectionSlug, locale: language, installedOnly: installedOnly)
         } catch is URLError where !known {
             return nil
         }
