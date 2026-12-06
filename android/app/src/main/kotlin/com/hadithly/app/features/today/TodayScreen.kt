@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.hadithly.app.R
@@ -96,6 +97,8 @@ import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import com.hadithly.app.features.widgets.refreshDailyWidgets
 import com.clerk.api.Clerk
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -192,10 +195,24 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)
         ) {
             RootTabHeading(stringResource(R.string.app_today))
-            Text(
-                todayGreeting(Clerk.user?.username?.takeIf { it.isNotBlank() } ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }),
-                fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = homeColors.textPrimary,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
+                    ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
+                Text(
+                    todayGreeting(name),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = homeColors.textPrimary
+                )
+                val locale = LocalConfiguration.current.locales[0]
+                Text(
+                    LocalDate.now().format(
+                        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
+                    ),
+                    fontSize = 15.sp,
+                    color = homeColors.textSecondary
+                )
+            }
         }
         val entries = continueReadingEntries(progress)
         if (entries.isNotEmpty()) {

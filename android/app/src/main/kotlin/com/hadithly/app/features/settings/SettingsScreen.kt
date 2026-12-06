@@ -306,6 +306,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
                         .fillMaxWidth()
                         .clickable { onOpen(destination) }
                         .testTag(destination.testTag)
+                        .heightIn(min = 52.dp)
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                 ) {
                     SettingsIcon(destination)
