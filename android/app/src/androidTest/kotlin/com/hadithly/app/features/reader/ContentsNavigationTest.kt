@@ -45,25 +45,40 @@ class ContentsNavigationTest {
     @Test fun systemBackDismissesReaderOverlaysThenClosesAndSaves() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val directory = kotlin.io.path.createTempDirectory(app.cacheDir.toPath(), "reader-back").toFile()
+        val directory = kotlin.io.path.createTempDirectory(
+            app.cacheDir.toPath(),
+            "reader-back"
+        ).toFile()
         val context = object : android.content.ContextWrapper(app) {
             override fun getFilesDir() = directory
         }
         val library = UserLibraryModel(GuestDataStore(context), scope)
-        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
         val readerOpen = mutableStateOf(true)
         val source = page("1")
-        val longPage = source.copy(items = listOf(source.items.single().copy(
-            arabicText = "نَصّ الحديث الأول ".repeat(128),
-            englishText = "Read and return to the same position. ".repeat(80),
-        )))
+        val longPage = source.copy(
+            items = listOf(
+                source.items.single().copy(
+                    arabicText = "نَصّ الحديث الأول ".repeat(128),
+                    englishText = "Read and return to the same position. ".repeat(80)
+                )
+            )
+        )
         val model = ReaderViewModel(
             app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
             library = library,
-            outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 1.0))) },
+            outlineLoader = {
+                CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 1.0)))
+            },
             pageLoader = { _, _, _ -> longPage },
-            translationReads = ReaderTranslationReads(defaults = { _, _ -> emptyList() },
-                publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } }),
+            translationReads = ReaderTranslationReads(
+                defaults = { _, _ -> emptyList() },
+                publications = {
+                    kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
+                }
+            )
         )
         owner.viewModelStore.put("reader-57", model)
         try {
@@ -71,14 +86,26 @@ class ContentsNavigationTest {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "en") {
                         if (readerOpen.value) {
-                            ReaderScreen("bukhari", "Bukhari", null, null, null, ReaderTargetSource.COLLECTION, 57L, { readerOpen.value = false })
+                            ReaderScreen(
+                                collectionSlug = "bukhari",
+                                collectionName = "Bukhari",
+                                openVolumeId = null,
+                                openHadithNumber = null,
+                                openPosition = null,
+                                targetSource = ReaderTargetSource.COLLECTION,
+                                instanceKey = 57L,
+                                onClose = { readerOpen.value = false }
+                            )
                         } else {
                             androidx.compose.material3.Text("Returned to Library")
                         }
                     }
                 }
             }
-            compose.waitUntil(10_000) { model.currentPageHadiths().isNotEmpty() && model.state.value.verticalLanding == null }
+            compose.waitUntil(10_000) {
+                model.currentPageHadiths().isNotEmpty() &&
+                    model.state.value.verticalLanding == null
+            }
             val menu = compose.onNodeWithContentDescription("Open reader menu")
             menu.assertIsDisplayed()
             compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst()
@@ -103,18 +130,28 @@ class ContentsNavigationTest {
             menu.assertIsDisplayed()
 
             compose.onNodeWithTag("reader.pageViewport").performTouchInput { swipeUp() }
-            compose.waitUntil(5_000) { (library.progressFor("bukhari")?.position?.rawPageOffset ?: 0.0) > 40 }
+            compose.waitUntil(5_000) {
+                (
+                    library.progressFor("bukhari")?.position?.rawPageOffset
+                        ?: 0.0
+                    ) >
+                    40
+            }
             val savedBeforeBack = checkNotNull(library.progressFor("bukhari")?.position)
             pressSystemBack()
             compose.onNodeWithText("Returned to Library").assertIsDisplayed()
             compose.waitUntil(5_000) {
-                (library.progressFor("bukhari")?.position?.updatedAt ?: 0.0) > savedBeforeBack.updatedAt
+                (library.progressFor("bukhari")?.position?.updatedAt ?: 0.0) >
+                    savedBeforeBack.updatedAt
             }
             val position = checkNotNull(library.progressFor("bukhari")?.position)
             assertEquals("1", position.anchor.providerHadithId)
             assertTrue(position.rawPageOffset >= savedBeforeBack.rawPageOffset)
         } finally {
-            compose.runOnUiThread { owner.viewModelStore.clear(); scope.cancel() }
+            compose.runOnUiThread {
+                owner.viewModelStore.clear()
+                scope.cancel()
+            }
             directory.deleteRecursively()
         }
     }

@@ -628,11 +628,9 @@ private fun ReadingView(
     val headerDensity = LocalDensity.current
     var progressHeaderHeight by remember(headerConfiguration.locales[0].toLanguageTag(), headerConfiguration.screenWidthDp, headerDensity.fontScale) { mutableStateOf(56.dp) }
     var showBookmarkPlacement by remember { mutableStateOf(false) }
-    BackHandler(
-        enabled = !modalVisible &&
-            (showBookmarkPlacement || showSearch || showReaderSaved ||
-                (readerMenuExpanded && state.chromeVisible))
-    ) {
+    val menuVisible = readerMenuExpanded && state.chromeVisible
+    val readerOverlayVisible = showBookmarkPlacement || showSearch || showReaderSaved || menuVisible
+    BackHandler(enabled = !modalVisible && readerOverlayVisible) {
         when {
             showBookmarkPlacement -> showBookmarkPlacement = false
             showSearch -> showSearch = false
