@@ -156,8 +156,13 @@ internal fun LibraryContent(
                     Modifier.size(44.dp).background(colors.surface, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
+                    val icon = if (showsGrid) {
+                        Icons.AutoMirrored.Filled.ViewList
+                    } else {
+                        Icons.Filled.GridView
+                    }
                     Icon(
-                        if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                        icon,
                         null,
                         modifier = Modifier.size(18.dp),
                         tint = colors.textPrimary

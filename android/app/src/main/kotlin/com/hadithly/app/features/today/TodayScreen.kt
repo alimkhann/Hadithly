@@ -72,9 +72,13 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPreferences
+import com.hadithly.app.core.theme.ContentSkeleton
 import com.hadithly.app.core.theme.HadithlyColors
+import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.SkeletonKind
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
@@ -82,7 +86,10 @@ import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.core.links.CanonicalHadithUrl
 import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import com.hadithly.app.features.library.ContinueReadingRail
 import com.hadithly.app.features.library.LibraryViewModel
+import com.hadithly.app.features.library.SectionTitleRow
+import com.hadithly.app.features.library.continueReadingEntries
 import com.hadithly.app.features.reader.ReaderGrade
 import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
@@ -190,13 +197,14 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
                 fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = homeColors.textPrimary,
             )
         }
-        val entries = com.hadithly.app.features.library.continueReadingEntries(progress)
+        val entries = continueReadingEntries(progress)
         if (entries.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                com.hadithly.app.features.library.SectionTitleRow(
-                    nativeText("Continue reading"), Modifier.padding(horizontal = 16.dp)
+                SectionTitleRow(
+                    nativeText("Continue reading"),
+                    Modifier.padding(horizontal = 16.dp)
                 )
-                com.hadithly.app.features.library.ContinueReadingRail(entries, onOpen = onOpenTarget)
+                ContinueReadingRail(entries, onOpen = onOpenTarget)
             }
         }
         val dailyPresentation = when {
@@ -206,29 +214,61 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             else -> DailyPresentation.Empty
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.app_daily_hadith), homeColors, Modifier.padding(horizontal = 16.dp))
-            Crossfade(targetState = dailyPresentation, animationSpec = tween(com.hadithly.app.core.theme.InterfaceMotion.REVEAL),
-                label = "Daily content reveal", modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { presentation ->
+            SectionTitle(
+                stringResource(R.string.app_daily_hadith),
+                homeColors,
+                Modifier.padding(horizontal = 16.dp)
+            )
+            Crossfade(
+                targetState = dailyPresentation,
+                animationSpec = tween(InterfaceMotion.REVEAL),
+                label = "Daily content reveal",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            ) { presentation ->
                 when (presentation) {
-                    is DailyPresentation.Ready -> DailyCard(presentation.hadith, preferences, dailyColors, offline, app.library, onOpenTarget)
+                    is DailyPresentation.Ready -> DailyCard(
+                        presentation.hadith,
+                        preferences,
+                        dailyColors,
+                        offline,
+                        app.library,
+                        onOpenTarget
+                    )
                     DailyPresentation.Loading -> CardShell(homeColors) {
-                        com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Daily,
-                            label = nativeText("Bringing today's hadith…"), modifier = Modifier.testTag("today.dailyLoading"))
+                        ContentSkeleton(
+                            SkeletonKind.Daily,
+                            label = nativeText("Bringing today's hadith…"),
+                            modifier = Modifier.testTag("today.dailyLoading")
+                        )
                     }
                     DailyPresentation.Failed -> CardShell(homeColors) {
                         Column {
-                            Text(nativeText("Today's hadith could not load"), fontWeight = FontWeight.Medium, color = homeColors.textPrimary)
-                            TextButton(onClick = { reloadKey++ }) { Text(nativeText("Try again"), color = homeColors.interactive) }
+                            Text(
+                                nativeText("Today's hadith could not load"),
+                                fontWeight = FontWeight.Medium,
+                                color = homeColors.textPrimary
+                            )
+                            TextButton(onClick = { reloadKey++ }) {
+                                Text(nativeText("Try again"), color = homeColors.interactive)
+                            }
                         }
                     }
                     DailyPresentation.Empty -> CardShell(homeColors) {
-                        com.hadithly.app.core.theme.QuietEmptyState("Your daily reading", "Today’s hadith is not available yet. Choose a collection below to keep reading.", Icons.Filled.MenuBook)
+                        QuietEmptyState(
+                            "Your daily reading",
+                            "Today’s hadith is not available yet. Choose a collection below to keep reading.",
+                            Icons.Filled.MenuBook
+                        )
                     }
                 }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionTitle(stringResource(R.string.app_library), homeColors, Modifier.padding(horizontal = 16.dp))
+            SectionTitle(
+                stringResource(R.string.app_library),
+                homeColors,
+                Modifier.padding(horizontal = 16.dp)
+            )
             TodayCollectionShelf(progress, summaries, progressLoading, onOpenTarget)
         }
         Spacer(Modifier.height(24.dp))
