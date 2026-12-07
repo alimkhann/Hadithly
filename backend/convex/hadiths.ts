@@ -18,6 +18,8 @@ import {
 import { orderSunnahNowVolume } from "./lib/sunnahNow";
 import { isRTLLocale } from "./lib/preferences";
 import { publicTranslationAvailable } from "./lib/evidencePublication";
+import { isLocalContentBackend } from "./lib/developmentContent";
+import { DAILY_CANDIDATE_PAGE_SIZE, isDailyEligible } from "./lib/dailyEligibility";
 
 export const hadithInput = v.object({
   provider: providerValidator,
@@ -181,10 +183,6 @@ export const listByVolume = internalQuery({
   },
 });
 
-/**
- * Internal: every cached hadith of one collection, ordered by hadith number.
- * Powers the deterministic daily hadith pick.
- */
 export const listByCollection = internalQuery({
   args: { provider: providerValidator, collectionSlug: v.string() },
   handler: async (ctx, args) => {
@@ -203,12 +201,65 @@ export const listByCollection = internalQuery({
   },
 });
 
-function currentHadith(hadith: Doc<"hadiths">): HadithDocument {
-  const identity = canonicalHadithIdentity({
+export const listDailyCandidates = internalQuery({
+  args: {
+    collectionSlug: v.string(),
+    cursor: v.union(v.string(), v.null()),
+    pageSize: v.number(),
+  },
+  returns: v.union(
+    v.object({ kind: v.literal("retrySmaller"), pageSize: v.number() }),
+    v.object({
+      kind: v.literal("page"),
+      cursor: v.union(v.string(), v.null()),
+      candidates: v.array(v.object({
+        _id: v.id("hadiths"),
+        canonicalId: v.string(),
+        providerHadithId: v.string(),
+      })),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    if (!Number.isInteger(args.pageSize) || args.pageSize < 1 || args.pageSize > DAILY_CANDIDATE_PAGE_SIZE) {
+      throw new Error("Invalid Daily candidate page size");
+    }
+    const result = await ctx.db
+      .query("hadiths")
+      .withIndex("by_collection", (q) =>
+        q.eq("provider", "sunnah_now").eq("collectionSlug", args.collectionSlug),
+      )
+      .paginate({
+        cursor: args.cursor,
+        numItems: args.pageSize,
+        maximumRowsRead: args.pageSize,
+        maximumBytesRead: 4 * 1024 * 1024,
+      });
+    if (result.pageStatus === "SplitRequired") {
+      const rowsBeforeSplit = result.page.length - 1;
+      const pageSize = Math.max(1, Math.min(args.pageSize - 1, rowsBeforeSplit));
+      return { kind: "retrySmaller", pageSize } as const;
+    }
+    const candidates = result.page
+      .filter((row) => isDailyEligible(cachedPassageAuthenticity(row)))
+      .map((row) => ({
+        _id: row._id,
+        providerHadithId: row.providerHadithId,
+        canonicalId: cachedHadithIdentity(row).canonicalId,
+      }));
+    return { kind: "page", cursor: result.isDone ? null : result.continueCursor, candidates } as const;
+  },
+});
+
+function cachedHadithIdentity(hadith: Doc<"hadiths">) {
+  return canonicalHadithIdentity({
     provider: hadith.provider,
     collectionSlug: hadith.collectionSlug,
     providerHadithId: hadith.providerHadithId,
   });
+}
+
+function currentHadith(hadith: Doc<"hadiths">): HadithDocument {
+  const identity = cachedHadithIdentity(hadith);
   const authenticity = cachedPassageAuthenticity(hadith);
   return {
     _id: hadith._id,
@@ -523,6 +574,9 @@ export const resolveCanonicalLink = query({
             .eq("providerHadithId", route.providerHadithId),
         )
         .unique();
+      // Publisher Saved anchors are reached through the authorized content manifest.
+      if (candidate?.provider === "local_dump" && candidate.collectionSlug === "hadeethenc-pilot" &&
+        candidate.arabicText === "" && !isLocalContentBackend(process.env.CONVEX_CLOUD_URL)) continue;
       if (candidate) {
         hadith = candidate;
         break;

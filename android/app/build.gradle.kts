@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 // Secrets live in android/secrets.properties (gitignored). Copy
@@ -23,6 +24,15 @@ fun productionSecret(key: String): String =
     (productionSecrets.getProperty(key)
         ?: System.getenv("PRODUCTION_${key.replace(".", "_").uppercase()}")
         ?: "PLACEHOLDER_production.$key")
+
+val developmentConvexUrl = secrets.getProperty("convex.url")
+    ?: System.getenv("CONVEX_URL")
+    ?: "http://127.0.0.1:3210"
+
+val developmentConvexDeployment = URI(developmentConvexUrl).host?.substringBefore('.')
+require(!"giddy-ox-648".equals(developmentConvexDeployment, ignoreCase = true)) {
+    "Use local Convex or explicit Cloud Development for a development build."
+}
 
 val hasGoogleServices = file("google-services.json").exists()
 
@@ -51,14 +61,26 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        buildConfigField("String", "CONVEX_URL", "\"${secret("convex.url")}\"")
+        buildConfigField("String", "CONVEX_URL", "\"$developmentConvexUrl\"")
         buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${secret("privacy.url")}\"")
         buildConfigField("String", "TERMS_OF_USE_URL", "\"${secret("terms.url")}\"")
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServices.toString())
         buildConfigField("boolean", "AUTOMATION", "false")
-        buildConfigField("String", "DIAGNOSTICS_DSN", "\"${secrets.getProperty("diagnostics.dsn", "")}\"")
+        buildConfigField(
+            "boolean",
+            "PROTECTED_CORPUS_ENABLED",
+            (
+                System.getenv("HADITHLY_PROTECTED_CORPUS_ENABLED") ==
+                    "YES"
+                ).toString()
+        )
+        buildConfigField(
+            "String",
+            "DIAGNOSTICS_DSN",
+            "\"${secrets.getProperty("diagnostics.dsn", "")}\""
+        )
         buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"development\"")
     }
 
@@ -87,7 +109,7 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             buildConfigField("boolean", "AUTOMATION", "true")
-            buildConfigField("String", "CONVEX_URL", "\"${secret("convex.url")}\"")
+            buildConfigField("String", "CONVEX_URL", "\"$developmentConvexUrl\"")
             buildConfigField("String", "CLERK_PUBLISHABLE_KEY", "\"${secret("clerk.publishableKey")}\"")
             buildConfigField("String", "REVENUECAT_API_KEY", "\"${secret("revenuecat.apiKey")}\"")
             buildConfigField("String", "DIAGNOSTICS_DSN", "\"${secrets.getProperty("diagnostics.dsn", "")}\"")

@@ -8,6 +8,126 @@ import ConvexMobile
 /// temporary directory with a fake transport and fake manifests.
 @MainActor
 final class OfflineStoreTests: XCTestCase {
+    func testProtectedSavedOriginAndAccountBindingSurviveManifestCoding() async throws {
+        let hash = String(repeating: "a", count: 64)
+        let slug = "protected-fixture"
+        let version = "od2:\(hash)"
+        let origin = "https://content-dev.hadithly.app"
+        let control = try XCTUnwrap(URL(string: "https://test.eu-west-1.convex.cloud"))
+        let saved =
+            "https://test.eu-west-1.convex.site/content/v2/saved?collectionSlug=\(slug)&contentVersion=od2%3A\(hash)"
+        let license = Self.license.replacingOccurrences(
+            of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let wire = """
+            {"format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
+            "contentVersion":"\(version)","byteSize":500,"sha256":"\(hash)","minAppVersion":"0.1.0",
+            "generatedAt":1700000000000,"offlineAccessUntil":1800000000000,"license":\(license),"compatiblePacks":[],
+            "downloadUrl":"\(origin)/pack-\(hash).json","restrictedToAccount":true,"protectedAccountSubject":"owner",
+            "index":{"byteSize":200,"sha256":"\(hash)","count":1,"downloadUrl":"\(origin)/index-\(hash).json"},
+            "editions":[{"locale":"ar","edition":"fixture-ar","version":"v1","snapshotSHA256":"\(hash)","count":1}],
+            "locales":[{"locale":"ar","version":"v1","count":1}],
+            "savedReferences":{"sha256":"\(hash)","byteSize":42,"downloadUrl":"\(saved)"}}
+            """
+        let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data(wire.utf8))
+        let restored = try JSONDecoder().decode(OfflineManifest.self, from: JSONEncoder().encode(manifest))
+        XCTAssertEqual(restored.protectedAccountSubject, "owner")
+        XCTAssertTrue(ProtectedContentOrigin.permitsSaved(saved, deployment: control, slug: slug, version: version))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsSaved(saved + "&extra=1", deployment: control, slug: slug, version: version))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsSaved(
+                saved.replacingOccurrences(of: "test.", with: "other."),
+                deployment: control, slug: slug, version: version))
+        XCTAssertTrue(ProtectedContentOrigin.permitsObject(manifest.downloadUrl ?? "", kind: "pack", digest: hash))
+        XCTAssertFalse(
+            ProtectedContentOrigin.permitsObject("https://other.invalid/pack-\(hash).json", kind: "pack", digest: hash))
+        var subject: String? = "owner"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let differentVersion = "od2:" + String(repeating: "b", count: 64)
+        let record = OfflineCollectionRecord(
+            activeBase: differentVersion, activeBaseGeneratedAt: nil, activePacks: [:],
+            stagedBase: nil, stagedPacks: [:],
+            download: OfflineDownloadRecord(
+                kind: "base", contentVersion: version, locale: nil, state: .paused, reason: nil,
+                updatedAt: 1, protectedAccountSubject: "owner"))
+        var registry = OfflineRegistry.empty()
+        registry.collections[slug] = record
+        let wrongDirectory = root.appendingPathComponent(slug).appendingPathComponent("base")
+            .appendingPathComponent(OfflineModels.directoryName(for: differentVersion))
+        try FileManager.default.createDirectory(at: wrongDirectory, withIntermediateDirectories: true)
+        try JSONEncoder().encode(registry).write(to: root.appendingPathComponent("registry.json"))
+        try JSONEncoder().encode(restored).write(to: wrongDirectory.appendingPathComponent("manifest.json"))
+        let item = PublishedContentCollection(
+            collectionSlug: slug, collectionName: "Protected", contentVersion: version,
+            passageCount: 1, byteSize: 500, offlineAccessUntil: 4_000_000_000_000,
+            locales: [], protectedAccountSubject: "owner")
+        let provider = PublishedContentProvider(
+            catalog: { _ in PublishedContentCatalog(items: [item], next: nil) }, manifest: { _ in nil },
+            installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } }, accountSubject: { subject }
+        )
+        let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        XCTAssertNil(store.installedCuratedManifest(for: slug))
+        await store.refreshContentCatalog()
+        XCTAssertTrue(store.allowsPublishedAccount(restored))
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [slug])
+        subject = nil
+        store.publishedAccountChanged()
+        XCTAssertFalse(store.allowsPublishedAccount(restored))
+        XCTAssertTrue(store.curatedCollections.isEmpty)
+        store.retry(slug: slug)
+        XCTAssertEqual(store.registry.record(for: slug).download?.state, .paused)
+        XCTAssertEqual(
+            store.enqueue(slug: slug, kind: "base", locale: nil),
+            .blocked(reason: "No offline file is published for this collection yet."))
+        subject = "other"
+        await store.refreshContentCatalog()
+        XCTAssertFalse(store.allowsPublishedAccount(restored))
+        XCTAssertTrue(store.curatedCollections.isEmpty)
+    }
+
+    func testNewProtectedCatalogRefreshSupersedesPreviousAccountRequest() async throws {
+        @MainActor final class TestAccount {
+            var subject = "first-owner"
+            var calls = 0
+        }
+        let account = TestAccount()
+        let (firstStarted, notifyFirst) = AsyncStream<Void>.makeStream()
+        let (allowFirst, finishFirst) = AsyncStream<Void>.makeStream()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = PublishedContentProvider(
+            catalog: { _ in
+                let (owner, isFirst) = await MainActor.run {
+                    account.calls += 1
+                    return (account.subject, account.calls == 1)
+                }
+                if isFirst {
+                    notifyFirst.yield(())
+                    for await _ in allowFirst { break }
+                }
+                let item = PublishedContentCollection(
+                    collectionSlug: owner, collectionName: owner,
+                    contentVersion: "od2:" + String(repeating: "a", count: 64), passageCount: 1,
+                    byteSize: 500, offlineAccessUntil: 4_000_000_000_000, locales: [], protectedAccountSubject: owner)
+                return PublishedContentCatalog(items: [item], next: nil)
+            },
+            manifest: { _ in nil }, installedAccess: { _, _ in AsyncThrowingStream { $0.finish() } },
+            accountSubject: { account.subject }
+        )
+        let store = OfflineStore(rootURL: root, publishedContentProvider: provider)
+        let previous = Task { await store.refreshContentCatalog() }
+        for await _ in firstStarted { break }
+        account.subject = "second-owner"
+        store.publishedAccountChanged()
+        await store.refreshContentCatalog()
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [account.subject])
+        finishFirst.yield(())
+        finishFirst.finish()
+        await previous.value
+        XCTAssertEqual(store.curatedCollections.map(\.slug), [account.subject])
+    }
+
     private static let license = """
         {"sourceKey":"sunnah_now","sourceName":"Sunnah.now","sourceUrl":"https://sunnah.now", \
         "terms":{"kind":"verified","licenseName":"Sunnah.now early-access data grant", \
@@ -672,7 +792,103 @@ final class OfflineStoreTests: XCTestCase {
         } else {
             XCTFail("expected rollback block, got \(result)")
         }
+        let updateResult = await store.update(slug: "bukhari", translationLocale: nil)
+        XCTAssertEqual(updateResult, result)
         XCTAssertNil(store.registry.record(for: "bukhari").download)
+    }
+
+    func testProtectedRollbackRetryKeepsTheExactSelectionAndRefreshesItsDeniedGrant() async throws {
+        let slug = "protected-fixture"
+        let owner = "owner"
+        let retained = "od2:" + String(repeating: "a", count: 64)
+        let installed = "od2:" + String(repeating: "b", count: 64)
+        let newer = "od2:" + String(repeating: "c", count: 64)
+        let pack = String(repeating: "d", count: 64)
+        let index = String(repeating: "e", count: 64)
+        let expiresAt = Int(Date.now.timeIntervalSince1970 * 1_000) + 180_000
+        let origin = "https://content-dev.hadithly.app"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appendingPathComponent(slug, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let cached = directory.appendingPathComponent("published-manifest.json")
+        var registry = OfflineRegistry.empty()
+        registry.collections[slug] = OfflineCollectionRecord(
+            activeBase: installed, activeBaseGeneratedAt: 2, previousBase: retained,
+            activePacks: [:], stagedBase: nil, stagedPacks: [:],
+            download: OfflineDownloadRecord(
+                kind: "base", contentVersion: retained, locale: nil, state: .paused, reason: nil, updatedAt: 1,
+                protectedAccountSubject: owner))
+        try JSONEncoder().encode(registry).write(to: root.appendingPathComponent("registry.json"))
+        let license = Self.license.replacingOccurrences(
+            of: "\"permitsRedistribution\":false", with: "\"permitsRedistribution\":true")
+        let chunk = """
+            {"number":"1","canonicalId":"40fde642-c9f1-46c4-83e3-4d2469bde3a6","byteSize":30,"sha256":"\(pack)",
+            "downloadUrl":"\(origin)/chunk-\(pack).json","packRecord":{"offset":1,"byteSize":30,"sha256":"\(pack)"}}
+            """
+        var tokenRequests = 0
+        func reopen(version: String, generatedAt: Int) throws -> OfflineStore {
+            let fields = """
+                "format":"hadithly-offline-manifest","schemaVersion":2,"kind":"base","collectionSlug":"\(slug)",
+                "contentVersion":"\(version)","byteSize":100,"sha256":"\(pack)","minAppVersion":"0.1.0",
+                "generatedAt":\(generatedAt),"offlineAccessUntil":\(expiresAt),"license":\(license),"compatiblePacks":[],
+                "downloadUrl":"\(origin)/pack-\(pack).json","restrictedToAccount":true,"protectedAccountSubject":"\(owner)",
+                "index":{"byteSize":30,"sha256":"\(index)","count":1,"downloadUrl":"\(origin)/index-\(index).json"},
+                "editions":[{"locale":"ar","edition":"ar","version":"v1","snapshotSHA256":"\(pack)","count":1}],
+                "locales":[{"locale":"ar","version":"v1","count":1}]
+                """
+            try Data("{\(fields),\"chunks\":[\(chunk)]}".utf8).write(to: cached)
+            let response = try JSONDecoder().decode(OfflineManifest.self, from: Data("{\(fields)}".utf8))
+            let item = PublishedContentCollection(
+                collectionSlug: slug, collectionName: slug, contentVersion: retained, passageCount: 1,
+                byteSize: 100, offlineAccessUntil: Double(expiresAt), locales: [], protectedAccountSubject: owner)
+            let provider = PublishedContentProvider(
+                catalog: { _ in PublishedContentCatalog(items: [item], next: nil) }, manifest: { _ in response },
+                installedAccess: { _, version in
+                    AsyncThrowingStream { continuation in
+                        let access = InstalledContentAccess(
+                            indexSHA256: index, packSHA256: pack, offlineAccessUntil: Double(expiresAt))
+                        continuation.yield(version == retained ? access : nil)
+                        continuation.finish()
+                    }
+                }, accountSubject: { owner },
+                accountToken: { _ in
+                    tokenRequests += 1
+                    return nil
+                })
+            return OfflineStore(rootURL: root, publishedContentProvider: provider)
+        }
+        let moved = try reopen(version: newer, generatedAt: 3)
+        moved.retry(slug: slug)
+        await waitUntil(moved.registry.record(for: slug).download?.state == .failed)
+        XCTAssertEqual(moved.registry.record(for: slug).download?.contentVersion, retained)
+        XCTAssertEqual(moved.registry.record(for: slug).activeBase, installed)
+        XCTAssertEqual(tokenRequests, 0)
+
+        let denials = root.appendingPathComponent(".content-access", isDirectory: true)
+            .appendingPathComponent(slug, isDirectory: true)
+        try FileManager.default.createDirectory(at: denials, withIntermediateDirectories: true)
+        let denial = denials.appendingPathComponent(OfflineModels.directoryName(for: retained))
+        try Data().write(to: denial)
+        let renewed = try reopen(version: retained, generatedAt: 1)
+        renewed.retry(slug: slug)
+        await waitUntil(renewed.registry.record(for: slug).download?.state == .failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: denial.path))
+        XCTAssertEqual(tokenRequests, 1)
+        XCTAssertEqual(renewed.registry.record(for: slug).activeBase, installed)
+
+        renewed.cancel(slug: slug)
+        let settings = try reopen(version: installed, generatedAt: 2)
+        await settings.refreshContentCatalog()
+        let update = OfflineCollectionStatus.active(version: installed, updateAvailable: true, stalePack: false)
+        XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
+        let didRefresh = await settings.refreshPublishedManifest(slug)
+        XCTAssertTrue(didRefresh)
+        XCTAssertEqual(
+            settings.status(for: slug, translationLocale: nil),
+            .active(version: installed, updateAvailable: false, stalePack: false))
+        await settings.refreshContentCatalog()
+        XCTAssertEqual(settings.status(for: slug, translationLocale: nil), update)
     }
 
     func testAppUpdateRequiredBlocksDownload() {

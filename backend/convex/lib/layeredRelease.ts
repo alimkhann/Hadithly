@@ -1,0 +1,98 @@
+import type { UserIdentity } from "convex/server";
+import { v, type Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
+import { isLocalContentBackend } from "./developmentContent";
+import { artifactReceipt, layerManifestValidator, type LayerManifest } from "./layeredContentContract";
+import { canonicalJson } from "./offlineDumps";
+
+export const layeredAudience = v.union(
+  v.object({ kind: v.literal("public") }),
+  v.object({ kind: v.literal("account"), tokenIdentifier: v.string() }),
+);
+export const layeredGrantScope = v.object({
+  kind: v.literal("layer"),
+  manifestSHA256: v.string(),
+  expiresAt: v.number(),
+  audience: layeredAudience,
+});
+export const storedLayerObject = v.object({ ...artifactReceipt.fields, storageId: v.id("_storage") });
+export const r2LayerObject = v.object({ ...artifactReceipt.fields, storage: v.literal("r2") });
+export const registeredLayerObject = v.union(storedLayerObject, r2LayerObject);
+export const passageLocation = v.object({ canonicalId: v.string(), shard: v.number(), row: v.number() });
+export const layeredHeadingSummary = v.object({ headingId: v.string(), count: v.number(), first: passageLocation });
+export const layerAccess = v.object({
+  manifestSHA256: v.string(), expiresAt: v.number(), protectedAccountSubject: v.optional(v.string()),
+});
+export const layeredReleaseFields = {
+  manifest: layerManifestValidator,
+  manifestSHA256: v.string(),
+  arabicContentSHA256: v.string(),
+  grantId: v.id("contentReleaseGrants"),
+  locator: v.optional(v.object({ sha256: v.string(), bits: v.number() })),
+  reviewReceipt: v.optional(storedLayerObject),
+};
+export const SHA256 = /^[a-f0-9]{64}$/;
+export const CORPUS_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
+export const LAYERED_ARTIFACT_PATH = "/content/layered/";
+
+export function layeredHostedAccountOnly() {
+  return process.env.HADITHLY_LAYERED_HOSTED_ACCOUNT_ONLY === "true" &&
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$/.test(process.env.CONVEX_CLOUD_URL ?? "");
+}
+
+export function layeredContentEnabled() {
+  return process.env.HADITHLY_LAYERED_CONTENT_ENABLED === "true" &&
+    (isLocalContentBackend(process.env.CONVEX_CLOUD_URL) || layeredHostedAccountOnly());
+}
+
+export async function layeredGrant(
+  ctx: QueryCtx, release: Pick<Doc<"layeredContentReleases">, "manifest" | "manifestSHA256" | "grantId" | "withdrawnAt" | "expiredAt">,
+  now: number,
+): Promise<Infer<typeof layeredGrantScope> | null> {
+  if (release.withdrawnAt !== undefined || release.expiredAt !== undefined) return null;
+  const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
+  if (!grant || grant.revokedAt !== undefined || !("kind" in grant.scope) ||
+    grant.scope.manifestSHA256 !== release.manifestSHA256 || grant.scope.expiresAt <= now ||
+    layeredHostedAccountOnly() && grant.scope.audience.kind !== "account") return null;
+  const license = await ctx.db.get("licenseRecords", grant.licenseId);
+  if (!license || license.terms.kind !== "verified" || !license.terms.permitsDisplay ||
+    !license.terms.permitsOfflineDistribution || !license.terms.permitsRedistribution ||
+    license.terms.verifiedAt > now) return null;
+  const { sourceKey, sourceName, sourceUrl, terms } = license;
+  return canonicalJson({ sourceKey, sourceName, sourceUrl, terms }) === canonicalJson(release.manifest.license)
+    ? grant.scope : null;
+}
+
+export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null,
+  identity: UserIdentity | null, now: number) {
+  if (!release || release.publishedAt === undefined) return null;
+  const scope = await layeredGrant(ctx, release, now);
+  if (!scope || scope.audience.kind === "account" && (scope.audience.tokenIdentifier !== identity?.tokenIdentifier ||
+    !identity.subject)) return null;
+  return { release, access: {
+    manifestSHA256: scope.manifestSHA256, expiresAt: scope.expiresAt,
+    ...(scope.audience.kind === "account" && identity ? { protectedAccountSubject: identity.subject } : {}),
+  } };
+}
+
+export function layerObjects(manifest: LayerManifest) {
+  return [
+    ...(manifest.kind === "base" ? manifest.outline.map(shard => shard.object) : []),
+    ...manifest.shards.flatMap(shard => [shard.index, shard.pack]),
+  ];
+}
+
+export function storageDigest(hex: string): string {
+  if (!SHA256.test(hex)) throw new Error("INVALID_ARTIFACT_DIGEST");
+  const bytes = hex.match(/.{2}/g)!;
+  return btoa(bytes.map(byte => String.fromCharCode(Number.parseInt(byte, 16))).join(""));
+}
+
+export function locatorBucket(canonicalId: string, bits: number): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < canonicalId.length; index++) {
+    hash = Math.imul(hash ^ canonicalId.charCodeAt(index), 0x01000193);
+  }
+  return hash & ((1 << bits) - 1);
+}

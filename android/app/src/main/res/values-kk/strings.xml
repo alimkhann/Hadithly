@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">Оқу беті жүктелмеді</string>
     <string name="reader_opening_empty_outline">Бұл жинақтың томдары қолжетімді емес</string>
     <string name="reader_opening_empty_page">Бұл бетте хадистер жоқ</string>
+    <string name="reader_search_online">Онлайн</string>
 </resources>

@@ -13,7 +13,8 @@ const delivery = api.contentReleases;
 const origin = "https://content.example.test";
 const hash = (digit: string) => digit.repeat(64);
 
-async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "b" = "a", expired = false) {
+async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "b" = "a", expired = false,
+  audience?: string | string[]) {
   const editions = [
     { locale: "ar", edition: "example-ar", version: "1.0.0", snapshotSHA256: hash(revision), count: 3581 },
     { locale: "en", edition: "example-en", version: "1.0.0", snapshotSHA256: hash("e"), count: 2326 },
@@ -27,11 +28,11 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
   const licenseSourceKey = `example:${collectionSlug}`;
   const grantScope = { collectionSlug, contentVersion, offlineAccessUntil,
     indexSHA256: index.sha256, packSHA256: pack.sha256, editions };
-  const grantId = await db.run(async ctx => {
+  const licenseId = await db.run(async ctx => {
     const found = await ctx.db.query("licenseRecords").withIndex("by_source_key", q =>
       q.eq("sourceKey", licenseSourceKey),
     ).unique();
-    const licenseId = found?._id ?? await ctx.db.insert("licenseRecords", {
+    return found?._id ?? await ctx.db.insert("licenseRecords", {
       sourceKey: licenseSourceKey, sourceName: "Example source",
       sourceUrl: "https://publisher.example.test",
       terms: {
@@ -40,8 +41,13 @@ async function fixture(db: Deployment, collectionSlug: string, revision: "a" | "
       },
       createdAt: now, updatedAt: now,
     });
-    return await ctx.db.insert("contentReleaseGrants", { licenseId, scope: grantScope });
   });
+  const grantId = audience
+    ? await db.mutation(operator.issueProtectedGrant, {
+      licenseId, scope: { ...grantScope, audience: typeof audience === "string"
+        ? { kind: "account", tokenIdentifier: audience } : { kind: "accounts", tokenIdentifiers: audience } },
+    })
+    : await db.run(ctx => ctx.db.insert("contentReleaseGrants", { licenseId, scope: grantScope }));
   return {
     collectionSlug, collectionName: `Catalog ${collectionSlug}`, contentVersion,
     generatedAt, offlineAccessUntil, minAppVersion: "0.1.0", pack, index, editions, licenseSourceKey, grantId,
@@ -240,4 +246,284 @@ describe("versioned content releases", () => {
     expect(last.items.map(item => item.collectionSlug)).toEqual(["curated-17"]);
     expect(last.next).toBeNull();
   });
+
+  test("keeps one immutable release scoped to exact QA subjects through updates and rollback", async () => {
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    const db = deployment();
+    const issuer = "https://issuer.example.test";
+    const members = ["owner", "qa-reader", "qa-reviewer"].map(subject => ({
+      subject, tokenIdentifier: `${issuer}|${subject}`,
+    }));
+    const unauthorized = db.withIdentity({ subject: members[0].subject, tokenIdentifier: "https://other.example.test|owner" });
+    const accounts = members.map(member => member.tokenIdentifier);
+    await expect(fixture(db, "bad-cohort", "a", false, [accounts[0], accounts[0]]))
+      .rejects.toThrow("INVALID_PROTECTED_CONTENT_GRANT");
+    const original = await fixture(db, "protected-cohort", "a", false, accounts);
+    const correction = await fixture(db, "protected-cohort", "b", false, accounts[0]);
+    const first = await db.mutation(operator.stage, { release: original });
+    const second = await db.mutation(operator.stage, { release: correction });
+    const scope = { collectionSlug: original.collectionSlug, accountRestricted: true };
+    const oldAccess = { ...scope, contentVersion: original.contentVersion };
+    const catalog = { accountRestricted: true };
+    const activate = (releaseId: typeof first, expectedActiveVersion: string | null) =>
+      db.mutation(operator.activate, { releaseId, expectedActiveVersion });
+    const selectedByOrigin = (tokenIdentifier: string) => db.query(operator.authorizeProtectedArtifactVersion, {
+      collectionSlug: original.collectionSlug,
+      contentVersions: [original.contentVersion, correction.contentVersion], tokenIdentifier,
+    });
+    const readbacks = () => db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(members.length + 1));
+    await activate(first, null);
+    for (const member of members) {
+      const client = db.withIdentity(member);
+      expect(await client.query(delivery.getPublishedManifest, scope)).toMatchObject({
+        contentVersion: original.contentVersion, restrictedToAccount: true, protectedAccountSubject: member.subject,
+      });
+      expect((await client.query(delivery.listPublishedCatalog, catalog)).items).toMatchObject([
+        { collectionSlug: scope.collectionSlug, protectedAccountSubject: member.subject },
+      ]);
+      expect(await selectedByOrigin(member.tokenIdentifier)).toBe(original.contentVersion);
+    }
+    expect(await readbacks()).toHaveLength(3);
+    for (const client of [db, unauthorized]) {
+      expect(await client.query(delivery.listPublishedCatalog, catalog)).toEqual({ items: [], next: null });
+      expect(await client.query(delivery.getPublishedManifest, scope)).toBeNull();
+      expect(await client.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
+    }
+    await activate(second, original.contentVersion);
+    const removed = db.withIdentity(members[1]);
+    expect(await readbacks()).toHaveLength(0);
+    expect(await removed.query(delivery.listPublishedCatalog, catalog)).toEqual({ items: [], next: null });
+    expect(await removed.query(delivery.getPublishedManifest, scope)).toBeNull();
+    expect(await removed.query(delivery.getInstalledAccess, oldAccess)).not.toBeNull();
+    expect(await selectedByOrigin(accounts[1])).toBeNull();
+    await activate(first, correction.contentVersion);
+    expect(await selectedByOrigin(accounts[1])).toBe(original.contentVersion);
+    await db.mutation(operator.withdraw, { releaseId: first });
+    expect(await readbacks()).toHaveLength(0);
+    expect(await removed.query(delivery.getInstalledAccess, oldAccess)).toBeNull();
+  });
+
+  test("renews an expired protected release without changing its audience, bytes, or Saved references", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    vi.stubEnv("CONVEX_SITE_URL", "https://qa.convex.site");
+    const db = deployment();
+    const issuer = "https://issuer.example.test";
+    const members = ["owner", "reader"].map(subject => ({ subject, tokenIdentifier: `${issuer}|${subject}` }));
+    const release = await fixture(db, "protected-replay", "a", false, members.map(member => member.tokenIdentifier));
+    const originalGrant = await db.run(ctx => ctx.db.get("contentReleaseGrants", release.grantId));
+    if (!originalGrant || "kind" in originalGrant.scope) throw new Error("Missing protected release grant");
+    const unattachedGrantId = await db.mutation(operator.issueProtectedGrant, {
+      licenseId: originalGrant.licenseId, scope: originalGrant.scope,
+    });
+    const saved = JSON.stringify({ indexSHA256: release.index.sha256, ids: ["kept-anchor"] });
+    const savedReferences = {
+      storageId: await db.run(ctx => ctx.storage.store(new Blob([saved], { type: "application/json" }))),
+      sha256: createHash("sha256").update(saved).digest("hex"),
+      byteSize: new TextEncoder().encode(saved).byteLength,
+    };
+    const releaseId = await db.mutation(operator.stage, { release: { ...release, savedReferences } });
+    const args = { collectionSlug: release.collectionSlug, accountRestricted: true };
+    const access = { ...args, contentVersion: release.contentVersion };
+    const reader = db.withIdentity(members[0]);
+    const outsider = db.withIdentity({ subject: members[0].subject, tokenIdentifier: "https://other.example.test|owner" });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    const oldManifest = await reader.query(delivery.getPublishedManifest, args);
+    expect(oldManifest?.savedReferences?.sha256).toBe(savedReferences.sha256);
+    const renewal = {
+      releaseId, expectedGrantId: release.grantId, offlineAccessUntil: release.offlineAccessUntil + 30_000,
+    };
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, renewal))
+      .rejects.toThrow("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+
+    // Reopen before the old expiry job has removed the pointer.
+    vi.setSystemTime(release.offlineAccessUntil);
+    const nextGrant = await db.mutation(operator.renewExpiredProtectedGrant, renewal);
+    expect(nextGrant).not.toBe(release.grantId);
+    expect(await db.mutation(operator.renewExpiredProtectedGrant, renewal)).toBe(nextGrant);
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      ...renewal, expectedGrantId: unattachedGrantId,
+    })).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      ...renewal, offlineAccessUntil: renewal.offlineAccessUntil + 1,
+    })).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    expect(await db.query(delivery.getPublishedManifest, args)).toBeNull();
+    expect(await reader.query(delivery.getPublishedManifest, args)).toBeNull();
+    expect(await reader.query(delivery.getInstalledAccess, access)).toBeNull();
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(3))).toHaveLength(0);
+
+    const activation = { releaseId, expectedActiveVersion: null };
+    await expect(db.mutation(operator.activate, activation)).rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await expect(db.mutation(operator.activate, { ...activation, expectedGrantId: release.grantId }))
+      .rejects.toThrow("PROTECTED_CONTENT_GRANT_CHANGED");
+    await db.mutation(operator.activate, { ...activation, expectedGrantId: nextGrant });
+    await db.mutation(operator.expireActive, { releaseId });
+    const renewedManifest = await reader.query(delivery.getPublishedManifest, args);
+    expect(renewedManifest).toEqual({ ...oldManifest, offlineAccessUntil: renewal.offlineAccessUntil });
+    expect(await db.withIdentity(members[1]).query(delivery.getInstalledAccess, access)).toEqual({
+      indexSHA256: release.index.sha256, packSHA256: release.pack.sha256, offlineAccessUntil: renewal.offlineAccessUntil,
+    });
+    for (const client of [db, outsider]) {
+      expect(await client.query(delivery.getPublishedManifest, args)).toBeNull();
+      expect((await client.query(delivery.listPublishedCatalog, { accountRestricted: true })).items).toHaveLength(0);
+    }
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await db.finishInProgressScheduledFunctions();
+    expect(await reader.query(delivery.getInstalledAccess, access)).toBeNull();
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").take(3))).toHaveLength(0);
+  });
+
+  test("rejects renewals for public, withdrawn, revoked, or differently scoped releases", async () => {
+    vi.useFakeTimers();
+    const db = deployment();
+    const audience = "https://issuer.example.test|owner";
+    const publicRelease = await fixture(db, "public-replay");
+    const withdrawn = await fixture(db, "withdrawn-replay", "a", false, audience);
+    const revoked = await fixture(db, "revoked-replay", "a", false, audience);
+    const other = await fixture(db, "other-replay", "a", false, audience);
+    const entries = await Promise.all([publicRelease, withdrawn, revoked, other].map(async release => ({
+      release, releaseId: await db.mutation(operator.stage, { release }),
+    })));
+    await db.mutation(operator.withdraw, { releaseId: entries[1].releaseId });
+    await db.run(ctx => ctx.db.patch("contentReleaseGrants", revoked.grantId, { revokedAt: Date.now() }));
+    vi.setSystemTime(other.offlineAccessUntil);
+    const offlineAccessUntil = Date.now() + 60_000;
+    for (const [position, entry] of entries.entries()) {
+      const expectedGrantId = position === 3 ? withdrawn.grantId : entry.release.grantId;
+      await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+        releaseId: entry.releaseId, expectedGrantId, offlineAccessUntil,
+      })).rejects.toThrow("PROTECTED_CONTENT_GRANT_NOT_RENEWABLE");
+    }
+    await expect(db.mutation(operator.renewExpiredProtectedGrant, {
+      releaseId: entries[3].releaseId, expectedGrantId: other.grantId, offlineAccessUntil: Date.now() + 86_400_001,
+    })).rejects.toThrow("INVALID_PROTECTED_CONTENT_RENEWAL");
+  });
+
+  test("rejects an oversized cohort imported with its release", async () => {
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    const db = deployment();
+    const release = await fixture(db, "imported-cohort", "a", false, "https://issuer.example.test|owner");
+    await db.run(async ctx => {
+      const grant = await ctx.db.get("contentReleaseGrants", release.grantId);
+      if (!grant || "kind" in grant.scope) throw new Error("Fixture grant missing");
+      await ctx.db.patch("contentReleaseGrants", grant._id, {
+        scope: { ...grant.scope, audience: {
+          kind: "accounts",
+          tokenIdentifiers: Array.from({ length: 17 }, (_, index) => `https://issuer.example.test|member-${index}`),
+        } },
+      });
+    });
+    await expect(db.mutation(operator.stage, { release })).rejects.toThrow("CONTENT_RELEASE_GRANT_MISMATCH");
+    const imported = await db.run(ctx => ctx.db.insert("contentReleases", release));
+    await expect(db.mutation(operator.activate, { releaseId: imported, expectedActiveVersion: null }))
+      .rejects.toThrow("CONTENT_RELEASE_UNAVAILABLE");
+    expect(await db.run(ctx => ctx.db.query("contentReleaseAccountPointers").first())).toBeNull();
+  });
+
+  test("restricts catalog, manifests, installed receipts, and live artifacts to a verified account", async () => {
+    vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ORIGIN", "https://controlled.example.test");
+    vi.stubEnv("HADITHLY_PROTECTED_CONTENT_ENABLED", "true");
+    vi.stubEnv("CONVEX_SITE_URL", "https://test-123.eu-west-1.convex.site");
+    const db = deployment();
+    const account = "https://issuer.example.test|reader";
+    const owner = db.withIdentity({ tokenIdentifier: account });
+    const wrong = db.withIdentity({ tokenIdentifier: "https://issuer.example.test|wrong" });
+    const original = await fixture(db, "restricted", "a", false, account);
+    const correction = await fixture(db, "restricted", "b", false, account);
+    const map = JSON.stringify({ indexSHA256: original.index.sha256, ids: ["fixture-id"] });
+    const storageId = await db.run(ctx => ctx.storage.store(new Blob([map], { type: "application/json" })));
+    const savedReferences = { storageId, sha256: createHash("sha256").update(map).digest("hex"),
+      byteSize: new TextEncoder().encode(map).length };
+    const first = await db.mutation(operator.stage, { release: { ...original, savedReferences } });
+    const next = await db.mutation(operator.stage, { release: correction });
+    const selection = { collectionSlug: original.collectionSlug, accountRestricted: true };
+    const receipt = { ...selection, contentVersion: original.contentVersion };
+    expect(await owner.query(delivery.getPublishedManifest, selection)).toBeNull();
+    await db.mutation(operator.activate, { releaseId: first, expectedActiveVersion: null });
+    for (const reader of [db, wrong]) {
+      expect(await reader.query(delivery.getPublishedManifest, selection)).toBeNull();
+      expect(await reader.query(delivery.getInstalledAccess, receipt)).toBeNull();
+      expect(await reader.query(delivery.listPublishedCatalog, { accountRestricted: true })).toEqual({
+        items: [], next: null,
+      });
+    }
+    expect(await owner.query(delivery.getPublishedManifest, { collectionSlug: original.collectionSlug })).toBeNull();
+    expect(await owner.query(delivery.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+    const manifest = await owner.query(delivery.getPublishedManifest, selection);
+    expect(manifest).toMatchObject({
+      contentVersion: original.contentVersion, restrictedToAccount: true,
+      downloadUrl: `https://controlled.example.test/pack-${original.pack.sha256}.json`,
+    });
+    const savedURL = new URL(manifest!.savedReferences!.downloadUrl);
+    expect(savedURL.origin).toBe("https://test-123.eu-west-1.convex.site");
+    expect(savedURL.pathname).toBe("/content/v2/saved");
+    const savedPath = savedURL.pathname + savedURL.search;
+    expect((await db.fetch(savedPath)).status).toBe(404);
+    expect((await wrong.fetch(savedPath)).status).toBe(404);
+    const ownerResponse = await owner.fetch(savedPath);
+    expect(ownerResponse.status).toBe(200);
+    expect(ownerResponse.headers.get("Cache-Control")).toBe("no-store");
+    expect(await ownerResponse.text()).toBe(map);
+    expect((await owner.query(delivery.listPublishedCatalog, { accountRestricted: true })).items).toHaveLength(1);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).not.toBeNull();
+    const verify = (tokenIdentifier: string, contentVersion = original.contentVersion) =>
+      db.query(operator.authorizeProtectedArtifact, { collectionSlug: original.collectionSlug, contentVersion, tokenIdentifier });
+    const edgeRequest = (reader: Pick<Deployment, "fetch">) => reader.fetch("/content/v2/access", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collectionSlug: original.collectionSlug, contentVersion: original.contentVersion }),
+    });
+    expect((await edgeRequest(db)).status).toBe(404);
+    expect((await edgeRequest(wrong)).status).toBe(404);
+    expect((await edgeRequest(owner)).status).toBe(204);
+    const edgeVersion = async (contentVersions: string[]) => owner.fetch("/content/v2/access", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ collectionSlug: original.collectionSlug, contentVersions }),
+    });
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).headers
+      .get("X-Hadithly-Content-Version")).toBe(original.contentVersion);
+    expect(await verify(account)).toBe(true);
+    expect(await verify("different")).toBe(false);
+    await db.mutation(operator.activate, { releaseId: next, expectedActiveVersion: original.contentVersion });
+    expect((await edgeVersion([original.contentVersion])).status).toBe(404);
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).headers
+      .get("X-Hadithly-Content-Version")).toBe(correction.contentVersion);
+    expect(await verify(account)).toBe(false);
+    expect(await verify(account, correction.contentVersion)).toBe(true);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).not.toBeNull();
+    await db.mutation(operator.activate, { releaseId: first, expectedActiveVersion: correction.contentVersion });
+    expect(await verify(account)).toBe(true);
+    await db.mutation(operator.withdraw, { releaseId: first });
+    expect((await edgeVersion([original.contentVersion, correction.contentVersion])).status).toBe(404);
+    expect(await verify(account)).toBe(false);
+    expect((await owner.fetch(savedPath)).status).toBe(404);
+    expect(await owner.query(delivery.getInstalledAccess, receipt)).toBeNull();
+  });
+});
+
+test("catalog continues after sixteen filtered entries with zero visible results", async () => {
+  vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", origin);
+  const db = deployment();
+  for (let i = 1; i <= 19; i++) {
+    const item = await fixture(db, `paged-${String(i).padStart(2, "0")}`);
+    const releaseId = await db.mutation(operator.stage, { release: item });
+    await db.mutation(operator.activate, { releaseId, expectedActiveVersion: null });
+    if (i <= 16) {
+      await db.run(async ctx => {
+        const grant = await ctx.db.get("contentReleaseGrants", item.grantId);
+        if (!grant) throw new Error("Fixture grant missing");
+        await ctx.db.patch("licenseRecords", grant.licenseId, { terms: { kind: "unverified" } });
+      });
+    }
+  }
+  const first = await db.query(delivery.listPublishedCatalog, {});
+  expect(first).toEqual({ items: [], next: "paged-16" });
+  const second = await db.query(delivery.listPublishedCatalog, { after: first.next ?? undefined });
+  expect(second.items.map(item => item.collectionSlug)).toEqual(["paged-17", "paged-18", "paged-19"]);
+  expect(second.next).toBeNull();
 });

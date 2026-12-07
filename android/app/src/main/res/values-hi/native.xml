@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">कस्टमाइज़ करें</string>
     <string name="native_333d83a46059" formatted="false">पेज पर दिखाएँ</string>
     <string name="native_15a7460d7712" formatted="false">स्रोत की पुष्टि हो रही है</string>
+    <string name="native_7dd48750a7fe" formatted="false">डाउनलोड किए गए पाठ में खोजें</string>
+    <string name="native_7e706061399a" formatted="false">इस संग्रह के पाठ में खोजने के लिए इसे डाउनलोड करें।</string>
+    <string name="native_72a68ca0d46f" formatted="false">कोई शब्द, वाक्यांश या मुद्रित संख्या खोजें।</string>
 </resources>

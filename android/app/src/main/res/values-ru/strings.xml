@@ -126,4 +126,5 @@
     <string name="reader_opening_page_failed">Не удалось загрузить страницу для чтения</string>
     <string name="reader_opening_empty_outline">В этом сборнике нет доступных томов</string>
     <string name="reader_opening_empty_page">На этой странице нет доступных хадисов</string>
+    <string name="reader_search_online">Онлайн</string>
 </resources>

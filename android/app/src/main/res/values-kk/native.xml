@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Баптау</string>
     <string name="native_333d83a46059" formatted="false">Бетте көрсету</string>
     <string name="native_15a7460d7712" formatted="false">Дереккөз тексерілуде</string>
+    <string name="native_7dd48750a7fe" formatted="false">Жүктеп алынған мәтіннен іздеу</string>
+    <string name="native_7e706061399a" formatted="false">Мәтіннен іздеу үшін осы жинақты жүктеп алыңыз.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Сөзді, сөз тіркесін немесе басылым нөмірін іздеңіз.</string>
 </resources>

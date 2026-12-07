@@ -2,6 +2,7 @@ package com.hadithly.app
 
 import android.app.Application
 import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.ClerkResult
 import com.google.firebase.FirebaseApp
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
@@ -17,6 +18,7 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.hadithly.app.core.preferences.PreferencesStore
 import com.hadithly.app.core.preferences.toWireMap
 import com.hadithly.app.core.purchases.PurchaseManager
@@ -34,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -178,7 +182,15 @@ class HadithlyApplication : Application() {
                     withContext(Dispatchers.IO) {
                         repository.subscribe<PublishedContentCatalog>(
                             "contentReleases:listPublishedCatalog",
-                            after?.let { mapOf("after" to it) }.orEmpty()
+                            buildMap {
+                                if (after != null) put("after", after)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                                    put(
+                                        "accountRestricted",
+                                        true
+                                    )
+                                }
+                            }
                         ).first()
                     }
                 },
@@ -186,14 +198,26 @@ class HadithlyApplication : Application() {
                     withContext(Dispatchers.IO) {
                         repository.subscribe<OfflineManifest?>(
                             "contentReleases:getPublishedManifest",
-                            mapOf("collectionSlug" to slug)
+                            buildMap {
+                                put("collectionSlug", slug)
+                                if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                                    put(
+                                        "accountRestricted",
+                                        true
+                                    )
+                                }
+                            }
                         ).first()
                     }
                 },
                 installedAccess = { slug, version ->
                     repository.subscribe<InstalledContentAccess?>(
                         "contentReleases:getInstalledAccess",
-                        mapOf("collectionSlug" to slug, "contentVersion" to version)
+                        buildMap {
+                            put("collectionSlug", slug)
+                            put("contentVersion", version)
+                            if (BuildConfig.PROTECTED_CORPUS_ENABLED) put("accountRestricted", true)
+                        }
                     )
                 },
                 translationOverlay = { slug, version, locale, knownVersion ->
@@ -207,6 +231,24 @@ class HadithlyApplication : Application() {
                         "v2TranslationOverlays:download",
                         arguments
                     ).first()
+                },
+                accountSubject = {
+                    currentLibrarySession()?.subject.takeIf { BuildConfig.PROTECTED_CORPUS_ENABLED }
+                },
+                accountToken = { subject ->
+                    val session = currentLibrarySession()
+                    if (!BuildConfig.PROTECTED_CORPUS_ENABLED || session?.subject != subject) {
+                        null
+                    } else {
+                        val result = Clerk.auth.getToken()
+                        if (currentLibrarySession() == session &&
+                            result is ClerkResult.Success
+                        ) {
+                            result.value
+                        } else {
+                            null
+                        }
+                    }
                 }
             ),
             manifestProvider = { locale -> repository.getOfflineManifests(locale) },
@@ -223,7 +265,31 @@ class HadithlyApplication : Application() {
             } else {
                 null
             },
-            ioScope = appScope
+            ioScope = appScope,
+            layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG },
+            layeredHostedApi = BuildConfig.CONVEX_URL.takeIf { it.startsWith("https://") },
+            currentLayeredSession = ::currentLibrarySession,
+            layeredToken = { subject ->
+                val session = currentLibrarySession()
+                if (session?.subject != subject) {
+                    null
+                } else {
+                    val result = Clerk.auth.getToken()
+                    if (currentLibrarySession() != session) {
+                        null
+                    } else {
+                        when (result) {
+                            is ClerkResult.Success -> result.value
+                            is ClerkResult.Failure -> {
+                                result.throwable?.takeIf(::isLayeredNetworkUnavailable)?.let {
+                                    throw it
+                                }
+                                null
+                            }
+                        }
+                    }
+                }
+            }
         )
         for ((slug, _) in Collections.all + (DevelopmentContent.SLUG to DevelopmentContent.NAME)) {
             offline.analytics = analytics
@@ -240,9 +306,23 @@ class HadithlyApplication : Application() {
             sync = librarySync,
             push = push,
             purchases = purchases,
+            onAccountChanged = {
+                offline.layeredAccountChanged()
+                if (!BuildConfig.PROTECTED_CORPUS_ENABLED) {
+                    appScope.launch { offline.refreshContentCatalog() }
+                }
+            }
         )
         session.start()
         push.start()
+        if (BuildConfig.PROTECTED_CORPUS_ENABLED) {
+            appScope.launch {
+                combine(Clerk.sessionFlow, repository.authState) { _, _ -> Unit }.collectLatest {
+                    offline.publishedAccountChanged()
+                    offline.refreshContentCatalog()
+                }
+            }
+        }
 
         // Explicit preference changes sync to Convex while signed in; while
         // signed out they stay device-local and merge on the next sign-in.

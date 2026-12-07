@@ -4,8 +4,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
@@ -24,6 +26,8 @@ internal class RootDockHitTargets(count: Int) {
         cornerRadius: Dp,
         selected: () -> Int,
         onPreview: (Int?) -> Unit,
+        onTrack: (Float) -> Unit,
+        onRelease: (Int, Float) -> Unit,
         onCommit: (Int) -> Unit
     ): Modifier = onPlaced {
         dock = it
@@ -32,9 +36,18 @@ internal class RootDockHitTargets(count: Int) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             // Start only on a measured tab. Outside gutters still belong to content.
-            if (tabAt(down.position, radiusPx) == null) return@awaitEachGesture
+            val startTab = tabAt(down.position, radiusPx) ?: return@awaitEachGesture
+            val velocity = VelocityTracker()
+            velocity.addPosition(down.uptimeMillis, down.position)
+            val grabOffset = if (startTab == selected()) {
+                (boundsFor(startTab)?.center?.x ?: down.position.x) - down.position.x
+            } else {
+                0f
+            }
             var claimed = false
             var dragging = false
+            var releaseTab = selected()
+            var releaseVelocity = 0f
             try {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -45,12 +58,13 @@ internal class RootDockHitTargets(count: Int) {
                         change.consume()
                         break
                     }
+                    velocity.addPosition(change.uptimeMillis, change.position)
                     if (!change.pressed) {
                         if (claimed) change.consume()
                         if (dragging) {
-                            tabAt(change.position, radiusPx)?.takeIf {
-                                it != selected()
-                            }?.let(onCommit)
+                            releaseTab = tabAt(change.position, radiusPx) ?: selected()
+                            releaseVelocity = velocity.calculateVelocity().x
+                            if (releaseTab != selected()) onCommit(releaseTab)
                         }
                         break
                     }
@@ -64,14 +78,28 @@ internal class RootDockHitTargets(count: Int) {
                     if (claimed) {
                         // Cancel the child press before its Material tap finishes.
                         change.consume()
-                        if (dragging) onPreview(tabAt(change.position, radiusPx))
+                        if (dragging) {
+                            onPreview(tabAt(change.position, radiusPx))
+                            if (columns == 4) onTrack(change.position.x + grabOffset)
+                        }
                     }
                 }
             } finally {
-                if (dragging) onPreview(null)
+                if (dragging) {
+                    if (columns == 4) onRelease(releaseTab, releaseVelocity)
+                    onPreview(null)
+                }
             }
         }
     }
+
+    fun boundsFor(index: Int): Rect? {
+        val parent = dock?.takeIf { it.isAttached } ?: return null
+        val cell = cells.getOrNull(index)?.takeIf { it.isAttached } ?: return null
+        return parent.localBoundingBoxOf(cell, clipBounds = true)
+    }
+
+    fun dockWidth(): Int = dock?.takeIf { it.isAttached }?.size?.width ?: 0
 
     private fun tabAt(position: Offset, radiusPx: Float): Int? {
         val parent = dock?.takeIf { it.isAttached } ?: return null

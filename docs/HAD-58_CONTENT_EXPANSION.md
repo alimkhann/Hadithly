@@ -23,13 +23,18 @@ The Reader displays HadeethEnc.com and the selected edition's version. The
 collection keeps the three pilot positions and UUIDs and appends the other
 source IDs. It is the curated HadeethEnc encyclopedia.
 
-The scope is free attributed native display and offline redistribution of the
-exact pinned, unchanged editions. Cite the publisher and retain the edition
-version and source metadata. Preserve the full text of every displayed excerpt
-or passage and label a curated selection accurately. Send corrections upstream
-and ingest a verified new publisher edition. Review publisher updates and
-advertising conditions before releasing a catalog. Public web, paid digital
-access and broader reuse remain separate release decisions. [Publisher download terms](https://hadeethenc.com/en/home) · [Pinned developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md) · [Rights decision](https://linear.app/hadithly/issue/HAD-21)
+Follow the [corpus development policy](evidence/HAD-57/README.md#development-and-release)
+with the pinned artifacts. The publisher's
+developer terms allow attributed app use, offline storage, commercial
+projects, and format changes that preserve the original text and metadata.
+Use those terms directly where they cover the operation. Keep the full text
+of accepted passages, source metadata, and edition credits. Label selections
+accurately, send corrections upstream, and ingest verified publisher updates.
+The download terms also forbid deleting content. The exact question for the
+hosted bundle is whether that condition permits omitting whole entries that
+failed validation or alignment. Use the existing pre-launch record for that
+public use. Core reading and downloading stay free.
+[Publisher download terms](https://hadeethenc.com/en) · [Pinned developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md) · [Pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
 
 ## Reproduce the local catalog
 
@@ -99,6 +104,55 @@ reselecting a verified preceding manifest or by using the previously verified
 installed pack when the active file fails verification. Set the local manifest
 to `withdrawn` to simulate confirmed withdrawal. The compatibility fixture can read with its last verified
 grant while disconnected. Published releases enforce the deadline described below.
+
+## Build all usable schema 3 editions
+
+Use the SQLite ZIPs from the [HAD-41 source inventory](evidence/HAD-41/coverage.json).
+The command checks the recorded archive digests and writes to a new private
+directory. Use `--locale ja` to build a narrower candidate with the same Arabic base.
+
+```sh
+python3 scripts/content/ingest_hadeethenc_layered.py "$raw" "$out"
+```
+
+The December 3 local replay verified 65,938 passages across Arabic and
+70 translations. All 71 exact pack digests matched through the shared
+schema 3 registry and all 71 layers were withdrawn. The schema 3 candidate
+reuses the schema 2 canonical IDs. The layer keeps publisher text, credit,
+explanation, category links, references, Arabic revision and ordering metadata.
+The publisher's normalized Arabic text is stored separately from the original.
+Arabic source categories determine the Contents order.
+The inventory identifies quarantined or absent entries. Punjabi remains on hold
+because its current SQLite and pinned CSV editions differ.
+
+Both native readers decode and display the optional publisher details. Complete
+signed-in native acceptance in the canonical hosted environments. An archive
+date identifies a snapshot when an upstream publisher version is unavailable.
+Use the existing HadeethEnc terms and the [pre-launch rights review](OPEN_GATES.md#corpus-rights-review)
+for the exact scope of a proposed release.
+
+## Check the publisher for updates
+
+Run the monitor against a private directory. It reuses the established pins
+for Arabic, English, Russian, Japanese, Urdu and Chinese. Pass `--inventory`
+with the approved schema 3 inventory to monitor every usable locale in that build.
+Pass `--baseline-dir` with the verified pinned archives to compare source records
+when the publisher changes an archive.
+
+```sh
+python3 -B scripts/content/monitor_hadeethenc.py "$out" --locale ar
+```
+
+Each publisher request and archive validation runs under a 90-second deadline.
+The monitor validates the SQLite database and the required edition columns before
+retaining an archive and its HTTP validators. It records the digest and next retry time, honoring the
+publisher's `Retry-After` deadline for throttled or unavailable requests. Pass
+`--min-interval-seconds` to limit polling for each exact locale and publisher
+URL. An early invocation keeps the existing observation and reports the later
+of the configured interval and any publisher retry deadline. A changed archive
+becomes a separate candidate. Keep the pinned release active
+while comparing source revisions, alignment, replacement and withdrawal. The
+monitor changes no release pointers and runs only when invoked.
 
 ## Stage and switch catalog releases
 
@@ -298,7 +352,7 @@ below the published Standard monthly allowances on their own. Account-wide
 allowance consumption, rounding and invoice totals govern actual cost.
 [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [R2 analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/)
 
-For the next hosted release, confirm the exact license, delivery surface,
+For the next hosted release, apply the recorded terms to the exact delivery surface,
 traffic budget and expiry. Stage only the approved immutable inventory in a
 private bucket using a scoped staging credential. Keep the publisher grant,
 activation pointer and separate Saved overlay in the target Convex deployment.
@@ -306,5 +360,5 @@ Use identity encoding for resumable packs and preserve gzip and decoded SHA-256
 for indexes and chunks. If permission requires controlled delivery, validate
 the exact release entitlement at the edge before consulting the shared cache.
 Confirm effective cache lifetime, per-host purge, monitoring and rollback
-before activation. Production deployment, publisher uploads and device
-acceptance require their own approval. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
+before activation. Verify the publisher release in Cloud Development and
+pre-release Production through the HAD-63 plan. [HAD-63](https://linear.app/hadithly/issue/HAD-63)

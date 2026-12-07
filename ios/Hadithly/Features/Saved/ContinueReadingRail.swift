@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// The horizontally scrollable Continue Reading rail shared by Today and
-/// Library. Today shows up to three recent positions; Library shows only the
-/// most recent one. Rows reuse the Today card geometry.
+/// Today shows up to three Continue Reading positions, newest first.
 struct ContinueReadingRail: View {
     let entries: [ProgressEntry]
     let showsTitle: Bool
@@ -18,7 +16,7 @@ struct ContinueReadingRail: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(entries.filter { $0.hadith != nil }.sorted { $0.updatedAt > $1.updatedAt }) { entry in
+                    ForEach(recentEntries) { entry in
                         if let hadith = entry.hadith {
                             Button {
                                 onOpen(entry, hadith)
@@ -35,6 +33,10 @@ struct ContinueReadingRail: View {
             }
             .padding(.horizontal, showsTitle ? -16 : 0)
         }
+    }
+
+    private var recentEntries: ArraySlice<ProgressEntry> {
+        entries.filter { $0.hadith != nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3)
     }
 
     private func collectionPosition(_ slug: String) -> Int {

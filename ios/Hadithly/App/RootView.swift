@@ -7,7 +7,7 @@ import ClerkKit
 /// auth method (Apple, Google, email) converges on the same completion path.
 struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+    @Environment(Clerk.self) private var clerk: Clerk?
     @AppStorage("onboarding.completed") private var onboardingCompleted = false
     @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
 
@@ -16,6 +16,9 @@ struct RootView: View {
 
     @ViewBuilder
     var body: some View {
+        #if FAWAZ_PREVIEW
+        MainTabsView(showSignIn: $showSignIn)
+        #else
         if AutomationContext.allows("-NativeCurlProbe") {
 #if DEBUG
             NativeCurlProbe()
@@ -75,6 +78,7 @@ struct RootView: View {
         } else {
             productionRoot
         }
+        #endif
     }
 
     private var productionRoot: some View {
@@ -100,7 +104,7 @@ struct RootView: View {
     private func observeAuthEvents() async {
         // Local fixture/unit hosts do not start account writes automatically.
         // Explicit live tests call completeSignIn after their own authorization.
-        if AutomationContext.isActive { return }
+        guard !AutomationContext.isActive, let clerk else { return }
         // Clerk restores its client asynchronously; wait for it before
         // reading the session or a restored sign-in is missed.
         for _ in 0..<100 {

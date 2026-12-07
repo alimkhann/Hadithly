@@ -28,6 +28,14 @@ class HttpOfflineTransport : OfflineDownloadTransport {
         tmpFile: File,
         byteSize: Long,
         progress: (Double) -> Unit
+    ) = downloadToFile(url, tmpFile, byteSize, authorization = null, progress)
+
+    internal suspend fun downloadToFile(
+        url: String,
+        tmpFile: File,
+        byteSize: Long,
+        authorization: String?,
+        progress: (Double) -> Unit
     ) = withContext(Dispatchers.IO) {
         val offset = tmpFile.length()
         if (offset == byteSize) return@withContext
@@ -36,6 +44,10 @@ class HttpOfflineTransport : OfflineDownloadTransport {
         val etag = digest?.let { "\"$it\"" }
         val start = if (offset in 1 until byteSize) offset else 0L
         val connection = target.openConnection() as HttpURLConnection
+        if (authorization != null) {
+            require(etag != null)
+            connection.setRequestProperty("Authorization", authorization)
+        }
         suspendCancellableCoroutine { transfer ->
             transfer.invokeOnCancellation { connection.disconnect() }
             val result = runCatching {

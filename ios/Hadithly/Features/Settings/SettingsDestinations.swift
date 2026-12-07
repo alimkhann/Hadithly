@@ -331,6 +331,7 @@ private struct LanguageListView: View {
     let accessibilityPrefix: String
     let onSelect: (String) -> Void
     let footer: LocalizedStringKey
+    var languages = SupportedLanguages.all
 
     var body: some View {
         SettingsList(title) {
@@ -339,7 +340,7 @@ private struct LanguageListView: View {
                     get: { selection },
                     set: onSelect
                 )) {
-                    ForEach(SupportedLanguages.all) { language in
+                    ForEach(languages) { language in
                         Text("\(language.flag)  \(language.name)")
                             .tag(language.code)
                             .accessibilityIdentifier("\(accessibilityPrefix).\(language.code)")
@@ -370,13 +371,23 @@ struct AppLanguageView: View {
 
 struct TranslationLanguageView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.locale) private var locale
+    var availableLocales: [String]?
+
+    private var languages: [ReadingLanguage] {
+        availableLocales?.map { code in
+            SupportedLanguages.all.first { $0.code == code }
+                ?? ReadingLanguage(code: code, name: locale.localizedString(forIdentifier: code) ?? code)
+        } ?? SupportedLanguages.all
+    }
+
     var body: some View {
         LanguageListView(
             title: "Hadith translation",
             selection: environment.preferences.preferences.translationLocale,
             accessibilityPrefix: "settings.language",
             onSelect: { environment.preferences.setTranslationLocale($0) },
-            footer: "\(SupportedLanguages.all.count) languages available"
+            footer: "\(languages.count) languages available", languages: languages
         )
     }
 }
@@ -386,15 +397,19 @@ struct TranslationLanguageView: View {
 struct ReadingTypeView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
+    var availableTranslationLocales: [String]?
 
     var body: some View {
         SettingsList("Reading & type") {
-            ReaderPreferenceSections(prefix: "settings")
+            ReaderPreferenceSections(prefix: "settings", publishedLocales: availableTranslationLocales)
             Section("Reading direction") {
-                Picker("Reading direction", selection: Binding(
-                    get: { environment.preferences.preferences.readingDirection },
-                    set: { environment.preferences.setReadingDirection($0) }
-                )) {
+                Picker(
+                    "Reading direction",
+                    selection: Binding(
+                        get: { environment.preferences.preferences.readingDirection },
+                        set: { environment.preferences.setReadingDirection($0) }
+                    )
+                ) {
                     Text("Automatic").tag(ReadingDirection.auto)
                     Text("Right to left").tag(ReadingDirection.rtl)
                     Text("Left to right").tag(ReadingDirection.ltr)
@@ -402,19 +417,23 @@ struct ReadingTypeView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
-            Section("Saved") {
-                Toggle(isOn: Binding(
-                        get: { environment.savedSafety.confirmsRemoval },
-                        set: { environment.savedSafety.confirmsRemoval = $0 }
-                    )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Confirm before removing")
-                        Text("Ask before removing saved items")
-                            .font(.caption)
-                            .foregroundStyle(palette.textSecondary)
+            if !AppMode.isPrivatePreview {
+                Section("Saved") {
+                    Toggle(
+                        isOn: Binding(
+                            get: { environment.savedSafety.confirmsRemoval },
+                            set: { environment.savedSafety.confirmsRemoval = $0 }
+                        )
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Confirm before removing")
+                            Text("Ask before removing saved items")
+                                .font(.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
                     }
+                    .accessibilityIdentifier("settings.confirmSavedRemoval")
                 }
-                .accessibilityIdentifier("settings.confirmSavedRemoval")
             }
         }
     }
@@ -434,11 +453,12 @@ struct OfflineStorageView: View {
     }
 
     private var offlineCollections: [(slug: String, name: String)] {
-        ReaderModels.collections
-            + environment.offline.curatedCollections
+        LibraryView.mergedCollections(
+            environment.offline.curatedCollections + environment.offline.retainedLayeredCollections)
     }
 
     var body: some View {
+        let collections = offlineCollections
         SettingsList("Offline storage") {
             Section {
                 LabeledContent("Downloads", value: OfflineModels.format(bytes: environment.offline.offlineBytes()))
@@ -471,7 +491,8 @@ struct OfflineStorageView: View {
             }
 
             Section("Collections") {
-                ForEach(Array(offlineCollections.enumerated()), id: \.element.slug) { index, collection in
+                ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
+                    let cursor = index == collections.count - 1 ? environment.offline.layeredCursor : nil
                     OfflineCollectionRow(
                         slug: collection.slug,
                         name: collection.name,
@@ -480,6 +501,10 @@ struct OfflineStorageView: View {
                         onNotice: { actionNotice = $0 }
                     )
                     .task { await environment.offline.loadMoreContentCollections(after: collection.slug) }
+                    .task(id: cursor) {
+                        guard let cursor else { return }
+                        await environment.offline.loadMoreLayeredCollections(after: cursor)
+                    }
                 }
             }
 
@@ -591,23 +616,36 @@ struct OfflineCollectionRow: View {
 
     var body: some View {
         let store = environment.offline
-        let status = store.status(for: slug, translationLocale: locale)
+        let layered = store.isLayeredCollection(slug)
+        let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
         HStack(spacing: 12) {
             CollectionCover(position: position).frame(width: 40, height: 58)
             VStack(alignment: .leading, spacing: 6) {
-            Text(name).foregroundStyle(Theme.textPrimary)
-            Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
-            if case .downloading = status {
-                ProgressView(value: displayedProgress)
-                    .accessibilityIdentifier("settings.offline.\(slug).progress")
-            } else if case .queued(let fraction) = status, fraction > 0 {
-                ProgressView(value: displayedProgress)
-                    .accessibilityIdentifier("settings.offline.\(slug).progress")
-            }
+                Text(name).foregroundStyle(Theme.textPrimary)
+                Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
+                if layered && status == .verifying {
+                    ProgressView()
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                } else if case .downloading = status {
+                    ProgressView(value: layered ? fraction(status) : displayedProgress)
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                } else if case .queued(let fraction) = status, fraction > 0 {
+                    ProgressView(value: displayedProgress)
+                        .accessibilityIdentifier("settings.offline.\(slug).progress")
+                }
             }
             Spacer()
-            actionButtons(for: status, store: store)
-                .buttonStyle(.borderless)
+            Group {
+                if layered {
+                    layeredButtons(for: status, store: store)
+                } else {
+                    actionButtons(for: status, store: store)
+                }
+            }
+            .buttonStyle(.borderless)
+        }
+        .task(id: layered ? locale : "") {
+            if layered { await store.updateLayeredInstallStatus(slug, locale: locale) }
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
@@ -647,6 +685,42 @@ struct OfflineCollectionRow: View {
             return parts.joined(separator: " · ")
         case .appUpdateRequired(let minimum):
             return AppLocalization.format("Needs Hadithly %@ or newer.", locale: uiLocale, minimum)
+        }
+    }
+
+    @ViewBuilder
+    private func layeredButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
+        switch status {
+        case .downloading, .verifying:
+            Button("Pause") { store.pauseLayered(slug) }
+                .accessibilityIdentifier("settings.offline.\(slug).pause")
+        case .active(_, let updateAvailable, _):
+            if updateAvailable {
+                Button("Update") { report(store.downloadLayered(slug, locale: nil)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).update")
+            } else if locale != "ar" {
+                let title: LocalizedStringKey =
+                    store.hasLayeredTranslation(slug, locale: locale)
+                    ? "Update translation" : "Download translation"
+                Button(title) { report(store.downloadLayered(slug, locale: locale)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).translation")
+            }
+            if store.canRollbackLayered(slug) {
+                Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+            }
+            Button("Remove", role: .destructive) { Task { await store.removeLayered(slug, locale: locale) } }
+        default:
+            VStack(alignment: .trailing) {
+                if store.canRollbackLayered(slug) {
+                    Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+                }
+                Button("Download Arabic") { report(store.downloadLayered(slug, locale: nil)) }
+                    .accessibilityIdentifier("settings.offline.\(slug).download")
+                if locale != "ar" {
+                    Button("Download translation") { report(store.downloadLayered(slug, locale: locale)) }
+                        .accessibilityIdentifier("settings.offline.\(slug).translation")
+                }
+            }
         }
     }
 
@@ -691,8 +765,7 @@ struct OfflineCollectionRow: View {
                 if updateAvailable {
                     Button("Update") {
                         Task {
-                            if store.isPublishedCollection(slug) { await store.refreshPublishedManifest(slug) }
-                            store.update(slug: slug, translationLocale: locale)
+                            report(await store.update(slug: slug, translationLocale: locale))
                         }
                     }
                         .accessibilityIdentifier("settings.offline.\(slug).update")

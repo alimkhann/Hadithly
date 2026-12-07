@@ -283,7 +283,7 @@ enum ReaderVolumeHeaderTitle {
                 translationVisible: translationVisible
             )
         }
-        return volume.title
+        return volume.displayTitle
     }
 }
 
@@ -319,13 +319,18 @@ enum ReaderBookmarkTarget {
 // Note: the backend deploys this query after the client task, so every
 // field decodes defensively: a row missing `snippet` (or any optional
 // shape detail) still maps instead of dropping the whole result page.
-struct EnglishSearchResult: Decodable, Identifiable, Equatable {
+struct EnglishSearchResult: Decodable, Identifiable, Equatable, Sendable {
     let hadithId: String
     let canonicalId: String
     let collectionSlug: String
     let providerHadithId: String
     let referenceDisplay: String
     let snippet: String
+
+    let layeredLocation: LayeredPassageLocation?
+    let searchSource: String?
+    let searchDigest: String?
+    let searchDeadline: Double?
 
     var id: String { hadithId }
 
@@ -339,7 +344,11 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable {
         collectionSlug: String,
         providerHadithId: String,
         referenceDisplay: String,
-        snippet: String
+        snippet: String,
+        layeredLocation: LayeredPassageLocation? = nil,
+        searchSource: String? = nil,
+        searchDigest: String? = nil,
+        searchDeadline: Double? = nil
     ) {
         self.hadithId = hadithId
         self.canonicalId = canonicalId
@@ -347,9 +356,17 @@ struct EnglishSearchResult: Decodable, Identifiable, Equatable {
         self.providerHadithId = providerHadithId
         self.referenceDisplay = referenceDisplay
         self.snippet = snippet
+        self.layeredLocation = layeredLocation
+        self.searchSource = searchSource
+        self.searchDigest = searchDigest
+        self.searchDeadline = searchDeadline
     }
 
     init(from decoder: Decoder) throws {
+        layeredLocation = nil
+        searchSource = nil
+        searchDigest = nil
+        searchDeadline = nil
         let container = try decoder.container(keyedBy: CodingKeys.self)
         hadithId = try container.decodeIfPresent(String.self, forKey: .hadithId) ?? ""
         canonicalId = try container.decodeIfPresent(String.self, forKey: .canonicalId) ?? ""

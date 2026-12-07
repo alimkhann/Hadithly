@@ -101,8 +101,9 @@ This removes a test scheduling race without changing production behavior.
 
 Red evidence is `/tmp/hadithly-saved-head-closed-ios-red.log`,
 `/tmp/hadithly-saved-head-closed-android-red.log` and
-`/tmp/hadithly-saved-head-delayed-ios-red.log`. Full review and final recheck live
-beside the selected design under `product-program/sync-design/scale/saved-cutover/`.
+`/tmp/hadithly-saved-head-delayed-ios-red.log`. See the
+[native review](product-program/sync-design/scale/saved-cutover/native-read-review.md)
+and [final recheck](product-program/sync-design/scale/saved-cutover/read-accepted-review.md).
 
 ## Selected continuation and remaining gates
 
@@ -111,7 +112,7 @@ materialized presentation rows, with direct point edits and serial-bound tickets
 Bulk work stages a separate complete generation. The parent and judge rejected
 the base/overlay anti-join because bounded continuation could still exhaust a whole
 scope to establish empty. They also rejected a custom range/exclusion tree absent
-measured need. See `product-program/sync-design/scale/saved-cutover/decision.md` for the complete contract.
+measured need. See the [selected cutover contract](product-program/sync-design/scale/saved-cutover/decision.md).
 
 Next specify Android account-partition migration and crash-safe guest transfer into
 the same row database. Moving the account blob alone would split the existing atomic

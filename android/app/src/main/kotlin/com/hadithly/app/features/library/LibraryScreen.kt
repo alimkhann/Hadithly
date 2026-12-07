@@ -1,6 +1,7 @@
 package com.hadithly.app.features.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
@@ -56,6 +59,8 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderEntryOrigin
@@ -93,15 +98,15 @@ fun LibraryScreen(
         loading,
         showsGrid,
         onShowsGridChange,
-        curated,
-        app.offline::loadMoreContentCollections,
-        onOpenCollection
+        curatedCollections = curated,
+        onCollectionShown = app.offline::loadMoreContentCollections,
+        layeredCursor = app.offline.layeredCursor,
+        onLayeredContinuation = app.offline::loadMoreLayeredCollections,
+        onOpenCollection = onOpenCollection
     )
 }
 
-private val LibraryGridGutter = 16.dp
-private val LibraryGridGap = 16.dp
-private val LibraryGridEndPadding = 24.dp
+private val LibraryGridEndPadding = Spacing.xl
 private val LibraryGridWideWidth = 688.dp // Three 208dp or two 320dp cards, with gutters and gaps.
 private const val LIBRARY_COVER_ASPECT = 0.66f
 
@@ -114,48 +119,34 @@ internal fun LibraryContent(
     onShowsGridChange: (Boolean) -> Unit,
     curatedCollections: List<Pair<String, String>> = emptyList(),
     onCollectionShown: suspend (String) -> Unit = {},
+    layeredCursor: String? = null,
+    onLayeredContinuation: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
-    val collections = Collections.all + curatedCollections
+    val collections = (Collections.all + curatedCollections).distinctBy { it.first }
     val colors = LocalHadithlyColors.current
+    // The heading gap is 16dp in both modes; grid book rows remain 24dp apart.
+    val gridRowExtraGap = Spacing.xl - Spacing.lg
+    val endPadding = if (showsGrid) {
+        LibraryGridEndPadding - gridRowExtraGap
+    } else {
+        LibraryGridEndPadding
+    }
     val listPadding = mainTabContentPadding(
         PaddingValues(
-            start = LibraryGridGutter,
-            end = LibraryGridGutter,
-            top = 12.dp,
-            bottom = LibraryGridEndPadding
+            start = Spacing.lg,
+            end = Spacing.lg,
+            top = Spacing.lg,
+            bottom = endPadding
         )
     )
 
-    val layoutToggleLabel = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
-    val largeText = LocalDensity.current.fontScale >= 1.3f
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(
-                start = 16.dp,
-                end = 8.dp,
-                top = 16.dp,
-                bottom = 4.dp
-            )
-        ) {
-            Text(stringResource(R.string.app_library), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary, modifier = Modifier.weight(1f))
-            IconButton(
-                onClick = { onShowsGridChange(!showsGrid) },
-                modifier = Modifier.testTag("library.layoutToggle").semantics {
-                    contentDescription = layoutToggleLabel
-                },
-            ) {
-                Icon(
-                    if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-                    null,
-                    tint = colors.textPrimary
-                )
-            }
-        }
+    val density = LocalDensity.current
+    val largeText = density.fontScale >= 1.3f
+    Box(Modifier.fillMaxSize().background(colors.background)) {
         if (showsGrid) {
             BoxWithConstraints(
-                Modifier.align(Alignment.CenterHorizontally)
+                Modifier.align(Alignment.TopCenter)
                     .widthIn(max = if (largeText) 800.dp else 1088.dp)
                     .fillMaxSize()
             ) {
@@ -168,52 +159,71 @@ internal fun LibraryContent(
                 val coverLimit = if (largeText) 200.dp else 240.dp
                 // Art yields to the caption in short wide windows; text and the scroll viewport do not.
                 val captionRoom = if (largeText) 84.dp else 64.dp
-                val dockReserve = (listPadding.calculateBottomPadding() - LibraryGridEndPadding)
+                val dockReserve = (listPadding.calculateBottomPadding() - endPadding)
                     .coerceAtLeast(0.dp)
+                val titleHeight = with(density) { 41.sp.toDp() }.coerceAtLeast(44.dp)
+                val artRoom = maxHeight - dockReserve - captionRoom - titleHeight - Spacing.lg * 2
                 val coverWidth = if (wide) {
-                    ((maxHeight - dockReserve - captionRoom) * LIBRARY_COVER_ASPECT)
-                        .coerceIn(48.dp, coverLimit)
+                    (artRoom * LIBRARY_COVER_ASPECT).coerceIn(48.dp, coverLimit)
                 } else {
                     coverLimit
                 }
                 LazyVerticalGrid(
                     columns = columns,
                     contentPadding = listPadding,
-                    horizontalArrangement = Arrangement.spacedBy(LibraryGridGap),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                     modifier = Modifier.fillMaxSize().testTag("library.grid")
                 ) {
+                    item(key = 0, span = { GridItemSpan(maxLineSpan) }) {
+                        LibraryHeading()
+                    }
                     gridItemsIndexed(collections, key = { _, collection ->
                         collection.first
                     }) { index, (slug, name) ->
                         LaunchedEffect(slug) { onCollectionShown(slug) }
-                        GridCollection(
-                            position = index + 1,
-                            name = name,
-                            loading = loading,
-                            summary = summaryFor(
-                                slug,
-                                summaries[slug],
-                                progress
-                            ),
-                            coverWidth = coverWidth,
-                            alignCoverToStart = coverWidth < coverLimit,
-                            onClick = { onOpenCollection(slug, name, it) },
-                            modifier = Modifier.testTag("library.collection.$slug")
-                        )
+                        if (index == collections.lastIndex) {
+                            LaunchedEffect(layeredCursor) {
+                                layeredCursor?.let { onLayeredContinuation(it) }
+                            }
+                        }
+                        Box(Modifier.padding(bottom = gridRowExtraGap)) {
+                            GridCollection(
+                                position = index + 1,
+                                name = name,
+                                loading = loading,
+                                summary = summaryFor(
+                                    slug,
+                                    summaries[slug],
+                                    progress
+                                ),
+                                coverWidth = coverWidth,
+                                alignCoverToStart = coverWidth < coverLimit,
+                                onClick = { onOpenCollection(slug, name, it) },
+                                modifier = Modifier.testTag("library.collection.$slug")
+                            )
+                        }
                     }
                 }
             }
         } else {
             LazyColumn(
                 contentPadding = listPadding,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                modifier = Modifier.fillMaxSize().testTag("library.list")
             ) {
+                item(key = 0) {
+                    LibraryHeading(Modifier.padding(bottom = Spacing.xs))
+                }
                 listItemsIndexed(collections, key = { _, collection ->
                     collection.first
                 }) { index, (slug, name) ->
                     LaunchedEffect(slug) { onCollectionShown(slug) }
+                    if (index == collections.lastIndex) {
+                        LaunchedEffect(layeredCursor) {
+                            layeredCursor?.let { onLayeredContinuation(it) }
+                        }
+                    }
                     ListCollection(
                         position = index + 1,
                         name = name,
@@ -230,6 +240,43 @@ internal fun LibraryContent(
                     )
                 }
             }
+        }
+
+        LibraryLayoutToggle(
+            showsGrid = showsGrid,
+            onClick = { onShowsGridChange(!showsGrid) },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)
+        )
+    }
+}
+
+@Composable
+private fun LibraryHeading(modifier: Modifier = Modifier) {
+    RootTabHeading(
+        stringResource(R.string.app_library),
+        modifier.fillMaxWidth().padding(end = 60.dp).testTag("library.heading")
+    )
+}
+
+@Composable
+private fun LibraryLayoutToggle(showsGrid: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = LocalHadithlyColors.current
+    val label = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
+    val icon = if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView
+
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.size(48.dp).testTag("library.layoutToggle").semantics {
+            contentDescription = label
+        }
+    ) {
+        Box(
+            Modifier.size(44.dp)
+                .background(colors.background.copy(alpha = 0.9f), CircleShape)
+                .border(0.5.dp, colors.divider.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, modifier = Modifier.size(18.dp), tint = colors.textPrimary)
         }
     }
 }

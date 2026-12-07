@@ -249,6 +249,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
     let savedReferences: DevelopmentSavedReferences?
     let offlineAccessUntil: Double?
     let editions: [ContentReleaseEdition]?
+    var restrictedToAccount: Bool? = nil
+    var protectedAccountSubject: String? = nil
     private(set) var chunks: [DevelopmentContentChunk]
 
     var developmentDisplayName: String { collectionName ?? DevelopmentContent.name }
@@ -360,7 +362,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
             return savedReferences == nil && byteSize <= 1_000_000 && (1...128).contains(chunks.count)
                 && validDevelopmentChunks(chunks, count: chunks.count, origin: origin)
         }
-        return savedReferences?.isValid != false && byteSize <= 96_000_000 && (1...4096).contains(index.count)
+        let validReferences = restrictedToAccount == true ? savedReferences?.hasValidReceipt : savedReferences?.isValid
+        return validReferences != false && byteSize <= 96_000_000 && (1...4096).contains(index.count)
             && (1...2_097_152).contains(index.byteSize) && OfflineDumpValidation.validSHA256(index.sha256)
             && DevelopmentContent.objectOrigin(index.downloadUrl, kind: "index", hash: index.sha256) == origin
             && (chunks.isEmpty || validDevelopmentChunks(chunks, count: index.count, origin: origin))
@@ -388,6 +391,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
         savedReferences = try container.decodeIfPresent(DevelopmentSavedReferences.self, forKey: .savedReferences)
         offlineAccessUntil = try container.decodeIfPresent(Double.self, forKey: .offlineAccessUntil)
         editions = try container.decodeIfPresent([ContentReleaseEdition].self, forKey: .editions)
+        restrictedToAccount = try container.decodeIfPresent(Bool.self, forKey: .restrictedToAccount)
+        protectedAccountSubject = try container.decodeIfPresent(String.self, forKey: .protectedAccountSubject)
         chunks = try container.decodeIfPresent([DevelopmentContentChunk].self, forKey: .chunks) ?? []
         let supported: Bool
         if schemaVersion == 2 {
@@ -399,6 +404,8 @@ struct OfflineManifest: Codable, Equatable, Sendable {
                 && offlineAccessUntil == nil && editions == nil
         }
         guard supported, format == OfflineDumpValidation.manifestFormat,
+            (restrictedToAccount == true) == (protectedAccountSubject?.isEmpty == false),
+            restrictedToAccount != true || (offlineAccessUntil != nil && index != nil),
             kind == "base" || kind == "pack",
             OfflineDumpValidation.validCollectionSlug(collectionSlug),
             OfflineDumpValidation.validSHA256(sha256),

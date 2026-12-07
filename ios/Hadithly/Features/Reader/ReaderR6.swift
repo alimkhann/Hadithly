@@ -81,7 +81,10 @@ enum ReaderSourceLabel {
     }
 
     static func text(for hadith: ReaderHadith) -> String {
-        "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
+        if hadith.provider == "layered" { return hadith.referenceDisplay }
+        if hadith.provider == "fawaz_private" { return "Fawaz #\(hadith.providerHadithId)" }
+        return
+            "\(shortName(collectionSlug: hadith.collectionSlug, collectionName: hadith.collectionName)) – \(hadith.providerHadithId)"
     }
 
     /// The per-hadith header label (`Bukhari – 57`). The header row pairs this with the grade dot
@@ -286,7 +289,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index > 0 {
             let neighbor = volumes[index - 1]
             previous = Pill(
-                label: neighbor.title,
+                label: neighbor.displayTitle,
                 target: .volumeLast(volumeId: neighbor.volumeId),
                 turn: .previous,
                 crossesVolume: true
@@ -305,7 +308,7 @@ enum ReaderPagePills {
         } else if atLoadedPage, let index = selectedIndex, index < volumes.count - 1 {
             let neighbor = volumes[index + 1]
             next = Pill(
-                label: neighbor.title,
+                label: neighbor.displayTitle,
                 target: .volumeFirst(volumeId: neighbor.volumeId),
                 turn: .next,
                 crossesVolume: true

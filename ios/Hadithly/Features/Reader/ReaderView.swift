@@ -12,7 +12,7 @@ import os
 struct ReaderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+    @Environment(Clerk.self) private var clerk: Clerk?
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.readerSystemDark) private var deviceSystemDark
@@ -75,6 +75,12 @@ environment.readerExperience.pageTransition == .fastFade
         return view
     }
 #endif
+
+    static func localPreview(model: ReaderModel) -> ReaderView {
+        var view = ReaderView(collectionSlug: model.collectionSlug, collectionName: model.collectionName)
+        view._model = State(initialValue: model)
+        return view
+    }
 
     private var readingPreferences: ReaderPreferences {
 #if DEBUG
@@ -265,13 +271,17 @@ environment.readerExperience.pageTransition == .fastFade
             }
         }
         .task {
+            if let model, model.isLocalPreview {
+                model.start()
+                return
+            }
             if model == nil {
                 model = ReaderModel(
                     convex: environment.convex,
                     collectionSlug: collectionSlug,
                     collectionName: collectionName,
                     language: environment.preferences.preferences.translationLocale,
-                    isSignedIn: { clerk.session != nil },
+                    isSignedIn: { clerk?.session != nil },
                     library: environment.library,
                     openVolumeId: openVolumeId,
                     openHadithNumber: openHadithNumber,
@@ -296,26 +306,43 @@ environment.readerExperience.pageTransition == .fastFade
             model?.saveCurrentProgress()
             model?.stop()
         }
-        .onChange(of: clerk.user?.id) { _, _ in
+        .onChange(of: clerk?.user?.id) { _, _ in
             model?.clearRecentPositions(restartLoading: true)
             model?.resetTranslationRequestsForAccount()
             showQuotaPaywall = false
         }
+        .onChange(of: currentLibrarySession()) { _, _ in
+            model?.recheckPublishedAccount()
+            model?.refreshLayeredAuthorization()
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
+                model?.recheckPublishedAccount()
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
+                model?.refreshLayeredAuthorization()
             } else {
                 model?.endViewportInteractions()
                 model?.saveCurrentProgress()
             }
         }
-        .sheet(isPresented: $showIndex, onDismiss: {
-#if DEBUG
-            model?.navigationTraceForUITest?("dismissed")
-#endif
-        }) {
+        .onChange(of: model?.phase) { _, phase in
+            if case .failed = phase {
+                showIndex = false
+                showSettings = false
+                showPageJump = false
+                showSearch = false
+            }
+        }
+        .sheet(
+            isPresented: $showIndex,
+            onDismiss: {
+                #if DEBUG
+                model?.navigationTraceForUITest?("dismissed")
+                #endif
+            }
+        ) {
             readerSheet {
-                if let model {
+                if let model, model.phase == .reading {
                     CollectionOutlineSheet(
                         model: model,
                         arabicVisible: environment.preferences.preferences.arabicVisible,
@@ -328,9 +355,11 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .sheet(isPresented: $showSettings) {
             readerSheet {
-                if let model {
+                if let model, model.phase == .reading {
                     ReaderSettingsSheet(
-                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales)
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales
+                    )
+                    .task { await model.loadLayeredLocales() }
                 }
             }
         }
@@ -349,12 +378,14 @@ environment.readerExperience.pageTransition == .fastFade
                     ReaderSearchSheet(
                         collectionSlug: model.collectionSlug,
                         collectionName: model.collectionName,
-                        search: { text in await model.searchEnglish(text: text) },
+                        searchesFawazNumbers: model.isLocalPreview,
+                        layeredCoverage: model.isLayeredReading ? { await model.searchCoverage() } : nil,
+                        search: { text in try await model.searchReader(text: text) },
                         onOpen: { result in
-                            showSearch = false
-                            model.jumpToReference(result.providerHadithId)
+                            if await model.openSearchResult(result) { showSearch = false }
                         }
                     )
+                    .id(model.layeredSearchRevision)
                     // Search opens at medium with large available.
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.hidden)
@@ -408,6 +439,9 @@ environment.readerExperience.pageTransition == .fastFade
             openingView(recovery: (failure, model.retryOpening))
         case .reading:
             readingView(model)
+                .task(id: model.selectedVolumeId) {
+                    if let volume = model.selectedVolumeId { await model.loadLayeredVolumeTitle(volume) }
+                }
         }
     }
 
@@ -518,7 +552,8 @@ environment.readerExperience.pageTransition == .fastFade
                 ReaderUnfocusedProgressPills(
                     pageNumber: model.pageIndex + 1, pageFill: 0,
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
-                    volumeCount: model.volumes.count, volumeFill: 0, palette: palette
+                    volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
+                    sourceBookLabel: model.currentSourceBookLabel
                 )
                 .frame(width: viewport.size.width)
                 .hidden().allowsHitTesting(false).accessibilityHidden(true)
@@ -556,7 +591,9 @@ environment.readerExperience.pageTransition == .fastFade
                     SavedUndoBanner(notice: notice, onExpire: {
                         if readerUndoNotice?.id == notice.id { readerUndoNotice = nil }
                     })
-                } else if environment.readerExperience.showsActionHint {
+                } else if !showReaderMenu, !readerModalPresented,
+                    !model.isLocalPreview, environment.readerExperience.showsActionHint
+                {
                     HStack(spacing: 12) {
                         Text("Touch and hold a hadith to bookmark, add a note or share.").font(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
@@ -576,6 +613,7 @@ environment.readerExperience.pageTransition == .fastFade
             .animation(chromeAnimation, value: readerUndoNotice?.id)
         }
         .task {
+            guard !model.isLocalPreview else { return }
             environment.readerExperience.offerActionHint()
             do { try await Task.sleep(for: .seconds(7)) } catch { return }
             withAnimation(chromeAnimation) { environment.readerExperience.dismissActionHint() }
@@ -1130,6 +1168,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                 volumeCount: model.volumes.count,
                 palette: palette,
+                sourceBookLabel: model.currentSourceBookLabel,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
             .background(GeometryReader { proxy in
@@ -1143,6 +1182,8 @@ environment.readerExperience.pageTransition == .fastFade
                     positionedReference: positionedHadith(model)?.referenceDisplay ?? "",
                     palette: palette,
                     orientation: orientation,
+                    showsPersonalActions: !model.isLocalPreview,
+                    contentsSubtitle: model.isLocalPreview ? "Books in this Fawaz snapshot" : "Volumes and chapters",
                     onContents: {
                         ReaderHapticDispatcher.trigger(.menuItemTap)
                         showReaderMenu = false
@@ -1234,13 +1275,14 @@ private struct ReaderProgressPillsObserver: View {
     let volumeNumber: Int?
     let volumeCount: Int
     let palette: ReaderPalette
+    var sourceBookLabel: String?
     let onOpen: (() -> Void)?
     var body: some View {
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
             pageFill: ReaderProgressBars.pagePillFillFraction(progress.fraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: progress.fraction),
-            palette: palette, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, onOpen: onOpen)
     }
 }
 
@@ -1395,6 +1437,8 @@ struct ReaderMenuStack: View {
     let positionedReference: String
     let palette: ReaderPalette
     var orientation: ReaderOrientation? = nil
+    var showsPersonalActions = true
+    var contentsSubtitle = "Volumes and chapters"
     let onContents: () -> Void
     let onSaved: () -> Void
     let onSettings: () -> Void
@@ -1418,8 +1462,9 @@ struct ReaderMenuStack: View {
 
     private var menuContent: some View {
         VStack(spacing: 6) {
-                menuCard(title: "Contents", subtitle: "Volumes and chapters", image: "list.bullet", action: onContents)
-                    .accessibilityIdentifier("reader.menu.contents")
+            menuCard(title: "Contents", subtitle: contentsSubtitle, image: "list.bullet", action: onContents)
+                .accessibilityIdentifier("reader.menu.contents")
+            if showsPersonalActions {
                 menuCard(
                     title: "Bookmarks & Notes",
                     subtitle: "Your private saved reading",
@@ -1427,9 +1472,13 @@ struct ReaderMenuStack: View {
                     action: onSaved
                 )
                 .accessibilityIdentifier("reader.menu.saved")
-                menuCard(title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings)
-                    .accessibilityIdentifier("reader.menu.settings")
-                HStack(spacing: 8) {
+            }
+            menuCard(
+                title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings
+            )
+            .accessibilityIdentifier("reader.menu.settings")
+            HStack(spacing: 8) {
+                if showsPersonalActions {
                     menuIconButton(
                         image: bookmarked ? "bookmark.fill" : "bookmark",
                         tint: bookmarked ? Theme.bookmark : palette.textSecondary,
@@ -1437,24 +1486,22 @@ struct ReaderMenuStack: View {
                         identifier: "reader.menu.bookmark",
                         action: onBookmark
                     )
-                    if let orientation {
-                        menuIconButton(
-                            image: orientation.controlImage,
-                            tint: orientation.isLocked ? palette.interactive : palette.textSecondary,
-                            label: orientation.controlLabel,
-                            identifier: "reader.menu.orientation",
-                            action: orientation.toggleLock
-                        )
-                    }
+                }
+                if let orientation {
                     menuIconButton(
-                        image: "magnifyingglass",
-                        tint: palette.textSecondary,
-                        label: "Search",
-                        identifier: "reader.menu.search",
-                        action: onSearch
+                        image: orientation.controlImage,
+                        tint: orientation.isLocked ? palette.interactive : palette.textSecondary,
+                        label: orientation.controlLabel,
+                        identifier: "reader.menu.orientation",
+                        action: orientation.toggleLock
                     )
                 }
+                menuIconButton(
+                    image: "magnifyingglass", tint: palette.textSecondary, label: "Search",
+                    identifier: "reader.menu.search", action: onSearch
+                )
             }
+        }
     }
 
     /// One equal-size icon-only menu button for the bottom row.
@@ -1562,6 +1609,7 @@ private struct ReaderUnfocusedProgressPills: View {
     /// Page fraction within the volume behind the Volume pill.
     let volumeFill: Double?
     let palette: ReaderPalette
+    var sourceBookLabel: String?
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1580,7 +1628,17 @@ private struct ReaderUnfocusedProgressPills: View {
     @ViewBuilder private var pills: some View {
         progressPill(number: pageNumber.formatted(.number.locale(locale)), suffix: AppLocalization.string("page", locale: locale), fill: pageFill,
                      label: AppLocalization.format("Page %1$@", locale: locale, pageNumber.formatted(.number.locale(locale))), identifier: "reader.jump.openPage")
-        if let volumeNumber {
+        if let sourceBookLabel {
+            let introduction = sourceBookLabel == "Introduction"
+            let suffix = AppLocalization.string(introduction ? "Introduction" : "Book", locale: locale)
+            progressPill(
+                number: introduction ? "" : sourceBookLabel,
+                suffix: suffix,
+                fill: volumeFill ?? 0,
+                label: introduction ? suffix : "\(suffix) \(sourceBookLabel)",
+                identifier: "reader.jump.openVolume"
+            )
+        } else if let volumeNumber {
             progressPill(number: volumeNumber.formatted(.number.locale(locale)), suffix: AppLocalization.string("volume", locale: locale), fill: volumeFill ?? 0,
                          label: AppLocalization.format("Volume %1$@ of %2$@", locale: locale, volumeNumber.formatted(.number.locale(locale)), volumeCount.formatted(.number.locale(locale))), identifier: "reader.jump.openVolume")
         }
@@ -1907,7 +1965,7 @@ struct ReaderPageView: View {
     private var selectedVolume: OutlineVolume? { context.volume }
 
     private var volumeCornerText: String? {
-        let title = localizedVolumeCornerTitle(context.volume.title, preferences: preferences, locale: locale)
+        let title = localizedVolumeCornerTitle(context.volume.displayTitle, preferences: preferences, locale: locale)
         if let range = context.range {
             return range.first == range.last ? "\(title): \(range.first)" : "\(title): \(range.first)–\(range.last)"
         }
@@ -1930,6 +1988,7 @@ struct ReaderPageView: View {
                     arabicVisible: preferences.arabicVisible,
                     translationVisible: preferences.translationVisible,
                     volumeNumber: context.volumeNumber,
+                    sourceBookID: model.isLocalPreview ? volume.volumeId : nil,
                     typeScale: preferences.headingTypeScale
                 )
             } else {
@@ -2327,6 +2386,7 @@ struct ReaderVolumeHeaderView: View {
     var translationVisible: Bool = true
     /// 1-based position in outline order for the quiet eyebrow. Nil hides it.
     var volumeNumber: Int? = nil
+    var sourceBookID: String?
     var typeScale = 1.0
 
     private var prefs: ReaderPreferences {
@@ -2347,10 +2407,27 @@ struct ReaderVolumeHeaderView: View {
         )
     }
 
+    private var eyebrow: String? {
+        if let sourceBookID {
+            let sourceBook = "\(AppLocalization.string("Book", locale: locale)) \(sourceBookID)"
+            return title == sourceBook ? nil : sourceBook
+        }
+        return volumeNumber.map { AppLocalization.format("Volume %lld", locale: locale, $0) }
+    }
+
+    private var passageCount: String {
+        AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount)
+    }
+
+    private var headerAccessibilityLabel: String {
+        if sourceBookID != nil, let eyebrow { return "\(eyebrow), \(title), \(passageCount)" }
+        return "\(title), \(passageCount)"
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            if let volumeNumber {
-                Text(AppLocalization.format("Volume %lld", locale: locale, volumeNumber))
+            if let eyebrow {
+                Text(eyebrow)
                     .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
                     .foregroundStyle(palette.textSecondary.opacity(0.8))
                     .accessibilityHidden(true)
@@ -2359,14 +2436,14 @@ struct ReaderVolumeHeaderView: View {
                 .font(.system(size: titleSize * typeScale, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.center)
-            Text(AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount))
+            Text(passageCount)
                 .font(.system(size: countSize * typeScale))
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "\(title), \(AppLocalization.format("%lld hadiths", locale: locale, volume.hadithCount))"))
+        .accessibilityLabel(Text(verbatim: headerAccessibilityLabel))
         .accessibilityIdentifier("reader.volumeHeader")
     }
 }
@@ -2681,7 +2758,11 @@ struct HadithBlock: View {
                 narratorView(arabicAligned: true)
             }
 
-            if preferences.arabicVisible {
+            if preferences.arabicVisible, model.isLocalPreview, hadith.arabicText.isEmpty {
+                Text("No Arabic text in this Fawaz edition.")
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("fawaz.arabic.missing")
+            } else if preferences.arabicVisible {
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
@@ -2704,13 +2785,16 @@ struct HadithBlock: View {
         // long-press. VoiceOver custom actions on the header are the
         // screen-reader equivalent (see headerRow).
         .contextMenu {
-            Text(hadith.referenceDisplay)
-            hadithMenuContents
+            if !model.isLocalPreview {
+                Text(hadith.referenceDisplay)
+                hadithMenuContents
+            }
         }
         // The open tick fires only when the menu actually presents (after
         // the 0.5s hold): a touch-down that becomes a swipe or scroll must
         // never tick.
         .onLongPressGesture(minimumDuration: 0.5) {
+            guard !model.isLocalPreview else { return }
             environment.readerExperience.dismissActionHint()
             ReaderHapticDispatcher.trigger(.contextMenuOpen)
         }
@@ -2801,31 +2885,29 @@ struct HadithBlock: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
-            .accessibilityLabel("\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)")
+            .accessibilityLabel(
+                (hadith.layeredGrades?.count ?? 0) > 1
+                    ? ReaderSourceLabel.text(for: hadith)
+                    : "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
+            )
             .accessibilityHint("Shows source details")
-            .accessibilityAction(named: Text(LocalizedStringKey(bookmarked ? "Remove bookmark" : "Add bookmark"))) {
-                requestBookmarkToggle()
-            }
-            .accessibilityAction(named: Text(LocalizedStringKey(favorited ? "Remove favorite" : "Add to favorites"))) {
-                requestFavoriteToggle()
-            }
-            .accessibilityAction(named: Text(LocalizedStringKey(model.noteContent(for: hadith) != nil ? "Edit note" : "Add note"))) {
-                isEditingNote = true
-            }
-            .accessibilityAction(named: "Copy") {
-                copyHadith()
-            }
-            .accessibilityAction(named: "Share") {
-                shareHadith()
-            }
             .accessibilityActions {
-                if canSuggestTranslation {
-                    Button("Suggest a translation", action: suggestTranslation)
+                if !model.isLocalPreview {
+                    Button(
+                        LocalizedStringKey(bookmarked ? "Remove bookmark" : "Add bookmark"),
+                        action: requestBookmarkToggle)
+                    Button(
+                        LocalizedStringKey(favorited ? "Remove favorite" : "Add to favorites"),
+                        action: requestFavoriteToggle)
+                    Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
+                    Button("Copy", action: copyHadith)
+                    Button("Share", action: shareHadith)
+                    if canSuggestTranslation { Button("Suggest a translation", action: suggestTranslation) }
                 }
             }
             .modifier(
                 HadithReportAction(
-                    translation: reportableTranslation,
+                    translation: model.isLocalPreview ? nil : reportableTranslation,
                     reportedTranslation: $reportedTranslation
                 )
             )
@@ -2857,7 +2939,7 @@ struct HadithBlock: View {
     }
 
     private func shareHadith() {
-        guard let url = ReaderShare.canonicalURL(for: hadith) else { return }
+        guard !model.isLocalPreview, let url = ReaderShare.canonicalURL(for: hadith) else { return }
         guard let scene = UIApplication.shared.connectedScenes.first(
             where: { $0.activationState == .foregroundActive }
         ) as? UIWindowScene,
@@ -2953,6 +3035,7 @@ struct HadithBlock: View {
     }
 
     private func copyHadith() {
+        guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
             arabicVisible: preferences.arabicVisible,
@@ -3001,7 +3084,42 @@ struct HadithBlock: View {
 
     @ViewBuilder
     private var translationSection: some View {
-        if let editions = hadith.sourceEditions {
+        if model.isLocalPreview {
+            if let translation = activeTranslation {
+                translationText(translation.translation, storedTranslation: translation)
+            } else if language != "ar" {
+                switch translationState {
+                case .loading?:
+                    ProgressView().accessibilityLabel("Loading Fawaz translation")
+                case .failed?:
+                    Text("The local translation could not be read.").foregroundStyle(palette.textSecondary)
+                    Button("Try again", action: model.retryLocalTranslations)
+                default:
+                    let missingEdition = model.publishedTranslationLocales?.contains(language) == false
+                    let message =
+                        missingEdition
+                        ? "This Fawaz collection has no edition in this language."
+                        : "No translation in this Fawaz edition at this number."
+                    Text(LocalizedStringKey(message))
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("fawaz.translation.missing")
+                }
+            }
+            if let source = model.localTranslationSources[hadith.internalId], language != "ar" {
+                Text(verbatim: source).font(.caption).foregroundStyle(palette.textSecondary)
+            }
+        } else if hadith.provider == "layered" {
+            if let translation = activeTranslation {
+                translationText(translation.translation, storedTranslation: translation)
+                Text(verbatim: translation.sourceLabel)
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityIdentifier("reader.publisherEdition")
+            } else if language != "ar" {
+                Text("No translation yet")
+                    .foregroundStyle(palette.textSecondary)
+            }
+        } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
                 translationText(translation)
                 Text(edition.source.label)
@@ -3312,7 +3430,7 @@ struct HadithBlock: View {
     }
 
     private var canSuggestTranslation: Bool {
-        hadith.sourceEditions == nil || visibleSharedTranslation != nil
+        hadith.provider != "layered" && (hadith.sourceEditions == nil || visibleSharedTranslation != nil)
     }
 
     private func suggestTranslation() {
@@ -3326,6 +3444,7 @@ struct HadithBlock: View {
     }
 
     private var reportableTranslation: TranslationReportSelection? {
+        guard hadith.provider != "layered" else { return nil }
         if hadith.sourceEditions != nil {
             guard let shared = visibleSharedTranslation,
                 let submit = model.sharedTranslationReport(for: hadith, translation: shared)
@@ -3418,40 +3537,79 @@ struct HadithSourceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(hadith.authenticity.sourceName)
-                    .font(.headline)
-                    .foregroundStyle(palette.textPrimary)
-                    .accessibilityIdentifier("reader.sourceSheet.name")
-                Text(AppLocalization.authenticity(scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade, sourceName: hadith.authenticity.sourceName, locale: locale))
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("reader.sourceSheet.scope")
-                if let url = sourceURL {
-                    Button {
-                        openURL(url)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "link")
-                                .font(.caption)
-                            Text(url.host ?? hadith.authenticity.sourceUrl)
-                                .font(.footnote)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .foregroundStyle(palette.interactive)
+                VStack(alignment: .leading, spacing: 12) {
+                    if let edition = hadith.layeredArabicEdition {
+                        Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
+                            .font(.headline).foregroundStyle(palette.textPrimary)
+                            .accessibilityIdentifier("reader.arabicEdition")
+                        layeredSourceCitation(edition.sourceUrl)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("reader.sourceSheet.url")
+                    if let grades = hadith.layeredGrades, !grades.isEmpty {
+                        ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
+                                Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
+                            if grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl {
+                                layeredSourceCitation(grade.sourceUrl)
+                            }
+                        }
+                    } else {
+                        Text(hadith.authenticity.sourceName)
+                            .font(.headline)
+                            .foregroundStyle(palette.textPrimary)
+                            .accessibilityIdentifier("reader.sourceSheet.name")
+                        Text(
+                            AppLocalization.authenticity(
+                                scope: hadith.authenticity.claimScope, grade: hadith.authenticity.normalizedGrade,
+                                sourceName: hadith.authenticity.sourceName, locale: locale)
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("reader.sourceSheet.scope")
+                    }
+                    if hadith.provider == "fawaz_private" {
+                        Text(verbatim: hadith.referenceDisplay).font(.subheadline)
+                        Text(verbatim: hadith.authenticity.sourceLabel)
+                            .font(.footnote).foregroundStyle(palette.textSecondary)
+                    }
+                    if hadith.layeredGrades?.isEmpty != false, let url = sourceURL {
+                        Button {
+                            openURL(url)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "link")
+                                    .font(.caption)
+                                Text(url.host ?? hadith.authenticity.sourceUrl)
+                                    .font(.footnote)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .foregroundStyle(palette.interactive)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("reader.sourceSheet.url")
+                    }
+                    if let details = hadith.layeredPublisherDetails {
+                        publisherDetails(details)
+                    }
+                    if let translation {
+                        Divider().overlay(palette.divider).padding(.vertical, 8)
+                        Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
+                        if translation.source == "fawaz_private" {
+                            Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
+                        } else {
+                            TranslationSourceDetails(translation: translation, showsTranslation: false)
+                        }
+                        if let details = translation.layeredPublisherDetails {
+                            publisherDetails(details)
+                        }
+                    }
                 }
-                if let translation {
-                    Divider().overlay(palette.divider).padding(.vertical, 8)
-                    Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
-                    TranslationSourceDetails(translation: translation, showsTranslation: false)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
             }
             .background(palette.background)
             .navigationTitle(ReaderSourceLabel.text(for: hadith))
@@ -3463,8 +3621,33 @@ struct HadithSourceSheet: View {
                 }
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(
+            ReaderPalette.preferredColorScheme(
+                for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
+        )
         .accessibilityIdentifier("reader.sourceSheet")
+    }
+
+    @ViewBuilder
+    private func layeredSourceCitation(_ source: String) -> some View {
+        if LayeredContent.isSourceURL(source), let url = URL(string: source) {
+            Link(destination: url) { Text(verbatim: source).font(.footnote) }
+        } else {
+            Text(verbatim: source).font(.footnote)
+        }
+    }
+
+    private func publisherDetails(_ details: LayeredPublisherDetails) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(verbatim: details.title).font(.headline)
+            }
+            ForEach(Array(details.sourceLines.enumerated()), id: \.offset) { _, source in
+                Text(verbatim: source).font(.subheadline)
+            }
+        }
+        .foregroundStyle(palette.textPrimary)
+        .accessibilityIdentifier("reader.publisherDetails")
     }
 
     private var sourceURL: URL? {

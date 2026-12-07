@@ -82,7 +82,10 @@ struct TodayView: View {
     let readerEntry: ReaderEntryPresentation
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
+    @Environment(Clerk.self) private var clerk: Clerk?
+    #if FAWAZ_PREVIEW
+    @Environment(FawazPreviewSession.self) private var preview
+    #endif
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -134,6 +137,10 @@ struct TodayView: View {
         .background(Theme.background)
         .appTabTitle("Today")
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
+            if AppMode.isPrivatePreview {
+                isLoadingDaily = false
+                return
+            }
             library.refresh()
 #if DEBUG
             if previewState == nil { writeContinueWidget() }
@@ -148,12 +155,14 @@ struct TodayView: View {
             await loadDailyHadith()
         }
         .onChange(of: library.progress) { _, _ in
+            guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
             if previewState != nil { return }
 #endif
             writeContinueWidget()
         }
         .onChange(of: environment.widgetProgress.progressSummaries) { _, _ in
+            guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
             if previewState != nil { return }
 #endif
@@ -185,12 +194,12 @@ struct TodayView: View {
     }
 
     private var greeting: some View {
-        TodayGreetingText(name: clerk.user?.username)
+        TodayGreetingText(name: clerk?.user?.username)
     }
 
     private var continueReadingSection: some View {
         ContinueReadingRail(
-            entries: Array(library.progress.prefix(3)), showsTitle: true, readerEntry: readerEntry.namespace
+            entries: library.progress, showsTitle: true, readerEntry: readerEntry.namespace
         ) { entry, hadith in
             readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
         }
@@ -228,12 +237,20 @@ struct TodayView: View {
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: isLoadingDaily)
     }
 
+    private var shelfCollections: [(slug: String, name: String)] {
+        #if FAWAZ_PREVIEW
+        preview.collections
+        #else
+        ReaderModels.collections
+        #endif
+    }
+
     private var libraryShelf: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Library")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(Array(ReaderModels.collections.enumerated()), id: \.element.slug) { index, collection in
+                    ForEach(Array(shelfCollections.enumerated()), id: \.element.slug) { index, collection in
                         Button {
                             readerEntry.open(
                                 .collection(
@@ -243,10 +260,11 @@ struct TodayView: View {
                                     origin: .todayCollection(collection.slug)))
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                CollectionCover(position: index + 1).frame(width: 126, height: 164)
+                                CollectionCover.catalog(slug: collection.slug, position: index + 1)
+                                    .frame(width: 126, height: 164)
                                     .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
                                 CollectionTitle(number: index + 1, name: collection.name)
-                                homeProgress(for: collection.slug)
+                                if !AppMode.isPrivatePreview { homeProgress(for: collection.slug) }
                             }
                             .frame(width: 142, alignment: .leading)
                         }
@@ -306,6 +324,7 @@ struct TodayView: View {
         UIPasteboard.general.string = parts.isEmpty ? source : parts.joined(separator: "\n\n") + "\n\n\(source)"
     }
     private func loadDailyHadith() async {
+        guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
         if let previewState {
             previewRequests += 1

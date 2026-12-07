@@ -7,12 +7,28 @@ import UIKit
 struct CollectionCover: View {
     let position: Int
     var aspectRatio: CGFloat = 0.66
+    var showsArtwork = true
+
+    static func catalog(slug: String, position: Int) -> CollectionCover {
+        #if FAWAZ_PREVIEW
+        let existingArtwork = [
+            "fawaz-bukhari": 1, "fawaz-muslim": 2, "fawaz-nasai": 3,
+            "fawaz-abudawud": 4, "fawaz-tirmidhi": 5, "fawaz-ibnmajah": 6,
+        ]
+        if let cover = existingArtwork[slug] { return CollectionCover(position: cover) }
+        return CollectionCover(position: position, showsArtwork: false)
+        #else
+        return CollectionCover(position: position)
+        #endif
+    }
 
     private var image: UIImage? {
-        guard let url = Bundle.main.url(
-            forResource: CollectionCoverPalette.resource(for: position),
-            withExtension: "png"
-        ) else { return nil }
+        guard showsArtwork,
+            let url = Bundle.main.url(
+                forResource: CollectionCoverPalette.resource(for: position),
+                withExtension: "png"
+            )
+        else { return nil }
         return UIImage(contentsOfFile: url.path)
     }
 

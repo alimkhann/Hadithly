@@ -2,11 +2,25 @@
 
 December 2, 2026. [HAD-63](https://linear.app/hadithly/issue/HAD-63)
 
+The dormant schema 2 catalog
+deployed later that day. The December 3 loopback replay reused the sealed
+Arabic, English, and Russian artifacts. It provisioned and verified 3,581
+target-local Saved references, reused all IDs on retry, and passed catalog,
+manifest, pack range, and withdrawal checks. The temporary deployment was
+discarded. Hosted target bindings and signed-device acceptance remain separate.
+Use the [corpus development policy](evidence/HAD-57/README.md#development-and-release)
+for covered integration on each target. The hosted acceptance checks are in the
+[5C.1 packet](https://linear.app/hadithly/document/5c1-hadeethenc-staging-decision-d9ea79a83b16).
+
+Finish Cloud Development and pre-release Production acceptance with real
+HadeethEnc artifacts. Verify registration, target authorization, native
+installs, updates, withdrawal, and recovery over the real transport.
+
 | Decision | Recommendation |
 | --- | --- |
-| Dormant catalog code | Request explicit approval for the five-file candidate after the immediate read-only preflight below. Keep the delivery flag and origin unset. |
-| Publisher artifact staging | Hold for the exact selection and audience approval, a fresh publisher hash check, verified account headroom, and a scoped operator plan. The first stage should contain the core Arabic, English and Russian editions. |
-| Content activation | Hold for verified target Saved references, the chosen audience controls, publisher-scale Worker streaming, and an install and withdrawal rehearsal against the approved origin. |
+| Dormant catalog code | The five-file candidate deployed with its delivery flag and origin unset. Retain the read-only preflight and rollback procedure below. |
+| Publisher artifact staging | Stage the core Arabic, English and Russian editions within the covered scope. Verify current publisher hashes, free-plan headroom and scoped credentials. |
+| Content activation | Verify target Saved references, audience controls and publisher-scale Worker streaming. Rehearse install and withdrawal against the configured origin. |
 
 ## Production and rollback
 
@@ -31,7 +45,7 @@ The core set is a curated encyclopedia. The collection contains 3,581 Arabic ent
 | Decoded index SHA-256 | `72f35631ddf4c0b734efa049db21fefbc006d4b6cbaf112316b6ae0cbb8f8995` | `c5508b853c21dd89fba8203881a9bee20b25d4349369a90d48eeff174eba25b5` |
 | Local Saved reference file SHA-256 | `b89c790cd7aa13ea86b70f7c55d2f7b0156f50a95cdbbbc1ed33e82e9fc513d3` | `950952050f9202a5545d0bb1fdcdbd8b1b5a418a0816b6288d7588bc11ba4ab7` |
 
-Core versions are Arabic v1.8.0, English v1.25.0 and Russian v2.25.0. Trial versions are Japanese v1.8.0, Urdu v1.36.0 and Chinese v1.16.0. The publisher's download terms permit republication with attribution, unchanged content, retained source version, updates to the latest edition, reporting translation issues and appropriate advertising. The publisher-authored developer policy also permits app and offline use and format changes that preserve text and metadata. Confirm that the partial, alignment-filtered distribution qualifies under the no-deletion term. The selection excludes one Arabic row with missing source fields and two English and 27 Russian rows without a verified current Arabic match. Confirm the intended HTTPS and offline public or named audience, any territory and expiry, and treatment of superseded or withdrawn exports. The owner’s Bukhari permission is for its own grant. [Publisher terms](https://hadeethenc.com/en) · [Pinned publisher developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md#-what-is-allowed)
+Core versions are Arabic v1.8.0, English v1.25.0 and Russian v2.25.0. Trial versions are Japanese v1.8.0, Urdu v1.36.0 and Chinese v1.16.0. The publisher's download terms permit republication with attribution, unchanged content, retained source version, updates to the latest edition, reporting translation issues and appropriate advertising. The publisher-authored developer policy also permits app and offline use and format changes that preserve text and metadata. The [pre-launch rights review](OPEN_GATES.md#corpus-rights-review) tracks public use of the aligned selection and hosted audience. The selection excludes one Arabic row with missing source fields and two English and 27 Russian rows without a verified current Arabic match. The owner’s Bukhari permission is for its own grant. [Publisher terms](https://hadeethenc.com/en) · [Pinned publisher developer policy](https://github.com/IslamHouse-API/multilingual-quran-hadith-islamic-content-database-api-hub/blob/2d8afef6ad3b994f2e21f06671497157b0b8cf1e/README.md#-what-is-allowed)
 
 All portable objects passed inventory and digest checks. Each 125,425-byte Saved reference file had 3,581 unique ordered IDs bound to the release's decoded index digest. Keep those files on the deployment's Convex origin. The candidate validates the uploaded file’s bytes and SHA-256 but does not allocate target IDs. Build or approve a bounded idempotent way to provision the target's reference IDs. Verify each ID against the exact collection and number before attaching that target's file to the staged release. Preserve existing private Saved keys. [HAD-58 content receipt](HAD-58_CONTENT_EXPANSION.md)
 
@@ -72,7 +86,26 @@ The private deployment packet is at `/Users/alim/Developer/Artifacts/Hadithly/HA
 2. After separate dormant rollout approval, deploy the pinned candidate source archive through the stock Convex CLI. Confirm the exact target and check the deploy plan for the three additive indexes. Supply the existing operator session and keep both catalog environment variables absent.
 3. Verify 72 exports, the unchanged v1 operations, all three indexes ready and an empty signed-out v2 catalog. If the dormant rollout fails after finalization, use the pinned `3e7d4fa` source fallback while all three new tables remain empty. Confirm the plan removes exactly their three indexes and no v1 functionality. The compiled template is byte-exact and passed the isolated push protocol. Hosted use of that exact template requires the supported operator path.
 4. If a release has already been staged, preserve the schema and withdraw exposure first. Moving populated tables or restoring database data requires its own reviewed recovery plan. The older HAD-55 fallback `4fc3151` predates the working v1 manifest reads.
-5. After publisher staging approval, re-run the local [portable inventory procedure](HAD-58_CONTENT_EXPANSION.md), confirm current publisher export hashes, budget the scoped writes and verify object properties on the approved private origin. Keep the grant unserved until target Saved binding, audience controls and withdrawal pass. Obtain activation approval separately.
+5. Re-run the local [portable inventory procedure](HAD-58_CONTENT_EXPANSION.md), confirm current publisher export hashes, budget the scoped writes and verify object properties on the private origin. Keep the grant unserved until target Saved binding, audience controls and withdrawal pass.
+
+## Provision hosted Saved references
+
+Take the decoded HadeethEnc membership index from the exact sealed release.
+Generate the [operator plan](../scripts/content/publisher-reference-plan.py)
+with the decoded index file and its SHA-256 from the sealed release. Set
+`HADITHLY_PUBLISHER_REFERENCE_PLAN` to the resulting JSON on the selected
+deployment. Upload those same index bytes through
+`contentReleases:prepareSavedReferenceUpload` and pass the resulting storage ID
+to the internal `publisherReferences:prepare` action. It verifies the bytes
+before writing bounded batches and returns the target IDs in membership
+order. Repeating it returns the same IDs. A conflicting identity stops the
+affected batch. The batch digests bind the writes to the approved membership.
+Hosted guest exact links do not expose these Saved anchors.
+
+Verify the returned IDs against the deployment and bind the ordered Saved
+map to the same index digest. Upload that map to the same Convex deployment
+and attach its storage ID, size and SHA-256 when staging the release. Unset
+`HADITHLY_PUBLISHER_REFERENCE_PLAN` when provisioning finishes.
 
 ## Native download recovery
 

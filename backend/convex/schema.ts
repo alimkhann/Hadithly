@@ -9,6 +9,9 @@ import {
 } from "./lib/contentPolicy";
 import { licenseTermsValidator } from "./lib/contentLicense";
 import { contentReleaseFields, offlineReleaseGrantScope } from "./lib/contentRelease";
+import { layeredGrantScope, layeredHeadingSummary, layeredReleaseFields, passageLocation, registeredLayerObject } from "./lib/layeredRelease";
+import { layeredSearchIndex } from "./lib/layeredSearch";
+import { corpusAddress, reviewedCrosswalk } from "./lib/layeredContentReferences";
 import { v2GenerationJob } from "./lib/v2Generation";
 import { approvedTranslationScope, comparisonAuthorization, comparisonEdition, comparisonReviewVerdict, derivedTranslationKind, translationSource, v2SharedRevisionTarget } from "./lib/v2Translation";
 import { legacyReaderPreferencesValidator, readerPreferencesValidator } from "./lib/preferences";
@@ -722,11 +725,12 @@ export default defineSchema({
   // activating; O2 owns download, activation, and rollback.
   contentReleaseGrants: defineTable({
     licenseId: v.id("licenseRecords"),
-    scope: offlineReleaseGrantScope,
+    scope: v.union(offlineReleaseGrantScope, layeredGrantScope),
     revokedAt: v.optional(v.number()),
   }),
   contentReleases: defineTable({
     ...contentReleaseFields,
+    renewedFromGrantId: v.optional(v.id("contentReleaseGrants")),
     publishedAt: v.optional(v.number()),
     withdrawnAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
@@ -735,7 +739,65 @@ export default defineSchema({
     collectionSlug: v.string(),
     releaseId: v.optional(v.id("contentReleases")),
     active: v.boolean(),
-  }).index("by_collection", ["collectionSlug"]).index("by_active_collection", ["active", "collectionSlug"]),
+    visibleTo: v.optional(v.string()),
+    layeredActive: v.optional(v.boolean()),
+    layeredVisibleTo: v.optional(v.string()),
+    layeredArabicReleaseId: v.optional(v.id("layeredContentReleases")),
+  }).index("by_collection", ["collectionSlug"])
+    .index("by_active_collection", ["active", "collectionSlug"])
+    .index("by_audience_collection", ["active", "visibleTo", "collectionSlug"])
+    .index("by_layered_active_collection", ["layeredActive", "collectionSlug"])
+    .index("by_layered_audience_collection", ["layeredActive", "layeredVisibleTo", "collectionSlug"]),
+
+  contentReleaseAccountPointers: defineTable({
+    collectionSlug: v.string(),
+    releaseId: v.id("contentReleases"),
+    tokenIdentifier: v.string(),
+  }).index("by_collection", ["collectionSlug"])
+    .index("by_account_collection", ["tokenIdentifier", "collectionSlug"]),
+
+  layeredContentReleases: defineTable({
+    ...layeredReleaseFields,
+    publishedAt: v.optional(v.number()),
+    withdrawnAt: v.optional(v.number()),
+    expiredAt: v.optional(v.number()),
+  }).index("by_manifest", ["manifestSHA256"]),
+  layeredContentLocales: defineTable({
+    collectionId: v.string(),
+    arabicContentSHA256: v.string(),
+    locale: v.string(),
+    releaseId: v.optional(v.id("layeredContentReleases")),
+  }).index("by_collection_arabic_locale", ["collectionId", "arabicContentSHA256", "locale"]),
+  layeredContentSearchIndexes: defineTable({
+    index: layeredSearchIndex, grantId: v.id("contentReleaseGrants"), permissionRef: v.string(),
+    stagedAt: v.optional(v.number()), withdrawnAt: v.optional(v.number()),
+  })
+    .index("by_manifest", ["index.manifestSHA256"]),
+  layeredContentObjects: defineTable(registeredLayerObject)
+    .index("by_sha256", ["sha256"]),
+  layeredContentLocations: defineTable({
+    locatorSHA256: v.string(),
+    bucket: v.number(),
+    records: v.array(passageLocation),
+  }).index("by_locator_bucket", ["locatorSHA256", "bucket"]),
+  layeredContentOutline: defineTable({
+    arabicContentSHA256: v.string(),
+    outlineShard: v.number(),
+    headings: v.array(layeredHeadingSummary),
+  }).index("by_arabic_outline", ["arabicContentSHA256", "outlineShard"]),
+  layeredContentAliases: defineTable({
+    address: corpusAddress,
+    addressKey: v.string(),
+    collectionId: v.string(),
+    canonicalId: v.string(),
+    reviewRef: v.string(),
+  }).index("by_address", ["addressKey"])
+    .index("by_collection_kind", ["collectionId", "address.kind"])
+    .index("by_passage_kind", ["collectionId", "canonicalId", "address.kind"]),
+  layeredContentCrosswalks: defineTable({
+    decision: reviewedCrosswalk,
+    sha256: v.string(),
+  }).index("by_sha256", ["sha256"]),
 
   v2TranslationSources: defineTable({
     releaseId: v.id("contentReleases"),

@@ -2,11 +2,14 @@ package com.hadithly.app
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -18,13 +21,18 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.viewModelScope
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.offline.DevelopmentContent
+import com.hadithly.app.core.offline.LayeredContentClient
+import com.hadithly.app.core.offline.LayeredInstallation
+import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineDownloadState
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineManifest
@@ -34,6 +42,9 @@ import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.PublishedContentCatalog
 import com.hadithly.app.core.offline.PublishedContentCollection
 import com.hadithly.app.core.offline.PublishedContentProvider
+import com.hadithly.app.core.preferences.ReaderPageTransition
+import com.hadithly.app.core.preferences.ReaderPageTurn
+import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.features.reader.ReaderViewModel
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
@@ -51,6 +62,448 @@ import java.net.URL
 @OptIn(ExperimentalTestApi::class)
 class DevelopmentContentJourneyTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun rendersPreparedFawazEdition() = measureRenderedArabicEdition(
+        "fawaz-ara-nawawi",
+        42,
+        "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d"
+    )
+
+    @Test fun rendersPreparedSamtEdition() = measureRenderedArabicEdition(
+        "samt-ibnabishaybah",
+        40_757,
+        "692e6bad-32ee-5b9a-b632-f30a2359e175"
+    )
+
+    private fun measureRenderedArabicEdition(
+        slug: String,
+        expectedCount: Int,
+        firstIdentity: String
+    ) {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18762")
+        val app = compose.activity.application as HadithlyApplication
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        prepare(app)
+        compose.runOnIdle {
+            app.preferences.setTranslationLocale("ar")
+            app.preferences.setReadingDirection(ReadingDirection.LTR)
+            app.preferences.setVisibility(arabic = true)
+            app.readerExperience.setPageTransition(ReaderPageTransition.SLIDE)
+        }
+        val referenceRoot = java.nio.file.Files.createTempDirectory(
+            app.cacheDir.toPath(),
+            "render-expected"
+        ).toFile()
+        val fragments = try {
+            runBlocking {
+                val selection = checkNotNull(client.selection(slug, "ar"))
+                assertEquals(expectedCount, selection.arabic.manifest.passageCount)
+                val reader = LayeredReaderSession(
+                    selection,
+                    LayeredInstallation(referenceRoot, "0.1.0"),
+                    client,
+                    "0.1.0"
+                )
+                val volume = selection.arabic.manifest.shards.first().volumeId
+                (0..10).map { index ->
+                    val passage = reader.page(volume, index).items.single()
+                    if (index == 0) assertEquals(firstIdentity, passage.canonicalId)
+                    val text = passage.arabicText.trim()
+                    text.drop(text.length / 2).take(35)
+                }
+            }
+        } finally {
+            referenceRoot.deleteRecursively()
+        }
+        check(fragments.distinct().size == fragments.size)
+        fun rendered(index: Int) {
+            val node = hasTestTag("reader.arabic") and hasText(fragments[index], substring = true)
+            compose.waitUntil(20_000) {
+                val renderedNodes = compose.onAllNodes(node, useUnmergedTree = true)
+                renderedNodes.fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onNode(node, useUnmergedTree = true).isDisplayed()
+            }
+        }
+        compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
+        compose.onNodeWithTag("tabs.library").performClick()
+        waitFor("library.layoutToggle")
+        val tag = "library.collection.$slug"
+        reveal(tag, maximumSwipes = 16)
+        val started = SystemClock.elapsedRealtime()
+        compose.onNodeWithTag(tag).performClick()
+        rendered(0)
+        val openMs = SystemClock.elapsedRealtime() - started
+        val beforePss = android.os.Debug.getPss()
+        val turns = (1..10).map { index ->
+            val turn = SystemClock.elapsedRealtime()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            rendered(index)
+            SystemClock.elapsedRealtime() - turn
+        }.sorted()
+        val afterPss = android.os.Debug.getPss()
+        Log.i(
+            "HAD73_RENDER",
+            "edition=$slug openMs=$openMs turnP50Ms=${turns[4]} turnP95Ms=${turns[9]} " +
+                "pssBeforeKiB=$beforePss pssAfterKiB=$afterPss"
+        )
+    }
+
+    @Test fun layeredLibraryOpensReaderAndReviewedReference() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.runOnIdle { app.preferences.setReadingDirection(ReadingDirection.LTR) }
+        compose.onNodeWithTag("tabs.library").performClick()
+        var began = 0L
+        openLibraryCollection(app, "synthetic-corpus") { began = SystemClock.elapsedRealtime() }
+        waitForSyntheticPassage(1)
+        Log.i("HAD66_UI", "android coldReaderMs=${SystemClock.elapsedRealtime() - began}")
+        val turns = (2..11).map { passage ->
+            val start = SystemClock.elapsedRealtime()
+            compose.onRoot().performTouchInput { swipeLeft() }
+            waitForSyntheticPassage(passage)
+            SystemClock.elapsedRealtime() - start
+        }.sorted()
+        Log.i("HAD66_UI", "android renderedTurnP50Ms=${turns[4]} renderedTurnP95Ms=${turns[9]}")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        waitFor("reader.contents.jump")
+        compose.onNodeWithTag("reader.contents.jump").performTextReplacement("7")
+        compose.onNodeWithTag("reader.contents.go").performClick()
+        waitForSyntheticPassage(3640)
+        waitFor("reader.hadithLabel")
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        waitFor("reader.arabicEdition")
+    }
+
+    @Test fun layeredOfflineStorageOpensDirectlyAndInstallsSelectedLanguages() {
+        assumeTrue(
+            "Requires the isolated schema 3 fixture",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18740"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val offlineStorage = "settings.row.offlineStorage"
+        reveal(offlineStorage)
+        compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
+
+        val slug = "synthetic-corpus"
+        val translation = "settings.offline.$slug.translation"
+        reveal(translation, maximumSwipes = 32)
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "en") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        val initial = app.offline.layeredStatus(slug) as OfflineCollectionStatus.Active
+
+        compose.runOnIdle { app.preferences.setTranslationLocale("ru") }
+        compose.waitUntil(20_000) {
+            val row = hasTestTag(translation) and hasText("Download translation")
+            compose.onAllNodes(row).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(translation).performScrollTo().performClick()
+        compose.waitUntil(30_000) {
+            app.offline.hasLayeredTranslation(slug, "ru") &&
+                app.offline.layeredStatus(slug) is OfflineCollectionStatus.Active
+        }
+        assertEquals(initial, app.offline.layeredStatus(slug))
+    }
+
+    private fun waitForSyntheticPassage(number: Int) {
+        val token = (number * 0x9e3779b1L) and 0xffffffffL
+        val rendered = hasTestTag("reader.arabic") and hasText(token.toString(), substring = true)
+        compose.waitUntil(20_000) {
+            val nodes = compose.onAllNodes(rendered, useUnmergedTree = true).fetchSemanticsNodes()
+            nodes.isNotEmpty() &&
+                compose.onNode(rendered, useUnmergedTree = true).isDisplayed()
+        }
+    }
+
+    @Test fun pinnedHadeethEncContentsFindsAnExactPublisherReference() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18782")
+        val app = compose.activity.application as HadithlyApplication
+        val collection = "hadeethenc-pilot"
+        prepare(app)
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, collection)
+        waitFor("reader.arabic")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.contents").performClick()
+        val field = "reader.contents.jump"
+        val go = "reader.contents.go"
+        waitFor(field)
+        for (input in listOf("category-88:4303", "2")) {
+            compose.onNodeWithTag(field).performTextReplacement(input)
+            compose.onNodeWithTag(go).performClick()
+            compose.waitUntil(20_000) {
+                compose.onAllNodesWithText(
+                    "This number has no reviewed link. Choose a section in Contents."
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        compose.onNodeWithTag(field).performTextReplacement("4303")
+        compose.onNodeWithTag(go).performClick()
+        val reference =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("4303", substring = true)
+        compose.waitUntil(25_000) {
+            compose.onAllNodesWithTag(field).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(
+                    reference,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        assertEdition("HadeethEnc.com hadeethenc-en · v1.25.0")
+    }
+
+    @Test fun pinnedVocalizedArabicReaderAndOfflineInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18778")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        val collection = "mhashim6-darimi"
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
+        compose.onNodeWithTag("tabs.library").performClick()
+        compose.waitUntil(20_000) {
+            app.offline.curatedCollections().any { it.first == collection }
+        }
+        openLibraryCollection(app, collection)
+        waitFor("reader.arabic")
+        val vowelMark = Regex("[\\u064B-\\u0652]")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true)
+                .fetchSemanticsNodes().any { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)
+                        .orEmpty().any { vowelMark.containsMatchIn(it.text) }
+                }
+        }
+        val openingNumber =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("· 1,", substring = true)
+        compose.onNode(openingNumber, useUnmergedTree = true).performClick()
+        waitFor("reader.arabicEdition")
+        val publisher =
+            hasTestTag("reader.arabicEdition") and
+                hasText("mhashim6 Open Hadith Data", substring = true)
+        assertTrue(compose.onNode(publisher, useUnmergedTree = true).isDisplayed())
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        openReaderMenu()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val storage = "settings.row.offlineStorage"
+        reveal(storage)
+        compose.onNodeWithTag(storage).performScrollTo().performClick()
+        val download = "settings.offline.$collection.download"
+        reveal(download, maximumSwipes = 32)
+        compose.onNodeWithTag(download).performScrollTo().performClick()
+        compose.waitUntil(90_000) {
+            app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
+    }
+
+    @Test fun pinnedBukhariOnlineSearchOpensReaderBeforeInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18768")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus("bukhari"))
+        assertTrue(!app.offline.hasLayeredTranslation("bukhari", "en"))
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, "bukhari")
+        waitFor("reader.arabic")
+        val landing =
+            hasTestTag("reader.hadithLabel") and hasContentDescription("6857", substring = true)
+        compose.onNode(landing, useUnmergedTree = true).assertDoesNotExist()
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.search").performClick()
+        waitFor("reader.search.field")
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText(
+                "Online",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("reader.search.field").performTextReplacement("6857")
+        val result = "reader.search.result.sunnah-now-bukhari-6857"
+        compose.waitUntil(25_000) {
+            compose.onAllNodesWithTag(result).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(result).performClick()
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithTag("reader.search.sheet").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(
+                    landing,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test fun pinnedRowadKazakhReaderAndOfflineInstall() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18748")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.runOnIdle { app.preferences.setTranslationLocale("kk") }
+        val collection = "fawaz-ara-nawawi"
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, collection)
+        waitFor("reader.arabic")
+        assertEdition("Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        openReaderMenu()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val storage = "settings.row.offlineStorage"
+        reveal(storage)
+        compose.onNodeWithTag(storage).performScrollTo().performClick()
+        val download = "settings.offline.$collection.translation"
+        reveal(download)
+        assertTrue(!app.offline.hasLayeredTranslation(collection, "kk"))
+        compose.onNodeWithTag(download).performScrollTo().performClick()
+        compose.waitUntil(75_000) {
+            app.offline.hasLayeredTranslation(collection, "kk") &&
+                app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
+        }
+    }
+
+    @Test fun pinnedBukhariSearchOpensTheExactDownloadedPassage() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        compose.onNodeWithTag("tabs.settings").performClick()
+        val offlineStorage = "settings.row.offlineStorage"
+        reveal(offlineStorage)
+        compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
+        val translation = "settings.offline.bukhari.translation"
+        reveal(translation)
+        if (!app.offline.hasLayeredTranslation("bukhari", "en")) {
+            compose.onNodeWithTag(translation).performScrollTo().performClick()
+            compose.waitUntil(75_000) { app.offline.hasLayeredTranslation("bukhari", "en") }
+        }
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, "bukhari")
+        waitFor("reader.arabic")
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.search").performClick()
+        waitFor("reader.search.field")
+        compose.onNodeWithTag("reader.search.field").performTextReplacement("6857")
+        val result = "reader.search.result.sunnah-now-bukhari-6857"
+        compose.waitUntil(30_000) {
+            compose.onAllNodesWithTag(result).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag(result).performClick()
+        val landing =
+            hasTestTag("reader.hadithLabel") and
+                hasContentDescription("6857", substring = true)
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(landing, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        for (locale in listOf("ar", "en")) {
+            compose.runOnIdle { app.preferences.setTranslationLocale(locale) }
+            compose.waitForIdle()
+            compose.waitUntil(20_000) {
+                compose.onAllNodes(landing, useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test fun pinnedBukhariPrefetchWarmsExactEdges() {
+        assumeTrue(
+            BuildConfig.CONVEX_URL in setOf("http://127.0.0.1:18754", "http://127.0.0.1:18762")
+        )
+        val app = compose.activity.application as HadithlyApplication
+        val root = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "prefetch")
+            .toFile()
+        try {
+            val store = OfflineStore(root, layeredLocalApi = BuildConfig.CONVEX_URL)
+            runBlocking { store.refreshContentCatalog() }
+            check(store.isLayeredCollection("bukhari"))
+            for ((volume, expected) in listOf(
+                "volume-1" to "sunnah-now-bukhari-1",
+                "volume-92" to "sunnah-now-bukhari-6785"
+            )) {
+                lateinit var model: ReaderViewModel
+                var started = 0L
+                compose.runOnIdle {
+                    started = System.currentTimeMillis()
+                    model = ReaderViewModel(
+                        app,
+                        "bukhari",
+                        volume,
+                        null,
+                        null,
+                        ReaderTargetSource.COLLECTION,
+                        offlineStore = store,
+                        hasDefaultNetwork = { true }
+                    )
+                }
+                try {
+                    compose.waitUntil(10_000) {
+                        model.currentPageHadiths().firstOrNull()?.canonicalId == expected
+                    }
+                    val foreground = System.currentTimeMillis()
+                    SystemClock.sleep(1500)
+                    val state = model.state.value
+                    Log.i(
+                        "HAD73_PREFETCH",
+                        "volume=$volume started=$started foreground=$foreground " +
+                            "finished=${System.currentTimeMillis()} " +
+                            "adjacentCompletions=${state.preparedCacheRevision}"
+                    )
+                    assertEquals(expected, model.currentPageHadiths().first().canonicalId)
+                    if (volume == "volume-1") {
+                        assertEquals(0, state.preparedCacheRevision)
+                        for (reference in 2..7) {
+                            compose.waitUntil(10_000) {
+                                compose.runOnIdle {
+                                    val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                    neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                        "sunnah-now-bukhari-$reference"
+                                }
+                            }
+                            compose.runOnIdle { model.onPageSettled(reference - 1) }
+                            compose.waitUntil(10_000) {
+                                model.currentPageHadiths().firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-$reference"
+                            }
+                        }
+                        compose.waitUntil(10_000) {
+                            compose.runOnIdle {
+                                val neighbor = model.preparedNeighbor(ReaderPageTurn.NEXT)
+                                neighbor?.page?.items?.firstOrNull()?.canonicalId ==
+                                    "sunnah-now-bukhari-8"
+                            }
+                        }
+                        compose.runOnIdle {
+                            val next = checkNotNull(model.preparedNeighbor(ReaderPageTurn.NEXT))
+                            check(model.commitPreparedNeighbor(next))
+                            assertEquals(
+                                "sunnah-now-bukhari-8",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                            val previous = checkNotNull(
+                                model.preparedNeighbor(ReaderPageTurn.PREVIOUS)
+                            )
+                            check(model.commitPreparedNeighbor(previous))
+                            assertEquals(
+                                "sunnah-now-bukhari-7",
+                                model.currentPageHadiths().first().canonicalId
+                            )
+                        }
+                    }
+                } finally {
+                    compose.runOnIdle {
+                        model.closeReaderSession()
+                        model.viewModelScope.cancel()
+                    }
+                }
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun coldReaderAndLanguageSwitch() {
         assumeTrue(DevelopmentContent.isLocalBackend(BuildConfig.CONVEX_URL))
@@ -196,7 +649,7 @@ class DevelopmentContentJourneyTest {
             BuildConfig.CONVEX_URL.endsWith(":3266")
         )
         val application = compose.activity.application as HadithlyApplication
-        openReader(application, "synthetic-catalog-fixture", 1)
+        openReader(application, "synthetic-catalog-fixture")
         waitFor("reader.hadithLabel")
     }
 
@@ -206,7 +659,7 @@ class DevelopmentContentJourneyTest {
             BuildConfig.CONVEX_URL.endsWith(":3266")
         )
         val application = compose.activity.application as HadithlyApplication
-        openReader(application, "synthetic-catalog-fixture", 1)
+        openReader(application, "synthetic-catalog-fixture")
         waitFor("reader.hadithLabel")
         Log.i("HadithlyCatalogTest", "HAD58_ANDROID_READY_FOR_WITHDRAWAL")
         compose.waitUntil(100_000) {
@@ -230,7 +683,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         for (phase in listOf("cold", "warm")) {
             var started = 0L
-            openLibraryCollection(app, collection, 0) {
+            openLibraryCollection(app, collection) {
                 started = SystemClock.elapsedRealtime()
             }
             waitFor("reader.arabic")
@@ -545,25 +998,23 @@ class DevelopmentContentJourneyTest {
 
     private fun openReader(
         app: HadithlyApplication = compose.activity.application as HadithlyApplication,
-        slug: String = DevelopmentContent.SLUG,
-        extraIndex: Int = 0
+        slug: String = DevelopmentContent.SLUG
     ) {
         prepare(app)
         compose.onNodeWithTag("tabs.library").performClick()
-        openLibraryCollection(app, slug, extraIndex)
+        openLibraryCollection(app, slug)
     }
 
     private fun openLibraryCollection(
         app: HadithlyApplication,
         slug: String,
-        extraIndex: Int,
         beforeTap: () -> Unit = {}
     ) {
         compose.waitUntil(15_000) { app.offline.curatedCollections().any { it.first == slug } }
         val tag = "library.collection.$slug"
         if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()) {
-            compose.onNode(hasScrollToIndexAction())
-                .performScrollToIndex(com.hadithly.app.core.data.Collections.all.size + extraIndex)
+            compose.onNode(hasTestTag("library.grid") or hasTestTag("library.list"))
+                .performScrollToKey(slug)
         }
         waitFor(tag)
         beforeTap()
@@ -573,7 +1024,7 @@ class DevelopmentContentJourneyTest {
     private fun openReaderMenu() {
         val menu = "Open reader menu"
         if (compose.onAllNodesWithContentDescription(menu).fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithTag("reader.pageViewport").performTouchInput { click(center) }
+            compose.onRoot().performTouchInput { click(center) }
         }
         compose.onNodeWithContentDescription(menu).performClick()
     }
@@ -586,8 +1037,8 @@ class DevelopmentContentJourneyTest {
         }
     }
 
-    private fun reveal(tag: String) {
-        repeat(8) {
+    private fun reveal(tag: String, maximumSwipes: Int = 8) {
+        repeat(maximumSwipes) {
             if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
             compose.onRoot().performTouchInput { swipeUp() }
         }

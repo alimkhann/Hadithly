@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Moslashtirish</string>
     <string name="native_333d83a46059" formatted="false">Sahifada ko‘rsatish</string>
     <string name="native_15a7460d7712" formatted="false">Manba tekshirilmoqda</string>
+    <string name="native_7dd48750a7fe" formatted="false">Yuklab olingan matndan qidirish</string>
+    <string name="native_7e706061399a" formatted="false">Matndan qidirish uchun ushbu to‘plamni yuklab oling.</string>
+    <string name="native_72a68ca0d46f" formatted="false">So‘z, ibora yoki bosma raqamni qidiring.</string>
 </resources>

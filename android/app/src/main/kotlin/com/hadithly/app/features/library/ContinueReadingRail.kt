@@ -49,7 +49,7 @@ fun ContinueReadingRail(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .width(218.dp)
+                    .width(238.dp)
                     .then(origin.modifier)
                     .clip(RoundedCornerShape(16.dp))
                     .background(LocalHadithlyColors.current.surface)
@@ -62,7 +62,7 @@ fun ContinueReadingRail(
                     Modifier.size(width = 52.dp, height = 76.dp),
                 )
                 Spacer(Modifier.size(12.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(hadith.collectionName, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = LocalHadithlyColors.current.textPrimary, maxLines = 2)
                     Text(hadith.referenceDisplay, fontSize = 11.sp, color = LocalHadithlyColors.current.textSecondary, maxLines = 1)
                 }

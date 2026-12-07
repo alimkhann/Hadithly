@@ -2,10 +2,11 @@ package com.hadithly.app.features.today
 
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -26,6 +27,8 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 
 private val TileWidth = 142.dp
+private val ArtworkSlotWidth = 126.dp
+private val ArtworkHeight = 164.dp
 private const val ARTWORK_ASPECT = 2f / 3f
 private val CollectionNames = Collections.all.map { it.second }
 
@@ -58,12 +61,19 @@ internal fun TodayCollectionShelf(
                     })
                     .testTag("today.library.$slug")
             ) {
-                CollectionCover(
-                    index + 1,
-                    Modifier.fillMaxWidth().aspectRatio(ARTWORK_ASPECT).then(origin.modifier)
-                        .testTag("today.library.cover.$slug"),
-                    contentScale = ContentScale.Fit
-                )
+                Box(
+                    Modifier.width(ArtworkSlotWidth).height(ArtworkHeight),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CollectionCover(
+                        index + 1,
+                        Modifier.height(ArtworkHeight).aspectRatio(
+                            ARTWORK_ASPECT,
+                            matchHeightConstraintsFirst = true
+                        ).then(origin.modifier).testTag("today.library.cover.$slug"),
+                        contentScale = ContentScale.Fit
+                    )
+                }
                 CollectionTitle(index + 1, name, minLines = titleLines)
                 ProgressSlot(
                     summaries[slug],

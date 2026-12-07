@@ -54,7 +54,8 @@ struct ReaderJumpSheet: View {
             }
             .padding(.top, 2)
             HStack {
-                Text(AppLocalization.string("volume", locale: locale)).frame(maxWidth: .infinity)
+                Text(AppLocalization.string(model.isLocalPreview ? "Book" : "volume", locale: locale))
+                    .frame(maxWidth: .infinity)
                 Text(AppLocalization.string("page", locale: locale)).frame(maxWidth: .infinity)
             }
             .font(.caption.weight(.semibold))
@@ -70,6 +71,7 @@ struct ReaderJumpSheet: View {
                 locale: locale,
                 rowColor: palette.textPrimary,
                 pageEnabled: !pending && !failed,
+                sourceBookLabels: model.isLocalPreview ? model.volumes.map(model.sourceBookLabel) : nil,
                 onVolume: { chooseVolume($0) },
                 onPage: pageWheelChanged
             )
@@ -170,6 +172,7 @@ private struct ReaderJumpWheels: UIViewRepresentable {
     let locale: Locale
     let rowColor: Color
     let pageEnabled: Bool
+    let sourceBookLabels: [String]?
     let onVolume: (String) -> Void
     let onPage: (Int) -> Void
 
@@ -219,7 +222,8 @@ private struct ReaderJumpWheels: UIViewRepresentable {
         func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat { 40 }
 
         func pickerView(_ pickerView: UIPickerView, accessibilityLabelForComponent component: Int) -> String? {
-            AppLocalization.string(component == 0 ? "volume" : "page", locale: parent.locale)
+            let title = component == 0 ? (parent.sourceBookLabels != nil ? "Book" : "volume") : "page"
+            return AppLocalization.string(title, locale: parent.locale)
         }
 
         func pickerView(_ pickerView: UIPickerView, viewForRow row: Int, forComponent component: Int, reusing view: UIView?) -> UIView {
@@ -228,8 +232,15 @@ private struct ReaderJumpWheels: UIViewRepresentable {
             label.font = .preferredFont(forTextStyle: .title3)
             label.adjustsFontForContentSizeCategory = true
             label.textColor = UIColor(parent.rowColor)
-            let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
-            label.text = component == 1 && parent.pageCount == 0 ? "–" : value.formatted(.number.locale(parent.locale))
+            if component == 0, let books = parent.sourceBookLabels, books.indices.contains(row) {
+                let labelValue = books[row]
+                label.text = AppLocalization.string(labelValue, locale: parent.locale)
+            } else {
+                let value = component == 0 ? row + 1 : (row % max(parent.pageCount, 1)) + 1
+                label.text =
+                    component == 1 && parent.pageCount == 0
+                    ? "–" : value.formatted(.number.locale(parent.locale))
+            }
             return label
         }
 
@@ -376,18 +387,27 @@ struct CollectionOutlineSheet: View {
                                 .listRowBackground(Color.clear)
                                 .listRowInsets(EdgeInsets())
                         } footer: {
-                            Text(LocalizedStringKey(jumpError ?? "Jump to a hadith number, e.g. 57."))
+                            let hint =
+                                model.isLocalPreview
+                                ? "Enter a Fawaz passage number." : "Jump to a hadith number, e.g. 57."
+                            Text(LocalizedStringKey(jumpError ?? hint))
                                 .accessibilityIdentifier(jumpError == nil ? "reader.contents.jumpHint" : "reader.contents.jumpError")
                         }
-                        Section("Volumes") {
+                        Section(model.isLocalPreview ? "Books" : "Volumes") {
                             ForEach(model.volumes) { volume in
                                 Group {
-                                    if let chapters = volume.chapters, !chapters.isEmpty { volumeDisclosure(volume, chapters: chapters) }
-                                    else { volumeRow(volume) }
+                                    if model.isLayeredReading {
+                                        volumeDisclosure(volume, chapters: volume.chapters ?? [])
+                                    } else if let chapters = volume.chapters, !chapters.isEmpty {
+                                        volumeDisclosure(volume, chapters: chapters)
+                                    } else {
+                                        volumeRow(volume)
+                                    }
                                 }
                                 .multilineTextAlignment(.leading)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .listRowBackground(palette.surface)
+                                .task(id: volume.volumeId) { await model.loadLayeredVolumeTitle(volume.volumeId) }
                             }
                         }
                     }
@@ -397,6 +417,11 @@ struct CollectionOutlineSheet: View {
             }
         }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .task(id: expandedVolumes) {
+            for volume in expandedVolumes.sorted() {
+                await model.loadLayeredContents(volume)
+            }
+        }
         .onAppear {
             if let selected = model.selectedVolumeId {
                 expandedVolumes.insert(selected)
@@ -442,6 +467,24 @@ struct CollectionOutlineSheet: View {
 #if DEBUG
         model.navigationTraceForUITest?("submit:" + input)
 #endif
+        if model.isLayeredReading {
+            Task {
+                if await model.jumpToLayeredReference(input) {
+                    dismiss()
+                } else {
+                    jumpError = "This number has no reviewed link. Choose a section in Contents."
+                }
+            }
+            return
+        }
+        if model.isLocalPreview {
+            if model.jumpToReference(input) {
+                dismiss()
+            } else {
+                jumpError = "This number is unavailable in the Fawaz snapshot."
+            }
+            return
+        }
         guard ReaderShare.isValidReferenceNumber(input, collectionSlug: model.collectionSlug) else {
             jumpError = "Enter a hadith number like 57 or 4.5."
             return
@@ -482,7 +525,7 @@ struct CollectionOutlineSheet: View {
         .accessibilityValue(Text(LocalizedStringKey(expansion.wrappedValue ? "Expanded" : "Collapsed")))
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
-            volumeStartRow(volume)
+            if volume.hadithCount > 0 { volumeStartRow(volume) }
             ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
         }
     }
@@ -511,18 +554,24 @@ struct CollectionOutlineSheet: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(display).foregroundStyle(palette.textPrimary)
-                    if let subtitle = ReaderChapterLine.arabicSubtitle(title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible) {
+                    Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
+                        palette.textPrimary)
+                    if let subtitle = ReaderChapterLine.arabicSubtitle(
+                        title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible)
+                    {
                         Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
                     }
                 }
-                .padding(.leading, 16)
+                .padding(.leading, chapter.isLayeredHeading && !chapter.isBookHeading ? 32 : 16)
                 Spacer()
                 Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit()).foregroundStyle(palette.textSecondary)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .accessibilityIdentifier("reader.contents.chapter.\(volume.volumeId).\(chapter.firstProviderHadithId)")
+        .disabled(chapter.firstProviderHadithId.isEmpty)
+        .accessibilityIdentifier(
+            "reader.contents.chapter.\(volume.volumeId).\(chapter.isLayeredHeading ? chapter.id : chapter.firstProviderHadithId)"
+        )
     }
 
     private func volumeRow(_ volume: OutlineVolume) -> some View {
@@ -544,6 +593,11 @@ struct CollectionOutlineSheet: View {
             arabicVisible: arabicVisible, translationVisible: translationVisible)
         let name = localizedVolumeTitle(sourceName, preferences: prefs, locale: locale)
         let number = ReaderVolumeTitle.volumeNumber(in: volume.title) ?? Int(volume.volumeId)
+        let hasArabicTitle =
+            model.isLocalPreview
+            && name.unicodeScalars.contains {
+                (0x0600...0x06ff).contains($0.value)
+            }
         let title: String
         if let number, number > 0, ReaderVolumeTitle.volumeNumber(in: sourceName) == nil {
             title = "\(number.formatted(.number.locale(locale))). \(name)"
@@ -554,6 +608,7 @@ struct CollectionOutlineSheet: View {
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .environment(\.layoutDirection, hasArabicTitle ? .rightToLeft : .leftToRight)
             Text(volume.hadithCount.formatted(.number.locale(locale)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.textSecondary)
@@ -664,15 +719,17 @@ struct TranslationSourceDetails: View {
                 .buttonStyle(.plain)
             }
 
-            Divider().overlay(palette.divider)
+            if translation.source != "official" || !translation.citations.isEmpty {
+                Divider().overlay(palette.divider)
 
-            if translation.citations.isEmpty {
-                Text("No external sources were cited for this translation.")
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-            } else {
-                ForEach(Array(translation.citations.enumerated()), id: \.offset) { index, citation in
-                    citationRow(index: index + 1, citation: citation)
+                if translation.citations.isEmpty {
+                    Text("No external sources were cited for this translation.")
+                        .font(.caption)
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    ForEach(Array(translation.citations.enumerated()), id: \.offset) { index, citation in
+                        citationRow(index: index + 1, citation: citation)
+                    }
                 }
             }
 
@@ -682,6 +739,8 @@ struct TranslationSourceDetails: View {
                 .foregroundStyle(palette.textSecondary)
                 .padding(.top, 4)
                 .accessibilityIdentifier("translation.sources.ai")
+            } else if translation.source == "official" {
+                Text(verbatim: translation.sourceLabel).font(.caption2).foregroundStyle(palette.textSecondary)
             } else {
                 Text("e3.community_sources_message").font(.caption2).foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("translation.sources.community")
@@ -843,18 +902,14 @@ struct TranslationReportSheet: View {
 
 // MARK: - English-text search (R6 round 3)
 
-/// Functional search over the cached Sunnah.now English text through the
-/// public `hadiths:searchEnglish` query. Same-collection only, so tapping a
-/// result navigates to the exact hadith through the R2 jump path. The query
-/// deploys after this client task, so failures degrade to a quiet error
-/// state instead of blocking the sheet.
 struct ReaderSearchSheet: View {
     @Environment(\.locale) private var locale
     let collectionSlug: String
     let collectionName: String
-    /// Injected for tests: production passes the model's query call.
-    let search: (String) async -> [EnglishSearchResult]
-    let onOpen: (EnglishSearchResult) -> Void
+    var searchesFawazNumbers = false
+    var layeredCoverage: (() async -> LayeredReaderSession.SearchCoverage)? = nil
+    let search: (String) async throws -> [EnglishSearchResult]
+    let onOpen: (EnglishSearchResult) async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.readerPalette) private var palette
@@ -867,6 +922,10 @@ struct ReaderSearchSheet: View {
     @State private var didFail = false
     @State private var generation = 0
     @State private var searchPresented = true
+    @State private var coverage: LayeredReaderSession.SearchCoverage?
+    private var searchesLayered: Bool { layeredCoverage != nil }
+    private var hasNoCoverage: Bool { coverage?.hasNoIndexes == true }
+    private var searchDeadline: Double? { results.rows.compactMap(\.searchDeadline).min() }
     @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
@@ -880,7 +939,16 @@ struct ReaderSearchSheet: View {
             onClose: { dismiss() }
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                if isLoading {
+                if let coverage {
+                    if !coverage.downloaded.isEmpty { coverageLine("Offline", locales: coverage.downloaded) }
+                    if !coverage.online.isEmpty { coverageLine("Online", locales: coverage.online) }
+                }
+                if hasNoCoverage {
+                    QuietEmptyState(
+                        title: "Search this collection", message: "Download this collection to search its text.",
+                        symbol: "arrow.down.circle"
+                    )
+                } else if isLoading {
                     loadingState
                 } else if didFail {
                     failureState
@@ -899,31 +967,85 @@ struct ReaderSearchSheet: View {
             // dead blank region below short content.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .preferredColorScheme(
+            ReaderPalette.preferredColorScheme(
+                for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
+        )
+        .task {
+            if let layeredCoverage { coverage = await layeredCoverage() }
+        }
+        .task(id: searchDeadline) {
+            guard let searchDeadline else { return }
+            let remaining = max(0.001, searchDeadline / 1000 - Date.now.timeIntervalSince1970)
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            results.rows.removeAll { ($0.searchDeadline ?? .infinity) <= Date.now.timeIntervalSince1970 * 1000 }
+            if let layeredCoverage { coverage = await layeredCoverage() }
+        }
         .onChange(of: query) { _, _ in scheduleSearch() }
-        .searchable(text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search English text")
+        .searchable(
+            text: $query, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always),
+            prompt: searchesLayered
+                ? (coverage?.online.isEmpty == false || coverage?.onlineUnavailable == true
+                    ? "Search this collection" : "Search downloaded text")
+                : searchesFawazNumbers ? "Find a Fawaz number" : "Search English text"
+        )
         .onSubmit(of: .search) { scheduleSearch() }
         .onDisappear { searchTask?.cancel() }
+    }
+
+    private func coverageLine(_ title: LocalizedStringKey, locales: [String]) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+            Text(locales.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
+        }
+        .font(.caption)
+        .foregroundStyle(palette.textSecondary)
     }
 
     private var resultsList: some View {
         List {
             Section {
                 ForEach(Array(results.rows.enumerated()), id: \.element.id) { index, result in
-                    Button { onOpen(result) } label: {
+                    Button {
+                        Task { await onOpen(result) }
+                    } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary)
-                            Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
-                                .font(.subheadline)
-                                .lineLimit(3)
-                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
+                                palette.textPrimary)
+                            if !result.snippet.isEmpty {
+                                Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
+                                    .font(.subheadline)
+                                    .lineLimit(3)
+                            }
+                            if let source = result.searchSource {
+                                Text(source).font(.caption).foregroundStyle(palette.textSecondary)
+                            }
+                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(
+                            Rectangle())
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
-                    .accessibilityLabel(Text(verbatim: AppLocalization.format("%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay)))
+                    .accessibilityLabel(
+                        Text(
+                            verbatim: (searchesFawazNumbers || searchesLayered)
+                                ? result.referenceDisplay
+                                : AppLocalization.format(
+                                    "%1$@, Sunnah.now English text", locale: locale, result.referenceDisplay))
+                    )
                     .accessibilityIdentifier("reader.search.result.\(index)")
                 }
-            } header: { Text(AppLocalization.format("Sunnah.now English (%@)", locale: locale, results.rows.count.formatted(.number.locale(locale)))).textCase(nil).accessibilityIdentifier("reader.search.section") }
+            } header: {
+                let count = results.rows.count.formatted(.number.locale(locale))
+                Text(
+                    searchesLayered
+                        ? count
+                        : searchesFawazNumbers
+                            ? "Fawaz numbers (\(count))"
+                            : AppLocalization.format(
+                                "Sunnah.now English (%@)", locale: locale, count)
+                )
+                .textCase(nil).accessibilityIdentifier("reader.search.section")
+            }
         }.listStyle(.plain).scrollContentBackground(.hidden)
     }
 
@@ -934,10 +1056,13 @@ struct ReaderSearchSheet: View {
         guard !literal.isEmpty else { return styled }
 
         var start = snippet.startIndex
-        while let match = snippet.range(of: literal, options: [.caseInsensitive, .literal], range: start..<snippet.endIndex) {
+        while let match = snippet.range(
+            of: literal, options: [.caseInsensitive, .literal], range: start..<snippet.endIndex)
+        {
             start = match.upperBound
             guard let lower = AttributedString.Index(match.lowerBound, within: styled),
-                  let upper = AttributedString.Index(match.upperBound, within: styled) else { continue }
+                let upper = AttributedString.Index(match.upperBound, within: styled)
+            else { continue }
             styled[lower..<upper].foregroundColor = palette.textPrimary
             styled[lower..<upper].backgroundColor = palette.interactiveSoft
             styled[lower..<upper].font = .subheadline.weight(.semibold)
@@ -946,22 +1071,41 @@ struct ReaderSearchSheet: View {
     }
 
     private var loadingState: some View {
-        ContentSkeleton(kind: .rows, label: "Searching cached English…")
-            .padding(.vertical, 12)
-            .accessibilityIdentifier("reader.search.loading")
+        ContentSkeleton(
+            kind: .rows,
+            label: searchesLayered
+                ? "Searching…" : searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
+        )
+        .padding(.vertical, 12)
+        .accessibilityIdentifier("reader.search.loading")
     }
 
     private var hintState: some View {
-        QuietEmptyState(title: "Search this collection", message: "Find a word or phrase in the available English text.", symbol: "magnifyingglass")
-            .accessibilityIdentifier("reader.search.hint")
+        QuietEmptyState(
+            title: "Search this collection",
+            message: searchesLayered
+                ? "Find a word, phrase, or printed number."
+                : searchesFawazNumbers
+                    ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
+            symbol: "magnifyingglass"
+        )
+        .accessibilityIdentifier("reader.search.hint")
     }
     private var emptyState: some View {
-        QuietEmptyState(title: "No results", message: "Try another word or a shorter phrase.", symbol: "magnifyingglass")
-            .accessibilityIdentifier("reader.search.empty")
+        QuietEmptyState(
+            title: "No results",
+            message: searchesFawazNumbers ? "Try another Fawaz number." : "Try another word or a shorter phrase.",
+            symbol: "magnifyingglass"
+        )
+        .accessibilityIdentifier("reader.search.empty")
     }
     private var failureState: some View {
         VStack {
-            QuietEmptyState(title: "Search is unavailable", message: "Try again when you are connected. You can keep reading.", symbol: "wifi.exclamationmark")
+            QuietEmptyState(
+                title: "Search is unavailable",
+                message: searchesLayered
+                    ? "You can keep reading." : "Try again when you are connected. You can keep reading.",
+                symbol: "wifi.exclamationmark")
             Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, 24)
         }.accessibilityIdentifier("reader.search.error")
     }
@@ -971,7 +1115,7 @@ struct ReaderSearchSheet: View {
         generation += 1
         let current = generation
         let text = query
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !hasNoCoverage, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             isLoading = false
             didFail = false
             results = ("", [])
@@ -982,14 +1126,21 @@ struct ReaderSearchSheet: View {
         searchTask = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(0.4)) } catch { return }
             guard !Task.isCancelled, current == generation else { return }
-            let rows = await search(text)
-            guard !Task.isCancelled, current == generation else { return }
-            // An empty page from a non-blank query is a genuine no-match;
-            // the query call itself degrades to [] on failure, and the
-            // sheet cannot tell them apart — both render the quiet empty
-            // state rather than an alarming error.
-            results = (text, rows)
+            do {
+                let rows = try await search(text)
+                guard !Task.isCancelled, current == generation else { return }
+                results = (text, rows)
+            } catch {
+                guard !Task.isCancelled, current == generation else { return }
+                results = ("", [])
+                didFail = true
+            }
             isLoading = false
+            if let layeredCoverage, didFail || coverage?.onlineUnavailable == true {
+                let refreshed = await layeredCoverage()
+                guard !Task.isCancelled, current == generation else { return }
+                coverage = refreshed
+            }
         }
     }
 }

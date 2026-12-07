@@ -122,4 +122,5 @@
     <string name="reader_opening_page_failed">مطالعے کا صفحہ لوڈ نہیں ہو سکا</string>
     <string name="reader_opening_empty_outline">اس مجموعے کی کوئی جلد دستیاب نہیں ہے</string>
     <string name="reader_opening_empty_page">اس صفحے پر کوئی حدیث دستیاب نہیں ہے</string>
+    <string name="reader_search_online">آن لائن</string>
 </resources>

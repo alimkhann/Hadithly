@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -43,6 +45,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,16 +58,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
 import com.hadithly.app.core.data.HadithRef
@@ -72,6 +74,7 @@ import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.reader.ReaderOpenTarget
@@ -89,8 +92,38 @@ internal enum class SavedFilter(val titleRes: Int, val key: String) {
 
 private data class RemovalRequest(val facet: SavedFacet, val item: SavedItemEntry, val ref: HadithRef, val scope: String)
 
+internal fun useSavedFilterAccessory(width: Dp, height: Dp, fontScale: Float): Boolean =
+    width >= 360.dp && width < 600.dp && height >= 600.dp && height > width && fontScale < 1.3f
+
+@Composable
+internal fun SavedFilterAccessory(selected: SavedFilter, onSelect: (SavedFilter) -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        SavedFilterBar(
+            selected = selected.ordinal,
+            onSelect = { onSelect(SavedFilter.entries[it]) },
+            tagPrefix = "saved.filter",
+            modifier = Modifier.testTag("saved.filter.accessory"),
+            dockAccessory = true
+        )
+    }
+}
+
 @Composable
 fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
+    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
+    SavedScreen(filter, { filter = it }, filterInDock = false, onOpenTarget = onOpenTarget)
+}
+
+@Composable
+internal fun SavedScreen(
+    filter: SavedFilter,
+    onFilterSelect: (SavedFilter) -> Unit,
+    filterInDock: Boolean,
+    onOpenTarget: (ReaderOpenTarget) -> Unit
+) {
     val app = rememberApp()
     val writeScope = rememberCoroutineScope()
     val actionScope = app.library.actionScope
@@ -103,7 +136,6 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     val bookmarkRemoved = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemoved = stringResource(R.string.saved_favorite_removed)
     val noteDeleted = stringResource(R.string.saved_note_deleted)
-    var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var folderId by remember { mutableStateOf<String?>(null) }
     var showCreateFolder by remember { mutableStateOf(false) }
     var createScope by remember { mutableStateOf<String?>(null) }
@@ -144,7 +176,8 @@ fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     }
     SavedScrollableContent(
         filter = filter,
-        onFilterSelect = { filter = it },
+        onFilterSelect = onFilterSelect,
+        filterInDock = filterInDock,
         onCreateFolder = {
             createScope = actionScope
             showCreateFolder = true
@@ -308,20 +341,40 @@ internal fun SavedScrollableContent(
     onFilterSelect: (SavedFilter) -> Unit,
     onCreateFolder: () -> Unit,
     state: LazyListState = rememberLazyListState(),
+    filterInDock: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
-    LazyColumn(
-        state = state,
-        modifier = Modifier.fillMaxSize().background(
-            LocalHadithlyColors.current.background
-        ).testTag("saved.list"),
-        contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        item(key = "saved-toolbar", contentType = "heading") {
-            SavedToolbar(filter, onFilterSelect, onCreateFolder)
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize().background(
+                LocalHadithlyColors.current.background
+            ).testTag("saved.list"),
+            contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "saved-toolbar", contentType = "heading") {
+                if (filterInDock) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(end = 48.dp, bottom = 8.dp)
+                            .heightIn(min = 48.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        SavedHeading()
+                    }
+                } else {
+                    SavedToolbar(filter, onFilterSelect, onCreateFolder)
+                }
+            }
+            content()
         }
-        content()
+        if (filterInDock) {
+            SavedFolderAction(
+                onCreateFolder,
+                Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp)
+            )
+        }
     }
 }
 
@@ -347,23 +400,48 @@ private fun SavedToolbar(
                 )
             }
         } else {
-            Column {
-                SavedHeading()
-                SavedToolbarActions(filter, onFilterSelect, onCreateFolder)
+            val showHeaderAction = maxWidth >= 280.dp && LocalDensity.current.fontScale < 1.3f
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showHeaderAction) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SavedHeading(Modifier.weight(1f))
+                        SavedFolderAction(onCreateFolder)
+                    }
+                    SavedFilterDropdown(filter, onFilterSelect)
+                } else {
+                    SavedHeading()
+                    SavedToolbarActions(filter, onFilterSelect, onCreateFolder)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SavedHeading(modifier: Modifier = Modifier) {
-    Text(
-        stringResource(R.string.saved_title),
-        fontSize = 30.sp,
-        fontWeight = FontWeight.Bold,
-        color = LocalHadithlyColors.current.textPrimary,
-        modifier = modifier.semantics { heading() }
-    )
+private fun SavedHeading(modifier: Modifier = Modifier) =
+    RootTabHeading(stringResource(R.string.saved_title), modifier)
+
+@Composable
+private fun SavedFolderAction(onCreateFolder: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalHadithlyColors.current
+    IconButton(
+        onClick = onCreateFolder,
+        modifier = modifier.size(48.dp).testTag("saved.createFolder")
+    ) {
+        Box(
+            modifier = Modifier.size(44.dp)
+                .background(colors.background.copy(alpha = 0.9f), CircleShape)
+                .border(0.5.dp, colors.divider.copy(alpha = 0.7f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Filled.Folder,
+                contentDescription = stringResource(R.string.saved_new_folder),
+                modifier = Modifier.size(18.dp),
+                tint = colors.textPrimary
+            )
+        }
+    }
 }
 
 @Composable

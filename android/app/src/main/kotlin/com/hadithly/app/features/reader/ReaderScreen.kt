@@ -131,6 +131,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -214,6 +215,7 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.PageDirection
@@ -263,8 +265,25 @@ fun ReaderScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val activeSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(activeSession?.id) { viewModel.updateRecentPositionAccount(activeSession?.id); viewModel.resetTranslationRequestsForAccount() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshLayeredAuthorization()
+    }
+    val clerkSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val clerkReady by com.clerk.api.Clerk.isInitialized.collectAsStateWithLifecycle()
+    val activeSession = clerkSession?.takeIf {
+        clerkReady && it.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
+    }
+    LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
+        viewModel.updateRecentPositionAccount(activeSession?.id)
+        viewModel.resetTranslationRequestsForAccount()
+        viewModel.refreshLayeredAuthorization()
+    }
+    val isReading = state.phase == ReaderViewModel.Phase.Reading
+    LaunchedEffect(viewModel, state.selectedVolumeId, isReading) {
+        if (isReading) {
+            state.selectedVolumeId?.let { viewModel.loadLayeredVolumeTitle(it) }
+        }
+    }
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
         onDispose { viewModel.endMeasurement(); viewModel.saveCurrentProgress() }
@@ -298,6 +317,14 @@ fun ReaderScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuotaPaywall by remember { mutableStateOf(false) }
     var showPageJump by remember { mutableStateOf(false) }
+    val canShowReaderSheets = state.phase == ReaderViewModel.Phase.Reading
+    LaunchedEffect(canShowReaderSheets) {
+        if (!canShowReaderSheets) {
+            showContents = false
+            showSettings = false
+            showPageJump = false
+        }
+    }
 
     fun closeReader() {
         viewModel.closeReaderSession()
@@ -342,37 +369,48 @@ fun ReaderScreen(
             }
         }
 
-    if (showContents) {
-        // Long list: settles expanded with the drag handle; sized to
-        // content, never full-screen (no fillMaxHeight anywhere inside).
-        val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = false,
-        )
-        ModalBottomSheet(
-            onDismissRequest = { showContents = false },
-            sheetState = contentsSheetState,
-            containerColor = colors.surface,
-        ) {
-            ContentsSheet(
-                volumes = state.volumes,
-                selectedVolumeId = state.selectedVolumeId,
-                collectionName = collectionName,
-                arabicVisible = preferences.arabicVisible,
-                onSelect = {
-                    viewModel.selectVolume(it)
-                    showContents = false
-                },
-                onSelectChapter = { volumeId, chapter ->
-                    viewModel.selectChapter(volumeId, chapter)
-                    showContents = false
-                },
-                onJumpToReference = { viewModel.jumpToReference(it) },
-                onDismiss = { showContents = false },
-            )
-        }
-    }
+            if (showContents && canShowReaderSheets) {
+                // Long list: settles expanded with the drag handle; sized to
+                // content, never full-screen (no fillMaxHeight anywhere inside).
+                val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                    skipPartiallyExpanded = false
+                )
+                ModalBottomSheet(
+                    onDismissRequest = { showContents = false },
+                    sheetState = contentsSheetState,
+                    containerColor = colors.surface
+                ) {
+                    val layered = viewModel.isLayeredReading
+                    ContentsSheet(
+                        volumes = state.volumes,
+                        selectedVolumeId = state.selectedVolumeId,
+                        collectionName = collectionName,
+                        arabicVisible = preferences.arabicVisible,
+                        onSelect = {
+                            viewModel.selectVolume(it)
+                            showContents = false
+                        },
+                        loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
+                        loadVolumeTitle = if (layered) {
+                            { viewModel.loadLayeredVolumeTitle(it) }
+                        } else {
+                            null
+                        },
+                        onSelectChapter = { volumeId, chapter ->
+                            viewModel.selectChapter(volumeId, chapter)
+                            showContents = false
+                        },
+                        onJumpToReference = { viewModel.jumpToReference(it) },
+                        onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf {
+                            layered
+                        },
+                        onDismiss = { showContents = false }
+                    )
+                }
+            }
 
-            if (showSettings) {
+            if (showSettings && canShowReaderSheets) {
+                LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
                 val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
                     skipPartiallyExpanded = false
                 )
@@ -411,48 +449,49 @@ fun ReaderScreen(
                 }
             }
 
-    if (showPageJump) {
-        val initialJump = remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
-        ModalBottomSheet(
-            onDismissRequest = { showPageJump = false },
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
-                skipPartiallyExpanded = true,
-            ),
-            dragHandle = {
-                Box(
-                    Modifier
-                        .padding(top = 8.dp, bottom = 6.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape),
-                )
-            },
-            containerColor = colors.background,
-        ) {
-            val volumeId = initialJump.first
-            if (volumeId != null) {
-                ReaderJumpSheet(
-                    viewModel = viewModel,
-                    initialVolumeId = volumeId,
-                    initialPageIndex = initialJump.second,
-                    onDismiss = { showPageJump = false },
+            if (showPageJump && canShowReaderSheets) {
+                val initialJump =
+                    remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
+                ModalBottomSheet(
+                    onDismissRequest = { showPageJump = false },
+                    sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                        skipPartiallyExpanded = true
+                    ),
+                    dragHandle = {
+                        Box(
+                            Modifier
+                                .padding(top = 8.dp, bottom = 6.dp)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape)
+                        )
+                    },
+                    containerColor = colors.background
+                ) {
+                    val volumeId = initialJump.first
+                    if (volumeId != null) {
+                        ReaderJumpSheet(
+                            viewModel = viewModel,
+                            initialVolumeId = volumeId,
+                            initialPageIndex = initialJump.second,
+                            onDismiss = { showPageJump = false }
+                        )
+                    }
+                }
+            }
+
+            if (showQuotaPaywall) {
+                QuotaPaywallSheet(
+                    purchases = app.purchases,
+                    onDismiss = { showQuotaPaywall = false },
+                    onUnlocked = {
+                        app.appScope.launch {
+                            kotlinx.coroutines.delay(1_000)
+                            viewModel.retryTranslationsAfterPurchase()
+                        }
+                    }
                 )
             }
-        }
-    }
-
-    if (showQuotaPaywall) {
-        QuotaPaywallSheet(
-            purchases = app.purchases,
-            onDismiss = { showQuotaPaywall = false },
-            onUnlocked = {
-                app.appScope.launch {
-                    kotlinx.coroutines.delay(1_000)
-                    viewModel.retryTranslationsAfterPurchase()
-                }
-            },
-        )
-    }
         }
     }
 }
@@ -1138,13 +1177,19 @@ private fun ReadingView(
                 onDismissRequest = { showSearch = false },
                 containerColor = colors.surface,
             ) {
-                ReaderSearchSheet(
-                    onDismiss = { showSearch = false },
-                    search = { query -> viewModel.searchEnglish(query) },
-                    onNavigate = { result ->
-                        if (viewModel.navigateToSearchResult(result)) showSearch = false
-                    },
-                )
+                val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
+                androidx.compose.runtime.key(searchRevision) {
+                    ReaderSearchSheet(
+                        onDismiss = { showSearch = false },
+                        search = { query -> viewModel.searchEnglish(query) },
+                        layeredCoverage = viewModel::searchCoverage.takeIf {
+                            viewModel.isLayeredReading
+                        },
+                        onNavigate = { result ->
+                            if (viewModel.openSearchResult(result)) showSearch = false
+                        }
+                    )
+                }
             }
         }
 
@@ -1843,7 +1888,7 @@ private fun ReaderPage(
     // corner label and volume-edge pills keep `Volume N` untouched.
     val volumeStartTitle = selectedVolume?.let { volume ->
         val header = volumeHeaderTitle(volume)
-        if (header == volume.title) {
+        if (header == volume.displayTitle) {
             volumeTitleForDisplay(header, arabicOnly, localizedVolumeName)
         } else {
             header
@@ -2261,7 +2306,12 @@ internal object ReaderPagePills {
             hasPreviousPage -> Pill("Page $pageIndex", Target.Page(pageIndex - 1), ReaderPageTurn.PREVIOUS, false)
             atLoadedPage && volumeIndex > 0 -> {
                 val volume = volumes[volumeIndex - 1]
-                Pill(volume.title, Target.VolumeLast(volume.volumeId), ReaderPageTurn.PREVIOUS, true)
+                Pill(
+                    volume.displayTitle,
+                    Target.VolumeLast(volume.volumeId),
+                    ReaderPageTurn.PREVIOUS,
+                    true
+                )
             }
             else -> null
         }
@@ -2269,7 +2319,12 @@ internal object ReaderPagePills {
             hasNextPage -> Pill("Page ${pageIndex + 2}", Target.Page(pageIndex + 1), ReaderPageTurn.NEXT, false)
             atLoadedPage && volumeIndex >= 0 && volumeIndex < volumes.lastIndex -> {
                 val volume = volumes[volumeIndex + 1]
-                Pill(volume.title, Target.VolumeFirst(volume.volumeId), ReaderPageTurn.NEXT, true)
+                Pill(
+                    volume.displayTitle,
+                    Target.VolumeFirst(volume.volumeId),
+                    ReaderPageTurn.NEXT,
+                    true
+                )
             }
             else -> null
         }
@@ -2922,7 +2977,7 @@ internal fun HadithBlock(
     var pendingRemoval by remember { mutableStateOf<String?>(null) }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val savedRef = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
+    val savedRef = hadith.savedReference()
 
     fun toggleBookmarkSafely() {
         if (deps.isBookmarked) {
@@ -2979,10 +3034,12 @@ internal fun HadithBlock(
     }
 
     fun doShare() {
+        val anchor = hadith.layeredLegacyAnchor
+        if (hadith.provider == "layered" && anchor == null) return
         val url = hadith.sourceEditions?.get("ar")?.firstOrNull()?.source?.url
             ?: com.hadithly.app.core.links.CanonicalHadithUrl.build(
-                hadith.collectionSlug,
-                hadith.providerHadithId
+                anchor?.collectionSlug ?: hadith.collectionSlug,
+                anchor?.providerHadithId ?: hadith.providerHadithId
             )
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -3231,7 +3288,13 @@ internal fun HadithHeader(
 ) {
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
+    val heading = if (hadith.provider == "layered") {
+        hadith.referenceDisplay
+    } else {
+        hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
+    }
     val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
+    val hasMultipleGrades = (hadith.layeredGrades?.size ?: 0) > 1
     val gradeLabel = if (claim.claimScope == "collection") {
         com.hadithly.app.core.preferences.authenticityText(
             claim.claimScope,
@@ -3248,11 +3311,13 @@ internal fun HadithHeader(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clickable(onClick = onShowSource)
+                .clickable(
+                    onClickLabel = nativeText("Shows source details"),
+                    onClick = onShowSource
+                )
                 .testTag("reader.hadithLabel")
                 .semantics {
-                    contentDescription =
-                        "${ReaderViewModel.shortCollectionName(hadith.collectionSlug, hadith.collectionName)} – ${hadith.providerHadithId}, ${gradeLabel}"
+                    contentDescription = if (hasMultipleGrades) heading else "$heading, $gradeLabel"
                 },
         ) {
             Box(
@@ -3262,7 +3327,7 @@ internal fun HadithHeader(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId),
+                text = heading,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary,
@@ -3314,29 +3379,113 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
             .padding(20.dp)
             .testTag("reader.sourceSheet"),
     ) {
-        if (onDismiss != null) ReaderSheetHeader(hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId), onDismiss, "reader.sourceSheet.close")
-        Text(
-            text = hadith.authenticity.sourceName,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = com.hadithly.app.core.preferences.authenticityText(hadith.authenticity.claimScope, hadith.authenticity.normalizedGrade, hadith.authenticity.sourceName),
-            fontSize = 13.sp,
-            color = colors.textSecondary,
-        )
-        if (hadith.authenticity.sourceUrl.isNotBlank()) {
-            Text(
-                text = hadith.authenticity.sourceUrl,
-                fontSize = 12.sp,
-                color = colors.interactive,
-            )
+        if (onDismiss != null) {
+            val heading = if (hadith.provider == "layered") {
+                hadith.referenceDisplay
+            } else {
+                hadithHeaderText(
+                    hadith.collectionSlug,
+                    hadith.collectionName,
+                    hadith.providerHadithId
+                )
+            }
+            ReaderSheetHeader(heading, onDismiss, "reader.sourceSheet.close")
         }
+        hadith.layeredArabicEdition?.let { edition ->
+            Text(
+                "${edition.publisher} ${edition.editionId} · ${edition.revision}",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.testTag("reader.arabicEdition")
+            )
+            LayeredSourceCitation(edition.sourceUrl)
+        }
+        val grades = hadith.layeredGrades.orEmpty()
+        if (grades.isEmpty()) {
+            val claim = hadith.authenticity
+            Text(
+                text = claim.sourceName,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+            Text(
+                text = com.hadithly.app.core.preferences.authenticityText(
+                    claim.claimScope,
+                    claim.normalizedGrade,
+                    claim.sourceName
+                ),
+                fontSize = 13.sp,
+                color = colors.textSecondary
+            )
+            if (claim.sourceUrl.isNotBlank()) {
+                Text(claim.sourceUrl, fontSize = 12.sp, color = colors.interactive)
+            }
+        } else {
+            grades.forEachIndexed { index, grade ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.testTag("reader.sourceSheet.grade.$index")
+                ) {
+                    Text(
+                        grade.authority,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary
+                    )
+                    Text(grade.label, fontSize = 13.sp, color = colors.textSecondary)
+                    if (grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl) {
+                        LayeredSourceCitation(grade.sourceUrl)
+                    }
+                }
+            }
+        }
+        hadith.layeredPublisherDetails?.let { LayeredPublisherSourceDetails(it) }
         translation?.let {
             HorizontalDivider(color = colors.divider, modifier = Modifier.padding(vertical = 12.dp))
             Text(nativeText("Translation sources"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             TranslationSourceDetails(it, showsTranslation = false)
+            it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
+        }
+    }
+}
+
+@Composable
+private fun LayeredSourceCitation(sourceUrl: String) {
+    val colors = LocalHadithlyColors.current
+    if (com.hadithly.app.core.offline.LayeredContent.isSourceUrl(sourceUrl)) {
+        val uriHandler = LocalUriHandler.current
+        Text(
+            text = sourceUrl,
+            fontSize = 12.sp,
+            color = colors.interactive,
+            modifier = Modifier.clickable { runCatching { uriHandler.openUri(sourceUrl) } }
+        )
+    } else {
+        Text(sourceUrl, fontSize = 12.sp, color = colors.textSecondary)
+    }
+}
+
+@Composable
+private fun LayeredPublisherSourceDetails(
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails
+) {
+    val colors = LocalHadithlyColors.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("reader.publisherDetails")
+    ) {
+        if (details.title.isNotBlank()) {
+            Text(
+                details.title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+        }
+        details.sourceLines.forEach { line ->
+            Text(line, fontSize = 14.sp, color = colors.textPrimary)
         }
     }
 }
@@ -3518,6 +3667,33 @@ internal fun TranslationSection(
     onCancelCuratedGeneration: () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
+    if (hadith.provider == "layered") {
+        val translation = (translationState as? TranslationUiState.Loaded)?.translation
+        if (translation != null) {
+            Column {
+                TranslationText(
+                    translation.translation,
+                    fontSize = fontSize,
+                    font = font,
+                    bold = bold,
+                    spacing = spacing,
+                    margin = margin,
+                    tracking = tracking,
+                    wordSpacing = wordSpacing,
+                    justified = justified
+                )
+                Text(
+                    translation.sourceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    modifier = Modifier.testTag("reader.publisherEdition")
+                )
+            }
+        } else if (language != "ar") {
+            Text(nativeText("No translation yet"), color = colors.textSecondary)
+        }
+        return
+    }
     hadith.sourceEditions?.let { editions ->
         val edition = editions[language]?.firstOrNull()
         val shared = curatedTranslation?.translation
@@ -3965,15 +4141,31 @@ internal fun ContentsSheet(
     onSelectChapter: (String, com.hadithly.app.core.data.OutlineChapter) -> Unit,
     onJumpToReference: (String) -> Boolean,
     onDismiss: () -> Unit,
+    loadVolumeContents: (suspend (String) -> Unit)? = null,
+    loadVolumeTitle: (suspend (String) -> Unit)? = null,
+    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
     var jumpInput by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(expandedVolumeId, loadVolumeContents != null) {
+        expandedVolumeId?.let { loadVolumeContents?.invoke(it) }
+    }
 
+    val contentsScope = rememberCoroutineScope()
     fun submitJump() {
-        if (onJumpToReference(jumpInput.trim())) {
+        val target = jumpInput.trim()
+        if (onJumpToLayeredReference != null) {
+            contentsScope.launch {
+                if (onJumpToLayeredReference(target)) {
+                    onDismiss()
+                } else {
+                    jumpError = "This number has no reviewed link. Choose a section in Contents."
+                }
+            }
+        } else if (onJumpToReference(target)) {
             onDismiss()
         } else {
             jumpError = "Enter a hadith number like 57 or 4.5."
@@ -4058,9 +4250,12 @@ internal fun ContentsSheet(
             )
         }
         items(volumes, key = { it.volumeId }) { volume ->
+            LaunchedEffect(volume.volumeId, loadVolumeTitle != null) {
+                loadVolumeTitle?.invoke(volume.volumeId)
+            }
             val selected = volume.volumeId == selectedVolumeId
             val expanded = expandedVolumeId == volume.volumeId
-            val hasChapters = volume.chapters.isNotEmpty()
+            val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
             val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -4106,17 +4301,38 @@ internal fun ContentsSheet(
                             },
                     )
                     if (expanded && hasChapters) {
-                        ListItem(
-                            headlineContent = { Text(nativeText("Start of volume"), color = colors.textSecondary) },
-                            leadingContent = { Icon(Icons.Filled.VerticalAlignTop, contentDescription = null, tint = colors.textSecondary) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth()
-                                .padding(start = 16.dp)
-                                .testTag("reader.contents.volumeStart.${volume.volumeId}")
-                                .clickable(role = Role.Button) { onSelect(volume.volumeId) },
-                        )
+                        if (volume.hadithCount > 0 || loadVolumeContents == null) {
+                            ListItem(
+                                headlineContent = {
+                                    Text(
+                                        nativeText("Start of volume"),
+                                        color = colors.textSecondary
+                                    )
+                                },
+                                leadingContent = {
+                                    Icon(
+                                        Icons.Filled.VerticalAlignTop,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(
+                                    containerColor = Color.Transparent
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = 16.dp)
+                                    .testTag("reader.contents.volumeStart.${volume.volumeId}")
+                                    .clickable(role = Role.Button) { onSelect(volume.volumeId) }
+                            )
+                        }
                         for (chapter in volume.chapters) {
-                            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f), modifier = Modifier.padding(start = 16.dp))
+                            val chapterIdentity =
+                                chapter.chapterId.takeIf { chapter.isLayeredHeading }
+                                    ?: chapter.firstProviderHadithId
+                            HorizontalDivider(
+                                color = colors.divider.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(start = 16.dp)
+                            )
                             val arabic = visibleArabicChapterTitle(
                                 arabicVisible = arabicVisible,
                                 title = chapter.title,
@@ -4133,15 +4349,42 @@ internal fun ContentsSheet(
                                 },
                                 trailingContent = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(chapter.firstProviderHadithId, color = colors.textSecondary)
-                                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+                                        Text(
+                                            if (chapter.isLayeredHeading) {
+                                                chapter.hadithCount.toInt().toString()
+                                            } else {
+                                                chapter.firstProviderHadithId
+                                            },
+                                            color = colors.textSecondary
+                                        )
+                                        if (chapter.firstProviderHadithId.isNotEmpty()) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.NavigateNext,
+                                                null,
+                                                tint = colors.textSecondary
+                                            )
+                                        }
                                     }
                                 },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.fillMaxWidth()
-                                    .padding(start = 16.dp)
-                                    .clickable { onSelectChapter(volume.volumeId, chapter) }
-                                    .testTag("reader.contents.chapter.${volume.volumeId}.${chapter.firstProviderHadithId}"),
+                                    .padding(
+                                        start = if (chapter.isLayeredHeading &&
+                                            !chapter.isBookHeading
+                                        ) {
+                                            32.dp
+                                        } else {
+                                            16.dp
+                                        }
+                                    )
+                                    .clickable(
+                                        enabled = chapter.firstProviderHadithId.isNotEmpty()
+                                    ) {
+                                        onSelectChapter(volume.volumeId, chapter)
+                                    }
+                                    .testTag(
+                                        "reader.contents.chapter.${volume.volumeId}.$chapterIdentity"
+                                    )
                             )
                         }
                     }
@@ -4205,53 +4448,86 @@ internal fun SettingsSheet(
 
 @Composable
 internal fun CitationsSheet(translation: ReaderTranslation) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) { TranslationSourceDetails(translation) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+        TranslationSourceDetails(translation)
+    }
 }
 
 @Composable
-internal fun TranslationSourceDetails(translation: ReaderTranslation, showsTranslation: Boolean = true) {
+internal fun TranslationSourceDetails(
+    translation: ReaderTranslation,
+    showsTranslation: Boolean = true
+) {
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp)
     ) {
-        if (showsTranslation) Text(
-            text = translation.translation,
-            fontSize = 15.sp,
-            color = colors.textPrimary,
-        )
+        if (showsTranslation) {
+            Text(
+                text = translation.translation,
+                fontSize = 15.sp,
+                color = colors.textPrimary
+            )
+        }
         translation.sourceReferenceUrl?.let { url ->
             TextButton(onClick = { uriHandler.openUri(url) }, enabled = isPublicSourceUrl(url)) {
-                Text(nativeText("Reference: %1\$s", url), fontSize = 12.sp, color = colors.interactive)
+                Text(
+                    nativeText("Reference: %1\$s", url),
+                    fontSize = 12.sp,
+                    color = colors.interactive
+                )
             }
         }
-        if (translation.citations.isEmpty()) {
-            Text(nativeText("No external sources were cited for this translation."), fontSize = 12.sp, color = colors.textSecondary)
+        if (translation.citations.isEmpty() && translation.source != "official") {
+            Text(
+                nativeText("No external sources were cited for this translation."),
+                fontSize = 12.sp,
+                color = colors.textSecondary
+            )
         } else {
             for (citation in translation.citations) {
-                TextButton(onClick = { uriHandler.openUri(citation.url) }, enabled = isPublicSourceUrl(citation.url)) {
+                TextButton(onClick = {
+                    uriHandler.openUri(citation.url)
+                }, enabled = isPublicSourceUrl(citation.url)) {
                     Column(Modifier.fillMaxWidth()) {
-                        Text(citation.title ?: citation.url, fontSize = 13.sp, color = colors.textPrimary)
-                        citation.domain?.let { Text(it, fontSize = 11.sp, color = colors.textSecondary) }
+                        Text(
+                            citation.title ?: citation.url,
+                            fontSize = 13.sp,
+                            color = colors.textPrimary
+                        )
+                        citation.domain?.let {
+                            Text(it, fontSize = 11.sp, color = colors.textSecondary)
+                        }
                     }
                 }
             }
         }
+        val (description, tag) = when (translation.source) {
+            "official" -> translation.sourceLabel to "translation.sources.official"
+            "gemini_ai" -> nativeText(
+                "This translation was generated by AI (%@). It is not an authoritative rendering; verify important meanings against a qualified source.",
+                translation.aiModel?.takeIf { it.isNotBlank() } ?: nativeText("model unavailable")
+            ) to "translation.sources.ai"
+            else -> stringResource(R.string.e3_community_sources_message) to
+                "translation.sources.community"
+        }
         Text(
-            text = if (translation.source == "gemini_ai") nativeText("This translation was generated by AI (%@). It is not an authoritative rendering; verify important meanings against a qualified source.", translation.aiModel?.takeIf { it.isNotBlank() } ?: nativeText("model unavailable")) else stringResource(R.string.e3_community_sources_message),
+            description,
             fontSize = 11.sp,
             color = colors.textSecondary,
-            modifier = Modifier.testTag(if (translation.source == "gemini_ai") "translation.sources.ai" else "translation.sources.community"),
+            modifier = Modifier.testTag(tag)
         )
     }
 }
 
 private fun isPublicSourceUrl(value: String): Boolean = runCatching {
     val uri = java.net.URI(value)
-    uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.rawUserInfo == null
+    uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
+        uri.rawUserInfo == null
 }.getOrDefault(false)
 
 // Note editor sheet
@@ -4402,60 +4678,77 @@ private fun PlacementRow(
 
 private data class EnglishSearchBatch(val query: String, val rows: List<EnglishSearchResult>)
 
-internal fun highlightedEnglishSnippet(snippet: String, query: String, highlight: SpanStyle): AnnotatedString =
-    buildAnnotatedString {
-        append(snippet)
-        val literal = query.trim()
-        if (literal.isEmpty()) return@buildAnnotatedString
-        var start = 0
-        while (true) {
-            val match = snippet.indexOf(literal, startIndex = start, ignoreCase = true)
-            if (match < 0) break
-            start = match + literal.length
-            addStyle(highlight, match, start)
-        }
+internal fun highlightedEnglishSnippet(
+    snippet: String,
+    query: String,
+    highlight: SpanStyle
+): AnnotatedString = buildAnnotatedString {
+    append(snippet)
+    val literal = query.trim()
+    if (literal.isEmpty()) return@buildAnnotatedString
+    var start = 0
+    while (true) {
+        val match = snippet.indexOf(literal, startIndex = start, ignoreCase = true)
+        if (match < 0) break
+        start = match + literal.length
+        addStyle(highlight, match, start)
     }
+}
 
 @Composable
 internal fun ReaderSearchSheet(
     search: suspend (String) -> List<EnglishSearchResult>,
-    onNavigate: (EnglishSearchResult) -> Unit,
+    onNavigate: suspend (EnglishSearchResult) -> Unit,
     onDismiss: (() -> Unit)? = null,
+    layeredCoverage: (suspend () -> LayeredReaderSession.SearchCoverage)? = null
 ) {
     val colors = LocalHadithlyColors.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(EnglishSearchBatch("", emptyList())) }
     var searching by remember { mutableStateOf(false) }
     var unavailable by remember { mutableStateOf(false) }
-    var generation by remember { mutableStateOf(0) }
+    var searchAttempt by remember { mutableIntStateOf(0) }
+    var coverage by remember { mutableStateOf<LayeredReaderSession.SearchCoverage?>(null) }
     val scope = rememberCoroutineScope()
+    val searchesLayered = layeredCoverage != null
+    val hasNoCoverage = coverage?.hasNoIndexes == true
+    val searchDeadline = results.rows.mapNotNull { it.searchDeadline }.minOrNull()
 
-    fun runSearch(text: String) {
-        generation += 1
-        val current = generation
-        if (text.isBlank()) {
+    LaunchedEffect(searchesLayered) {
+        coverage = layeredCoverage?.invoke()
+    }
+    LaunchedEffect(searchDeadline) {
+        if (searchDeadline != null) {
+            delay((searchDeadline - System.currentTimeMillis()).toLong().coerceAtLeast(1))
+            results = results.copy(
+                rows = results.rows.filter {
+                    (it.searchDeadline ?: Double.POSITIVE_INFINITY) > System.currentTimeMillis()
+                }
+            )
+            coverage = layeredCoverage?.invoke()
+        }
+    }
+    LaunchedEffect(query, hasNoCoverage, searchAttempt) {
+        val text = query
+        unavailable = false
+        if (text.isBlank() || hasNoCoverage) {
             results = EnglishSearchBatch("", emptyList())
             searching = false
-            unavailable = false
-            return
+            return@LaunchedEffect
         }
         searching = true
-        unavailable = false
-        scope.launch {
-            delay(350)
-            if (current != generation) return@launch
-            runCatching { search(text) }
-                .onSuccess { hits ->
-                    if (current != generation) return@launch
-                    results = EnglishSearchBatch(text, hits)
-                    searching = false
-                }
-                .onFailure {
-                    if (current != generation) return@launch
-                    results = EnglishSearchBatch("", emptyList())
-                    searching = false
-                    unavailable = true
-                }
+        delay(350)
+        try {
+            results = EnglishSearchBatch(text, search(text))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            results = EnglishSearchBatch("", emptyList())
+            unavailable = true
+        }
+        searching = false
+        if (unavailable || coverage?.onlineUnavailable == true) {
+            coverage = layeredCoverage?.invoke()
         }
     }
 
@@ -4469,16 +4762,25 @@ internal fun ReaderSearchSheet(
             // owns the full remaining space.
             .fillMaxHeight()
             .padding(20.dp)
-            .testTag("reader.search.sheet"),
+            .testTag("reader.search.sheet")
     ) {
         ReaderSheetHeader("Search", onDismiss, "reader.search.close")
         androidx.compose.material3.TextField(
             value = query,
-            onValueChange = {
-                query = it
-                runSearch(it)
+            onValueChange = { query = it },
+            placeholder = {
+                Text(
+                    nativeText(
+                        when {
+                            !searchesLayered -> "Search English text"
+                            coverage?.online?.isNotEmpty() == true ||
+                                coverage?.onlineUnavailable == true -> "Search this collection"
+                            else -> "Search downloaded text"
+                        }
+                    ),
+                    color = colors.textSecondary
+                )
             },
-            placeholder = { Text(nativeText("Search English text"), color = colors.textSecondary) },
             shape = RoundedCornerShape(28.dp),
             leadingIcon = {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
@@ -4491,41 +4793,96 @@ internal fun ReaderSearchSheet(
                 unfocusedTextColor = colors.textPrimary,
                 cursorColor = colors.interactive,
                 focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated,
+                unfocusedContainerColor = colors.surfaceElevated
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("reader.search.field"),
+                .testTag("reader.search.field")
         )
+        val displayLocale = LocalConfiguration.current.locales[0]
+        coverage?.let { supported ->
+            for ((title, locales) in listOf(
+                nativeText("Offline") to supported.downloaded,
+                stringResource(R.string.reader_search_online) to supported.online
+            )) {
+                if (locales.isEmpty()) continue
+                val languages = locales.joinToString(" · ") {
+                    java.util.Locale.forLanguageTag(it).getDisplayName(displayLocale)
+                }
+                Text("$title · $languages", color = colors.textSecondary, fontSize = 12.sp)
+            }
+        }
         when {
+            hasNoCoverage -> com.hadithly.app.core.theme.QuietEmptyState(
+                "Search this collection",
+                "Download this collection to search its text.",
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.hint")
+            )
+
             searching -> Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
-                com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Rows, label = nativeText("Searching…"))
-            }
-
-            unavailable -> Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-                Text(
-                    nativeText("Search is unavailable offline."),
-                    fontSize = 13.sp,
-                    color = colors.textSecondary,
+                com.hadithly.app.core.theme.ContentSkeleton(
+                    com.hadithly.app.core.theme.SkeletonKind.Rows,
+                    label = nativeText("Searching…")
                 )
             }
 
-            query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState("Search this collection", "Find a word or phrase in the available English text.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.hint"))
-            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState("No results", "Try another word or a shorter phrase.", Icons.Filled.Search, Modifier.weight(1f).testTag("reader.search.empty"))
+            unavailable -> Column(
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            ) {
+                Text(
+                    nativeText(
+                        if (searchesLayered) {
+                            "Search is unavailable"
+                        } else {
+                            "Search is unavailable offline."
+                        }
+                    ),
+                    fontSize = 13.sp,
+                    color = colors.textSecondary
+                )
+                if (searchesLayered) {
+                    TextButton(onClick = { searchAttempt++ }) { Text(nativeText("Try again")) }
+                }
+            }
+
+            query.isBlank() -> com.hadithly.app.core.theme.QuietEmptyState(
+                "Search this collection",
+                if (searchesLayered) {
+                    "Find a word, phrase, or printed number."
+                } else {
+                    "Find a word or phrase in the available English text."
+                },
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.hint")
+            )
+            results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState(
+                "No results",
+                "Try another word or a shorter phrase.",
+                Icons.Filled.Search,
+                Modifier.weight(1f).testTag("reader.search.empty")
+            )
 
             else -> Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .testTag("reader.search.results"),
+                    .testTag("reader.search.results")
             ) {
-                Text(nativeText("Sunnah.now English (%@)", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(results.rows.size)), color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("reader.search.section"))
+                val count = java.text.NumberFormat.getIntegerInstance(
+                    displayLocale
+                ).format(results.rows.size)
+                Text(
+                    if (searchesLayered) count else nativeText("Sunnah.now English (%@)", count),
+                    color = colors.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.testTag("reader.search.section")
+                )
                 for ((resultIndex, result) in results.rows.withIndex()) {
                     if (resultIndex > 0) {
                         HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
@@ -4534,7 +4891,7 @@ internal fun ReaderSearchSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onNavigate(result) }
+                            .clickable { scope.launch { onNavigate(result) } }
                             .padding(vertical = 12.dp)
                             .testTag("reader.search.result.${result.canonicalId}"),
                     ) {
@@ -4559,7 +4916,7 @@ internal fun ReaderSearchSheet(
                                 )
                             }
                             Text(
-                                text = nativeText("Sunnah.now English text"),
+                                text = result.searchSource ?: nativeText("Sunnah.now English text"),
                                 fontSize = 11.sp,
                                 color = colors.textSecondary,
                                 modifier = Modifier

@@ -47,6 +47,11 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     let chapterName: String?
     let authenticity: ReaderAuthenticity
     let sourceEditions: [String: [PublisherEdition]]?
+    let layeredArabicIndexSHA256: String?
+    let layeredArabicEdition: LayeredEdition?
+    let layeredLegacyAnchor: ReadingPositionAnchor?
+    let layeredPublisherDetails: LayeredPublisherDetails?
+    let layeredGrades: [LayeredPassage.Grade]?
 
     var id: String { _id }
 
@@ -74,7 +79,12 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         collectionName: String,
         chapterName: String?,
         authenticity: ReaderAuthenticity,
-        sourceEditions: [String: [PublisherEdition]]? = nil
+        sourceEditions: [String: [PublisherEdition]]? = nil,
+        layeredArabicIndexSHA256: String? = nil,
+        layeredArabicEdition: LayeredEdition? = nil,
+        layeredLegacyAnchor: ReadingPositionAnchor? = nil,
+        layeredPublisherDetails: LayeredPublisherDetails? = nil,
+        layeredGrades: [LayeredPassage.Grade]? = nil
     ) {
         self._id = _id
         self.provider = provider
@@ -92,6 +102,11 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.chapterName = chapterName
         self.authenticity = authenticity
         self.sourceEditions = sourceEditions
+        self.layeredArabicIndexSHA256 = layeredArabicIndexSHA256
+        self.layeredArabicEdition = layeredArabicEdition
+        self.layeredLegacyAnchor = layeredLegacyAnchor
+        self.layeredPublisherDetails = layeredPublisherDetails
+        self.layeredGrades = layeredGrades
     }
 }
 
@@ -115,6 +130,8 @@ struct OutlineChapter: Decodable, Identifiable, Equatable {
     let arabicTitle: String?
     let hadithCount: Int
     let firstProviderHadithId: String
+    let isBookHeading: Bool
+    let isLayeredHeading: Bool
 
     var id: String { chapterId ?? "\(title)|\(firstProviderHadithId)" }
 
@@ -123,13 +140,17 @@ struct OutlineChapter: Decodable, Identifiable, Equatable {
         title: String,
         arabicTitle: String? = nil,
         hadithCount: Int,
-        firstProviderHadithId: String
+        firstProviderHadithId: String,
+        isBookHeading: Bool = false,
+        isLayeredHeading: Bool = false
     ) {
         self.chapterId = chapterId
         self.title = title
         self.arabicTitle = arabicTitle
         self.hadithCount = hadithCount
         self.firstProviderHadithId = firstProviderHadithId
+        self.isBookHeading = isBookHeading
+        self.isLayeredHeading = isLayeredHeading
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -143,6 +164,8 @@ struct OutlineChapter: Decodable, Identifiable, Equatable {
         arabicTitle = try container.decodeIfPresent(String.self, forKey: .arabicTitle)
         hadithCount = try Self.decodeCount(container, key: .hadithCount)
         firstProviderHadithId = try container.decode(String.self, forKey: .firstProviderHadithId)
+        isBookHeading = false
+        isLayeredHeading = false
     }
 
     /// Convex numbers arrive as Double; pre-R5 fixtures may carry Int.
@@ -168,6 +191,7 @@ struct OutlineVolume: Decodable, Identifiable, Equatable {
     let chapters: [OutlineChapter]?
 
     var id: String { volumeId }
+    var displayTitle: String { title.isEmpty ? volumeId : title }
 
     init(
         volumeId: String,
@@ -237,6 +261,7 @@ struct ReaderTranslation: Decodable {
     let citations: [ReaderCitation]
     let sourceReferenceUrl: String?
     let cached: Bool
+    var layeredPublisherDetails: LayeredPublisherDetails? = nil
 }
 
 struct CuratedTranslationLookup: Decodable {
@@ -439,6 +464,10 @@ enum ReaderShare {
     }
 
     static func canonicalURL(for hadith: ReaderHadith) -> URL? {
+        if hadith.provider == "layered" {
+            guard let anchor = hadith.layeredLegacyAnchor else { return nil }
+            return canonicalURL(collectionSlug: anchor.collectionSlug, providerHadithId: anchor.providerHadithId)
+        }
         if let source = hadith.sourceEditions?["ar"]?.first?.source {
             return URL(string: source.url)
         }

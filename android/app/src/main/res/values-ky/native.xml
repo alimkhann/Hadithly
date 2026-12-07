@@ -458,4 +458,7 @@
     <string name="native_c5276e27afba" formatted="false">Ыңгайлаштыруу</string>
     <string name="native_333d83a46059" formatted="false">Баракта көрсөтүү</string>
     <string name="native_15a7460d7712" formatted="false">Булак текшерилүүдө</string>
+    <string name="native_7dd48750a7fe" formatted="false">Жүктөлгөн тексттен издөө</string>
+    <string name="native_7e706061399a" formatted="false">Текстинен издөө үчүн бул жыйнакты жүктөп алыңыз.</string>
+    <string name="native_72a68ca0d46f" formatted="false">Сөздү, сөз айкашын же басылмадагы номерди издеңиз.</string>
 </resources>

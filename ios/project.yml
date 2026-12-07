@@ -36,6 +36,7 @@ targets:
     sources:
       - Hadithly
     dependencies:
+      - sdk: libsqlite3.tbd
       - sdk: AppIntents.framework
       - package: sentry
         product: Sentry
@@ -74,6 +75,7 @@ targets:
             CFBundleURLSchemes:
               - com.hadithly.app
         ConvexURL: $(CONVEX_URL)
+        ProtectedCorpusEnabled: $(HADITHLY_PROTECTED_CORPUS_ENABLED)
         ClerkPublishableKey: $(CLERK_PUBLISHABLE_KEY)
         RevenueCatAPIKey: $(REVENUECAT_API_KEY)
         PrivacyPolicyURL: $(PRIVACY_POLICY_URL)
@@ -98,9 +100,108 @@ targets:
           DIAGNOSTICS_ENVIRONMENT: development
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
           APP_ATTEST_ENVIRONMENT: development
+          INFOPLIST_FILE: $(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist
+    preBuildScripts:
+      - name: Configure development networking
+        inputFiles:
+          - $(SRCROOT)/Hadithly/Info.plist
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          cp "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+          if [ "$CONFIGURATION" = Debug ]; then
+            case "$(printf '%s' "${CONVEX_URL:-}" | tr '[:upper:]' '[:lower:]')" in
+              *giddy-ox-648.*)
+                echo "error: Use local Convex or explicit Cloud Development for a Debug build."
+                exit 1
+                ;;
+            esac
+            /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' "$SCRIPT_OUTPUT_FILE_0"
+            /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' "$SCRIPT_OUTPUT_FILE_0"
+            /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string Connect to the local Hadithly development server.' "$SCRIPT_OUTPUT_FILE_0"
+          fi
     configFiles:
       Debug: Secrets.xcconfig
       Release: Production.xcconfig
+  HadithlyFawazPreview:
+    type: application
+    platform: iOS
+    sources:
+      - path: Hadithly
+        excludes: [Info.plist, Hadithly.entitlements]
+      - path: FawazPreview/App
+        includes: ["*.swift"]
+    dependencies:
+      - sdk: AppIntents.framework
+      - sdk: libsqlite3.tbd
+      - package: sentry
+        product: Sentry
+      - package: clerk-ios
+        product: ClerkKit
+      - package: clerk-ios
+        product: ClerkKitUI
+      - package: clerk-convex
+        product: ClerkConvex
+      - package: convex-swift
+        product: ConvexMobile
+      - package: revenuecat
+        product: RevenueCat
+    info:
+      path: FawazPreview/App/Info.plist
+      properties:
+        CFBundleDisplayName: Hadithly Preview
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIAppFonts:
+          - Amiri-Regular.ttf
+          - ScheherazadeNew-Regular.ttf
+          - NotoNaskhArabic.ttf
+          - Literata.ttf
+          - NotoSans.ttf
+        ConvexURL: http://127.0.0.1:1
+        ClerkPublishableKey: unused
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Hadithly/Hadithly-Bridging-Header.h
+        PRODUCT_BUNDLE_IDENTIFIER: com.hadithly.fawaz-preview
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: false
+        DEVELOPMENT_TEAM: 6378AFQPXV
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: FAWAZ_PREVIEW
+      configs:
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG FAWAZ_PREVIEW
+    preBuildScripts:
+      - name: Require a development build
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" != Debug ] || [ "$ACTION" = install ]; then
+            echo 'error: The private Hadithly preview is Debug-only.'
+            exit 1
+          fi
+  HadithlyFawazPreviewUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - FawazPreview/Tests
+    dependencies:
+      - target: HadithlyFawazPreview
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hadithly.fawaz-preview.uitests
+        GENERATE_INFOPLIST_FILE: true
+        DEVELOPMENT_TEAM: 6378AFQPXV
   HadithlyWidgets:
     type: app-extension
     platform: iOS
@@ -182,3 +283,14 @@ schemes:
       config: Debug
       targets:
         - HadithlyUITests
+  HadithlyFawazPreview:
+    build:
+      targets:
+        HadithlyFawazPreview: [run, test, analyze]
+        HadithlyFawazPreviewUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - HadithlyFawazPreviewUITests

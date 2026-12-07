@@ -1,5 +1,6 @@
 package com.hadithly.app.core.data
 
+import com.hadithly.app.core.offline.LayeredPassageGrade
 import com.hadithly.app.core.preferences.ReaderPreferences
 import kotlinx.serialization.Serializable
 
@@ -48,7 +49,12 @@ data class ReaderHadith(
     val collectionName: String,
     val chapterName: String? = null,
     val authenticity: AuthenticityClaim,
-    val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null
+    val sourceEditions: Map<String, List<com.hadithly.app.core.offline.PublisherEdition>>? = null,
+    val layeredArabicIndexSHA256: String? = null,
+    val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
+    val layeredLegacyAnchor: ReadingPositionAnchor? = null,
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
+    val layeredGrades: List<LayeredPassageGrade>? = null
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String
@@ -81,6 +87,8 @@ data class OutlineChapter(
     val arabicTitle: String? = null,
     val hadithCount: Double = 0.0,
     val firstProviderHadithId: String,
+    val isBookHeading: Boolean = false,
+    val isLayeredHeading: Boolean = false
 )
 
 @Serializable
@@ -94,7 +102,9 @@ data class OutlineVolume(
     val chapters: List<OutlineChapter> = emptyList(),
     val minProviderHadithId: String? = null,
     val maxProviderHadithId: String? = null
-)
+) {
+    val displayTitle: String get() = title.ifEmpty { volumeId }
+}
 
 /** Source label ranges take precedence over counts from older outlines. */
 internal fun volumeIdForProviderReference(
@@ -153,15 +163,26 @@ data class ReaderTranslation(
     val citations: List<ReaderCitation> = emptyList(),
     val sourceReferenceUrl: String? = null,
     val cached: Boolean = false,
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
 )
 
 @Serializable
 data class StoredReaderTranslation(
-    val _id: String, val content: String, val source: String, val sourceLabel: String,
-    val aiModel: String? = null, val confidence: Double? = null, val riskFlags: List<String> = emptyList(),
-    val groundingUsed: Boolean = false, val citations: List<ReaderCitation> = emptyList(), val sourceReferenceUrl: String? = null,
+    val _id: String,
+    val content: String,
+    val source: String,
+    val sourceLabel: String,
+    val aiModel: String? = null,
+    val confidence: Double? = null,
+    val riskFlags: List<String> = emptyList(),
+    val groundingUsed: Boolean = false,
+    val citations: List<ReaderCitation> = emptyList(),
+    val sourceReferenceUrl: String? = null
 ) {
-    fun readerTranslation() = ReaderTranslation(_id, content, confidence, riskFlags, emptyList(), source, sourceLabel, aiModel, groundingUsed, citations, sourceReferenceUrl, true)
+    fun readerTranslation() = ReaderTranslation(
+        _id, content, confidence, riskFlags, emptyList(), source, sourceLabel, aiModel,
+        groundingUsed, citations, sourceReferenceUrl, true
+    )
 }
 
 @Serializable
@@ -355,4 +376,9 @@ data class EnglishSearchResult(
     val providerHadithId: String = "",
     val referenceDisplay: String = "",
     val snippet: String = "",
+    @kotlinx.serialization.Transient internal val layeredLocation:
+    com.hadithly.app.core.offline.LayeredPassageLocation? = null,
+    @kotlinx.serialization.Transient internal val searchSource: String? = null,
+    @kotlinx.serialization.Transient internal val searchDigest: String? = null,
+    @kotlinx.serialization.Transient internal val searchDeadline: Double? = null
 )

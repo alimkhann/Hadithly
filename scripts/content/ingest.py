@@ -237,6 +237,14 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
             "verifiedAt": config["generatedAt"],
         },
     }
+    return write_bundle(output, config, records, license_record, sequence, expanded=expanded,
+                        references=references, reference_dir=reference_dir)
+
+
+def write_bundle(output, config, records, license_record, sequence, *, expanded=False,
+                 references=None, reference_dir=None):
+    output.mkdir(parents=True, exist_ok=True)
+    locale_counts = Counter(locale for row in records for locale in row["sourceEditions"])
     version = "od2:" + digest(encode({"sequence": sequence, "records": records, "license": license_record}))
     header = {
         "format": "hadithly-content", "schemaVersion": 2,
@@ -268,10 +276,10 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
             raise ValueError("Collection exceeds the bounded v2 format")
         reference_rows = [{"number": row["providerHadithId"], "canonicalId": row["canonicalId"]} for row in records]
         if references is not None and (
-            set(references) != imported.keys()
+            set(references) != {row["number"] for row in reference_rows}
             or not all(isinstance(value, str) and re.fullmatch(r"[a-z0-9]{20,64}", value)
                        for value in references.values())
-            or len(set(references.values())) != len(imported)
+            or len(set(references.values())) != len(reference_rows)
         ):
             raise ValueError("Saved references must identify each passage exactly once")
         pack_bytes = (output / pack["path"]).read_bytes()
@@ -298,9 +306,9 @@ def build(raw, output, sequence=1, *, expanded=False, extra_locales=(), referenc
             }, compress=True)
             manifest["savedReferences"] = {"sha256": overlay["sha256"], "byteSize": overlay["byteSize"]}
         manifest["locales"] = [
-            {"locale": locale, "version": source["version"], "count": report["localeCounts"].get(locale, 0)}
+            {"locale": locale, "version": source["version"], "count": locale_counts[locale]}
             for locale, source in config["sources"].items()
-            if report["localeCounts"].get(locale, 0) > 0
+            if locale_counts[locale] > 0
         ]
         (output / "references.json").write_bytes(encode(reference_rows) + b"\n")
     pending = output / "manifest.pending"

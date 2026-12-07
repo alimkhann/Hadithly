@@ -147,6 +147,10 @@ class RootTabScaffoldTest {
 
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val dock = bounds("tabs.bar")
+        with(compose.density) {
+            assertEquals(62.dp.toPx(), dock.height, 1.5f)
+            assertEquals(20.dp.toPx(), dock.left - bounds("tabs.viewport").left, 1.5f)
+        }
         val y = (dock.top + dock.height * 0.46f).toInt()
         val lightUnderlay = Color(image.getPixel((dock.left + dock.width * 0.07f).toInt(), y))
         val darkUnderlay = Color(image.getPixel((dock.right - dock.width * 0.07f).toInt(), y))
@@ -170,6 +174,40 @@ class RootTabScaffoldTest {
         compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
         compose.onNode(hasTestTag("tabs.settings")).performClick().assertIsSelected()
         compose.onNode(hasTestTag("tabs.library")).assertIsNotSelected()
+    }
+
+    @Test
+    fun singleRowPillTracksBetweenTabsBeforeTheReleaseCommits() {
+        val commits = mutableListOf<Int>()
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                var selected by remember { mutableIntStateOf(0) }
+                RootTabScaffold(selected = selected, onSelect = {
+                    commits += it
+                    selected = it
+                }) {}
+            }
+        }
+
+        val first = bounds("tabs.today").center
+        val second = bounds("tabs.library").center
+        val halfway = Offset((first.x + second.x) / 2f, first.y)
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(first)
+            moveTo(halfway)
+        }
+        assertEquals(halfway.x, bounds("tabs.travellingPill").center.x, 2f)
+        compose.onNode(hasTestTag("tabs.today")).assertIsSelected()
+        compose.runOnIdle { assertTrue(commits.isEmpty()) }
+
+        root.performTouchInput {
+            moveTo(second)
+            up()
+        }
+        compose.onNode(hasTestTag("tabs.library")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(1), commits) }
+        assertPillEncloses("tabs.library")
     }
 
     @Test

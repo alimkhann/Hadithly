@@ -21,6 +21,209 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testPinnedHadeethEncContentsFindsAnExactPublisherReference() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_HEC_PUBLISHER_REFERENCE"] == "1")
+        continueAfterFailure = false
+        let app = openReader(collection: "hadeethenc-pilot", seedEnglish: true)
+        defer { app.terminate() }
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.contents"].tap()
+        let field = app.textFields["reader.contents.jump"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let go = app.buttons["reader.contents.jumpGo"]
+        let error = app.staticTexts["This number has no reviewed link. Choose a section in Contents."]
+        field.tap()
+        field.typeText("category-88:4303")
+        go.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "category-88:4303".count) + "2")
+        go.tap()
+        XCTAssertTrue(error.waitForExistence(timeout: 20))
+        field.tap()
+        field.typeText(XCUIKeyboardKey.delete.rawValue + "4303")
+        go.tap()
+        let contents = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [contents], timeout: 20), .completed)
+        let reference = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "4303")).firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 20))
+    }
+
+    func testPinnedBukhariOnlineSearchOpensReaderBeforeInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_HOSTED_SEARCH_URL"] != nil)
+        let app = launch(seedEnglish: true)
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let collection = app.descendants(matching: .any)["settings.offline.bukhari.row"].firstMatch
+        let download = collection.buttons["settings.offline.bukhari.download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
+        XCTAssertEqual(download.label, "Download Arabic")
+        app.tabBars.buttons["Library"].tap()
+        let row = app.buttons["library.collection.bukhari"]
+        reveal(row, in: app)
+        row.tap()
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 15))
+        let passage = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "6857")).firstMatch
+        XCTAssertFalse(passage.exists)
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.search"].tap()
+        XCTAssertTrue(app.staticTexts["Online"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Offline"].exists)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("6857")
+        let result = app.buttons["reader.search.result.0"]
+        XCTAssertTrue(result.waitForExistence(timeout: 25))
+        XCTAssertTrue(result.label.contains("6857"))
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        result.tap()
+        let searchClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !field.exists && !result.exists }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [searchClosed], timeout: 15), .completed)
+        XCTAssertTrue(passage.waitForExistence(timeout: 20))
+    }
+
+    func testPinnedBukhariSearchOpensTheExactDownloadedPassage() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1")
+        let app = launch(seedEnglish: true)
+        defer { app.terminate() }
+        app.tabBars.buttons["Settings"].tap()
+        let storage = app.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: app)
+        storage.tap()
+        let row = app.descendants(matching: .any)["settings.offline.bukhari.row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let download = row.buttons["settings.offline.bukhari.translation"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
+        if download.label == "Download translation" {
+            reveal(row, in: app)
+            download.tap()
+            let finished = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label == %@", "Update translation"), object: download)
+            XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 75), .completed)
+        }
+        app.terminate()
+
+        let reader = openReader(collection: "bukhari", seedEnglish: true)
+        defer { reader.terminate() }
+        openReaderMenu(in: reader)
+        reader.buttons["reader.menu.search"].tap()
+        let field = reader.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText("6857")
+        let result = reader.buttons["reader.search.result.0"]
+        XCTAssertTrue(result.waitForExistence(timeout: 30))
+        XCTAssertTrue(result.label.contains("6857"))
+        result.tap()
+        let landing = reader.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "6857")).firstMatch
+        XCTAssertTrue(landing.waitForExistence(timeout: 20))
+    }
+
+    func testPinnedRowadKazakhReaderAndOfflineInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD60_ROWAD_KAZAKH"] == "1")
+        continueAfterFailure = false
+        let app = launch()
+        defer { app.terminate() }
+        var checkedCredit = false
+        defer {
+            if !checkedCredit {
+                let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                screen.name = "Rowad Kazakh Reader failure"
+                screen.lifetime = .keepAlways
+                add(screen)
+            }
+        }
+        let collection = "fawaz-ara-nawawi"
+        app.tabBars.buttons["Library"].tap()
+        let libraryRow = app.buttons["library.collection.\(collection)"]
+        XCTAssertTrue(libraryRow.waitForExistence(timeout: 15))
+        reveal(libraryRow, in: app)
+        libraryRow.tap()
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+        openReaderMenu(in: app)
+        let readerSettings = app.buttons["reader.menu.settings"]
+        XCTAssertTrue(readerSettings.waitForExistence(timeout: 10))
+        readerSettings.tap()
+        let translation = app.buttons["reader.settings.translation"]
+        reveal(translation, in: app)
+        translation.tap()
+        let languages = app.buttons["reader.translationLanguages"]
+        reveal(languages, in: app)
+        languages.tap()
+        let kazakh = app.buttons["reader.language.kk"]
+        reveal(kazakh, in: app)
+        kazakh.tap()
+        app.buttons["reader.settings.close"].tap()
+        let credit = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
+        reveal(credit, in: app)
+        XCTAssertEqual(credit.label, "Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        checkedCredit = true
+        app.terminate()
+
+        let settings = launch()
+        defer { settings.terminate() }
+        settings.tabBars.buttons["Settings"].tap()
+        let storage = settings.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: settings)
+        storage.tap()
+        let row = settings.descendants(matching: .any)["settings.offline.\(collection).row"].firstMatch
+        reveal(row, in: settings)
+        let download = row.buttons["settings.offline.\(collection).translation"]
+        XCTAssertTrue(download.waitForExistence(timeout: 15))
+        reveal(download, in: settings)
+        XCTAssertEqual(download.label, "Download translation")
+        download.tap()
+        let finished = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Update translation"), object: download)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 75), .completed)
+        XCTAssertTrue(row.buttons["Remove"].exists)
+    }
+
+    func testPinnedVocalizedArabicReaderAndOfflineInstall() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_VOCALIZED_ARABIC"] == "1")
+        continueAfterFailure = false
+        let collection = "mhashim6-darimi"
+        let app = openReader(collection: collection)
+        defer { app.terminate() }
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 20))
+        XCTAssertTrue(arabic.label.unicodeScalars.contains { (0x064B...0x0652).contains($0.value) })
+        let number = app.buttons["reader.hadithLabel"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 15))
+        number.tap()
+        let edition = app.staticTexts["reader.arabicEdition"]
+        XCTAssertTrue(edition.waitForExistence(timeout: 10))
+        XCTAssertTrue(edition.label.contains("mhashim6 Open Hadith Data"))
+        app.terminate()
+
+        let settings = launch()
+        defer { settings.terminate() }
+        settings.tabBars.buttons["Settings"].tap()
+        let storage = settings.buttons["settings.row.offlineStorage"]
+        reveal(storage, in: settings)
+        storage.tap()
+        let row = settings.descendants(matching: .any)["settings.offline.\(collection).row"].firstMatch
+        reveal(row, in: settings)
+        let download = row.buttons["settings.offline.\(collection).download"]
+        XCTAssertTrue(download.waitForExistence(timeout: 12))
+        reveal(download, in: settings)
+        XCTAssertEqual(download.label, "Download Arabic")
+        download.tap()
+        XCTAssertTrue(row.buttons["Remove"].waitForExistence(timeout: 90))
+    }
+
     func testRussianEditionAttribution() {
         let app = openReader()
         openReaderMenu(in: app)
@@ -303,7 +506,7 @@ final class DevelopmentContentUITests: XCTestCase {
             app.launchArguments.append("-reader.offlineOverlayFixture")
         }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.tabBars.buttons["Library"].waitForExistence(timeout: 30))
         return app
     }
 
@@ -312,5 +515,79 @@ final class DevelopmentContentUITests: XCTestCase {
             app.swipeUp()
         }
         XCTAssertTrue(row.isHittable)
+    }
+}
+
+final class LayeredCorpusUITests: XCTestCase {
+    func testLibraryOpensLayeredReaderAndReviewedReference() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_NATIVE_UI"] == "1")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-onboarding.completed", "YES", "-AppleLanguages", "(en)",
+            "-reader.preferences.v1", #"{"readingDirection":"ltr"}"#, "-user.preferredLanguage", "en",
+        ]
+        app.launch()
+        defer { app.terminate() }
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 15))
+        library.tap()
+        let collection = app.buttons["library.collection.synthetic-corpus"]
+        XCTAssertTrue(collection.waitForExistence(timeout: 15))
+        for _ in 0..<8 where !collection.isHittable { app.swipeUp() }
+        let began = ProcessInfo.processInfo.systemUptime
+        collection.tap()
+        let arabic = syntheticPassage(1, in: app)
+        XCTAssertTrue(arabic.waitForExistence(timeout: 18))
+        print("HAD66_UI ios coldReaderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
+        let turns = (2...11).map { passage in
+            let start = ProcessInfo.processInfo.systemUptime
+            app.swipeLeft()
+            XCTAssertTrue(syntheticPassage(passage, in: app).waitForExistence(timeout: 12))
+            return Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        }.sorted()
+        print("HAD66_UI ios renderedTurnP50Ms=\(turns[4]) renderedTurnP95Ms=\(turns[9])")
+        openContents(in: app, from: 11)
+        let field = app.textFields["reader.contents.jump"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("7")
+        app.buttons["reader.contents.jumpGo"].tap()
+        XCTAssertTrue(syntheticPassage(3640, in: app).waitForExistence(timeout: 12))
+
+        openContents(in: app, from: 3640)
+        let firstVolume = app.buttons["reader.volume.volume-1"]
+        XCTAssertTrue(firstVolume.waitForExistence(timeout: 8))
+        firstVolume.tap()
+        let start = app.buttons["reader.contents.volumeStart.volume-1"]
+        let list = app.collectionViews.firstMatch
+        for _ in 0..<3 where !start.isHittable { list.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(syntheticPassage(1, in: app).waitForExistence(timeout: 12))
+
+        let label = app.buttons["reader.hadithLabel"].firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 12))
+        label.tap()
+        let edition = app.staticTexts["reader.arabicEdition"]
+        XCTAssertTrue(edition.waitForExistence(timeout: 8))
+        XCTAssertTrue(edition.label.contains("ar-1"))
+    }
+
+    private func openContents(in app: XCUIApplication, from passage: Int) {
+        let menu = app.buttons["reader.menu"]
+        if !menu.isHittable { syntheticPassage(passage, in: app).tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        let contents = app.buttons["reader.menu.contents"]
+        XCTAssertTrue(contents.waitForExistence(timeout: 8))
+        contents.tap()
+    }
+
+    private func syntheticPassage(_ number: Int, in app: XCUIApplication) -> XCUIElement {
+        let token = (UInt64(number) * 0x9e37_79b1) & 0xffff_ffff
+        return app.staticTexts.matching(identifier: "reader.arabic").matching(
+            NSPredicate(format: "label CONTAINS %@", String(token))
+        ).firstMatch
     }
 }

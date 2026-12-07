@@ -43,6 +43,7 @@ class SessionManager(
     private val sync: LibrarySync,
     private val push: PushNotificationManager,
     private val purchases: PurchaseManager,
+    private val onAccountChanged: () -> Unit = {}
 ) {
     private val scope = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)
     private val _syncSummary = MutableStateFlow<String?>(null)
@@ -64,6 +65,7 @@ class SessionManager(
                 _notificationSyncFailed.value = false
                 sync.deactivate(); initializedSession = null; observedSession = current
                 library.refresh()
+                onAccountChanged()
                 if (current != null) scope.launch { completeSignIn() } else handleSignOut()
             }
         }

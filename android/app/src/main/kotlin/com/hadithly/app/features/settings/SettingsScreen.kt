@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -107,10 +108,12 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.paletteSwitchColors
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -205,7 +208,7 @@ private fun SettingsRoot(
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(16.dp)))
     ) {
-        Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = 4.dp))
         if (signedIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -303,6 +306,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
                         .fillMaxWidth()
                         .clickable { onOpen(destination) }
                         .testTag(destination.testTag)
+                        .heightIn(min = 52.dp)
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                 ) {
                     SettingsIcon(destination)
@@ -577,6 +581,7 @@ private fun directionLabel(direction: ReadingDirection): String = when (directio
 private fun OfflineStorageDestination() {
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val app = rememberApp()
     val store = app.offline
     val locale = app.preferences.preferences.collectAsStateWithLifecycle().value.translationLocale
@@ -588,6 +593,7 @@ private fun OfflineStorageDestination() {
     var actionNotice by remember { mutableStateOf<String?>(null) }
     var showLearnMore by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
     fun refreshSize() {
         scope.launch {
@@ -603,10 +609,20 @@ private fun OfflineStorageDestination() {
     }
 
     val collections = remember(revision) {
-        Collections.all + store.curatedCollections()
+        (Collections.all + store.curatedCollections() + store.retainedLayeredCollections)
+            .distinctBy { it.first }
+    }
+    val cursor = store.layeredCursor
+    LaunchedEffect(cursor) {
+        if (cursor == null) return@LaunchedEffect
+        snapshotFlow {
+            scrollState.maxValue != Int.MAX_VALUE && !scrollState.canScrollForward
+        }.filter { it }.collect {
+            store.loadMoreLayeredCollections(cursor)
+        }
     }
     key(revision) {
-    ScrollColumn {
+        ScrollColumn(scrollState) {
         CardColumn {
             Text(nativeText("Offline collections"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Text(
@@ -643,6 +659,14 @@ private fun OfflineStorageDestination() {
                         name = name,
                         locale = locale,
                         progressMap = progressMap,
+                        onUpdate = {
+                            scope.launch {
+                                val result = store.update(slug, locale)
+                                if (result is OfflineEnqueueResult.Blocked) {
+                                    actionNotice = resources.offlineNoticeText(result.reason)
+                                }
+                            }
+                        },
                         onNotice = { actionNotice = it }
                     )
                     if (index < collections.lastIndex) {
@@ -706,14 +730,26 @@ private fun OfflineCollectionRow(
     name: String,
     locale: String,
     progressMap: Map<String, Double>,
-    onNotice: (String) -> Unit,
+    onUpdate: () -> Unit,
+    onNotice: (String) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val app = rememberApp()
     val store = app.offline
     val resources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
-    val status = store.status(slug, locale)
+    val layered = store.isLayeredCollection(slug)
+    val status = if (layered) store.layeredStatus(slug) else store.status(slug, locale)
+    LaunchedEffect(slug, locale, layered) {
+        if (layered) store.updateLayeredInstallStatus(slug, locale)
+    }
+    fun report(result: OfflineEnqueueResult) {
+        if (result is OfflineEnqueueResult.Blocked) {
+            onNotice(
+                resources.offlineNoticeText(result.reason)
+            )
+        }
+    }
     var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
         Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
@@ -727,13 +763,69 @@ private fun OfflineCollectionRow(
             is OfflineCollectionStatus.Queued -> status.progress.takeIf { it > 0 }
             else -> null
         }
-        if (fraction != null) {
+        if (layered && status is OfflineCollectionStatus.Verifying) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress")
+            )
+        } else if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction.toFloat() },
                 modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress"),
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (layered) {
+                when (status) {
+                    is OfflineCollectionStatus.Downloading,
+                    OfflineCollectionStatus.Verifying -> TextButton(
+                        onClick = { store.pauseLayered(slug) },
+                        modifier = Modifier.testTag("settings.offline.$slug.pause")
+                    ) { Text(nativeText("Pause"), color = colors.accent) }
+                    else -> {
+                        if (status !is OfflineCollectionStatus.Active || status.updateAvailable) {
+                            TextButton(
+                                onClick = { report(store.downloadLayered(slug, null)) },
+                                modifier = Modifier.testTag("settings.offline.$slug.download")
+                            ) {
+                                val label = if (status is OfflineCollectionStatus.Active) {
+                                    nativeText("Update")
+                                } else {
+                                    nativeText("Download Arabic")
+                                }
+                                Text(label, color = colors.accent)
+                            }
+                        }
+                        if (locale != "ar" &&
+                            (status !is OfflineCollectionStatus.Active || !status.updateAvailable)
+                        ) {
+                            TextButton(
+                                onClick = { report(store.downloadLayered(slug, locale)) },
+                                modifier = Modifier.testTag("settings.offline.$slug.translation")
+                            ) {
+                                val label = if (store.hasLayeredTranslation(slug, locale)) {
+                                    nativeText("Update translation")
+                                } else {
+                                    nativeText("Download translation")
+                                }
+                                Text(label, color = colors.accent)
+                            }
+                        }
+                        if (store.canRollbackLayered(slug)) {
+                            TextButton(
+                                onClick = { scope.launch { store.rollbackLayered(slug, locale) } }
+                            ) { Text(nativeText("Roll back"), color = colors.accent) }
+                        }
+                        if (status is OfflineCollectionStatus.Active) {
+                            TextButton(onClick = {
+                                scope.launch { store.removeLayered(slug, locale) }
+                            }) {
+                                Text(nativeText("Remove"), color = colors.destructive)
+                            }
+                        }
+                    }
+                }
+                return@Row
+            }
             when (status) {
                 is OfflineCollectionStatus.NotInstalled -> {
                     TextButton(
@@ -782,28 +874,18 @@ private fun OfflineCollectionRow(
                 is OfflineCollectionStatus.Failed -> {
                     TextButton(
                         onClick = { store.retry(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.retry"),
+                        modifier = Modifier.testTag("settings.offline.$slug.retry")
                     ) { Text(nativeText("Retry"), color = colors.accent) }
                     TextButton(
                         onClick = { store.cancel(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.cancel"),
+                        modifier = Modifier.testTag("settings.offline.$slug.cancel")
                     ) { Text(nativeText("Cancel"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Active -> {
                     if (status.updateAvailable) {
                         TextButton(
-                            onClick = {
-                                scope.launch {
-                                    if (store.isPublishedCollection(
-                                            slug
-                                        )
-                                    ) {
-                                        store.refreshPublishedManifest(slug)
-                                    }
-                                    store.update(slug, locale)
-                                }
-                            },
-                            modifier = Modifier.testTag("settings.offline.$slug.update"),
+                            onClick = onUpdate,
+                            modifier = Modifier.testTag("settings.offline.$slug.update")
                         ) { Text(nativeText("Update"), color = colors.accent) }
                     } else if (store.canSyncTranslationOverlay(slug, locale)) {
                         val downloaded = resources.nativeText("Downloaded")
@@ -1423,13 +1505,16 @@ private fun AboutLegalDestination() {
 // ── Shared layout ──────────────────────────────────────────────────────────
 
 @Composable
-private fun ScrollColumn(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun ScrollColumn(
+    scrollState: ScrollState = rememberScrollState(),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
             .background(colors.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(16.dp))),
         content = content,
     )

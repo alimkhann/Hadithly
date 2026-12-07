@@ -1,0 +1,629 @@
+import ClerkConvex
+import ConvexMobile
+import Foundation
+import XCTest
+
+@testable import Hadithly
+
+final class LayeredContentTests: XCTestCase {
+    func testPinnedBukhariReaderOpenAndDeferredContents() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
+            "Requires the owner-local pinned Sunnah.now registry")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        let selected = try await client.selection(collection: "bukhari", locale: "ar")
+        let selection = try XCTUnwrap(selected)
+        XCTAssertEqual(selection.arabic.manifest.passageCount, 7_277)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+
+        for trial in 1...5 {
+            let reader = LayeredReaderSession(
+                selection: selection, installation: installation, client: client, appVersion: "0.1.0")
+            let start = ProcessInfo.processInfo.systemUptime
+            let volumes = try await reader.outline().volumes
+            let first = try await reader.page(volume: "volume-1", index: 0)
+            let cold = elapsed(since: start)
+            XCTAssertEqual(first.items.first?.canonicalId, "sunnah-now-bukhari-1")
+            XCTAssertEqual(volumes.count, 97)
+            XCTAssertEqual(volumes.filter { !$0.title.isEmpty }.map(\.volumeId), ["volume-1"])
+
+            let warmStart = ProcessInfo.processInfo.systemUptime
+            _ = try await reader.outline()
+            _ = try await reader.page(volume: "volume-1", index: 0)
+            let warm = elapsed(since: warmStart)
+
+            let contentsStart = ProcessInfo.processInfo.systemUptime
+            let chapters = try await reader.contents(volume: "volume-2")
+            let heading = try XCTUnwrap(chapters.first { $0.firstProviderHadithId == "sunnah-now-bukhari-8" })
+            let resolved = try await reader.location(target: ["canonicalId": heading.firstProviderHadithId])
+            let target = try XCTUnwrap(resolved)
+            let jumped = try await reader.page(volume: "volume-2", index: 0, target: target)
+            XCTAssertEqual(jumped.items.first?.canonicalId, "sunnah-now-bukhari-8")
+            let jump = elapsed(since: contentsStart)
+            print("HAD73_OUTLINE ios trial=\(trial) coldMs=\(cold) warmMs=\(warm) contentsJumpMs=\(jump)")
+        }
+
+        // Only the opening volume's artifacts are available to this session.
+        let objects = root.appendingPathComponent("objects", isDirectory: true)
+        try FileManager.default.createDirectory(at: objects, withIntermediateDirectories: true)
+        let base = selection.arabic
+        let outline = try XCTUnwrap(base.manifest.outline?.first)
+        let shard = try XCTUnwrap(base.manifest.shards.first)
+        for receipt in [outline.object, shard.index, shard.pack] {
+            let data = try await client.artifact(receipt, arabic: base.access, layer: base.access)
+            try data.write(to: objects.appendingPathComponent(receipt.sha256))
+        }
+        let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let offline = LayeredReaderSession(
+            selection: selection, installation: installation, client: unavailable, appVersion: "0.1.0",
+            source: .offlineReceipt)
+        let volumes = try await offline.outline().volumes
+        XCTAssertEqual(volumes.count, 97)
+        let page = try await offline.page(volume: "volume-1", index: 0)
+        XCTAssertEqual(page.items.first?.canonicalId, "sunnah-now-bukhari-1")
+    }
+
+    func testMeasureRepresentativeArabicReaderEditions() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18762")))
+        let unavailable = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let editions = [
+            (
+                "fawaz-ara-nawawi", 42, "fawaz-f2011baad31204d71bdd30dab48cbb6fb2819634f8721e9d40bb6aa1452ada1d",
+                63_223
+            ),
+            ("bukhari", 7_277, "sunnah-now-bukhari-1", 11_708_393),
+            ("hadeethenc-pilot", 3_581, "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b", 21_940_112),
+            ("samt-ibnabishaybah", 40_757, "692e6bad-32ee-5b9a-b632-f30a2359e175", 27_516_053),
+        ]
+        func ms(_ started: TimeInterval) -> Double { (ProcessInfo.processInfo.systemUptime - started) * 1_000 }
+        for (slug, count, exact, storageBudget) in editions {
+            let selected = try await client.selection(collection: slug, locale: "ar")
+            let selection = try XCTUnwrap(selected)
+            let manifest = selection.arabic.manifest
+            XCTAssertEqual(manifest.passageCount, count)
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString, isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let install = LayeredInstallation(root: root, appVersion: "0.1.0")
+            let firstVolume = try XCTUnwrap(manifest.shards.first?.volumeId)
+            var coldTimes: [Double] = []
+            var warmTimes: [Double] = []
+            for _ in 0..<5 {
+                let reader = LayeredReaderSession(
+                    selection: selection, installation: install, client: client, appVersion: "0.1.0")
+                let start = ProcessInfo.processInfo.systemUptime
+                let outline = try await reader.outline().volumes
+                let first = try await reader.page(volume: firstVolume, index: 0)
+                coldTimes.append(ms(start))
+                XCTAssertEqual(outline.filter { !$0.title.isEmpty }.map(\.volumeId), [firstVolume])
+                XCTAssertEqual(first.items.first?.canonicalId, exact)
+                let begin = ProcessInfo.processInfo.systemUptime
+                let warm = try await reader.page(volume: firstVolume, index: 0)
+                warmTimes.append(ms(begin))
+                XCTAssertEqual(warm.items.first?.canonicalId, exact)
+            }
+            let installStart = ProcessInfo.processInfo.systemUptime
+            try await install.install(
+                selection, locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+            let installMs = ms(installStart)
+            func directoryBytes(_ name: String) throws -> Int {
+                let contents = try FileManager.default.contentsOfDirectory(
+                    at: root.appendingPathComponent(name), includingPropertiesForKeys: [.fileSizeKey])
+                return try contents.reduce(0) { try $0 + ($1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
+            }
+            let installBytes = try directoryBytes("objects")
+            XCTAssertTrue((1...storageBudget).contains(installBytes), "\(slug) stored \(installBytes) B")
+            let local = LayeredReaderSession(
+                selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+                client: unavailable, appVersion: "0.1.0", source: .offlineReceipt)
+            let offlineStart = ProcessInfo.processInfo.systemUptime
+            let outline = try await local.outline().volumes
+            let first = try await local.page(volume: firstVolume, index: 0)
+            let offlineOpen = ms(offlineStart)
+            XCTAssertEqual(first.items.first?.canonicalId, exact)
+            let volume = try XCTUnwrap(outline.max { $0.hadithCount < $1.hadithCount })
+            var turns: [Double] = []
+            for index in 0..<min(100, volume.hadithCount) {
+                let start = ProcessInfo.processInfo.systemUptime
+                let page = try await local.page(volume: volume.volumeId, index: index)
+                turns.append(ms(start))
+                XCTAssertEqual(page.page, index + 1)
+            }
+            turns.sort()
+            let searchStart = ProcessInfo.processInfo.systemUptime
+            let hits = try await local.search("الله", locale: "ar", limit: 25)
+            let indexMs = ms(searchStart)
+            XCTAssertFalse(hits.isEmpty)
+            let searchBytes = try directoryBytes("search-v1/\(slug)")
+            XCTAssertTrue((1...(32 * 1024 * 1024)).contains(searchBytes), "\(slug) indexed \(searchBytes) B")
+            var warmQueries: [Double] = []
+            for _ in 0..<20 {
+                let start = ProcessInfo.processInfo.systemUptime
+                let same = try await local.search("الله", locale: "ar", limit: 25)
+                warmQueries.append(ms(start))
+                XCTAssertFalse(same.isEmpty)
+            }
+            warmQueries.sort()
+            let offlineP95 = turns[(turns.count * 95 + 99) / 100 - 1]
+            print(
+                "HAD73_CORPORA edition=\(slug) count=\(count) first=\(exact) cold=\(coldTimes) warm=\(warmTimes)"
+                    + " installMs=\(installMs) installBytes=\(installBytes) offlineOpenMs=\(offlineOpen)"
+                    + " turns=\(turns.count) offlineP50=\(turns[turns.count / 2]) offlineP95=\(offlineP95)"
+                    + " indexMs=\(indexMs) indexBytes=\(searchBytes) searchWarmP95=\(warmQueries[18])")
+        }
+    }
+
+    @MainActor
+    func testPinnedBukhariWarmsOnlyTheAdjacentEdge() async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",
+            "Requires the owner-local pinned Sunnah.now registry")
+        let port = ProcessInfo.processInfo.environment["HAD73_MULTI_EDITION"] == "1" ? 18762 : 18754
+        let endpoint = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredLocalAPI: endpoint)
+        await store.refreshContentCatalog()
+        let client = ConvexClientWithAuth(
+            deploymentUrl: endpoint.absoluteString, authProvider: ClerkConvexAuthProvider())
+        let reader = ReaderModel(
+            convex: client, collectionSlug: "bukhari", collectionName: "Bukhari", language: "ar", isSignedIn: { false })
+        reader.offlineStore = store
+        reader.start()
+        defer { reader.stop() }
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(condition())
+        }
+
+        try await waitUntil { reader.currentPageHadiths.first?.canonicalId == "sunnah-now-bukhari-1" }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(reader.preparedPageRevision, 0)
+        for reference in 2...7 {
+            let expected = "sunnah-now-bukhari-\(reference)"
+            try await waitUntil { reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == expected }
+            let warmed = try XCTUnwrap(reader.renderedNeighbor(.next))
+            XCTAssertTrue(reader.commitRenderedPage(warmed))
+            XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, expected)
+        }
+        try await waitUntil {
+            reader.renderedNeighbor(.next)?.payload.items.first?.canonicalId == "sunnah-now-bukhari-8"
+        }
+        let next = try XCTUnwrap(reader.renderedNeighbor(.next))
+        XCTAssertTrue(reader.commitRenderedPage(next))
+        XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-8")
+        let previous = try XCTUnwrap(reader.renderedNeighbor(.previous))
+        XCTAssertTrue(reader.commitRenderedPage(previous))
+        XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, "sunnah-now-bukhari-7")
+    }
+
+    func testOfflineReceiptFallbackRequiresAConnectivityFailure() {
+        XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.notConnectedToInternet)))
+        XCTAssertTrue(isLayeredNetworkUnavailable(URLError(.cannotConnectToHost)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(OfflineDownloadError.httpStatus(403)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(URLError(.secureConnectionFailed)))
+        XCTAssertFalse(isLayeredNetworkUnavailable(CancellationError()))
+    }
+
+    func testLayeredRootIsExcludedFromBackupBeforeWritingCatalog() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? manager.removeItem(at: root) }
+        try LayeredInstallation.prepareRoot(root, fileManager: manager)
+        XCTAssertEqual(try root.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testVerifiedRangeSeparatesRepeatedAndUnnumberedPassages() throws {
+        let repeated = """
+            {"canonicalId":"passage-a","sourceRecordId":"edition-a","text":"ص", "bookId":"book-1",
+            "grades":[],"printedNumbers":[{"scheme":"print","label":"7"}]}
+            """
+        let duplicate = repeated.replacingOccurrences(of: "passage-a", with: "passage-b")
+            .replacingOccurrences(of: "edition-a", with: "edition-b")
+        let unnumbered = """
+            {"canonicalId":"passage-c","sourceRecordId":"edition-c","text":"نص", "bookId":"book-1",
+            "grades":[],"printedNumbers":[],
+            "publisherDetails":{"title":"العنوان","explanation":"شرح","gradeLabel":"صحيح",
+            "attribution":"الناشر","sourceOrder":3,"hints":"[\\"\\\\u5b66\\\\u3073\\"]","wordMeanings":"[{\\"word\\":\\"لفظ\\",\\"meaning\\":\\"معنى\\"}]",
+            "categories":[{"id":4,"title":"باب","parentId":2}]}}
+            """
+        let pack = Data("[\(repeated),\(duplicate),\(unnumbered)]".utf8)
+        let index = try indexData([repeated, duplicate, unnumbered])
+        let shard = LayeredManifest.PassageShard(
+            volumeId: "vol-2", count: 3, index: receipt(index), pack: receipt(pack),
+            firstPosition: 1, arabicIndexSHA256: nil
+        )
+
+        let entries = try LayeredContent.index(index, shard: shard)
+        let passages = try entries.enumerated().map {
+            try LayeredContent.passage(pack, entry: $0.element, endOfPack: $0.offset == 2, isArabic: true)
+        }
+        XCTAssertEqual(passages.map(\.canonicalId), ["passage-a", "passage-b", "passage-c"])
+        XCTAssertEqual(passages.flatMap(\.printedNumbers).map(\.label), ["7", "7"])
+        XCTAssertTrue(passages.allSatisfy { $0.grades?.isEmpty == true })
+        XCTAssertNil(passages[0].publisherDetails)
+        XCTAssertEqual(passages[2].publisherDetails?.sourceLines, ["صحيح", "الناشر", "شرح", "学び", "لفظ — معنى"])
+        XCTAssertEqual(passages[2].publisherDetails?.categories.first?.parentId, 2)
+        XCTAssertThrowsError(try LayeredContent.index(index.dropLast(), shard: shard))
+
+        var corrupt = pack
+        corrupt[entries[1].offset + 5] ^= 1
+        XCTAssertThrowsError(try LayeredContent.passage(corrupt, entry: entries[1], endOfPack: false, isArabic: true))
+    }
+
+    func testSourceOrderArabicManifestRetainsPublisherOrderDeclaration() throws {
+        let digest = String(repeating: "a", count: 64)
+        let artifact = #"{"sha256":"\#(digest)","byteSize":1}"#
+        let payload = #"""
+            {"format":"hadithly-offline-manifest","schemaVersion":3,"kind":"base",
+              "collectionId":"source-order","collectionName":"Synthetic source order","locale":"ar",
+              "edition":{"editionId":"sample","publisher":"Synthetic publisher","revision":"1",
+                "sourceUrl":"https://example.invalid/edition","snapshotSHA256":"\#(digest)"},
+              "minAppVersion":"0.1.0","passageCount":3,"passageOrder":"source",
+              "license":{"sourceKey":"synthetic","sourceName":"Synthetic publisher",
+                "sourceUrl":"https://example.invalid/terms","terms":{"kind":"verified",
+                  "licenseName":"Synthetic fixture","licenseUrl":"https://example.invalid/terms",
+                  "permitsDisplay":true,"permitsRedistribution":true,
+                  "permitsOfflineDistribution":true,"verifiedAt":1}},
+              "outline":[{"volumeId":"volume-1","count":3,"object":\#(artifact)}],
+              "shards":[{"volumeId":"volume-1","count":3,"firstPosition":1,
+                "index":\#(artifact),"pack":\#(artifact)}]}
+            """#
+
+        let manifest = try JSONDecoder().decode(LayeredManifest.self, from: Data(payload.utf8))
+        try manifest.validate(collection: "source-order", appVersion: "0.1.0")
+        let encoded = try JSONEncoder().encode(manifest)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(fields["passageOrder"] as? String, "source")
+    }
+
+    func testOfflineGrantDeadlineIsExclusive() {
+        let access = LayeredAccess(manifestSHA256: String(repeating: "a", count: 64), expiresAt: 2000)
+        XCTAssertTrue(access.allowsReading(at: Date(timeIntervalSince1970: 1)))
+        XCTAssertFalse(access.allowsReading(at: Date(timeIntervalSince1970: 2)))
+    }
+
+    private func indexData(_ rows: [String]) throws -> Data {
+        var offset = 1
+        let entries: [[String: Any]] = rows.enumerated().map { index, row in
+            let bytes = Data(row.utf8)
+            let entry: [String: Any] = [
+                "canonicalId": ["passage-a", "passage-b", "passage-c"][index],
+                "offset": offset, "byteSize": bytes.count, "sha256": LayeredContent.digest(bytes),
+            ]
+            offset += bytes.count + 1
+            return entry
+        }
+        return try JSONSerialization.data(withJSONObject: entries)
+    }
+
+    private func receipt(_ bytes: Data) -> LayeredArtifact {
+        LayeredArtifact(sha256: LayeredContent.digest(bytes), byteSize: bytes.count)
+    }
+}
+
+extension LayeredContentTests {
+    @MainActor
+    func testFindsLayeredCatalogWhenTheLegacyManifestIsUnavailable() async throws {
+        let url = try fixtureURL()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, manifestProvider: { _ in throw URLError(.badServerResponse) }, layeredLocalAPI: url)
+
+        await store.refresh(translationLocale: "en")
+
+        XCTAssertTrue(store.isLayeredCollection("synthetic-corpus"))
+    }
+
+    func testReopensARealSamtCanonicalPositionWithoutNetwork() async throws {
+        guard ProcessInfo.processInfo.environment["HAD66_REAL_SAMT"] == "1" else {
+            throw XCTSkip("Requires the pinned local Samt Muwatta edition")
+        }
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18756")))
+        let disconnected = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let selected = try await client.selection(collection: "samt-muwatta-malik", locale: "ar")
+        let selection = try XCTUnwrap(selected)
+        XCTAssertEqual(selection.arabic.manifest.passageCount, 1_903)
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+        try await installation.install(
+            selection, locale: "ar", fetch: client.artifact, check: client.check, reviews: client.reviewedAliases)
+        let initial = LayeredReaderSession(
+            selection: selection, installation: installation, client: client, appVersion: "0.1.0")
+        let read = try await initial.page(volume: "volume-2", index: 1)
+        let passage = try XCTUnwrap(read.items.first)
+        XCTAssertNil(passage.layeredLegacyAnchor)
+
+        let reopened = LayeredReaderSession(
+            selection: selection, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+            client: disconnected, appVersion: "0.1.0", source: .offlineReceipt)
+        let found = try await reopened.location(
+            target: ["canonicalId": passage.canonicalId], volumeHint: passage.volumeId)
+        let target = try XCTUnwrap(found)
+        XCTAssertEqual(target.volumeId, "volume-2")
+        let page = try await reopened.page(volume: target.volumeId, index: 0, target: target)
+        XCTAssertEqual(page.items.first?.canonicalId, passage.canonicalId)
+        let unknown = try await reopened.location(
+            target: ["canonicalId": "unknown-canonical-id"], volumeHint: target.volumeId)
+        XCTAssertNil(unknown)
+    }
+
+    func testReadsInstallsAndReopensTheIsolatedSyntheticCorpus() async throws {
+        let url = try fixtureURL()
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: url))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let first = try await client.catalog(after: nil)
+        XCTAssertTrue(first.items.isEmpty)
+        let second = try await client.catalog(after: XCTUnwrap(first.next))
+        XCTAssertEqual(second.items.map(\.collectionId), ["synthetic-corpus"])
+        let slug = try XCTUnwrap(second.items.first?.collectionId)
+        let installation = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let began = ProcessInfo.processInfo.systemUptime
+        let selected = try await client.selection(collection: slug, locale: "en")
+        let english = try XCTUnwrap(selected)
+        let session = LayeredReaderSession(
+            selection: english, installation: installation, client: client, appVersion: "0.1.0")
+        let outline = try await session.outline()
+        XCTAssertEqual(outline.volumes.map(\.volumeId), ["volume-1", "volume-2"])
+        let start = try await session.page(volume: "volume-1", index: 0)
+        let coldMilliseconds = elapsed(since: began)
+        let firstHadith = try XCTUnwrap(start.items.first)
+        XCTAssertEqual(firstHadith.authenticity.normalizedGrade, "hasan")
+        let secondHadith = try await session.page(volume: "volume-1", index: 1).items.first
+        XCTAssertNil(secondHadith?.authenticity.normalizedGrade)
+        XCTAssertEqual(firstHadith.referenceDisplay, secondHadith?.referenceDisplay)
+        let unnumbered = try await session.page(volume: "volume-1", index: 2).items.first
+        XCTAssertEqual(unnumbered?.referenceDisplay, "Synthetic corpus")
+        let absent = try await session.translation(for: firstHadith, locale: "en")
+        XCTAssertNil(absent)
+        let translated = try await session.page(volume: "volume-1", index: 4).items
+        let translation = try await session.translation(for: XCTUnwrap(translated.first), locale: "en")
+        XCTAssertTrue(try XCTUnwrap(translation?.translation).hasPrefix("Synthetic en"))
+
+        let address = [
+            "kind": "legacy", "provider": "sunnah_now", "collectionSlug": slug, "providerHadithId": "7",
+        ]
+        let legacy = try await client.locate(arabicDigest: english.arabic.access.manifestSHA256, target: address)
+        let target = try XCTUnwrap(legacy)
+        XCTAssertEqual(target.volumeId, "volume-2")
+        XCTAssertNotNil(target.savedHadithId)
+        let linked = try await session.page(volume: "volume-2", index: 0, target: target)
+        XCTAssertEqual(linked.items.first?.canonicalId, target.canonicalId)
+        let onlineContents = try await session.contents(volume: "volume-2")
+        XCTAssertEqual(onlineContents.map(\.hadithCount), [3_638, 0, 3_638])
+        XCTAssertEqual(onlineContents.last?.firstProviderHadithId, target.canonicalId)
+        XCTAssertNil(firstHadith.layeredLegacyAnchor)
+
+        let incompatible = try await client.selection(
+            collection: slug, locale: "en", expectedArabicDigest: String(repeating: "0", count: 64))
+        XCTAssertNil(incompatible)
+        let lowSpace = LayeredInstallation(
+            root: root.appendingPathComponent("low-space"),
+            appVersion: "0.1.0", availableBytes: { _ in 1 })
+        do {
+            try await lowSpace.install(
+                english, locale: "en",
+                fetch: { _, _, _ in
+                    XCTFail("Low-space install requested an artifact")
+                    throw LayeredContentError.invalidArtifact
+                }, check: client.check)
+            XCTFail("Low-space install activated")
+        } catch LayeredInstallation.Failure.insufficientSpace {}
+        let lowSpaceActive = try await lowSpace.active(collection: slug, locale: "en")
+        XCTAssertNil(lowSpaceActive)
+
+        let englishMeasure = DownloadMeasure()
+        let englishTime = try await install(
+            english, locale: "en", using: client, in: installation, measure: englishMeasure)
+        let firstMeasurement = await englishMeasure.result
+        XCTAssertEqual(firstMeasurement.requests, 66)
+        let progress = await englishMeasure.progress
+        let fractions = progress.compactMap { status -> Double? in
+            if case .downloading(let fraction) = status { return fraction }
+            return nil
+        }
+        XCTAssertEqual(fractions.count, firstMeasurement.requests + 1)
+        XCTAssertEqual(fractions.first, 0)
+        XCTAssertEqual(fractions.last, 1)
+        XCTAssertTrue(zip(fractions, fractions.dropFirst()).allSatisfy { $0.0 < $0.1 })
+        XCTAssertEqual(progress.last, .verifying)
+
+        let selectedRussian = try await client.selection(
+            collection: slug, locale: "ru", expectedArabicDigest: english.arabicContentSHA256)
+        let russian = try XCTUnwrap(selectedRussian)
+        do {
+            try await installation.install(
+                russian, locale: "ru",
+                fetch: { _, _, _ in
+                    throw CancellationError()
+                }, check: client.check)
+            XCTFail("Interrupted release activated")
+        } catch is CancellationError {
+            let previous = try await installation.active(collection: slug, locale: "en")
+            XCTAssertEqual(previous?.translation?.access.manifestSHA256, english.translation?.access.manifestSHA256)
+            let notInstalled = try await installation.active(collection: slug, locale: "ru")
+            XCTAssertNil(notInstalled?.translation)
+        }
+
+        do {
+            try await installation.install(russian, locale: "ru", fetch: { _, _, _ in Data([0]) }, check: client.check)
+            XCTFail("Corrupt artifact activated")
+        } catch LayeredContentError.invalidArtifact {
+            let retained = try await installation.active(collection: slug, locale: "en")
+            XCTAssertEqual(retained?.translation?.access.manifestSHA256, english.translation?.access.manifestSHA256)
+        }
+        let firstRussianShard = try XCTUnwrap(russian.translation?.manifest.shards.first)
+        let retainedPack = root.appendingPathComponent("objects/\(firstRussianShard.pack.sha256)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: retainedPack.path))
+        do {
+            try await installation.install(
+                russian, locale: "ru",
+                fetch: { receipt, base, layer in
+                    if receipt == firstRussianShard.index {
+                        let deadline = ContinuousClock.now + .seconds(5)
+                        while !FileManager.default.fileExists(atPath: retainedPack.path),
+                            ContinuousClock.now < deadline
+                        {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        XCTAssertTrue(FileManager.default.fileExists(atPath: retainedPack.path))
+                        throw CancellationError()
+                    }
+                    XCTAssertEqual(receipt, firstRussianShard.pack)
+                    return try await client.artifact(receipt, arabic: base, layer: layer)
+                }, check: client.check)
+            XCTFail("Interrupted index activated a new release")
+        } catch is CancellationError {
+            try firstRussianShard.pack.verify(Data(contentsOf: retainedPack))
+            let englishStillActive = try await installation.active(collection: slug, locale: "en")
+            XCTAssertEqual(
+                englishStillActive?.translation?.access.manifestSHA256, english.translation?.access.manifestSHA256)
+            let russianStillMissing = try await installation.active(collection: slug, locale: "ru")
+            XCTAssertNil(russianStillMissing?.translation)
+        }
+        let russianMeasure = DownloadMeasure()
+        let russianTime = try await install(
+            russian, locale: "ru", using: client, in: installation, measure: russianMeasure)
+        let secondMeasurement = await russianMeasure.result
+        XCTAssertEqual(secondMeasurement.requests, 31)
+        XCTAssertFalse(secondMeasurement.layers.contains(english.arabic.access.manifestSHA256))
+
+        let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let disconnected = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534")))
+        let retained = try await reopened.active(collection: slug, locale: "ru")
+        let local = LayeredReaderSession(
+            selection: try XCTUnwrap(retained), installation: reopened, client: disconnected, appVersion: "0.1.0",
+            source: .offlineReceipt
+        )
+        let offlineBegan = ProcessInfo.processInfo.systemUptime
+        _ = try await local.outline()
+        let offline = try await local.page(volume: "volume-1", index: 0)
+        let offlineMilliseconds = elapsed(since: offlineBegan)
+        XCTAssertEqual(offline.items.first?.canonicalId, firstHadith.canonicalId)
+        var turns: [Int] = []
+        for page in 1...10 {
+            let swipe = ProcessInfo.processInfo.systemUptime
+            _ = try await local.page(volume: "volume-1", index: page)
+            turns.append(elapsed(since: swipe))
+        }
+        turns.sort()
+        let contents = try await local.contents(volume: "volume-2")
+        XCTAssertEqual(contents.map(\.title), ["Source book", "Empty chapter", "Chapter with records"])
+        XCTAssertEqual(contents.map(\.hadithCount), onlineContents.map(\.hadithCount))
+        XCTAssertEqual(contents[1].hadithCount, 0)
+        XCTAssertEqual(contents.last?.firstProviderHadithId, target.canonicalId)
+        let offlineOrdinary = try await local.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(offlineOrdinary?._id, target.savedHadithId)
+        XCTAssertEqual(offlineOrdinary?.layeredLegacyAnchor, target.legacyAnchor)
+        let located = try await local.location(target: address)
+        let offlineExact = try await local.page(volume: "volume-2", index: 0, target: XCTUnwrap(located))
+        XCTAssertEqual(offlineExact.items.first?.canonicalId, target.canonicalId)
+        let canonical = try await session.location(target: ["canonicalId": target.canonicalId])
+        XCTAssertEqual(canonical?.savedHadithId, target.savedHadithId)
+        let ordinary = try await session.page(volume: "volume-2", index: 0).items.first
+        XCTAssertEqual(ordinary?.layeredLegacyAnchor, target.legacyAnchor)
+        let russianPassage = try await local.page(volume: "volume-1", index: 16)
+        let russianTranslation = try await local.translation(for: XCTUnwrap(russianPassage.items.first), locale: "ru")
+        XCTAssertTrue(try XCTUnwrap(russianTranslation?.translation).hasPrefix("Synthetic ru"))
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey])
+        let retainedBytes =
+            (files?.allObjects.compactMap {
+                ($0 as? URL).flatMap {
+                    try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                }
+            } ?? []).reduce(0, +)
+        print(
+            "HAD66_NATIVE ios coldMs=\(coldMilliseconds) offlineMs=\(offlineMilliseconds) "
+                + "turnP50Ms=\(turns[4]) turnP95Ms=\(turns[9]) englishBytes=\(firstMeasurement.bytes) englishRequests=66 "
+                + "englishInstallMs=\(englishTime) russianBytes=\(secondMeasurement.bytes) russianRequests=32 "
+                + "russianInstallMs=\(russianTime) retainedBytes=\(retainedBytes)")
+        let originalPack = try XCTUnwrap(english.translation)
+        let correctedAccess = LayeredAccess(
+            manifestSHA256: String(repeating: "1", count: 64), expiresAt: originalPack.access.expiresAt)
+        let correctedArabic = LayeredAccess(
+            manifestSHA256: String(repeating: "2", count: 64), expiresAt: english.arabic.access.expiresAt)
+        let corrected = LayeredSelection(
+            arabic: AuthorizedLayer(manifest: english.arabic.manifest, access: correctedArabic),
+            arabicContentSHA256: english.arabicContentSHA256,
+            translation: AuthorizedLayer(manifest: originalPack.manifest, access: correctedAccess),
+            artifactPath: english.artifactPath)
+        try await reopened.install(
+            corrected, locale: "en",
+            fetch: { _, _, _ in
+                XCTFail("The test correction reuses its unchanged artifacts")
+                throw LayeredContentError.invalidArtifact
+            },
+            check: { _, _ in
+                LayeredInstalledAccess(arabic: correctedArabic, translation: correctedAccess)
+            })
+        _ = try await reopened.recordAuthorization(
+            collection: slug, locale: "ru", arabicDigest: english.arabic.access.manifestSHA256,
+            translationDigest: russian.translation?.access.manifestSHA256,
+            access: LayeredInstalledAccess(arabic: english.arabic.access, translation: nil))
+        let filtered = try await reopened.active(collection: slug, locale: "ru")
+        XCTAssertNotNil(filtered)
+        XCTAssertNil(filtered?.translation)
+        let rolledBack = try await reopened.rollback(collection: slug, locale: "en", check: client.check)
+        XCTAssertTrue(rolledBack)
+        let afterRollback = try await reopened.active(collection: slug, locale: "ru")
+        XCTAssertNotNil(afterRollback)
+        XCTAssertNil(afterRollback?.translation)
+        let denied = try await reopened.reauthorize(collection: slug, locale: "ru") { _, _ in nil }
+        XCTAssertNil(denied)
+        let deniedArabic = try await reopened.active(collection: slug, locale: "en")
+        XCTAssertNil(deniedArabic)
+    }
+
+    private func elapsed(since start: Double) -> Int {
+        Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+    }
+
+    private func fixtureURL() throws -> URL {
+        let value =
+            ProcessInfo.processInfo.environment["HAD66_NATIVE_TEST_URL"]
+            ?? Bundle.main.object(forInfoDictionaryKey: "ConvexURL") as? String
+        try XCTSkipUnless(value == "http://127.0.0.1:18740", "Requires the isolated schema 3 fixture")
+        return try XCTUnwrap(value.flatMap(URL.init(string:)))
+    }
+
+    private actor DownloadMeasure {
+        private(set) var result = (requests: 0, bytes: 0, layers: Set<String>())
+        private(set) var progress: [OfflineCollectionStatus] = []
+
+        func recordProgress(_ status: OfflineCollectionStatus) { progress.append(status) }
+
+        func record(_ bytes: Int, digest: String) {
+            result.requests += 1
+            result.bytes += bytes
+            result.layers.insert(digest)
+        }
+    }
+
+    private func install(
+        _ selection: LayeredSelection, locale: String, using client: LayeredContentClient,
+        in installation: LayeredInstallation, measure: DownloadMeasure
+    ) async throws -> Int {
+        let start = ProcessInfo.processInfo.systemUptime
+        try await installation.install(
+            selection, locale: locale,
+            fetch: { receipt, arabic, layer in
+                let bytes = try await client.artifact(receipt, arabic: arabic, layer: layer)
+                await measure.record(bytes.count, digest: layer.manifestSHA256)
+                return bytes
+            }, check: client.check, reviews: client.reviewedAliases,
+            report: { status in await measure.recordProgress(status) })
+        return elapsed(since: start)
+    }
+}

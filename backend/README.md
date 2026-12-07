@@ -66,19 +66,51 @@ live webhook secrets, and provider credentials outside the local replay
 environment. The Convex CLI's local selection does not apply to
 `convex deploy`. Use the separate approved deployment process for that command.
 
+## Physical iPhone on the Mac's LAN
+
+Use the existing iOS Debug configuration and your Mac's private IPv4 address.
+The following table identifies the three targets.
+
+| Profile | Convex URL |
+| --- | --- |
+| Local Debug | `http://127.0.0.1:3210` on the simulator or `http://<Mac LAN IPv4>:3298` on an iPhone |
+| Hosted development Debug | `https://festive-cobra-664.eu-west-1.convex.cloud` for explicit hosted acceptance |
+| Production Release | The endpoint fixed in `ios/Production.xcconfig` or the Android release configuration |
+
+Run the isolated Convex backend on loopback with separate API and HTTP-action
+ports. For device testing, advertise `http://<Mac LAN IPv4>:3298` as
+`--convex-origin` and port `3299` as `--convex-site`. This keeps returned
+file and HTTP-action URLs reachable from the phone. Use the matching device
+address in the ignored iOS `Secrets.xcconfig` or pass it as `CONVEX_URL` to
+the Debug build. Forward both ports from the repository root, with the
+local backend ports first.
+
+```sh
+node scripts/forward-convex-lan.mjs "$HADITHLY_LAN_IP" 3210 3211 3298 3299
+```
+
+Keep this process on a trusted LAN and stop it when done. Permit Local
+Network access when the Debug app prompts. Run
+`ConvexLANVerificationTests/testPhysicalDebugBuildReadsFromPrivateLAN` on
+the selected iPhone to verify the bundled URL and Bukhari 57.
+See the [Convex self-hosted configuration](https://github.com/get-convex/convex-backend/tree/main/self-hosted).
+
 ## Hosted integration checks
 
 Use Cloud Development (`festive-cobra-664`) for provider-originated HTTPS
 callbacks, hosted attestation and store acceptance, and deliberately scoped
-warm smoke tests. Run bulk seeds and uncached corpus journeys locally.
-Keep existing hosted test wrappers pointed at their explicit target when
-exercising real providers.
+warm smoke tests. The 168-row fixture keeps Bukhari volumes 1 and 2 and
+the referenced hadith IDs. The Cloud Development upstream override keeps
+cold misses from refilling the corpus. Run bulk seeds and uncached journeys
+locally. Keep hosted test wrappers on their explicit target when exercising
+real providers. For corpus acceptance, stage a bounded real-source release in
+Cloud Development and pre-release Production using the shared delivery path.
+Follow the [corpus development policy](../docs/evidence/HAD-57/README.md#development-and-release).
 
-Before retiring the cloud corpus, reconcile native fixture references against
-the proposed retained IDs, verify a complete backup with file storage, and
-check the announced maintenance window. Pause for the single-table import and
-verify its contents before resuming. Keep the upstream corpus refill blocked
-while testing hosted app reads. If recovery is needed after resuming, pause
+The December 2 cloud corpus retirement reconciled native fixture references
+against retained IDs, verified a backup with file storage, and used the
+announced maintenance window for the single-table import and readback. Keep
+the upstream corpus refill blocked while testing hosted app reads. If recovery is needed after resuming, pause
 again and reconcile the exact current corpus before restoring only that table.
 See the current [HAD-63 migration record](https://linear.app/hadithly/issue/HAD-63).
 
@@ -95,3 +127,5 @@ their own userId** — rows are always resolved from the verified identity.
 - Community submissions go through AI review + admin approval; nothing is
   publicly ranked
 - Reading progress is private per user and never surfaced to others
+
+See [the separate launch test-data reset plan](../docs/LAUNCH_TEST_DATA_RESET.md).

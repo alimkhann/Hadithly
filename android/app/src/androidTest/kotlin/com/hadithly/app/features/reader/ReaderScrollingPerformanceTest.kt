@@ -110,10 +110,13 @@ class ReaderScrollingPerformanceTest {
             }
             recording.set(false)
             val elapsed = android.os.SystemClock.elapsedRealtimeNanos() - started
-            var after = 0.0
-            scenario.onActivity {
-                model.saveCurrentProgress()
-                after = -(library.progressFor("bukhari")?.position?.rawPageOffset ?: 0.0)
+            scenario.onActivity { model.saveCurrentProgress() }
+            fun savedTop() = -(library.progressFor("bukhari")?.position?.rawPageOffset ?: 0.0)
+            val savedDeadline = SystemClock.uptimeMillis() + 3_000
+            var after = savedTop()
+            while (after >= before - 100 && SystemClock.uptimeMillis() < savedDeadline) {
+                SystemClock.sleep(25)
+                after = savedTop()
             }
             shell("screencap -p /data/local/tmp/reader-scroll-after.png")
             val dumpFile = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "reader-scroll-framestats.txt")

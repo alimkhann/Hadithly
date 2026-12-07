@@ -26,6 +26,7 @@ struct SavedView: View {
 #endif
 
     private var currentLoadState: UserLibraryModel.LoadState {
+        if AppMode.isPrivatePreview { return .ready }
 #if DEBUG
         if let previewState { return previewState }
 #endif
@@ -118,9 +119,11 @@ struct SavedView: View {
             showNewFolder = false; newFolderName = ""; newFolderScope = nil; folderId = nil
         }
         .overlay(alignment: .topTrailing) {
-            newFolderButton
-                .padding(.top, TabHeading.topInset)
-                .padding(.trailing, Theme.Spacing.lg)
+            if !AppMode.isPrivatePreview {
+                newFolderButton
+                    .padding(.top, TabHeading.topInset)
+                    .padding(.trailing, Theme.Spacing.lg)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = undoNotice {
