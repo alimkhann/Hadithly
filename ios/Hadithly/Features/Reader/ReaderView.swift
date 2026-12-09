@@ -3135,7 +3135,7 @@ struct HadithBlock: View {
                 translationText(translation.translation, storedTranslation: translation)
                     .accessibilityIdentifier("reader.publishedText")
                 Text(verbatim: translation.layeredCreditLine)
-                .accessibilityValue(Text(verbatim: translation.sourceLabel))
+                    .accessibilityValue(Text(verbatim: translation.sourceLabel))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.publisherEdition")

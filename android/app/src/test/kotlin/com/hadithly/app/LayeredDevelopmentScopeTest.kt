@@ -58,8 +58,12 @@ class LayeredDevelopmentScopeTest {
     @Test
     fun localSignedReceiptAllowsPublicWithoutWideningHostedOrGuestScope() {
         val account = LayeredContentClient.Account("subject-a", { true }) { null }
-        val debug = requireNotNull(LayeredContentClient.developmentAccount("http://127.0.0.1:3210", account))
-        val hosted = requireNotNull(LayeredContentClient.hosted("https://example.convex.cloud", account))
+        val debug = requireNotNull(
+            LayeredContentClient.developmentAccount("http://127.0.0.1:3210", account)
+        )
+        val hosted = requireNotNull(
+            LayeredContentClient.hosted("https://example.convex.cloud", account)
+        )
         val guest = requireNotNull(LayeredContentClient.local("http://127.0.0.1:3210"))
 
         assertTrue(debug.permitsSubject(null))

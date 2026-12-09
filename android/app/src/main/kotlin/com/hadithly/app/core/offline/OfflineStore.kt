@@ -94,7 +94,9 @@ class OfflineStore(
     }?.let {
         runCatching {
             LayeredContent.json.decodeFromString<List<LayeredCatalogPage.Item>>(it.readText())
-                .filter { item -> layeredClient?.permitsSubject(item.protectedAccountSubject) == true }
+                .filter { item ->
+                    layeredClient?.permitsSubject(item.protectedAccountSubject) == true
+                }
         }.getOrNull()
     }.orEmpty()
     var layeredCursor: String? = null
@@ -733,7 +735,10 @@ class OfflineStore(
         if (catalog == null && installed == null) return null
         val translation = installed?.translation?.takeIf {
             it.manifest.locale == locale && it.access.allowsReading(time) &&
-                (preferredManifestDigest == null || it.access.manifestSHA256 == preferredManifestDigest) &&
+                (
+                    preferredManifestDigest == null ||
+                        it.access.manifestSHA256 == preferredManifestDigest
+                    ) &&
                 layeredInstallation?.isDenied(it.access.manifestSHA256) == false
         }
         return LayeredLibraryAvailability(
