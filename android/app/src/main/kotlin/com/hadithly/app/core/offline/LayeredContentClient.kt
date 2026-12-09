@@ -27,7 +27,8 @@ internal fun isLayeredNetworkUnavailable(error: Throwable?): Boolean =
 internal class LayeredContentClient private constructor(
     private val apiOrigin: URI,
     private val siteOrigin: URI,
-    private val account: Account? = null
+    private val account: Account? = null,
+    private val admitsPublicReceipts: Boolean = false
 ) {
     data class Account(
         val subject: String,
@@ -45,7 +46,7 @@ internal class LayeredContentClient private constructor(
         query<LayeredCatalogPage>("listLayeredCatalog", 32 * 1024) {
             if (after != null) put("after", after)
         }.also { page ->
-            if (!page.items.all { it.protectedAccountSubject == account?.subject }) throw denied()
+            if (!page.items.all { permitsSubject(it.protectedAccountSubject) }) throw denied()
         }
 
     suspend fun selection(
@@ -204,7 +205,10 @@ internal class LayeredContentClient private constructor(
         return LayeredContent.json.decodeFromString<Value>(value.toString())
     }
 
-    fun permits(access: LayeredAccess): Boolean = access.protectedAccountSubject == account?.subject
+    fun permits(access: LayeredAccess): Boolean = permitsSubject(access.protectedAccountSubject)
+
+    fun permitsSubject(subject: String?): Boolean =
+        subject == account?.subject || (admitsPublicReceipts && subject == null)
 
     fun requireCurrentAccount() {
         if (account?.isCurrent?.invoke() == false) throw denied()
@@ -318,7 +322,8 @@ internal class LayeredContentClient private constructor(
             return LayeredContentClient(
                 origin,
                 URI("http", null, origin.host, origin.port + 1, "", null, null),
-                account
+                account,
+                admitsPublicReceipts = true
             )
         }
 

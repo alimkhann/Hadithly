@@ -87,14 +87,14 @@ class OfflineStore(
     private var layeredSession: com.hadithly.app.core.data.LibrarySyncSession? = null
     private val layeredScopeIsCurrent: Boolean
         get() = !waitsForLayeredAccount || layeredSession == currentLayeredSession()
-    private var layeredCatalog = readLayeredCatalog(layeredCatalogFile, null)
+    private var layeredCatalog = readLayeredCatalog(layeredCatalogFile)
 
-    private fun readLayeredCatalog(file: File?, subject: String?) = file?.takeIf {
+    private fun readLayeredCatalog(file: File?) = file?.takeIf {
         it.length() in 1L..(256L * 1024)
     }?.let {
         runCatching {
             LayeredContent.json.decodeFromString<List<LayeredCatalogPage.Item>>(it.readText())
-                .filter { item -> item.protectedAccountSubject == subject }
+                .filter { item -> layeredClient?.permitsSubject(item.protectedAccountSubject) == true }
         }.getOrNull()
     }.orEmpty()
     var layeredCursor: String? = null
@@ -127,7 +127,7 @@ class OfflineStore(
             layeredClient = layeredGuestClient
             layeredInstallation = layeredDirectory?.let { LayeredInstallation(it, appVersion) }
             layeredCatalogFile = layeredDirectory?.let { File(it, "catalog") }
-            layeredCatalog = readLayeredCatalog(layeredCatalogFile, null)
+            layeredCatalog = readLayeredCatalog(layeredCatalogFile)
         } else if (session != null) {
             val subject = session.subject
             val account = LayeredContentClient.Account(subject, {
@@ -145,7 +145,7 @@ class OfflineStore(
                 val directory = File(File(root, "layered"), namespace)
                 layeredInstallation = LayeredInstallation(directory, appVersion)
                 layeredCatalogFile = File(directory, "catalog")
-                layeredCatalog = readLayeredCatalog(layeredCatalogFile, subject)
+                layeredCatalog = readLayeredCatalog(layeredCatalogFile)
             }
         }
         changed()
