@@ -1,0 +1,8 @@
+# Keep reviews opt-in and suppress review-status comments.
+enable_free_tier: true
+reviews:
+  profile: chill
+  review_status: false
+  high_level_summary: false
+  auto_review:
+    enabled: false
