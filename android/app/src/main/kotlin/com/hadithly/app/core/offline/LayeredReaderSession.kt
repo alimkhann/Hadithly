@@ -811,9 +811,10 @@ internal class LayeredReaderSession(
                         return@withLock LayeredReadingTranslation.MissingText(option)
                     }
                     val edition = layer.manifest.edition
-                    val attribution =
+                    val attribution = listOfNotNull(
+                        option.publisher,
                         passage.publisherDetails?.attribution?.takeIf(String::isNotBlank)
-                            ?: option.label
+                    ).distinct().joinToString(" · ")
                     val editionAtRevision = "${edition.editionId}:${edition.revision}"
                     return@withLock LayeredReadingTranslation.Available(
                         text = ReaderTranslation(
