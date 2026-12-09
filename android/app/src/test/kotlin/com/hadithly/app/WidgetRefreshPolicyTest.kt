@@ -42,9 +42,10 @@ class WidgetRefreshPolicyTest {
             org.junit.Assert.assertEquals(continueEmpty, full.emptyMessage)
             org.junit.Assert.assertEquals(locked, full.lockMessage)
             assertTrue(full.title.isNotEmpty())
-            assertTrue(full.progressLabel.isNotEmpty())
+            assertTrue(!full.progressLabel.isNullOrEmpty())
             val absent = ContinueWidgetPresentation(reference, null, null, null, locale)
-            org.junit.Assert.assertEquals(absent.resumeText, absent.progressLabel)
+            org.junit.Assert.assertNull(absent.progressLabel)
+            org.junit.Assert.assertEquals(listOf(reference), absent.compactLines)
         }
         org.junit.Assert.assertEquals("Желіден тыс сақталған көшірме", WidgetCopy.text(WidgetCopy.Key.dailyOffline, "kk"))
         org.junit.Assert.assertEquals(WidgetCopy.text(WidgetCopy.Key.dailyTitle, "fr"), WidgetCopy.text(WidgetCopy.Key.dailyTitle, "fr-CA"))
@@ -89,7 +90,7 @@ class WidgetRefreshPolicyTest {
         val urdu = ContinueWidgetPresentation("Bukhari · Hadith 57", 0.5, 57, 100, "ur")
         assertTrue(urdu.isRightToLeft)
         org.junit.Assert.assertEquals("Bukhari · Hadith 57", urdu.reference)
-        assertTrue(urdu.progressLabel.contains("حدیث"))
+        assertTrue(urdu.progressLabel?.contains("حدیث") == true)
         org.junit.Assert.assertEquals(
             WidgetCopy.format(WidgetCopy.Key.continueProgressPartial, "ar", 57),
             ContinueWidgetPresentation("Bukhari · Hadith 57", null, 57, null, "ar").progressLabel,
@@ -100,6 +101,10 @@ class WidgetRefreshPolicyTest {
 
     @Test fun `continue widget chooses compact medium and large layouts`() {
         org.junit.Assert.assertEquals(ContinueWidgetSize.COMPACT, continueWidgetSize(DpSize(180.dp, 110.dp)))
+        org.junit.Assert.assertEquals(
+            ContinueWidgetSize.COMPACT,
+            continueWidgetSize(DpSize(320.dp, 110.dp))
+        )
         org.junit.Assert.assertEquals(ContinueWidgetSize.MEDIUM, continueWidgetSize(DpSize(240.dp, 160.dp)))
         org.junit.Assert.assertEquals(ContinueWidgetSize.LARGE, continueWidgetSize(DpSize(320.dp, 250.dp)))
     }
