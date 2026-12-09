@@ -151,10 +151,11 @@ internal fun LibraryContent(
                     .fillMaxSize()
             ) {
                 val wide = maxWidth >= LibraryGridWideWidth
-                val columns = when {
-                    largeText -> GridCells.Adaptive(minSize = 320.dp)
-                    wide -> GridCells.Adaptive(minSize = 208.dp)
-                    else -> GridCells.Fixed(2)
+                val columns = if (wide) {
+                    GridCells.Adaptive(minSize = if (largeText) 320.dp else 208.dp)
+                } else {
+                    val cardWidth = (maxWidth - Spacing.lg * 3) / 2
+                    GridCells.Fixed(compactLibraryGridColumns(cardWidth.value, density.fontScale))
                 }
                 val coverLimit = if (largeText) 200.dp else 240.dp
                 // Art yields to the caption in short wide windows; text and the scroll viewport do not.
