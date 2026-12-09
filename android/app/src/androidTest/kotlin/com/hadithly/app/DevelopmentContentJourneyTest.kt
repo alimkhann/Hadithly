@@ -259,7 +259,7 @@ class DevelopmentContentJourneyTest {
                 ).fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals(OfflineCollectionStatus.NotInstalled, app.offline.layeredStatus(collection))
-        assertEdition("HadeethEnc.com hadeethenc-en · v1.25.0")
+        assertEdition("HadeethEnc.com")
     }
 
     @Test fun pinnedVocalizedArabicReaderAndOfflineInstall() {
@@ -350,7 +350,7 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, collection)
         waitFor("reader.arabic")
-        assertEdition("Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        assertEdition("Rowad Translation Center")
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithTag("tabs.settings").performClick()
@@ -365,6 +365,42 @@ class DevelopmentContentJourneyTest {
             app.offline.hasLayeredTranslation(collection, "kk") &&
                 app.offline.layeredStatus(collection) is OfflineCollectionStatus.Active
         }
+    }
+
+    @Test
+    fun pinnedBukhariIntentionsHitRendersExactAttributedTranslation() {
+        assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
+        val app = compose.activity.application as HadithlyApplication
+        prepare(app)
+        val client = checkNotNull(LayeredContentClient.local(BuildConfig.CONVEX_URL))
+        val publisher = runBlocking {
+            checkNotNull(client.selection("bukhari", "en")?.translation).manifest.edition.publisher
+        }
+        compose.onNodeWithTag("tabs.library").performClick()
+        openLibraryCollection(app, "bukhari")
+        waitFor("reader.arabic")
+        jumpTo("6857")
+        val opening = "reader.exactPassage.sunnah-now-bukhari-6857"
+        waitFor(opening)
+        openReaderMenu()
+        compose.onNodeWithTag("reader.menu.search").performClick()
+        waitFor("reader.search.field")
+        compose.onNodeWithTag("reader.search.field").performTextReplacement("intentions")
+        val hit = "reader.search.result.sunnah-now-bukhari-1"
+        waitFor(hit)
+        compose.onNodeWithTag(hit).performScrollTo().performClick()
+        waitFor("reader.exactPassage.sunnah-now-bukhari-1")
+        waitFor("reader.matchedTranslation")
+        assertEdition(publisher)
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(
+                "intentions",
+                substring = true,
+                ignoreCase = true,
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("reader.search.sheet").assertDoesNotExist()
     }
 
     @Test fun pinnedBukhariSearchOpensTheExactDownloadedPassage() {

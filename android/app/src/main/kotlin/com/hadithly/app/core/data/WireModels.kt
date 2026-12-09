@@ -163,7 +163,8 @@ data class ReaderTranslation(
     val citations: List<ReaderCitation> = emptyList(),
     val sourceReferenceUrl: String? = null,
     val cached: Boolean = false,
-    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
+    val layeredOriginalReference: String? = null
 )
 
 @Serializable
@@ -379,6 +380,7 @@ data class EnglishSearchResult(
     @kotlinx.serialization.Transient internal val layeredLocation:
     com.hadithly.app.core.offline.LayeredPassageLocation? = null,
     @kotlinx.serialization.Transient internal val searchSource: String? = null,
+    @kotlinx.serialization.Transient internal val searchLocale: String? = null,
     @kotlinx.serialization.Transient internal val searchDigest: String? = null,
     @kotlinx.serialization.Transient internal val searchDeadline: Double? = null
 )

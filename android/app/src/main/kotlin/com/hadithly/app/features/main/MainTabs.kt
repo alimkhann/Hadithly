@@ -180,6 +180,8 @@ fun MainTabs(
         ReaderEntry(target, onClose = { readerTarget = null }, onOpenSaved = {
             readerTarget = null
             tab = 2
+        }, onOpenReferenceEdition = { slug, name ->
+            readerTarget = ReaderOpenTarget(slug, name)
         })
     }
 }

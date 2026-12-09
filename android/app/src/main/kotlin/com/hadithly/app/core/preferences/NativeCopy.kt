@@ -29,6 +29,43 @@ internal fun android.content.res.Resources.nativeText(source: String, vararg arg
 }
 
 private fun nativeCopyResource(source: String): Int? = when (source) {
+    "Text and translations" -> R.string.unified_text_and_translations
+    "Reading language" -> R.string.unified_reading_language
+    "Main translation" -> R.string.unified_main_translation
+    "Published source" -> R.string.unified_published_source
+    "Available verified translations" -> R.string.unified_verified_translations
+    "Selected edition unavailable" -> R.string.unified_selected_unavailable
+    "Fill missing translations" -> R.string.unified_fill_missing_translations
+    "Only a verified translation of the same passage can fill missing text." ->
+        R.string.unified_fallback_policy
+    "Comparison" -> R.string.unified_comparison
+    "Second translation" -> R.string.unified_second_translation
+    "No other verified translation for this edition." ->
+        R.string.unified_no_other_verified_translation
+    "Source edition" -> R.string.unified_source_edition
+    "This edition sets the passage order and numbering." -> R.string.unified_source_edition_order
+    "Open another edition?" -> R.string.unified_open_another_edition
+    "It opens at its own beginning. Your place in this edition stays saved." ->
+        R.string.unified_start_another_edition
+    "Open edition" -> R.string.unified_open_edition
+    "Translation type" -> R.string.unified_translation_type
+    "Offline downloads" -> R.string.unified_offline_downloads
+    "Published passages: %1\$s" -> R.string.unified_published_passages
+    "Up to %1\$s, including the required Arabic text." -> R.string.unified_download_estimate
+    "This exact download is unavailable." -> R.string.unified_exact_download_unavailable
+    "Download started." -> R.string.unified_download_started
+    "The selected source has no translation for this passage." -> R.string.unified_missing_text
+    "No verified translation in this language." -> R.string.unified_no_verified_translation
+    "Translation not downloaded." -> R.string.unified_not_downloaded
+    "Offline. Connect to check for this translation." -> R.string.unified_offline_translation
+    "Translation access expired or was withdrawn." -> R.string.unified_translation_withdrawn
+    "Couldn’t load this translation." -> R.string.unified_translation_transport_failure
+    "This translation isn’t verified for this edition." ->
+        R.string.unified_translation_mapping_unverified
+    "Matched in search" -> R.string.unified_matched_in_search
+    "From another verified edition" -> R.string.unified_fallback_source
+    "Multiple assessments" -> R.string.unified_multiple_assessments
+    "No assessment supplied" -> R.string.unified_no_assessment
     "Verifying source" -> R.string.native_15a7460d7712
     "Describe a meaning, wording, or attribution concern. Reports are private and are not votes or ratings." -> R.string.native_004e9ce2b80f
     "Save username" -> R.string.native_00cb857374a6

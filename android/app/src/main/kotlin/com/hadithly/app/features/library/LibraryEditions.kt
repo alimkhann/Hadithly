@@ -1,0 +1,119 @@
+package com.hadithly.app.features.library
+
+internal enum class LibraryEditionSource { STANDARD, SAMT, MHASHIM, FAWAZ, FAWAZ_ALTERNATE }
+
+internal data class LibraryEdition(
+    val slug: String,
+    val name: String,
+    val source: LibraryEditionSource? = null
+)
+
+internal data class LibraryWorkCard(
+    val key: String,
+    val tag: String,
+    val title: String,
+    val editions: List<LibraryEdition>
+) {
+    val defaultEdition: LibraryEdition
+        get() = editions.firstOrNull { it.source == LibraryEditionSource.FAWAZ } ?: editions.first()
+}
+
+private data class Work(
+    val id: String,
+    val title: String,
+    val editions: Map<String, LibraryEditionSource>
+)
+
+private fun work(
+    id: String,
+    title: String,
+    standard: String? = null,
+    samt: String? = null,
+    mhashim: String? = null,
+    fawaz: String? = null
+) = Work(
+    id,
+    title,
+    buildMap {
+        standard?.let { put(it, LibraryEditionSource.STANDARD) }
+        samt?.let { put(it, LibraryEditionSource.SAMT) }
+        mhashim?.let { put(it, LibraryEditionSource.MHASHIM) }
+        fawaz?.let {
+            put("fawaz-ara-$it", LibraryEditionSource.FAWAZ)
+            put("fawaz-ara-${it}1", LibraryEditionSource.FAWAZ_ALTERNATE)
+        }
+    }
+)
+
+private val verifiedWorks = listOf(
+    work("bukhari", "Sahih al-Bukhari", "bukhari", "samt-bukhari", "mhashim6-bukhari", "bukhari"),
+    work("muslim", "Sahih Muslim", "muslim", "samt-muslim", "mhashim6-muslim", "muslim"),
+    work("sunan-nasai", "Sunan an-Nasa'i", "sunan-nasai", "samt-nasai", "mhashim6-nasai", "nasai"),
+    work(
+        "abu-dawood",
+        "Sunan Abu Dawud",
+        "abu-dawood",
+        "samt-abudawud",
+        "mhashim6-abu-dawud",
+        "abudawud"
+    ),
+    work(
+        "tirmidhi",
+        "Jami` at-Tirmidhi",
+        "tirmidhi",
+        "samt-tirmidhi",
+        "mhashim6-tirmidhi",
+        "tirmidhi"
+    ),
+    work(
+        "ibn-majah",
+        "Sunan Ibn Majah",
+        "ibn-majah",
+        "samt-ibnmajah",
+        "mhashim6-ibn-majah",
+        "ibnmajah"
+    ),
+    work(
+        "muwatta-malik",
+        "Muwatta Malik",
+        samt = "samt-muwatta-malik",
+        mhashim = "mhashim6-muwatta",
+        fawaz = "malik"
+    ),
+    work("darimi", "Sunan al-Darimi", samt = "samt-darimi", mhashim = "mhashim6-darimi"),
+    work("musnad-ahmad", "Musnad Ahmad", samt = "samt-ahmad", mhashim = "mhashim6-musnad-ahmad"),
+    work("fawaz-ara-dehlawi", "Forty Hadith of Shah Waliullah Dehlawi", fawaz = "dehlawi"),
+    work("fawaz-ara-nawawi", "Forty Hadith of an-Nawawi", fawaz = "nawawi"),
+    work("fawaz-ara-qudsi", "Forty Hadith Qudsi", fawaz = "qudsi")
+)
+
+private val workByEdition = buildMap {
+    for (work in verifiedWorks) {
+        for (edition in work.editions.keys) check(put(edition, work) == null)
+    }
+}
+
+internal fun libraryWorkIdentity(slug: String): String = workByEdition[slug]?.id ?: slug
+
+internal fun libraryWorkCards(rows: List<Pair<String, String>>): List<LibraryWorkCard> =
+    rows.distinctBy { it.first }.groupBy { (slug, _) ->
+        val work = workByEdition[slug]
+        if (work == null) {
+            slug
+        } else if (work.id in work.editions) {
+            work.id
+        } else {
+            "work:${work.id}"
+        }
+    }.map { (key, rowsInWork) ->
+        val (firstSlug, firstName) = rowsInWork.first()
+        val work = workByEdition[firstSlug]
+        LibraryWorkCard(
+            key = key,
+            tag = work?.id ?: firstSlug,
+            title = if (rowsInWork.size > 1) work?.title ?: firstName else firstName,
+            editions = rowsInWork.map { (slug, name) ->
+                LibraryEdition(slug, name, work?.editions?.get(slug))
+            }.sortedBy { it.source?.ordinal }
+        )
+    }

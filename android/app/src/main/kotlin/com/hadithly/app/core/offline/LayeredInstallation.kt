@@ -220,6 +220,7 @@ internal class LayeredInstallation(
                             snippet = hit.snippet,
                             layeredLocation = location,
                             searchSource = layer.manifest.edition.publisher,
+                            searchLocale = layer.manifest.locale,
                             searchDigest = layer.access.manifestSHA256,
                             searchDeadline = deadline
                         )

@@ -473,7 +473,9 @@ internal data class LayeredLocalePage(val items: List<Coverage>, val next: Strin
         val editionId: String,
         val publisher: String,
         val revision: String,
-        val passageCount: Int
+        val passageCount: Int,
+        val manifestSHA256: String? = null,
+        val isDefault: Boolean? = null
     )
 }
 

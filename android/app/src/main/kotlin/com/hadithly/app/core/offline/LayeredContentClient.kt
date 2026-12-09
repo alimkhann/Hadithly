@@ -66,6 +66,21 @@ internal class LayeredContentClient private constructor(
         }
     }
 
+    suspend fun readingTranslation(
+        base: String,
+        locale: String,
+        expected: String?
+    ): LayeredReadingSelection = query<LayeredReadingSelection>(
+        "getLayeredReadingTranslation",
+        272 * 1024
+    ) {
+        put("arabicManifestSHA256", base)
+        put("locale", locale)
+        if (expected != null) put("expectedTranslationManifestSHA256", expected)
+    }.also { response ->
+        if (response.translation?.access?.let(::permits) == false) throw denied()
+    }
+
     suspend fun check(arabicDigest: String, translationDigest: String?): LayeredInstalledAccess? {
         val access = try {
             query<LayeredInstalledAccess?>("getLayeredInstalledAccess", 4096) {
@@ -80,8 +95,9 @@ internal class LayeredContentClient private constructor(
     }
 
     suspend fun localeCoverage(arabicDigest: String, after: String?): LayeredLocalePage =
-        query("listLayeredLocales", 32 * 1024) {
+        query("listLayeredLocales", 96 * 1024) {
             put("arabicManifestSHA256", arabicDigest)
+            put("includeAlternatives", true)
             if (after != null) put("after", after)
         }
 
@@ -262,6 +278,47 @@ internal class LayeredContentClient private constructor(
             return LayeredContentClient(
                 origin,
                 URI("http", null, host, origin.port + 1, "", null, null)
+            )
+        }
+
+        internal fun permitsDevelopmentAccount(
+            value: String,
+            debug: Boolean,
+            automation: Boolean,
+            enabled: Boolean,
+            clerkKey: String
+        ): Boolean = debug && !automation && enabled && clerkKey.startsWith("pk_test_") &&
+            developmentAccountOrigin(value) != null
+
+        private fun developmentAccountOrigin(value: String): URI? {
+            val origin = runCatching { URI(value) }.getOrNull() ?: return null
+            if (origin.scheme != "http" || origin.port !in 1024 until 65535 ||
+                origin.rawUserInfo != null || origin.rawQuery != null ||
+                origin.rawFragment != null ||
+                origin.rawPath !in listOf("", "/")
+            ) {
+                return null
+            }
+            val host = origin.host ?: return null
+            if (host == "127.0.0.1" || host == "localhost") return origin
+            val parts = host.split('.').mapNotNull(String::toIntOrNull)
+            if (parts.size != 4 || parts.any { it !in 0..255 } ||
+                parts.joinToString(".") != host
+            ) {
+                return null
+            }
+            val privateAddress = parts[0] == 10 || parts[0] == 172 && parts[1] in 16..31 ||
+                parts[0] == 192 && parts[1] == 168
+            return origin.takeIf { privateAddress }
+        }
+
+        fun developmentAccount(value: String, account: Account): LayeredContentClient? {
+            val origin = developmentAccountOrigin(value) ?: return null
+            if (account.subject.isEmpty()) return null
+            return LayeredContentClient(
+                origin,
+                URI("http", null, origin.host, origin.port + 1, "", null, null),
+                account
             )
         }
 

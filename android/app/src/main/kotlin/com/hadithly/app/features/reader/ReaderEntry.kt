@@ -121,7 +121,12 @@ internal fun Modifier.readerEntryBackdrop(covered: Boolean): Modifier =
     if (covered) clearAndSetSemantics { hideFromAccessibility() } else this
 
 @Composable
-internal fun ReaderEntry(target: ReaderOpenTarget, onClose: () -> Unit, onOpenSaved: () -> Unit = {}) {
+internal fun ReaderEntry(
+    target: ReaderOpenTarget,
+    onClose: () -> Unit,
+    onOpenSaved: () -> Unit = {},
+    onOpenReferenceEdition: ((String, String) -> Unit)? = null
+) {
     ReaderEntry(target, content = {
         ReaderScreen(
             collectionSlug = target.slug,
@@ -132,7 +137,8 @@ internal fun ReaderEntry(target: ReaderOpenTarget, onClose: () -> Unit, onOpenSa
             targetSource = target.source,
             instanceKey = target.instanceKey,
             onClose = onClose,
-            onOpenSaved = onOpenSaved
+            onOpenSaved = onOpenSaved,
+            onOpenReferenceEdition = onOpenReferenceEdition
         )
     })
 }

@@ -133,6 +133,34 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         writeLegacyLanguage(canonical)
     }
 
+    private val _readingProfileRevision = MutableStateFlow(0)
+    internal val readingProfileRevision: StateFlow<Int> = _readingProfileRevision
+
+    internal fun readingProfile(workId: String, subject: String?): UnifiedReadingProfile =
+        prefs.getString(unifiedReadingKey(workId, subject), null)?.let {
+            runCatching { storeJson.decodeFromString<UnifiedReadingProfile>(it) }.getOrNull()
+        } ?: UnifiedReadingProfile()
+
+    internal fun setReadingProfile(
+        workId: String,
+        subject: String?,
+        profile: UnifiedReadingProfile
+    ) {
+        prefs.edit().putString(
+            unifiedReadingKey(workId, subject),
+            storeJson.encodeToString(UnifiedReadingProfile.serializer(), profile)
+        ).apply()
+        _readingProfileRevision.value += 1
+    }
+
+    private fun unifiedReadingKey(workId: String, subject: String?): String {
+        val scope = subject?.let {
+            java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray())
+                .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        } ?: "guest"
+        return "reader.unifiedProfile.v1.$scope.$workId"
+    }
+
     fun setReadingDirection(direction: ReadingDirection) =
         update { it.copy(readingDirection = direction) }
 
