@@ -16,6 +16,8 @@ NUMBER_PREFIX = re.compile(r"^\s*(?:[0-9٠-٩]{1,4}\s*-\s*)+")
 DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 PUBLISHER = "Mu’assasat al-Risalah Nashirun / Turath"
 EDITION = "Al-Zubaydi, edited by Hasan Abd al-Mun‘im Shalabi and Kisra Salih al-Ali, 1430 AH / 2009"
+SUPPLEMENT = "هذا الحديث من زوائد الضياء الداغستاني وليس من أصل الزبيدي"
+SUPPLEMENT_MARKUP = f'<span data-type="title">{SUPPLEMENT}</span>'
 
 
 def project(book, source_url):
@@ -32,7 +34,7 @@ def project(book, source_url):
         labels_at[page].append(label)
 
     outline = [{"kind": "volume", "id": "edition", "title": title}]
-    passages, held, unnumbered = [], [], []
+    passages, held, editorial, supplements = [], [], [], []
     book_id = chapter_id = None
     for position, page in enumerate(book["pages"], 1):
         for number, heading in headings_at[position]:
@@ -46,8 +48,26 @@ def project(book, source_url):
         raw = page["text"]
         labels = sorted(labels_at[position], key=int)
         if not labels:
-            if raw.strip():
-                unnumbered.append({"sourcePage": position, "textSHA256": digest(raw.encode())})
+            if raw.startswith("• ") and raw.endswith(SUPPLEMENT_MARKUP):
+                text = raw[2:-len(SUPPLEMENT_MARKUP)].rstrip("\n")
+                require(book_id and text.strip() and not re.search(r"[\x00\ufffd]|</?[a-zA-Z]+[\s>]", text),
+                        f"Unrecognized Tajrid supplement on source page {position}")
+                passage = {
+                    "canonicalId": f"{COLLECTION}-supplement-p{position}", "sourceRecordId": f"page-{position}",
+                    "text": text, "bookId": book_id, "grades": [], "printedNumbers": [],
+                    "publisherDetails": {
+                        "title": SUPPLEMENT, "explanation": "", "gradeLabel": "", "attribution": EDITION,
+                        "reference": str(page["page"]), "sourceUrl": source_url, "categories": [],
+                    },
+                }
+                if chapter_id is not None:
+                    passage["chapterId"] = chapter_id
+                passages.append(passage)
+                supplements.append({"sourcePage": position, "sourceTextSHA256": digest(raw.encode()),
+                                    "textSHA256": digest(text.encode())})
+            elif raw.strip():
+                require(not raw.startswith("•") and SUPPLEMENT not in raw, f"Unrecognized Tajrid marker on {position}")
+                editorial.append({"sourcePage": position, "textSHA256": digest(raw.encode())})
             continue
         match = NUMBER_PREFIX.match(raw)
         printed = re.findall(r"[0-9٠-٩]+", match[0]) if match else []
@@ -74,7 +94,7 @@ def project(book, source_url):
 
     covered = sum(len(row["printedNumbers"]) // 2 for row in passages)
     require(covered + sum(len(row["labels"]) for row in held) == len(index["numbers"]), "Unaccounted Tajrid labels")
-    return title, {"id": "edition", "outline": outline, "passages": passages}, covered, held, unnumbered
+    return title, {"id": "edition", "outline": outline, "passages": passages}, covered, held, editorial, supplements
 
 
 def build(source, output):
@@ -83,7 +103,7 @@ def build(source, output):
     pin = next(row for row in upstream["artifacts"] if row["path"] == SOURCE)
     content = (source / SOURCE).read_bytes()
     require(len(content) == pin["bytes"] and digest(content) == pin["sha256"], "Tajrid source snapshot changed")
-    title, volume, covered, held, unnumbered = project(load_json(content), pin["url"])
+    title, volume, covered, held, editorial, supplements = project(load_json(content), pin["url"])
     with private_output(output) as directory:
         layer = directory / "ar"
         manifest = build_arabic({
@@ -101,7 +121,8 @@ def build(source, output):
         require(list(packed_rows(manifest, layer)) == volume["passages"], "Tajrid readback changed publisher material")
         receipt = {
             "source": pin, "editionCredit": EDITION, "manifestSHA256": sha, "passages": manifest["passageCount"],
-            "indexedLabelsCovered": covered, "quarantined": held, "unnumberedPages": unnumbered,
+            "indexedLabelsCovered": covered, "quarantined": held, "editorialPages": editorial,
+            "unnumberedSupplementPassages": supplements,
             "search": build_search(layer / f"{sha}.json", directory / "ar-search"),
         }
         (directory / "receipt.json").write_bytes(encode(receipt) + b"\n")

@@ -14,7 +14,7 @@ from ingest_turath_tajrid import DIGITS
 COLLECTION = "turath-mukhtasar-muslim-17616"
 SOURCE = "raw/turath-book-17616.json"
 HEADING = re.compile(r"<span data-type='title' id=toc-(\d+)>(.*?)</span>([^\n]*)")
-NUMBER = re.compile(r"^([0-9٠-٩]{1,4})[ \t]*-[ \t]*")
+NUMBER = re.compile(r"^([0-9٠-٩]{1,4}(?:[ \t]+[بم])?)[ \t]*-[ \t]*")
 NOTE = re.compile(r"^\(\^([0-9٠-٩]+)\)", re.MULTILINE)
 NOTE_MARKER = re.compile(r"\(\^([0-9٠-٩]+)\)")
 PUBLISHER = "Al-Maktab al-Islami / Turath"
@@ -22,13 +22,23 @@ FIRST_NUMBERED_SOURCE_PAGE, LAST_NUMBERED_SOURCE_PAGE = 20, 589
 ATTRIBUTION = "Al-Mundhiri, edited by Muhammad Nasir al-Din al-Albani, 6th edition, 1407 AH / 1987"
 
 
-def page_notes(footer):
+def page_notes(footer, next_footer):
     starts = list(NOTE.finditer(footer))
     counts = Counter(note[1] for note in starts)
-    return {
-        note[1]: footer[note.start():starts[i + 1].start() if i + 1 < len(starts) else len(footer)].strip("\n")
-        for i, note in enumerate(starts) if counts[note[1]] == 1
-    }
+    notes = {}
+    for i, note in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else len(footer)
+        text = footer[note.start():end].strip("\n")
+        continued = text.endswith(" =")
+        if continued:
+            continuation = next_footer.lstrip("\n")
+            require(continuation.startswith("= "), "Missing next page for publisher footnote")
+            first_note = NOTE.search(continuation)
+            tail = continuation[:first_note.start()] if first_note else continuation
+            text += "\n" + tail.rstrip("\n")
+        if counts[note[1]] == 1:
+            notes[note[1]] = (text, continued)
+    return notes
 
 
 def project(source, source_url):
@@ -41,10 +51,10 @@ def project(source, source_url):
     heading_ids = set()
     book_id = chapter_id = parent_heading = None
     current = None
-    for position, page in enumerate(source["pages"], 1):
-        raw = page["text"]
-        body, separator, footer = raw.partition("\n_________")
-        notes = page_notes(footer)
+    pages = source["pages"]
+    sections = [page["text"].partition("\n_________") for page in pages]
+    for position, (page, (body, separator, footer)) in enumerate(zip(pages, sections, strict=True), 1):
+        notes = page_notes(footer, sections[position][2] if position < len(sections) else "")
         if separator:
             footers.append({"sourcePage": position, "text": separator + footer})
         if not FIRST_NUMBERED_SOURCE_PAGE <= position <= LAST_NUMBERED_SOURCE_PAGE:
@@ -113,7 +123,8 @@ def project(source, source_url):
             "text": text, "bookId": row["book"], "grades": [], "printedNumbers": printed,
             "publisherDetails": {
                 "title": "", "gradeLabel": "", "attribution": ATTRIBUTION, "reference": str(row["folio"]),
-                "explanation": "\n\n".join(row["footnotes"].values()), "sourceUrl": source_url, "categories": [],
+                "explanation": "\n\n".join(text for text, _ in row["footnotes"].values()),
+                "sourceUrl": source_url, "categories": [],
             },
         }
         if row["chapter"] is not None:
@@ -122,7 +133,8 @@ def project(source, source_url):
         locations.append({
             "sourceRecordId": passage["sourceRecordId"], "printedLabel": row["printed"], "indexPage": index_page,
             "sourcePages": sorted({p for p, _, _ in row["parts"]}), "sourceLine": line,
-            "noteMarkers": [{"sourcePage": p, "marker": marker} for p, marker in row["footnotes"]],
+            "noteMarkers": [{"sourcePage": p, "marker": marker, "continuationSourcePage": p + 1 if continued else None}
+                            for (p, marker), (_, continued) in row["footnotes"].items()],
             "textSHA256": digest(text.encode()),
         })
 
