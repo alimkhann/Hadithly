@@ -49,6 +49,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
     let sourceEditions: [String: [PublisherEdition]]?
     let layeredArabicIndexSHA256: String?
     let layeredArabicEdition: LayeredEdition?
+    let layeredSourceRecordID: String?
     let layeredLegacyAnchor: ReadingPositionAnchor?
     let layeredPublisherDetails: LayeredPublisherDetails?
     let layeredGrades: [LayeredPassage.Grade]?
@@ -82,6 +83,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         sourceEditions: [String: [PublisherEdition]]? = nil,
         layeredArabicIndexSHA256: String? = nil,
         layeredArabicEdition: LayeredEdition? = nil,
+        layeredSourceRecordID: String? = nil,
         layeredLegacyAnchor: ReadingPositionAnchor? = nil,
         layeredPublisherDetails: LayeredPublisherDetails? = nil,
         layeredGrades: [LayeredPassage.Grade]? = nil
@@ -104,6 +106,7 @@ struct ReaderHadith: Decodable, Identifiable, Equatable {
         self.sourceEditions = sourceEditions
         self.layeredArabicIndexSHA256 = layeredArabicIndexSHA256
         self.layeredArabicEdition = layeredArabicEdition
+        self.layeredSourceRecordID = layeredSourceRecordID
         self.layeredLegacyAnchor = layeredLegacyAnchor
         self.layeredPublisherDetails = layeredPublisherDetails
         self.layeredGrades = layeredGrades
@@ -262,6 +265,14 @@ struct ReaderTranslation: Decodable {
     let sourceReferenceUrl: String?
     let cached: Bool
     var layeredPublisherDetails: LayeredPublisherDetails? = nil
+    var layeredSourceReference: String? = nil
+    var layeredDisplayCredit: String? = nil
+    var layeredLicenseLabel: String? = nil
+
+    var layeredCreditLine: String {
+        [layeredDisplayCredit ?? sourceLabel, layeredSourceReference].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
 }
 
 struct CuratedTranslationLookup: Decodable {

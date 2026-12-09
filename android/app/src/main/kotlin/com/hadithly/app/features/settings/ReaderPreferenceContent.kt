@@ -85,6 +85,7 @@ internal fun ReaderPreferenceContent(
         onTranslationFontSize(size)
     },
     publishedLocales: List<String>? = null,
+    layeredTextSettings: LayeredTextSettings? = null,
     extraContent: @Composable () -> Unit = {}
 ) {
     val colors = LocalHadithlyColors.current
@@ -414,17 +415,42 @@ internal fun ReaderPreferenceContent(
                 }
                 PreferenceSection("Reader settings") {
                     PreferenceLink("Arabic type", "${nativeText(readerFontLabel(preferences.arabicFont))} · ${readerTypeSizeLabel(preferences.arabicFontSize)}", "$prefix.settings.arabic") { panel = "Arabic type" }
-                    PreferenceLink("Translation", "${preferences.translationLocale.uppercase()} · ${readerTypeSizeLabel(preferences.translationFontSize)}", "$prefix.settings.translation") { panel = "Translation" }
+                        val textPanel = if (layeredTextSettings == null) {
+                            "Translation"
+                        } else {
+                            UNIFIED_TEXT_PANEL
+                        }
+                        val textSize = readerTypeSizeLabel(preferences.translationFontSize)
+                        PreferenceLink(
+                            textPanel,
+                            "${preferences.translationLocale.uppercase()} · $textSize",
+                            "$prefix.settings.translation"
+                        ) { panel = textPanel }
                     val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
                     if (prefix != "reader") {
                         PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
                     }
                 }
-                PreferenceSection("Show on page") {
-                    PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") { onVisibility(it, null) }
-                    PreferenceSwitch("Translation", preferences.translationVisible, "$prefix.visibility.translation") { onVisibility(null, it) }
-                }
-                Text(nativeText("At least one text layer stays visible."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, modifier = Modifier.padding(top = 6.dp, start = 16.dp))
+                    if (layeredTextSettings == null) {
+                        PreferenceSection("Show on page") {
+                            PreferenceSwitch(
+                                "Arabic",
+                                preferences.arabicVisible,
+                                "$prefix.visibility.arabic"
+                            ) { onVisibility(it, null) }
+                            PreferenceSwitch(
+                                "Translation",
+                                preferences.translationVisible,
+                                "$prefix.visibility.translation"
+                            ) { onVisibility(null, it) }
+                        }
+                        Text(
+                            nativeText("At least one text layer stays visible."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(top = 6.dp, start = 16.dp)
+                        )
+                    }
                 extraContent()
             }
             panel == "Appearance" -> PreferenceSection("Reader appearance") {
@@ -449,6 +475,21 @@ internal fun ReaderPreferenceContent(
                     }
                 }
             }
+                panel == UNIFIED_TEXT_PANEL && layeredTextSettings != null -> {
+                    UnifiedTextChoices(
+                        preferences,
+                        publishedLocales.orEmpty(),
+                        layeredTextSettings,
+                        onLanguage,
+                        onVisibility,
+                        prefix
+                    )
+                    PreferenceLink(
+                        "Translation type",
+                        readerTypeSizeLabel(preferences.translationFontSize),
+                        "$prefix.settings.translationType"
+                    ) { panel = "Translation" }
+                }
                 panel == "Translation" -> {
                     PreferenceSection(if (pinsPreview) null else "Preview") {
                         if (!pinsPreview) {
@@ -495,41 +536,43 @@ internal fun ReaderPreferenceContent(
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    PreferenceSection(null) {
-                        val languages = publishedLocales?.map { code ->
-                            val locale = java.util.Locale.forLanguageTag(code)
-                            val label =
-                                SupportedLanguages.all.firstOrNull { it.first == code }?.second
-                                    ?: locale.getDisplayName(locale).ifBlank { code }
-                            code to label
-                        } ?: SupportedLanguages.all
-                        val language =
-                            languages.firstOrNull {
-                                it.first == preferences.translationLocale
-                            }?.second
-                                ?: preferences.translationLocale
-                        PreferenceDisclosure(
-                            "Translation Language",
-                            language,
-                            languagesExpanded,
-                            "$prefix.translationLanguages"
-                        ) {
-                            languagesExpanded = !languagesExpanded
-                        }
-                        if (languagesExpanded) {
-                            languages.forEach { (code, name) ->
-                                PreferenceChoice(
-                                    name,
-                                    preferences.translationLocale == code,
-                                    "$prefix.language.$code",
-                                    flag = SupportedLanguages.flag(code)
-                                ) {
-                                    onLanguage(code)
+                    if (layeredTextSettings == null) {
+                        PreferenceSection(null) {
+                            val languages = publishedLocales?.map { code ->
+                                val locale = java.util.Locale.forLanguageTag(code)
+                                val label =
+                                    SupportedLanguages.all.firstOrNull { it.first == code }?.second
+                                        ?: locale.getDisplayName(locale).ifBlank { code }
+                                code to label
+                            } ?: SupportedLanguages.all
+                            val language =
+                                languages.firstOrNull {
+                                    it.first == preferences.translationLocale
+                                }?.second
+                                    ?: preferences.translationLocale
+                            PreferenceDisclosure(
+                                "Translation Language",
+                                language,
+                                languagesExpanded,
+                                "$prefix.translationLanguages"
+                            ) {
+                                languagesExpanded = !languagesExpanded
+                            }
+                            if (languagesExpanded) {
+                                languages.forEach { (code, name) ->
+                                    PreferenceChoice(
+                                        name,
+                                        preferences.translationLocale == code,
+                                        "$prefix.language.$code",
+                                        flag = SupportedLanguages.flag(code)
+                                    ) {
+                                        onLanguage(code)
+                                    }
                                 }
                             }
                         }
                     }
-                    if (publishedLocales == null) {
+                    if (publishedLocales == null && layeredTextSettings == null) {
                         Text(
                             nativeText(
                                 "AI translations are labeled and may contain errors. Source details appear when available."
@@ -665,7 +708,7 @@ internal fun PreferenceSwitch(title: String, checked: Boolean, tag: String, onCh
 }
 
 @Composable
-private fun PreferenceLink(title: String, value: String, tag: String, onClick: () -> Unit) {
+internal fun PreferenceLink(title: String, value: String, tag: String, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
     Surface(onClick = onClick, color = colors.surface, modifier = Modifier.testTag(tag)) {
         ListItem(headlineContent = { Text(nativeText(title), color = colors.textPrimary) }, supportingContent = { Text(value, color = colors.textSecondary) }, trailingContent = { Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary) }, colors = ListItemDefaults.colors(containerColor = colors.surface))
@@ -673,7 +716,13 @@ private fun PreferenceLink(title: String, value: String, tag: String, onClick: (
 }
 
 @Composable
-private fun PreferenceDisclosure(title: String, value: String, expanded: Boolean, tag: String, onClick: () -> Unit) {
+internal fun PreferenceDisclosure(
+    title: String,
+    value: String,
+    expanded: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
     val colors = LocalHadithlyColors.current
     val state = nativeText(if (expanded) "Expanded" else "Collapsed")
     ListItem(
@@ -690,7 +739,15 @@ private fun PreferenceDisclosure(title: String, value: String, expanded: Boolean
 }
 
 @Composable
-private fun PreferenceChoice(title: String, selected: Boolean, tag: String, flag: String? = null, fontFamily: FontFamily? = null, sample: String? = null, onClick: () -> Unit) {
+internal fun PreferenceChoice(
+    title: String,
+    selected: Boolean,
+    tag: String,
+    flag: String? = null,
+    fontFamily: FontFamily? = null,
+    sample: String? = null,
+    onClick: () -> Unit
+) {
     val colors = LocalHadithlyColors.current
     ListItem(
         leadingContent = if (flag != null) ({ Text(flag, fontSize = 24.sp, modifier = Modifier.clearAndSetSemantics {}) }) else null,

@@ -65,6 +65,7 @@ class OfflineStore(
     private val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     layeredLocalApi: String? = null,
     private val layeredHostedApi: String? = null,
+    private val layeredDevelopmentAccountApi: String? = null,
     private val currentLayeredSession: () -> com.hadithly.app.core.data.LibrarySyncSession? = {
         null
     },
@@ -76,7 +77,8 @@ class OfflineStore(
     private var catalogCursor: String? = null
     private class CatalogRequest(val account: String?)
     private var catalogRequest: CatalogRequest? = null
-    private var layeredClient = layeredLocalApi?.let(LayeredContentClient::local)
+    private val layeredGuestClient = layeredLocalApi?.let(LayeredContentClient::local)
+    private var layeredClient = layeredGuestClient
     private val layeredDirectory = layeredLocalApi?.takeIf { layeredClient != null }?.let {
         File(File(root, "layered"), LayeredContent.digest(it.encodeToByteArray()))
     }
@@ -84,15 +86,17 @@ class OfflineStore(
     private var layeredCatalogFile = layeredDirectory?.let { File(it, "catalog") }
     private var layeredSession: com.hadithly.app.core.data.LibrarySyncSession? = null
     private val layeredScopeIsCurrent: Boolean
-        get() = layeredHostedApi == null || layeredSession == currentLayeredSession()
-    private var layeredCatalog = readLayeredCatalog(layeredCatalogFile, null)
+        get() = !waitsForLayeredAccount || layeredSession == currentLayeredSession()
+    private var layeredCatalog = readLayeredCatalog(layeredCatalogFile)
 
-    private fun readLayeredCatalog(file: File?, subject: String?) = file?.takeIf {
+    private fun readLayeredCatalog(file: File?) = file?.takeIf {
         it.length() in 1L..(256L * 1024)
     }?.let {
         runCatching {
             LayeredContent.json.decodeFromString<List<LayeredCatalogPage.Item>>(it.readText())
-                .filter { item -> item.protectedAccountSubject == subject }
+                .filter { item ->
+                    layeredClient?.permitsSubject(item.protectedAccountSubject) == true
+                }
         }.getOrNull()
     }.orEmpty()
     var layeredCursor: String? = null
@@ -106,7 +110,7 @@ class OfflineStore(
     private val layeredProgress = mutableMapOf<String, OfflineCollectionStatus>()
 
     internal fun layeredAccountChanged() {
-        val api = layeredHostedApi ?: return
+        val api = layeredHostedApi ?: layeredDevelopmentAccountApi ?: return
         val session = currentLayeredSession()
         if (layeredSession == session) return
         layeredSession = session
@@ -121,20 +125,29 @@ class OfflineStore(
         layeredClient = null
         layeredInstallation = null
         layeredCatalogFile = null
-        if (session != null) {
+        if (session == null && layeredGuestClient != null) {
+            layeredClient = layeredGuestClient
+            layeredInstallation = layeredDirectory?.let { LayeredInstallation(it, appVersion) }
+            layeredCatalogFile = layeredDirectory?.let { File(it, "catalog") }
+            layeredCatalog = readLayeredCatalog(layeredCatalogFile)
+        } else if (session != null) {
             val subject = session.subject
             val account = LayeredContentClient.Account(subject, {
                 currentLayeredSession() == session
             }) {
                 layeredToken(subject)
             }
-            layeredClient = LayeredContentClient.hosted(api, account)
+            layeredClient = if (api == layeredDevelopmentAccountApi) {
+                LayeredContentClient.developmentAccount(api, account)
+            } else {
+                LayeredContentClient.hosted(api, account)
+            }
             if (layeredClient != null) {
                 val namespace = LayeredContent.digest(("$api|$subject").encodeToByteArray())
                 val directory = File(File(root, "layered"), namespace)
                 layeredInstallation = LayeredInstallation(directory, appVersion)
                 layeredCatalogFile = File(directory, "catalog")
-                layeredCatalog = readLayeredCatalog(layeredCatalogFile, subject)
+                layeredCatalog = readLayeredCatalog(layeredCatalogFile)
             }
         }
         changed()
@@ -480,13 +493,22 @@ class OfflineStore(
         }
     }
 
-    internal suspend fun openLayeredReader(slug: String, locale: String): LayeredReaderSession? {
+    internal val waitsForLayeredAccount: Boolean
+        get() = layeredHostedApi != null || layeredDevelopmentAccountApi != null
+
+    internal suspend fun openLayeredReader(
+        slug: String,
+        locale: String,
+        offlineOnly: Boolean = false
+    ): LayeredReaderSession? {
         layeredAccountChanged()
         val client = layeredClient ?: return null
         val installation = layeredInstallation ?: return null
         val installed = installation.active(slug, locale)
-        var usingOfflineReceipt = false
-        val authorized = if (installed != null) {
+        var usingOfflineReceipt = offlineOnly
+        val authorized = if (offlineOnly) {
+            installed ?: return null
+        } else if (installed != null) {
             try {
                 installation.reauthorize(slug, locale, check = client::check)
             } catch (error: java.io.IOException) {
@@ -585,7 +607,12 @@ class OfflineStore(
         }
     }
 
-    fun downloadLayered(slug: String, locale: String?): OfflineEnqueueResult {
+    fun downloadLayered(
+        slug: String,
+        locale: String?,
+        expectedArabic: String? = null,
+        expectedTranslation: String? = null
+    ): OfflineEnqueueResult {
         layeredAccountChanged()
         val client =
             layeredClient ?: return OfflineEnqueueResult.Blocked("Layered catalog is unavailable.")
@@ -602,9 +629,44 @@ class OfflineStore(
             try {
                 val old = installation.active(slug, null)
                 val expected = if (locale == null) null else old?.arabicContentSHA256
-                val selection = client.selection(slug, locale, expected)
-                    ?: throw java.io.IOException("The Arabic revision changed")
-                if (locale != null && locale != "ar" && selection.translation == null) {
+                val selection = if (locale != null && expectedTranslation != null &&
+                    expectedArabic != null
+                ) {
+                    val current = installation.active(
+                        slug,
+                        locale
+                    )?.translation?.access?.manifestSHA256
+                    if (current != null && current != expectedTranslation) {
+                        throw java.io.IOException(
+                            "Another translation for this language is already downloaded"
+                        )
+                    }
+                    val base = client.selection(slug, null, expected)
+                        ?: throw java.io.IOException("The Arabic revision changed")
+                    if (base.arabic.access.manifestSHA256 != expectedArabic) {
+                        throw java.io.IOException("The Arabic revision changed")
+                    }
+                    val exact = client.readingTranslation(
+                        expectedArabic,
+                        locale,
+                        expectedTranslation
+                    )
+                    base.copy(translation = exact.translation.takeIf { exact.status == "ready" })
+                } else {
+                    client.selection(slug, locale, expected)
+                        ?: throw java.io.IOException("The Arabic revision changed")
+                }
+                if (expectedArabic != null &&
+                    selection.arabic.access.manifestSHA256 != expectedArabic
+                ) {
+                    throw java.io.IOException("The Arabic revision changed")
+                }
+                if (locale != null && locale != "ar" &&
+                    (
+                        selection.translation == null || expectedTranslation != null &&
+                            selection.translation.access.manifestSHA256 != expectedTranslation
+                        )
+                ) {
                     throw java.io.IOException("Translation is unavailable")
                 }
                 installation.install(
@@ -646,6 +708,46 @@ class OfflineStore(
         layeredScopeIsCurrent && installedLayered[slug]?.translation?.let {
             it.manifest.locale == locale && it.access.allowsReading(System.currentTimeMillis())
         } ?: false
+
+    internal data class LayeredLibraryAvailability(
+        val locale: String,
+        val arabicCount: Int?,
+        val translatedCount: Int?,
+        val availableOffline: Boolean
+    )
+
+    internal fun layeredLibraryAvailability(
+        slug: String,
+        locale: String,
+        preferredManifestDigest: String? = null
+    ): LayeredLibraryAvailability? {
+        if (!layeredScopeIsCurrent) return null
+        val time = System.currentTimeMillis()
+        val catalog = layeredCatalog.firstOrNull {
+            it.collectionId == slug &&
+                it.offlineAccessUntil > time
+        }
+        val installed = installedLayered[slug]?.takeIf {
+            it.arabic.access.allowsReading(time) &&
+                (catalog == null || catalog.manifestSHA256 == it.arabic.access.manifestSHA256) &&
+                layeredInstallation?.isDenied(it.arabic.access.manifestSHA256) == false
+        }
+        if (catalog == null && installed == null) return null
+        val translation = installed?.translation?.takeIf {
+            it.manifest.locale == locale && it.access.allowsReading(time) &&
+                (
+                    preferredManifestDigest == null ||
+                        it.access.manifestSHA256 == preferredManifestDigest
+                    ) &&
+                layeredInstallation?.isDenied(it.access.manifestSHA256) == false
+        }
+        return LayeredLibraryAvailability(
+            locale = locale,
+            arabicCount = catalog?.passageCount ?: installed?.arabic?.manifest?.passageCount,
+            translatedCount = translation?.manifest?.passageCount,
+            availableOffline = if (locale == "ar") installed != null else translation != null
+        )
+    }
 
     fun layeredStatus(slug: String): OfflineCollectionStatus {
         if (!layeredScopeIsCurrent) return OfflineCollectionStatus.NotInstalled
@@ -694,11 +796,10 @@ class OfflineStore(
         if (!isPublishedCollection(DevelopmentContent.SLUG)) refreshDevelopmentManifest()
     }
 
-    suspend fun loadMoreContentCollections(slug: String) {
-        val publishedNext = catalogCursor
-        if (publishedNext != null && slug == publishedCollections.lastOrNull()?.collectionSlug) {
-            loadContentCatalogPage(publishedNext)
-        }
+    internal val publishedCursor: String? get() = catalogCursor
+
+    internal suspend fun loadMorePublishedCollections(cursor: String) {
+        if (cursor == catalogCursor) loadContentCatalogPage(cursor)
     }
 
     internal suspend fun loadMoreLayeredCollections(cursor: String) {

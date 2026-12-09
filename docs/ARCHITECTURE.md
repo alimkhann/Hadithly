@@ -70,6 +70,17 @@ A separate Debug target uses the existing Hadithly tabs, Library and Reader with
 
 The [layered content contract](HAD-66_LAYERED_CONTENT.md) defines schema 3 Arabic and translation manifests and their immutable shards. The [layered backend](HAD-66_LAYERED_BACKEND.md) uses the existing Convex catalog pointer table, grants and licenses with explicit schema 3 selection. Both native Offline Stores delegate reads and installs to the layered content components. Loopback transports support local Debug verification. Hosted delivery requires a verified account and an exact grant, and the apps store catalog metadata and installed objects separately for each deployment and account. The existing Library and Reader keep their entry points and render the pinned edition through their normal outline and page models. When an Android Reader entry resolves a legacy address to an authorized schema 3 session, that session owns page loading and its cache even if the screen opened with the shared legacy page store. Reader entry takes ordered volume IDs and passage counts from the verified Arabic manifest and loads the first outline shard only for the opening volume. Contents reads source titles as volume rows appear and loads headings and exact destinations for expanded volumes. Reader pages follow the outline for the volumes they access. Staging and offline Arabic installation both derive heading counts and first-passage locations from verified Arabic rows. Online reading resolves reviewed legacy identities in windows of 32 passages for Saved and Continue. The Arabic installer fetches reviewed references in pages of 32 and stores a local index for exact links and ordinary reading offline. Selected translation manifests bind to the exact Arabic content digest. Atomic installation records select verified, digest-addressed files and retain the previous Arabic revision for authorization-gated rollback. Schema 2 remains an independent fallback before a layered Reader session starts. Hosted search index delivery uses the same exact-edition grants and private artifact route. Its metadata is fetched separately when searching so ordinary Reader requests retain their existing access pattern.
 
+Work grouping in Library is navigation metadata over visible edition routes:
+it never creates a passage alias. The Reader pins its Arabic reference manifest.
+It can authorize a published translation against that exact base and retain a
+known translation digest across catalog updates. Discovery returns only grants
+visible to the current reader; an unavailable pack is not proof that a passage
+is missing. A verified compatible shard is required to establish a source
+omission. Translation choices do not change the Arabic narration's grades.
+Opted-in discovery can list up to two explicitly registered alternatives per
+Arabic content revision and locale, with each grant rechecked. Their registry
+slot does not replace the default or make a denied primary silently fall back.
+
 Installed search serializes index builders separately from installation access
 updates. A cold builder uses verified local shard files and a temporary
 database. Authorization refresh and Reader access continue during the build.

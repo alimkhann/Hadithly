@@ -77,6 +77,28 @@ function sameProtectedSubject(base?: string, pack?: string) {
   return base !== undefined && base === pack;
 }
 
+async function chooseCurrentTranslation(
+  ctx: QueryCtx,
+  base: NonNullable<Awaited<ReturnType<typeof readArabic>>>,
+  pointer: Doc<"layeredContentLocales"> | null,
+  locale: string | undefined,
+  translatedOutlineVersion: 1 | undefined,
+  identity: UserIdentity | null,
+  now: number,
+) {
+  const compatible = locale === "en" && translatedOutlineVersion === 1 &&
+    base.access.protectedAccountSubject !== undefined
+    ? await readableLayer(ctx, await loaded(ctx, pointer?.translatedOutlineReleaseId), identity, now)
+    : null;
+  if (compatible && hasTranslatedOutline(compatible.release.manifest) &&
+    sameProtectedSubject(base.access.protectedAccountSubject, compatible.access.protectedAccountSubject) &&
+    isTranslation(compatible.release, base.release) && compatible.release.manifest.locale === locale) return compatible;
+
+  const current = await readableLayer(ctx, await loaded(ctx, pointer?.releaseId), identity, now);
+  return current && !hasTranslatedOutline(current.release.manifest) &&
+    isTranslation(current.release, base.release) && current.release.manifest.locale === locale ? current : null;
+}
+
 export const layeredManifestArgs = {
   schemaVersion: v.literal(3),
   collectionId: v.string(),
@@ -100,17 +122,9 @@ export async function selectLayeredManifest(ctx: QueryCtx, args: {
 
   const localePointer = args.locale && args.locale !== "ar"
     ? await findLayeredLocale(ctx, args.collectionId, base.release.arabicContentSHA256, args.locale) : null;
-  const compatible = args.locale === "en" && args.translatedOutlineVersion === 1 &&
-    base.access.protectedAccountSubject !== undefined
-    ? await readableLayer(ctx, await loaded(ctx, localePointer?.translatedOutlineReleaseId), identity, now)
-    : null;
-  const revised = compatible && hasTranslatedOutline(compatible.release.manifest) &&
-    sameProtectedSubject(base.access.protectedAccountSubject, compatible.access.protectedAccountSubject) &&
-    isTranslation(compatible.release, base.release) && compatible.release.manifest.locale === args.locale
-    ? compatible : null;
-  const current = revised ?? await readableLayer(ctx, await loaded(ctx, localePointer?.releaseId), identity, now);
-  const selected = current && (revised || !hasTranslatedOutline(current.release.manifest)) &&
-    isTranslation(current.release, base.release) && current.release.manifest.locale === args.locale ? current : null;
+  const selected = await chooseCurrentTranslation(
+    ctx, base, localePointer, args.locale, args.translatedOutlineVersion, identity, now,
+  );
   const translation = selected && { manifest: selected.release.manifest, access: selected.access };
   return {
     arabic: { manifest: base.release.manifest, access: base.access },
@@ -180,32 +194,109 @@ export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: s
   return { arabic, translation };
 }
 
+export const getLayeredReadingTranslation = query({
+  args: {
+    schemaVersion: v.literal(3),
+    arabicManifestSHA256: v.string(),
+    locale: v.string(),
+    expectedTranslationManifestSHA256: v.optional(v.string()),
+    translatedOutlineVersion: v.optional(v.literal(1)),
+  },
+  returns: v.union(
+    v.object({ status: v.literal("ready"), translation: layerResponse, artifactPath: v.literal(LAYERED_ARTIFACT_PATH) }),
+    v.object({ status: v.literal("unavailable") }),
+    v.object({ status: v.literal("accessUnavailable") }),
+  ),
+  handler: async (ctx, { arabicManifestSHA256, locale, expectedTranslationManifestSHA256, translatedOutlineVersion }) => {
+    const unavailable = { status: "unavailable" } as const;
+    const accessUnavailable = { status: "accessUnavailable" } as const;
+    if (!layeredContentEnabled() || !SHA256.test(arabicManifestSHA256) || locale === "ar" ||
+      canonicalizeLocaleTag(locale) !== locale ||
+      expectedTranslationManifestSHA256 !== undefined && !SHA256.test(expectedTranslationManifestSHA256)) {
+      return unavailable;
+    }
+
+    const identity = await ctx.auth.getUserIdentity();
+    const now = Date.now();
+    const base = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
+    if (!base || base.release.manifest.kind !== "base") return accessUnavailable;
+    if (!expectedTranslationManifestSHA256) {
+      const pointer = await findLayeredLocale(ctx, base.release.manifest.collectionId, base.release.arabicContentSHA256, locale);
+      const current = await chooseCurrentTranslation(ctx, base, pointer, locale, translatedOutlineVersion, identity, now);
+      return current ? {
+        status: "ready", translation: { manifest: current.release.manifest, access: current.access },
+        artifactPath: LAYERED_ARTIFACT_PATH,
+      } as const : unavailable;
+    }
+
+    const translation = await findLayer(ctx, expectedTranslationManifestSHA256);
+    if (!translation || !isTranslation(translation, base.release) || translation.manifest.locale !== locale) {
+      return accessUnavailable;
+    }
+    const authorized = await readableLayer(ctx, translation, identity, now);
+    if (!authorized || hasTranslatedOutline(translation.manifest) &&
+      (translatedOutlineVersion !== 1 ||
+        !sameProtectedSubject(base.access.protectedAccountSubject, authorized.access.protectedAccountSubject))) {
+      return accessUnavailable;
+    }
+    return {
+      status: "ready",
+      translation: { manifest: translation.manifest, access: authorized.access },
+      artifactPath: LAYERED_ARTIFACT_PATH,
+    } as const;
+  },
+});
+
 const localeCoverage = v.object({
   locale: v.string(), editionId: v.string(), publisher: v.string(), revision: v.string(), passageCount: v.number(),
+  manifestSHA256: v.string(), isDefault: v.optional(v.boolean()),
 });
 
 export const listLayeredLocales = query({
-  args: { schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()) },
+  args: {
+    schemaVersion: v.literal(3), arabicManifestSHA256: v.string(), after: v.optional(v.string()),
+    translatedOutlineVersion: v.optional(v.literal(1)), includeAlternatives: v.optional(v.boolean()),
+  },
   returns: v.object({ items: v.array(localeCoverage), next: v.union(v.string(), v.null()) }),
-  handler: async (ctx, { arabicManifestSHA256, after }) => {
+  handler: async (ctx, { arabicManifestSHA256, after, translatedOutlineVersion, includeAlternatives }) => {
     if (after !== undefined && canonicalizeLocaleTag(after) !== after) return { items: [], next: null };
     const authorized = await readInstalledLayers(ctx, arabicManifestSHA256);
     if (!authorized) return { items: [], next: null };
     const base = authorized.arabic.release;
     const identity = await ctx.auth.getUserIdentity();
     const now = Date.now();
+    const pageSize = includeAlternatives ? 8 : 16;
     const pointers = await ctx.db.query("layeredContentLocales")
       .withIndex("by_collection_arabic_locale", q => q.eq("collectionId", base.manifest.collectionId)
         .eq("arabicContentSHA256", base.arabicContentSHA256).gt("locale", after ?? ""))
-      .take(17);
-    const visible = await Promise.all(pointers.slice(0, 16).map(async pointer => {
-      const authorizedLocale = await readableLayer(ctx, await loaded(ctx, pointer.releaseId), identity, now);
-      if (!authorizedLocale || !isTranslation(authorizedLocale.release, base)) return null;
-      const { locale, edition, passageCount } = authorizedLocale.release.manifest;
-      if (locale !== pointer.locale) return null;
-      return { locale, editionId: edition.editionId, publisher: edition.publisher, revision: edition.revision, passageCount };
+      .take(pageSize + 1);
+    type Authorized = NonNullable<Awaited<ReturnType<typeof readableLayer>>>;
+    const describe = ({ release, access }: Authorized, isDefault: boolean) => {
+      const { locale, edition, passageCount } = release.manifest;
+      return {
+        locale, editionId: edition.editionId, publisher: edition.publisher, revision: edition.revision,
+        passageCount, manifestSHA256: access.manifestSHA256, ...(includeAlternatives ? { isDefault } : {}),
+      };
+    };
+    const visible = await Promise.all(pointers.slice(0, pageSize).map(async pointer => {
+      const primary = await chooseCurrentTranslation(
+        ctx, authorized.arabic, pointer, pointer.locale, translatedOutlineVersion, identity, now,
+      );
+      const items = primary ? [describe(primary, true)] : [];
+      if (!includeAlternatives) return items;
+
+      const editions = new Set(primary ? [primary.release.manifest.edition.editionId] : []);
+      for (const id of (pointer.readingAlternativeIds ?? []).slice(0, 2)) {
+        const candidate = await readableLayer(ctx, await loaded(ctx, id), identity, now);
+        if (!candidate || !isTranslation(candidate.release, base) ||
+          candidate.release.manifest.locale !== pointer.locale || hasTranslatedOutline(candidate.release.manifest) ||
+          editions.has(candidate.release.manifest.edition.editionId)) continue;
+        editions.add(candidate.release.manifest.edition.editionId);
+        items.push(describe(candidate, false));
+      }
+      return items;
     }));
-    return { items: visible.filter(item => item !== null), next: pointers.length > 16 ? pointers[15].locale : null };
+    return { items: visible.flat(), next: pointers.length > pageSize ? pointers[pageSize - 1].locale : null };
   },
 });
 

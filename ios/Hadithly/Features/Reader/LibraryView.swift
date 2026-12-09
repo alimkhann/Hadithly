@@ -17,6 +17,8 @@ struct LibraryView: View {
 
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
+    @State private var editionPicker: EditionPicker?
+    @State private var queuedEditionSlug: String?
 
 #if DEBUG
     private var isPreview = false
@@ -35,12 +37,8 @@ struct LibraryView: View {
         Array(repeating: GridItem(.flexible(), spacing: 16), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
-    private var collections: [(slug: String, name: String)] {
-        #if FAWAZ_PREVIEW
-        preview.collections
-        #else
-        Self.mergedCollections(environment.offline.curatedCollections)
-        #endif
+    private struct EditionPicker: Identifiable {
+        let id: String
     }
 
     static func mergedCollections(_ published: [(slug: String, name: String)]) -> [(slug: String, name: String)] {
@@ -48,7 +46,16 @@ struct LibraryView: View {
         return (ReaderModels.collections + published).filter { seen.insert($0.slug).inserted }
     }
 
+    private var collections: [LibraryEditionGroup] {
+        #if FAWAZ_PREVIEW
+        LibraryEditionGroup.visible(preview.collections, groupEditions: false)
+        #else
+        LibraryEditionGroup.visible(ReaderModels.collections + environment.offline.curatedCollections)
+        #endif
+    }
+
     var body: some View {
+        let groups = collections
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
@@ -74,34 +81,18 @@ struct LibraryView: View {
                     switch presentation {
                     case .grid:
                         LazyVGrid(columns: columns, spacing: 24) {
-                            ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
-                                collectionGridItem(slug: collection.slug, name: collection.name, position: index + 1)
-                                    .task {
-                                        if !AppMode.isPrivatePreview {
-                                            await environment.offline.loadMoreContentCollections(after: collection.slug)
-                                        }
-                                    }
-                                    .task(id: nextLayeredPage(after: index)) {
-                                        if let cursor = nextLayeredPage(after: index) {
-                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
-                                        }
-                                    }
+                            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                                collectionGridItem(group, position: index + 1)
+                                    .modifier(
+                                        CatalogPagination(group: group, cursor: nextLayeredPage(index, groups.count)))
                             }
                         }
                     case .list:
                         LazyVStack(spacing: 12) {
-                            ForEach(Array(collections.enumerated()), id: \.element.slug) { index, collection in
-                                collectionListItem(slug: collection.slug, name: collection.name, position: index + 1)
-                                    .task {
-                                        if !AppMode.isPrivatePreview {
-                                            await environment.offline.loadMoreContentCollections(after: collection.slug)
-                                        }
-                                    }
-                                    .task(id: nextLayeredPage(after: index)) {
-                                        if let cursor = nextLayeredPage(after: index) {
-                                            await environment.offline.loadMoreLayeredCollections(after: cursor)
-                                        }
-                                    }
+                            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                                collectionListItem(group, position: index + 1)
+                                    .modifier(
+                                        CatalogPagination(group: group, cursor: nextLayeredPage(index, groups.count)))
                             }
                         }
                     }
@@ -122,6 +113,12 @@ struct LibraryView: View {
                 .padding(.top, TabHeading.topInset)
                 .padding(.trailing, Theme.Spacing.lg)
         }
+        .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
+            editionSheet(for: picker.id)
+        }
+        .onChange(of: groups.map(\.id)) { _, visibleWorks in
+            if let picker = editionPicker, !visibleWorks.contains(picker.id) { editionPicker = nil }
+        }
         .task {
             guard !AppMode.isPrivatePreview else { return }
 #if DEBUG
@@ -137,9 +134,28 @@ struct LibraryView: View {
         }
     }
 
-    private func nextLayeredPage(after index: Int) -> String? {
-        guard !AppMode.isPrivatePreview, index == collections.count - 1 else { return nil }
-        return environment.offline.layeredCursor
+    private func nextLayeredPage(_ index: Int, _ count: Int) -> String? {
+        guard !AppMode.isPrivatePreview else { return nil }
+        return LibraryEditionGroup.layeredCursor(environment.offline.layeredCursor, after: index, groupCount: count)
+    }
+
+    private struct CatalogPagination: ViewModifier {
+        @Environment(AppEnvironment.self) private var environment
+        let group: LibraryEditionGroup
+        let cursor: String?
+
+        func body(content: Content) -> some View {
+            content
+                .task(id: group.routeSlugs) {
+                    guard !AppMode.isPrivatePreview else { return }
+                    for slug in group.routeSlugs {
+                        await environment.offline.loadMoreContentCollections(after: slug)
+                    }
+                }
+                .task(id: cursor) {
+                    if let cursor { await environment.offline.loadMoreLayeredCollections(after: cursor) }
+                }
+        }
     }
 
     private var layoutToggle: some View {
@@ -158,9 +174,10 @@ struct LibraryView: View {
         .accessibilityIdentifier("library.layoutToggle")
     }
 
-    private func collectionGridItem(slug: String, name: String, position: Int) -> some View {
-        Button {
-            openCollection(slug: slug, name: name)
+    private func collectionGridItem(_ group: LibraryEditionGroup, position: Int) -> some View {
+        let (slug, name) = (group.primary.slug, group.title)
+        return Button {
+            openGroup(group)
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 CollectionCover.catalog(slug: slug, position: position)
@@ -168,17 +185,23 @@ struct LibraryView: View {
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
                 CollectionTitle(number: position, name: name)
-                collectionCaption(slug)
+                collectionCaption(group)
             }
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
+        .modifier(
+            EditionActions(available: group.editions.count > 1) {
+                editionPicker = EditionPicker(id: group.id)
+            }
+        )
         .accessibilityIdentifier("library.collection.\(slug)")
     }
 
-    private func collectionListItem(slug: String, name: String, position: Int) -> some View {
-        Button {
-            openCollection(slug: slug, name: name)
+    private func collectionListItem(_ group: LibraryEditionGroup, position: Int) -> some View {
+        let (slug, name) = (group.primary.slug, group.title)
+        return Button {
+            openGroup(group)
         } label: {
             HStack(spacing: 14) {
                 CollectionCover.catalog(slug: slug, position: position)
@@ -186,7 +209,7 @@ struct LibraryView: View {
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: 7) {
                     CollectionTitle(number: position, name: name, font: .body)
-                    collectionCaption(slug)
+                    collectionCaption(group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -196,23 +219,109 @@ struct LibraryView: View {
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
+        .modifier(
+            EditionActions(available: group.editions.count > 1) {
+                editionPicker = EditionPicker(id: group.id)
+            }
+        )
         .accessibilityIdentifier("library.collection.\(slug)")
     }
 
-    private func openCollection(slug: String, name: String) {
+    private struct EditionActions: ViewModifier {
+        let available: Bool
+        let showEditions: () -> Void
+
+        func body(content: Content) -> some View {
+            if available {
+                content
+                    .contextMenu { Button("Choose an edition", action: showEditions) }
+                    .accessibilityActions { Button("Choose an edition", action: showEditions) }
+            } else {
+                content
+            }
+        }
+    }
+
+    private func openGroup(_ group: LibraryEditionGroup) {
+        guard let current = collections.first(where: { $0.id == group.id }) else { return }
+        openCollection(current.readingEdition(subject: currentLibrarySession()?.subject), from: current.primary.slug)
+    }
+
+    private func openCollection(_ edition: LibraryEditionGroup.Edition, from coverSlug: String) {
         readerEntry.open(
-            .collection(slug: slug, name: name, progress: library.progress(for: slug), origin: .libraryCollection(slug))
-        )
+            .collection(
+                slug: edition.slug, name: edition.name, progress: library.progress(for: edition.slug),
+                origin: .libraryCollection(coverSlug)
+            ))
+    }
+
+    private func openQueuedEdition() {
+        guard let slug = queuedEditionSlug else { return }
+        queuedEditionSlug = nil
+        guard let selection = LibraryEditionGroup.selection(of: slug, in: collections) else { return }
+        openCollection(selection.edition, from: selection.coverSlug)
     }
 
     @ViewBuilder
-    private func collectionCaption(_ slug: String) -> some View {
+    private func editionSheet(for workID: String) -> some View {
+        if let group = collections.first(where: { $0.id == workID }) {
+            NavigationStack {
+                List(group.editions) { edition in
+                    Button {
+                        queuedEditionSlug = edition.slug
+                        editionPicker = nil
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(edition.source)
+                                .font(.body.weight(.semibold))
+                            Text(edition.name)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if edition.isUnvocalizedFawaz {
+                                Text("Without diacritics")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    .accessibilityIdentifier("library.edition.\(edition.slug)")
+                }
+                .accessibilityIdentifier("library.editions")
+                .navigationTitle(group.primary.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { editionPicker = nil }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func collectionCaption(_ group: LibraryEditionGroup) -> some View {
         #if FAWAZ_PREVIEW
-        if let count = preview.collection(for: slug)?.editions.count {
+        if let count = preview.collection(for: group.primary.slug)?.editions.count {
             Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
-        progressSlot(summary(for: slug))
+        let owner = currentLibrarySession()?.subject
+        let edition = group.readingEdition(subject: owner)
+        let profileKey = PublishedReadingProfile.key(reference: group.id, subject: owner)
+        let profile = UserDefaults.standard.data(forKey: profileKey).flatMap {
+            try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
+        }
+        progressSlot(summary(for: edition.slug))
+        if environment.offline.isLayeredCollection(edition.slug) {
+            PublishedCoverageCaption(
+                slug: edition.slug,
+                language: profile?.language ?? environment.preferences.preferences.translationLocale,
+                subject: owner,
+                preference: profile?.preferred[
+                    profile?.language ?? environment.preferences.preferences.translationLocale],
+                store: environment.offline)
+        }
         #endif
     }
 
@@ -278,5 +387,44 @@ struct CollectionTitle: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+private struct PublishedCoverageCaption: View {
+    let slug: String
+    let language: String
+    let subject: String?
+    let preference: PublishedLayerChoice?
+    let store: OfflineStore
+    @State private var coverage: OfflineStore.ReaderCoverage?
+    private var scope: [String] {
+        [
+            slug, language, subject ?? "", preference?.digest ?? preference?.editionId ?? "",
+            preference?.revision ?? "",
+            store.readingCatalogDigest(slug) ?? "", store.readingInstallIdentity(slug) ?? "",
+        ]
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: language.uppercased())
+            if let coverage, let count = coverage.translated {
+                Text("· \(count.formatted()) / \(coverage.total.formatted())")
+                    .accessibilityLabel("\(count) of \(coverage.total) passages")
+                Image(systemName: coverage.downloaded ? "arrow.down.circle.fill" : "icloud")
+                    .accessibilityLabel(coverage.downloaded ? "Downloaded" : "Not downloaded")
+            } else {
+                Text("· Coverage not loaded")
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(Theme.textSecondary)
+        .task(id: scope) {
+            coverage = nil
+            let result = await store.readingCoverage(slug, language: language, preferred: preference)
+            guard !Task.isCancelled else { return }
+            coverage = result
+        }
     }
 }

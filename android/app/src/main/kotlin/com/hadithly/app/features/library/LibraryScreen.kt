@@ -23,18 +23,25 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +64,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.data.CollectionProgressSummary
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
+import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
@@ -67,8 +75,6 @@ import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
-import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
@@ -85,6 +91,31 @@ fun LibraryScreen(
 
     val offlineRevision by app.offline.revision.collectAsStateWithLifecycle()
     val curated = remember(offlineRevision) { app.offline.curatedCollections() }
+    val profileRevision by app.preferences.readingProfileRevision.collectAsStateWithLifecycle()
+    val session by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val subject =
+        remember(session) { com.hadithly.app.core.session.currentLibrarySession()?.subject }
+    val readerPreferences by app.preferences.preferences.collectAsStateWithLifecycle()
+    val profiles = remember(curated, profileRevision, subject) {
+        libraryWorkCards(Collections.all + curated).associate { work ->
+            work.tag to app.preferences.readingProfile(work.tag, subject)
+        }
+    }
+    val availability =
+        remember(curated, offlineRevision, profiles, readerPreferences.translationLocale) {
+            (Collections.all + curated).mapNotNull { (slug, _) ->
+                val profile = profiles[libraryWorkIdentity(slug)]?.forReference(slug)
+                val language = profile?.language ?: readerPreferences.translationLocale
+                val preferred = profile?.preferredSource?.takeIf {
+                    it.locale == language
+                }?.manifestDigest
+                app.offline.layeredLibraryAvailability(
+                    slug,
+                    language,
+                    preferred
+                )?.let { slug to it }
+            }.toMap()
+        }
     LaunchedEffect(Unit) {
         app.offline.refreshContentCatalog()
         withContext(Dispatchers.IO) {
@@ -99,7 +130,16 @@ fun LibraryScreen(
         showsGrid,
         onShowsGridChange,
         curatedCollections = curated,
-        onCollectionShown = app.offline::loadMoreContentCollections,
+        preferredEditions = profiles.mapNotNull { (work, profile) ->
+            profile.referenceEdition?.let { work to it }
+        }.toMap(),
+        availability = availability,
+        onRememberEdition = { work, slug ->
+            val profile = app.preferences.readingProfile(work, subject)
+            app.preferences.setReadingProfile(work, subject, profile.copy(referenceEdition = slug))
+        },
+        publishedCursor = app.offline.publishedCursor,
+        onPublishedContinuation = app.offline::loadMorePublishedCollections,
         layeredCursor = app.offline.layeredCursor,
         onLayeredContinuation = app.offline::loadMoreLayeredCollections,
         onOpenCollection = onOpenCollection
@@ -118,12 +158,28 @@ internal fun LibraryContent(
     showsGrid: Boolean,
     onShowsGridChange: (Boolean) -> Unit,
     curatedCollections: List<Pair<String, String>> = emptyList(),
-    onCollectionShown: suspend (String) -> Unit = {},
+    preferredEditions: Map<String, String> = emptyMap(),
+    availability: Map<String, LayeredLibraryAvailability> = emptyMap(),
+    onRememberEdition: (String, String) -> Unit = { _, _ -> },
+    publishedCursor: String? = null,
+    onPublishedContinuation: suspend (String) -> Unit = {},
     layeredCursor: String? = null,
     onLayeredContinuation: suspend (String) -> Unit = {},
     onOpenCollection: (String, String, ReaderEntryOrigin?) -> Unit
 ) {
-    val collections = (Collections.all + curatedCollections).distinctBy { it.first }
+    val collections =
+        remember(curatedCollections) { libraryWorkCards(Collections.all + curatedCollections) }
+    var chooser by remember { mutableStateOf<String?>(null) }
+    val selectedWork = collections.firstOrNull { it.key == chooser && it.editions.size > 1 }
+    LaunchedEffect(chooser, selectedWork) {
+        if (chooser != null && selectedWork == null) chooser = null
+    }
+    fun defaultEdition(card: LibraryWorkCard): LibraryEdition =
+        card.editions.firstOrNull { it.slug == preferredEditions[card.tag] } ?: card.defaultEdition
+    fun openCard(card: LibraryWorkCard, origin: ReaderEntryOrigin?) {
+        val edition = defaultEdition(card)
+        onOpenCollection(edition.slug, edition.name, origin)
+    }
     val colors = LocalHadithlyColors.current
     // The heading gap is 16dp in both modes; grid book rows remain 24dp apart.
     val gridRowExtraGap = Spacing.xl - Spacing.lg
@@ -180,28 +236,40 @@ internal fun LibraryContent(
                         LibraryHeading()
                     }
                     gridItemsIndexed(collections, key = { _, collection ->
-                        collection.first
-                    }) { index, (slug, name) ->
-                        LaunchedEffect(slug) { onCollectionShown(slug) }
+                        collection.key
+                    }) { index, collection ->
                         if (index == collections.lastIndex) {
-                            LaunchedEffect(layeredCursor) {
-                                layeredCursor?.let { onLayeredContinuation(it) }
-                            }
+                            LibraryCatalogContinuation(
+                                publishedCursor,
+                                onPublishedContinuation,
+                                layeredCursor,
+                                onLayeredContinuation
+                            )
                         }
+                        val edition = defaultEdition(collection)
                         Box(Modifier.padding(bottom = gridRowExtraGap)) {
                             GridCollection(
                                 position = index + 1,
-                                name = name,
+                                name = collection.title,
                                 loading = loading,
                                 summary = summaryFor(
-                                    slug,
-                                    summaries[slug],
+                                    edition.slug,
+                                    summaries[edition.slug],
                                     progress
                                 ),
+                                availability = availability[edition.slug],
+                                onChooseEdition = if (collection.editions.size >
+                                    1
+                                ) {
+                                    ({ chooser = collection.key })
+                                } else {
+                                    null
+                                },
+                                collectionTag = collection.tag,
                                 coverWidth = coverWidth,
                                 alignCoverToStart = coverWidth < coverLimit,
-                                onClick = { onOpenCollection(slug, name, it) },
-                                modifier = Modifier.testTag("library.collection.$slug")
+                                onClick = { origin -> openCard(collection, origin) },
+                                modifier = Modifier.testTag("library.collection.${collection.tag}")
                             )
                         }
                     }
@@ -217,27 +285,33 @@ internal fun LibraryContent(
                     LibraryHeading(Modifier.padding(bottom = Spacing.xs))
                 }
                 listItemsIndexed(collections, key = { _, collection ->
-                    collection.first
-                }) { index, (slug, name) ->
-                    LaunchedEffect(slug) { onCollectionShown(slug) }
+                    collection.key
+                }) { index, collection ->
                     if (index == collections.lastIndex) {
-                        LaunchedEffect(layeredCursor) {
-                            layeredCursor?.let { onLayeredContinuation(it) }
-                        }
+                        LibraryCatalogContinuation(
+                            publishedCursor,
+                            onPublishedContinuation,
+                            layeredCursor,
+                            onLayeredContinuation
+                        )
                     }
+                    val edition = defaultEdition(collection)
                     ListCollection(
                         position = index + 1,
-                        name = name,
+                        name = collection.title,
                         loading = loading,
-                        summary = summaryFor(
-                            slug,
-                            summaries[slug],
-                            progress
-                        ),
-                        onClick = {
-                            onOpenCollection(slug, name, it)
+                        summary = summaryFor(edition.slug, summaries[edition.slug], progress),
+                        availability = availability[edition.slug],
+                        onChooseEdition = if (collection.editions.size >
+                            1
+                        ) {
+                            ({ chooser = collection.key })
+                        } else {
+                            null
                         },
-                        modifier = Modifier.testTag("library.collection.$slug")
+                        collectionTag = collection.tag,
+                        onClick = { origin -> openCard(collection, origin) },
+                        modifier = Modifier.testTag("library.collection.${collection.tag}")
                     )
                 }
             }
@@ -249,6 +323,98 @@ internal fun LibraryContent(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)
         )
     }
+    if (selectedWork != null) {
+        LibraryEditionChooser(
+            work = selectedWork,
+            loading = loading,
+            summary = { slug -> summaryFor(slug, summaries[slug], progress) },
+            onDismiss = { chooser = null },
+            onOpen = { edition ->
+                chooser = null
+                onRememberEdition(selectedWork.tag, edition.slug)
+                onOpenCollection(edition.slug, edition.name, null)
+            }
+        )
+    }
+}
+
+@Composable
+private fun LibraryCatalogContinuation(
+    publishedCursor: String?,
+    onPublishedContinuation: suspend (String) -> Unit,
+    layeredCursor: String?,
+    onLayeredContinuation: suspend (String) -> Unit
+) {
+    // Cursors, not row slugs: additional editions can merge into cards that are off-screen.
+    LaunchedEffect(publishedCursor) {
+        publishedCursor?.let { onPublishedContinuation(it) }
+    }
+    LaunchedEffect(layeredCursor) {
+        layeredCursor?.let { onLayeredContinuation(it) }
+    }
+}
+
+@Composable
+private fun LibraryEditionChooser(
+    work: LibraryWorkCard,
+    loading: Boolean,
+    summary: (String) -> CollectionProgressSummary?,
+    onDismiss: () -> Unit,
+    onOpen: (LibraryEdition) -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(work.title) },
+        text = {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().widthIn(
+                    max = 480.dp
+                ).testTag("library.editions"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                item {
+                    Text(
+                        stringResource(R.string.library_choose_edition),
+                        color = colors.textSecondary
+                    )
+                }
+                listItemsIndexed(work.editions, key = { _, edition ->
+                    edition.slug
+                }) { _, edition ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("library.edition.${edition.slug}")
+                            .clickable { onOpen(edition) }
+                            .padding(vertical = Spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val label = when (edition.source) {
+                            LibraryEditionSource.STANDARD -> stringResource(
+                                R.string.library_standard_edition
+                            )
+                            LibraryEditionSource.SAMT -> "Samt"
+                            LibraryEditionSource.MHASHIM -> "mhashim6"
+                            LibraryEditionSource.FAWAZ -> stringResource(
+                                R.string.library_fawaz_arabic_edition,
+                                1
+                            )
+                            LibraryEditionSource.FAWAZ_ALTERNATE -> stringResource(
+                                R.string.library_fawaz_arabic_edition,
+                                2
+                            )
+                            null -> edition.name
+                        }
+                        Text(label, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                        ProgressSlot(summary(edition.slug), loading)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(nativeText("Cancel")) }
+        }
+    )
 }
 
 @Composable
@@ -294,6 +460,9 @@ private fun GridCollection(
     name: String,
     loading: Boolean,
     summary: CollectionProgressSummary?,
+    availability: LayeredLibraryAvailability?,
+    onChooseEdition: (() -> Unit)?,
+    collectionTag: String,
     coverWidth: Dp,
     alignCoverToStart: Boolean,
     onClick: (ReaderEntryOrigin?) -> Unit,
@@ -314,12 +483,23 @@ private fun GridCollection(
                 .then(origin.modifier)
         )
         CollectionTitle(position, name)
-        ProgressSlot(summary, loading)
+        CollectionAvailability(availability)
+        CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
     }
 }
 
 @Composable
-private fun ListCollection(position: Int, name: String, loading: Boolean, summary: CollectionProgressSummary?, onClick: (ReaderEntryOrigin?) -> Unit, modifier: Modifier = Modifier) {
+private fun ListCollection(
+    position: Int,
+    name: String,
+    loading: Boolean,
+    summary: CollectionProgressSummary?,
+    availability: LayeredLibraryAvailability?,
+    onChooseEdition: (() -> Unit)?,
+    collectionTag: String,
+    onClick: (ReaderEntryOrigin?) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalHadithlyColors.current
     val origin = rememberReaderCardOrigin(14.dp)
     Row(
@@ -330,7 +510,63 @@ private fun ListCollection(position: Int, name: String, loading: Boolean, summar
         Spacer(Modifier.size(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             CollectionTitle(position, name, fontSize = 16.sp)
-            ProgressSlot(summary, loading)
+            CollectionAvailability(availability)
+            CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
+        }
+    }
+}
+
+@Composable
+private fun CollectionAvailability(availability: LayeredLibraryAvailability?) {
+    if (availability == null) return
+    val number = java.text.NumberFormat.getIntegerInstance()
+    val locale = java.util.Locale.forLanguageTag(availability.locale)
+    val language = locale.getDisplayName(locale).ifBlank { availability.locale }
+    val baseCount = availability.arabicCount
+    val translatedCount = availability.translatedCount
+    val scope = when {
+        availability.locale == "ar" && baseCount != null -> number.format(baseCount)
+        translatedCount != null && baseCount != null -> "${number.format(
+            translatedCount
+        )}/${number.format(baseCount)}"
+        else -> null
+    }
+    val details = listOfNotNull(
+        language,
+        scope,
+        nativeText("Downloaded").takeIf { availability.availableOffline }
+    )
+    Text(
+        details.joinToString(" · "),
+        style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+        color = LocalHadithlyColors.current.textSecondary,
+        modifier = Modifier.testTag("library.availability")
+    )
+}
+
+@Composable
+private fun CollectionProgressAndEditions(
+    summary: CollectionProgressSummary?,
+    loading: Boolean,
+    collectionTag: String,
+    onChooseEdition: (() -> Unit)?
+) {
+    if (onChooseEdition == null) {
+        ProgressSlot(summary, loading)
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        ProgressSlot(summary, loading, Modifier.weight(1f))
+        IconButton(
+            onClick = onChooseEdition,
+            modifier = Modifier.size(48.dp).testTag("library.editions.open.$collectionTag")
+        ) {
+            Icon(
+                Icons.Filled.MoreHoriz,
+                contentDescription = stringResource(R.string.library_choose_edition),
+                modifier = Modifier.size(20.dp),
+                tint = LocalHadithlyColors.current.textSecondary
+            )
         }
     }
 }

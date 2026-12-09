@@ -48,51 +48,119 @@ internal class LayeredReaderSession(
     private val shards = selection.arabic.manifest.shards
     private val indexesByVolume = shards.indices.groupBy { shards[it].volumeId }
     private val mutex = Mutex()
+    private val translationMutex = Mutex()
     private val titleLoads = Semaphore(4)
     private data class VolumeHeadings(val rows: List<LayeredHeading>, val complete: Boolean)
     private val headings = linkedMapOf<String, VolumeHeadings>()
     private val chapterLists = mutableMapOf<String, List<OutlineChapter>>()
     private val headingLandings = mutableMapOf<String, LayeredPassageLocation>()
     private val arabicShards = linkedMapOf<String, CachedShard>()
-    private var translatedShard: CachedShard? = null
+    private val translatedShards = linkedMapOf<String, CachedShard>()
     private val translationIndexes = mutableMapOf<String, List<LayeredIndexEntry>>()
     private val reviewedWindows = mutableMapOf<String, ReviewWindow>()
-    private var translationLocale = selection.translation?.manifest?.locale
+    private val defaultTranslationDigests = ConcurrentHashMap<String, String>()
+    private val translationLayers = linkedMapOf<String, AuthorizedLayer>()
+    private val requestedTranslations = ConcurrentHashMap<String, Set<String>>()
 
-    @Volatile private var translationLayer = selection.translation
-    private var checkedTranslation = selection.translation != null
+    init {
+        selection.translation?.let(::pinDefaultTranslation)
+    }
+
+    val referenceEdition: LayeredEdition get() = selection.arabic.manifest.edition
+    val referenceDigest: String get() = selection.arabic.access.manifestSHA256
+
+    fun isCurrentAccount(): Boolean = runCatching(client::requireCurrentAccount).isSuccess
+
+    private fun pinDefaultTranslation(layer: AuthorizedLayer) {
+        defaultTranslationDigests.putIfAbsent(layer.manifest.locale, layer.access.manifestSHA256)
+        rememberTranslation(layer)
+    }
+
+    private fun rememberTranslation(layer: AuthorizedLayer) {
+        val digest = layer.access.manifestSHA256
+        translationLayers.remove(digest)
+        translationLayers[digest] = layer
+        if (translationLayers.size > 3) translationLayers.remove(translationLayers.keys.first())
+    }
 
     @Volatile private var arabicRevoked = false
     private val hostedSearchDigests = ConcurrentHashMap<String, Set<String>>()
 
     val deadline: Double get() = selection.arabic.access.expiresAt
 
-    suspend fun availableLocales(): List<String> {
-        if (runCatching(client::requireCurrentAccount).isFailure) return emptyList()
-        val digest = selection.arabic.access.manifestSHA256
-        val collection = selection.arabic.manifest.collectionId
-        val locales = mutableSetOf("ar")
-        var cursor: String? = null
-        try {
-            for (pageNumber in 0 until 8) {
-                val page = client.localeCoverage(digest, cursor)
-                page.items.mapTo(locales) { it.locale }
-                if (page.next == null || page.next == cursor) break
-                cursor = page.next
-            }
-        } catch (_: IOException) {
-            locales.addAll(installation.activeLocales(collection, digest))
+    data class TranslationChoices(
+        val locales: List<String>,
+        val options: List<LayeredTranslationOption>
+    )
+
+    suspend fun translationChoices(networkAvailable: Boolean = true): TranslationChoices {
+        if (runCatching(
+                ::requireArabicAccess
+            ).isFailure
+        ) {
+            return TranslationChoices(emptyList(), emptyList())
         }
-        return locales.sorted()
+        val collection = selection.arabic.manifest.collectionId
+        val choices = linkedMapOf<String, LayeredTranslationOption>()
+        val locales = mutableSetOf("ar")
+        val installedLocales = installation.activeLocales(collection, referenceDigest)
+        for (locale in installedLocales) {
+            if (locale == "ar") continue
+            val installed = installation.active(collection, locale)?.takeIf {
+                it.arabic.access.manifestSHA256 == referenceDigest
+            }?.translation?.takeIf(::allows)
+            if (installed != null) {
+                locales.add(locale)
+                choices[installed.access.manifestSHA256] = installed.option()
+            }
+        }
+        if (networkAvailable) {
+            var cursor: String? = null
+            try {
+                repeat(16) {
+                    val page = client.localeCoverage(referenceDigest, cursor)
+                    for (row in page.items) {
+                        locales.add(row.locale)
+                        val digest = row.manifestSHA256
+                        if (digest != null && LayeredContent.isDigest(digest) &&
+                            !installation.isDenied(digest)
+                        ) {
+                            choices[digest] = LayeredTranslationOption(
+                                row.locale,
+                                digest,
+                                row.publisher,
+                                row.editionId,
+                                row.revision,
+                                row.passageCount,
+                                row.isDefault
+                            )
+                        }
+                    }
+                    if (page.next == null || page.next == cursor) {
+                        return TranslationChoices(locales.sorted(), choices.values.toList())
+                    }
+                    cursor = page.next
+                }
+            } catch (_: IOException) {
+                if (runCatching(::requireArabicAccess).isFailure) {
+                    return TranslationChoices(emptyList(), emptyList())
+                }
+            }
+        }
+        return TranslationChoices(locales.sorted(), choices.values.toList())
     }
 
-    suspend fun translationDeadline(locale: String): Double? = mutex.withLock {
-        translationLayer?.access?.expiresAt?.takeIf { translationLocale == locale }
+    suspend fun availableLocales(): List<String> = translationChoices().locales
+
+    suspend fun translationDeadline(locale: String): Double? = translationMutex.withLock {
+        translationLayers[defaultTranslationDigests[locale]]?.access?.expiresAt
     }
 
     suspend fun refreshAccess(
         locale: String,
         check: CheckLayeredAccess = client::check,
+        visibleDigests: Set<String>? = null,
+        onTranslationDenial: (String) -> Unit = {},
         onDenial: (Denial) -> Unit
     ) {
         if (runCatching(::requireArabicAccess).isFailure) {
@@ -108,15 +176,18 @@ internal class LayeredReaderSession(
         } catch (_: IOException) {
             null
         }
-        val renderedPack = mutex.withLock {
-            translationLayer?.access?.manifestSHA256?.takeIf { translationLocale == locale }
-        }
-        val pack = renderedPack ?: installedPack
-        if (!recheckAccess(locale, pack, check, onDenial)) return
-        if (installedPack != null &&
-            installedPack != pack
+        val rendered = visibleDigests ?: (
+            requestedTranslations[locale].orEmpty() +
+                listOfNotNull(defaultTranslationDigests[locale])
+            )
+        val packs = rendered + listOfNotNull(installedPack)
+        if (packs.isEmpty() &&
+            !recheckAccess(locale, null, check, rendered, onTranslationDenial, onDenial)
         ) {
-            if (!recheckAccess(locale, installedPack, check, onDenial)) return
+            return
+        }
+        for (pack in packs) {
+            if (!recheckAccess(locale, pack, check, rendered, onTranslationDenial, onDenial)) return
         }
         val shown = hostedSearchDigests[locale].orEmpty()
         if (shown.isNotEmpty()) {
@@ -140,6 +211,8 @@ internal class LayeredReaderSession(
         locale: String,
         pack: String?,
         check: CheckLayeredAccess,
+        rendered: Set<String>,
+        onTranslationDenial: (String) -> Unit,
         onDenial: (Denial) -> Unit
     ): Boolean {
         val collection = selection.arabic.manifest.collectionId
@@ -159,24 +232,26 @@ internal class LayeredReaderSession(
             recordAuthorization(collection, locale, base, pack, result)
         } else {
             installation.markDenied(denied)
-            val rendered = translationLayer
-            val renderedDenied = rendered?.manifest?.locale == locale &&
-                rendered.access.manifestSHA256 == denied
+            val renderedDenied = denied in rendered
             val denial = when {
                 !arabicAllowed -> Denial.ARABIC
                 renderedDenied -> Denial.TRANSLATION
                 else -> Denial.SEARCH_TRANSLATION
             }
+            if (denial == Denial.TRANSLATION) onTranslationDenial(denied)
             onDenial(denial)
             withContext(NonCancellable) {
-                mutex.withLock {
-                    if (!arabicAllowed) {
-                        revokeArabic()
-                    } else if (translationLayer?.access?.manifestSHA256 == denied) {
-                        translationLayer = null
-                        translatedShard = null
-                        translationIndexes.clear()
+                if (!arabicAllowed) mutex.withLock { revokeArabic() }
+                translationMutex.withLock {
+                    if (arabicAllowed) {
+                        translationLayers.remove(
+                            denied
+                        )
+                    } else {
+                        translationLayers.clear()
                     }
+                    translatedShards.clear()
+                    translationIndexes.clear()
                 }
                 recordAuthorization(collection, locale, base, pack, result)
             }
@@ -201,7 +276,6 @@ internal class LayeredReaderSession(
     private fun revokeArabic() {
         arabicRevoked = true
         arabicShards.clear()
-        translatedShard = null
         reviewedWindows.clear()
     }
 
@@ -361,8 +435,18 @@ internal class LayeredReaderSession(
             get() = !onlineUnavailable && downloaded.isEmpty() && online.isEmpty()
     }
 
-    suspend fun combinedSearchCoverage(locale: String): SearchCoverage {
+    suspend fun combinedSearchCoverage(
+        locale: String,
+        networkAvailable: Boolean = true
+    ): SearchCoverage {
         val downloaded = searchCoverage(locale)
+        if (!networkAvailable) {
+            return SearchCoverage(
+                downloaded,
+                emptyList(),
+                onlineUnavailable = true
+            )
+        }
         if (locale in downloaded &&
             "ar" in downloaded
         ) {
@@ -384,8 +468,7 @@ internal class LayeredReaderSession(
 
     private suspend fun hostedSearchIndexes(locale: String): List<LayeredHostedSearch> {
         requireArabicAccess()
-        val rendered = translationLayer
-        val exact = rendered?.takeIf { it.manifest.locale == locale }?.access?.manifestSHA256
+        val exact = defaultTranslationDigests[locale]
         val rows = client.searchIndexes(selection.arabic.access, exact, locale)
         requireArabicAccess()
         return rows.filterNot { installation.isDenied(it.access.manifestSHA256) }
@@ -394,7 +477,8 @@ internal class LayeredReaderSession(
     suspend fun search(
         text: String,
         locale: String,
-        referencesOnly: Boolean = false
+        referencesOnly: Boolean = false,
+        networkAvailable: Boolean = true
     ): List<EnglishSearchResult> {
         val limit = if (referencesOnly) 2 else 25
         requireArabicAccess()
@@ -415,7 +499,7 @@ internal class LayeredReaderSession(
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
-        if (locale !in installedLocales || "ar" !in installedLocales) {
+        if (networkAvailable && (locale !in installedLocales || "ar" !in installedLocales)) {
             val sources = try {
                 hostedSearchIndexes(locale)
             } catch (cancelled: CancellationException) {
@@ -463,6 +547,7 @@ internal class LayeredReaderSession(
                             },
                             snippet = "",
                             searchSource = edition.publisher,
+                            searchLocale = edition.locale,
                             searchDigest = edition.access.manifestSHA256,
                             searchDeadline = deadline
                         )
@@ -678,23 +763,33 @@ internal class LayeredReaderSession(
     }
 
     suspend fun translation(hadith: ReaderHadith, locale: String): ReaderTranslation? =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val volume = hadith.volumeId ?: return@withLock null
-                val arabicIndex = hadith.layeredArabicIndexSHA256 ?: return@withLock null
-                if (locale == "ar") return@withLock null
+        (readingTranslation(hadith, locale) as? LayeredReadingTranslation.Available)?.text
+
+    suspend fun readingTranslation(
+        hadith: ReaderHadith,
+        locale: String,
+        expected: String? = null,
+        networkAvailable: Boolean = true
+    ): LayeredReadingTranslation = withContext(Dispatchers.IO) {
+        try {
+            translationMutex.withLock {
                 requireArabicAccess()
-                val layer = translationLayer(locale) ?: return@withLock null
-                if (installation.isDenied(layer.access.manifestSHA256) ||
-                    !layer.access.allowsReading(System.currentTimeMillis())
+                val volume = hadith.volumeId
+                val arabicIndex = hadith.layeredArabicIndexSHA256
+                if (volume == null || arabicIndex == null ||
+                    hadith.collectionSlug != selection.arabic.manifest.collectionId
                 ) {
-                    return@withLock null
+                    return@withLock LayeredReadingTranslation.UnverifiedMapping
                 }
+                val lookup = translationLayer(locale, expected, networkAvailable)
+                if (lookup is LayerLookup.Unavailable) return@withLock lookup.state
+                val layer = (lookup as LayerLookup.Ready).layer
+                val option = layer.option()
                 for (shard in layer.manifest.shards) {
                     if (shard.volumeId != volume || shard.arabicIndexSHA256 != arabicIndex) continue
                     val index = translationIndexes[shard.index.sha256] ?: run {
                         val loaded = LayeredContent.index(
-                            artifact(shard.index, layer.access),
+                            artifact(shard.index, layer.access, networkAvailable),
                             shard
                         )
                         if (translationIndexes.size == 4) translationIndexes.clear()
@@ -703,7 +798,7 @@ internal class LayeredReaderSession(
                     }
                     val row = index.indexOfFirst { it.canonicalId == hadith.canonicalId }
                     if (row < 0) continue
-                    val content = loadShard(shard, layer.access, arabic = false, index)
+                    val content = loadShard(shard, layer.access, false, index, networkAvailable)
                     val passage = LayeredContent.passage(
                         content.bytes,
                         index[row],
@@ -711,72 +806,191 @@ internal class LayeredReaderSession(
                         false
                     )
                     requireArabicAccess()
-                    if (installation.isDenied(layer.access.manifestSHA256) ||
-                        !layer.access.allowsReading(System.currentTimeMillis())
-                    ) {
-                        return@withLock null
+                    if (!allows(layer)) return@withLock LayeredReadingTranslation.AccessUnavailable
+                    if (passage.text.isBlank()) {
+                        return@withLock LayeredReadingTranslation.MissingText(option)
                     }
                     val edition = layer.manifest.edition
-                    val editionRevision = "${edition.editionId}:${edition.revision}"
-                    val attribution =
-                        "${edition.publisher} ${edition.editionId} · ${edition.revision}"
-                    return@withLock ReaderTranslation(
-                        translationId = "$editionRevision:${passage.sourceRecordId}",
-                        translation = passage.text,
-                        source = "official",
-                        sourceLabel = attribution,
-                        sourceReferenceUrl =
-                        passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
-                        cached = true,
-                        layeredPublisherDetails = passage.publisherDetails
+                    val attribution = listOfNotNull(
+                        option.publisher,
+                        passage.publisherDetails?.attribution?.takeIf(String::isNotBlank)
+                    ).distinct().joinToString(" · ")
+                    val editionAtRevision = "${edition.editionId}:${edition.revision}"
+                    return@withLock LayeredReadingTranslation.Available(
+                        text = ReaderTranslation(
+                            translationId = "$editionAtRevision:${passage.sourceRecordId}",
+                            translation = passage.text,
+                            source = "official",
+                            sourceLabel = attribution,
+                            sourceReferenceUrl =
+                            passage.publisherDetails?.sourceUrl ?: edition.sourceUrl,
+                            cached = true,
+                            layeredPublisherDetails = passage.publisherDetails,
+                            layeredOriginalReference = passage.printedNumbers
+                                .joinToString(" / ") { it.label }.takeIf(String::isNotBlank)
+                        ),
+                        option = option,
+                        expiresAt = layer.access.expiresAt
                     )
                 }
-                null
+                LayeredReadingTranslation.MissingText(option)
             }
-        }
-
-    private suspend fun translationLayer(locale: String): AuthorizedLayer? {
-        if (checkedTranslation && translationLocale == locale) return translationLayer
-        val base = selection.arabic.manifest
-        val installed = installation.active(base.collectionId, locale)
-        val selected = try {
-            val active = if (installed?.arabicContentSHA256 == selection.arabicContentSHA256 &&
-                installed.translation != null
-            ) {
-                installation.reauthorize(
-                    base.collectionId,
-                    locale,
-                    expectedArabic = selection.arabic.access.manifestSHA256,
-                    check = client::check
-                )
-            } else {
-                client.selection(base.collectionId, locale, selection.arabicContentSHA256)?.also {
-                    it.validate(base.collectionId, locale, appVersion, System.currentTimeMillis())
-                }
-            }
-            checkedTranslation = true
-            active?.translation
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: IOException) {
-            if (!isLayeredNetworkUnavailable(error)) throw error
-            checkedTranslation = true
-            installation.active(base.collectionId, locale)?.takeIf {
-                it.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
-            }?.translation
+        } catch (_: NotDownloaded) {
+            LayeredReadingTranslation.NotDownloaded
+        } catch (error: Exception) {
+            when {
+                runCatching(::requireArabicAccess).isFailure ||
+                    (expected ?: defaultTranslationDigests[locale])?.let(installation::isDenied) ==
+                    true ->
+                    LayeredReadingTranslation.AccessUnavailable
+                !networkAvailable || isLayeredNetworkUnavailable(
+                    error
+                ) -> LayeredReadingTranslation.Offline
+                else -> LayeredReadingTranslation.TransportFailure
+            }
         }
-        translationLocale = locale
-        translationLayer = selected
-        translationIndexes.clear()
-        translatedShard = null
-        return selected
     }
+
+    private sealed interface LayerLookup {
+        data class Ready(val layer: AuthorizedLayer) : LayerLookup
+        data class Unavailable(val state: LayeredReadingTranslation) : LayerLookup
+    }
+
+    fun stillAllows(digest: String, expiresAt: Double): Boolean =
+        isCurrentAccount() && !installation.isDenied(referenceDigest) &&
+            !installation.isDenied(digest) && expiresAt > System.currentTimeMillis()
+
+    private fun allows(layer: AuthorizedLayer): Boolean =
+        !installation.isDenied(layer.access.manifestSHA256) &&
+            layer.access.allowsReading(System.currentTimeMillis())
+
+    private fun AuthorizedLayer.option() = LayeredTranslationOption(
+        manifest.locale,
+        access.manifestSHA256,
+        manifest.edition.publisher,
+        manifest.edition.editionId,
+        manifest.edition.revision
+    )
+
+    private suspend fun translationLayer(
+        locale: String,
+        expected: String?,
+        networkAvailable: Boolean
+    ): LayerLookup {
+        val digest = expected ?: defaultTranslationDigests[locale]
+        fun ready(layer: AuthorizedLayer): LayerLookup {
+            if (!allows(
+                    layer
+                )
+            ) {
+                return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
+            }
+            if (expected == null) pinDefaultTranslation(layer) else rememberTranslation(layer)
+            requestedTranslations.compute(locale) { _, previous ->
+                (
+                    (previous.orEmpty() - layer.access.manifestSHA256).toList().takeLast(2) +
+                        layer.access.manifestSHA256
+                    ).toSet()
+            }
+            return LayerLookup.Ready(layer)
+        }
+        translationLayers[digest]?.let { return ready(it) }
+        if (digest?.let(installation::isDenied) == true) {
+            return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
+        }
+        val base = selection.arabic.manifest
+        val installed = installation.active(base.collectionId, locale)?.takeIf {
+            it.arabic.access.manifestSHA256 == referenceDigest &&
+                (digest == null || it.translation?.access?.manifestSHA256 == digest)
+        }?.translation
+        if (!networkAvailable || source == Source.OFFLINE_RECEIPT) {
+            return installed?.let(::ready) ?: LayerLookup.Unavailable(
+                if (digest ==
+                    null
+                ) {
+                    LayeredReadingTranslation.Offline
+                } else {
+                    LayeredReadingTranslation.NotDownloaded
+                }
+            )
+        }
+        if (installed != null && digest == null) {
+            val reauthorized = try {
+                installation.reauthorize(base.collectionId, locale, referenceDigest, client::check)
+            } catch (error: IOException) {
+                if (!isLayeredNetworkUnavailable(error)) throw error
+                return ready(installed)
+            }
+            return reauthorized?.translation?.let(::ready)
+                ?: LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
+        }
+        val result = try {
+            client.readingTranslation(referenceDigest, locale, digest)
+        } catch (error: IOException) {
+            if (installed != null && isLayeredNetworkUnavailable(error)) return ready(installed)
+            throw error
+        }
+        return when (result.status) {
+            "ready" -> {
+                val layer = requireNotNull(result.translation)
+                require(digest == null || digest == layer.access.manifestSHA256)
+                selection.copy(
+                    translation = layer,
+                    artifactPath = requireNotNull(result.artifactPath)
+                )
+                    .validate(base.collectionId, locale, appVersion, System.currentTimeMillis())
+                ready(layer)
+            }
+            "accessUnavailable" -> LayerLookup.Unavailable(
+                LayeredReadingTranslation.AccessUnavailable
+            )
+            "unavailable" -> LayerLookup.Unavailable(
+                if (expected ==
+                    null
+                ) {
+                    LayeredReadingTranslation.NoEligibleSource
+                } else {
+                    LayeredReadingTranslation.UnverifiedMapping
+                }
+            )
+            else -> throw IOException("Unknown Reading translation state")
+        }
+    }
+
+    suspend fun downloadBytes(locale: String?, expected: String?): Long? {
+        if (locale != null && expected != null) {
+            val installed = installation.active(selection.arabic.manifest.collectionId, locale)
+            val installedDigest = installed?.translation?.access?.manifestSHA256
+            if (installedDigest != null && installedDigest != expected) return null
+        }
+        fun objects(manifest: LayeredManifest) = buildList {
+            for (shard in manifest.shards) {
+                add(shard.index)
+                add(shard.pack)
+            }
+            manifest.outline.orEmpty().forEach { add(it.`object`) }
+        }
+        val layers = if (locale == null) {
+            listOf(selection.arabic)
+        } else {
+            val layer = translationMutex.withLock { translationLayer(locale, expected, true) }
+                as? LayerLookup.Ready ?: return null
+            listOf(selection.arabic, layer.layer)
+        }
+        return layers.flatMap { objects(it.manifest) }.distinctBy { it.sha256 }
+            .sumOf { it.byteSize.toLong() }
+    }
+
+    private class NotDownloaded : IOException()
 
     private suspend fun loadShard(
         shard: LayeredManifest.PassageShard,
         layer: LayeredAccess,
         arabic: Boolean,
-        index: List<LayeredIndexEntry>? = null
+        index: List<LayeredIndexEntry>? = null,
+        networkAvailable: Boolean = true
     ): CachedShard {
         if (arabic) {
             arabicShards.remove(shard.index.sha256)?.let { cached ->
@@ -784,7 +998,7 @@ internal class LayeredReaderSession(
                 return cached
             }
         } else {
-            translatedShard?.takeIf { it.digest == shard.index.sha256 }?.let { return it }
+            translatedShards[shard.index.sha256]?.let { return it }
         }
         val result = if (arabic && index == null && source == Source.REMOTE) {
             coroutineScope {
@@ -793,8 +1007,11 @@ internal class LayeredReaderSession(
                 CachedShard(shard.index.sha256, indexed, pack.await())
             }
         } else {
-            val indexed = index ?: LayeredContent.index(artifact(shard.index, layer), shard)
-            CachedShard(shard.index.sha256, indexed, artifact(shard.pack, layer))
+            val indexed = index ?: LayeredContent.index(
+                artifact(shard.index, layer, networkAvailable),
+                shard
+            )
+            CachedShard(shard.index.sha256, indexed, artifact(shard.pack, layer, networkAvailable))
         }
         requireArabicAccess()
         currentCoroutineContext().ensureActive()
@@ -807,7 +1024,8 @@ internal class LayeredReaderSession(
             if (arabicShards.size == 2) arabicShards.remove(arabicShards.keys.first())
             arabicShards[result.digest] = result
         } else {
-            translatedShard = result
+            translatedShards[result.digest] = result
+            if (translatedShards.size > 2) translatedShards.remove(translatedShards.keys.first())
         }
         return result
     }
@@ -821,7 +1039,11 @@ internal class LayeredReaderSession(
         }
     }
 
-    private suspend fun artifact(receipt: LayeredArtifact, layer: LayeredAccess): ByteArray {
+    private suspend fun artifact(
+        receipt: LayeredArtifact,
+        layer: LayeredAccess,
+        networkAvailable: Boolean = true
+    ): ByteArray {
         requireArabicAccess()
         if (!layer.allowsReading(
                 System.currentTimeMillis()
@@ -832,6 +1054,7 @@ internal class LayeredReaderSession(
         return try {
             installation.readObject(receipt)
         } catch (_: IOException) {
+            if (!networkAvailable || source == Source.OFFLINE_RECEIPT) throw NotDownloaded()
             client.artifact(receipt, selection.arabic.access, layer)
         }
     }

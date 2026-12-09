@@ -51,3 +51,109 @@ final class LibraryModel {
         .store(in: &cancellables)
     }
 }
+
+struct LibraryEditionGroup: Identifiable {
+    struct Edition: Identifiable, Equatable {
+        let slug: String
+        let name: String
+        var id: String { slug }
+
+        var source: String {
+            switch LibraryEditionGroup.sourceBySlug[slug] {
+            case "samt": "Samt"
+            case "mhashim": "mhashim6"
+            case "fawaz", "fawazAlternate": "Fawaz"
+            case "standard": "Sunnah.now"
+            default: name
+            }
+        }
+
+        var displayName: String {
+            let label = source == name ? name : "\(source) · \(name)"
+            return isUnvocalizedFawaz ? "\(label) · Without diacritics" : label
+        }
+
+        var isUnvocalizedFawaz: Bool { LibraryEditionGroup.sourceBySlug[slug] == "fawazAlternate" }
+    }
+
+    let id: String
+    private(set) var editions: [Edition]
+    var primary: Edition { editions[0] }
+    var readingEdition: Edition { editions.first { $0.slug == Self.defaults[id] } ?? primary }
+    func readingEdition(subject: String?) -> Edition {
+        let slug = UserDefaults.standard.string(forKey: Self.referencePreference(id, subject: subject))
+        return editions.first { $0.slug == slug } ?? readingEdition
+    }
+
+    static func referencePreference(_ work: String, subject: String?) -> String {
+        "reader.work." + PublishedReadingProfile.key(reference: work, subject: subject)
+    }
+
+    var title: String { Self.titles[id] ?? primary.name }
+    var routeSlugs: [String] { editions.map(\.slug) }
+
+    private struct Work: Decodable {
+        struct Member: Decodable {
+            let slug: String
+            let source: String
+        }
+        let workId: String
+        let title: String
+        let editions: [Member]
+        let preferredSlug: String?
+    }
+
+    private static let works: [Work] = {
+        guard let url = Bundle.main.url(forResource: "unified-reading-work-catalog", withExtension: "json"),
+            let data = try? Data(contentsOf: url)
+        else { return [] }
+        return (try? JSONDecoder().decode([Work].self, from: data)) ?? []
+    }()
+    private static let sourceBySlug = Dictionary(
+        uniqueKeysWithValues: works.flatMap { w in w.editions.map { ($0.slug, $0.source) } })
+    private static let workBySlug = Dictionary(
+        uniqueKeysWithValues: works.flatMap { w in w.editions.map { ($0.slug, w.workId) } })
+    private static let titles = Dictionary(uniqueKeysWithValues: works.map { ($0.workId, $0.title) })
+    private static let defaults = Dictionary(
+        uniqueKeysWithValues: works.compactMap { w in w.preferredSlug.map { (w.workId, $0) } })
+    static func workID(for slug: String) -> String {
+        workBySlug[slug] ?? (titles[slug] == nil ? slug : "unmapped:" + slug)
+    }
+
+    static func visible(_ rows: [(slug: String, name: String)], groupEditions: Bool = true) -> [Self] {
+        var groups: [Self] = []
+        var indexByWork: [String: Int] = [:]
+        var seen: Set<String> = []
+        for (slug, name) in rows where seen.insert(slug).inserted {
+            let work = groupEditions ? workID(for: slug) : slug
+            let edition = Edition(slug: slug, name: name)
+            if let index = indexByWork[work] {
+                groups[index].editions.append(edition)
+            } else {
+                indexByWork[work] = groups.count
+                groups.append(Self(id: work, editions: [edition]))
+            }
+        }
+        for index in groups.indices {
+            if let preferred = groups[index].editions.firstIndex(where: { $0.slug == groups[index].id }), preferred != 0
+            {
+                let edition = groups[index].editions.remove(at: preferred)
+                groups[index].editions.insert(edition, at: 0)
+            }
+        }
+        return groups
+    }
+
+    static func selection(of slug: String, in groups: [Self]) -> (edition: Edition, coverSlug: String)? {
+        for group in groups {
+            if let edition = group.editions.first(where: { $0.slug == slug }) {
+                return (edition, group.primary.slug)
+            }
+        }
+        return nil
+    }
+
+    static func layeredCursor(_ cursor: String?, after index: Int, groupCount: Int) -> String? {
+        index == groupCount - 1 && index >= 0 ? cursor : nil
+    }
+}

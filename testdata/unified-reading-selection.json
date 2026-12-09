@@ -1,0 +1,9 @@
+[
+  {"name":"strict omission never substitutes","locale":"ru","primary":"a","allowFallback":false,"candidates":[["ru","a","missingText"],["ru","b","ready"]],"reads":["a"],"outcome":"missingText"},
+  {"name":"only proven omission starts deterministic same-language fallback","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","c","ready"],["en","e","ready"],["ru","b","missingText"],["ru","a","missingText"]],"reads":["a","b","c"],"outcome":"ready"},
+  {"name":"denial is not omission","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","a","accessUnavailable"],["ru","b","ready"]],"reads":["a"],"outcome":"accessUnavailable"},
+  {"name":"failed alternative is not permission to try a quieter mirror","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","a","missingText"],["ru","b","offline"],["ru","c","ready"]],"reads":["a","b"],"outcome":"offline"},
+  {"name":"unstaged dependency is not omission","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","a","notDownloaded"],["ru","b","ready"]],"reads":["a"],"outcome":"notDownloaded"},
+  {"name":"mapping not verified is not a translation","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","a","unverifiedMapping"],["ru","b","ready"]],"reads":["a"],"outcome":"unverifiedMapping"},
+  {"name":"fallback has a fixed request budget","locale":"ru","primary":"a","allowFallback":true,"candidates":[["ru","d","ready"],["ru","c","missingText"],["ru","a","missingText"],["ru","b","missingText"]],"reads":["a","b","c"],"outcome":"missingText"}
+]

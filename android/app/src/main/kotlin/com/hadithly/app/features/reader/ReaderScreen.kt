@@ -2,133 +2,136 @@
 
 package com.hadithly.app.features.reader
 
-import com.hadithly.app.core.data.UserLibraryModel
-import com.hadithly.app.core.preferences.nativeText
-
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipData
+import android.content.Intent
+import android.view.ViewTreeObserver
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
-import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.automirrored.filled.Note
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.PersonOutline
-import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Note
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VerticalAlignTop
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.ScreenLockRotation
 import androidx.compose.material.icons.filled.ScreenRotation
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -136,107 +139,107 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Velocity
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.activity.ComponentActivity
-import android.accessibilityservice.AccessibilityServiceInfo
-import android.content.ClipData
-import android.content.Intent
-import android.view.ViewTreeObserver
-import android.view.accessibility.AccessibilityManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.R
+import com.hadithly.app.core.data.CuratedCorrectionTarget
+import com.hadithly.app.core.data.CuratedGenerationStatus
+import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.OutlineVolume
-import com.hadithly.app.core.data.CuratedGenerationStatus
-import com.hadithly.app.core.data.CuratedCorrectionTarget
-import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.ReaderHadith
-import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.ReaderPageResult
+import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPosition
-import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingWidthClass
+import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.TranslationFailure
+import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.LayeredReadingTranslation
 import com.hadithly.app.core.preferences.LocaleFallback
-import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.PageDirection
+import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.SwipeDirection
+import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import com.hadithly.app.features.settings.LayeredTextSettings
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun ReaderScreen(
@@ -249,6 +252,7 @@ fun ReaderScreen(
     instanceKey: Long,
     onClose: () -> Unit,
     onOpenSaved: () -> Unit = {},
+    onOpenReferenceEdition: ((String, String) -> Unit)? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
@@ -265,6 +269,7 @@ fun ReaderScreen(
         )
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val catalogRevision by app.offline.revision.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         viewModel.refreshLayeredAuthorization()
     }
@@ -301,7 +306,17 @@ fun ReaderScreen(
     val notes by viewModel.library.notes.collectAsStateWithLifecycle()
     val savedItems by viewModel.library.savedItems.collectAsStateWithLifecycle()
     val savedFolders by viewModel.library.folders.collectAsStateWithLifecycle()
-    val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
+    val storedPreferences by app.preferences.preferences.collectAsStateWithLifecycle()
+    val preferences = if (viewModel.isLayeredReading) {
+        val profile = state.readingProfile
+        storedPreferences.copy(
+            translationLocale = state.language,
+            arabicVisible = profile.arabicVisible ?: storedPreferences.arabicVisible,
+            translationVisible = profile.translationVisible ?: storedPreferences.translationVisible
+        )
+    } else {
+        storedPreferences
+    }
     val brightness = com.hadithly.app.core.theme.rememberReaderBrightness()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     // R4: the reader honors the ReaderTheme preference; everything outside
@@ -418,6 +433,17 @@ fun ReaderScreen(
             }
 
             if (showSettings && canShowReaderSheets) {
+                val referenceOptions = remember(catalogRevision, collectionSlug) {
+                    if (onOpenReferenceEdition == null) {
+                        emptyList()
+                    } else {
+                        libraryWorkCards(
+                            com.hadithly.app.core.data.Collections.all +
+                                app.offline.curatedCollections()
+                        ).firstOrNull { card -> card.editions.any { it.slug == collectionSlug } }
+                            ?.editions.orEmpty()
+                    }
+                }
                 LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
                 val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
                     skipPartiallyExpanded = false
@@ -433,6 +459,40 @@ fun ReaderScreen(
                         language = state.language,
                         onLanguage = { viewModel.setLanguage(it) },
                         publishedLocales = viewModel.publishedTranslationLocales,
+                        layeredTextSettings = if (viewModel.isLayeredReading) {
+                            LayeredTextSettings(
+                                state.readingProfile,
+                                state.translationOptions,
+                                state.publishedPassages.values.firstNotNullOfOrNull { block ->
+                                    if (block.selectedBySearch) {
+                                        null
+                                    } else {
+                                        when (val primary = block.primary) {
+                                            is LayeredReadingTranslation.Available -> primary.option
+                                            is LayeredReadingTranslation.MissingText ->
+                                                primary.option
+                                            else -> null
+                                        }
+                                    }
+                                },
+                                collectionSlug,
+                                state.referenceSubtitle ?: collectionName,
+                                referenceOptions,
+                                onChooseSource = viewModel::choosePublishedSource,
+                                onChooseComparison = viewModel::chooseComparison,
+                                onFillMissing = viewModel::setPublishedFallback,
+                                estimateOffline = viewModel::downloadEstimate,
+                                downloadOffline = viewModel::downloadReference,
+                                onReference = { edition ->
+                                    if (viewModel.rememberReferenceEdition(edition.slug)) {
+                                        viewModel.closeReaderSession()
+                                        onOpenReferenceEdition?.invoke(edition.slug, edition.name)
+                                    }
+                                }
+                            )
+                        } else {
+                            null
+                        },
                         onArabicFontSize = app.preferences::setArabicFontSize,
                         onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
                         onTranslationFontSize = app.preferences::setTranslationFontSize,
@@ -447,10 +507,14 @@ fun ReaderScreen(
                         },
                         onArabicFont = app.preferences::setArabicFont,
                         onVisibility = { arabic: Boolean?, translation: Boolean? ->
-                            app.preferences.setVisibility(
-                                arabic = arabic,
-                                translation = translation
-                            )
+                            if (viewModel.isLayeredReading) {
+                                viewModel.setLayeredTextVisibility(arabic, translation)
+                            } else {
+                                app.preferences.setVisibility(
+                                    arabic = arabic,
+                                    translation = translation
+                                )
+                            }
                         },
                         onDismiss = { showSettings = false }
                     )
@@ -761,7 +825,12 @@ private fun ReadingView(
     // A layout-affecting preference change (font, size, visibility, transla-
     // tion locale) invalidates the raw offset; the semantic anchor restores
     // the exact position against the new layout signature.
-    LaunchedEffect(preferences.layoutProjection, headerConfiguration.orientation) {
+    LaunchedEffect(
+        preferences.layoutProjection,
+        state.readingProfile,
+        state.publishedPassages,
+        headerConfiguration.orientation
+    ) {
         viewModel.reanchorAfterLayoutChange()
     }
 
@@ -1861,7 +1930,18 @@ private fun ReaderPage(
     val layoutTranslations = remember(hadiths, state.translations) { hadiths.map { state.translations[it.internalId] } }
     val layoutAllowances = remember(hadiths, state.translationAllowances) { hadiths.map { state.translationAllowances[it.internalId] } }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val layoutProjection = preferences.layoutProjection + "|${preferences.uiLocale}|${configuration.locales}|${state.language}|${density.density}|${density.fontScale}|$topContentPadding"
+    val publishedLayout = state.publishedPassages.values.map { block ->
+        listOf(
+            block.locale,
+            block.primary?.javaClass?.simpleName,
+            block.comparisonLocale,
+            block.comparison?.javaClass?.simpleName,
+            block.selectedBySearch
+        )
+    }
+    val layoutProjection =
+        preferences.layoutProjection +
+            "|${preferences.uiLocale}|${configuration.locales}|${state.language}|${density.density}|${density.fontScale}|$topContentPadding|$publishedLayout"
     fun viewportLayout() = ReaderViewportLayout(layoutProjection, listState.layoutInfo.viewportSize.width,
         listState.layoutInfo.viewportSize.height, hadiths, selectedLayoutVolume, layoutTranslations, layoutAllowances)
     val chapterOpenings = remember(hadiths) { ReaderChapterBoundaries.openingIndices(hadiths) }
@@ -2149,6 +2229,10 @@ private fun ReaderPage(
                         HadithBlock(
                             hadith = hadith,
                             translationState = state.translations[hadith.internalId],
+                            publishedPassage = state.publishedPassages[hadith.internalId],
+                            searchSelection = state.searchSelection?.takeIf {
+                                it.canonicalId == hadith.canonicalId
+                            },
                             curatedTranslation = state.curatedTranslations[hadith.internalId],
                             curatedGeneration = state.curatedGeneration[hadith.internalId],
                             startingCuratedGeneration =
@@ -2982,7 +3066,9 @@ internal fun HadithBlock(
     startingCuratedGeneration: Boolean = false,
     onCancelCuratedGeneration: () -> Unit = {},
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
-    onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null
+    onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
+    publishedPassage: LayeredPublishedPassage? = null,
+    searchSelection: ReaderViewModel.LayeredSearchSelection? = null
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -3013,6 +3099,14 @@ internal fun HadithBlock(
     }
 
     val loadedTranslation = (translationState as? TranslationUiState.Loaded)?.translation
+    val showsArabic = publishedArabicVisible(
+        hadith.provider == "layered",
+        language,
+        preferences.arabicVisible
+    ) || searchSelection?.locale == "ar"
+    val showsTranslation =
+        preferences.translationVisible ||
+            (searchSelection != null && searchSelection.locale != "ar")
     val visibleArabic = hadith.arabicText.takeIf { preferences.arabicVisible }
     val visibleTranslation: String?
     val visibleTranslationIsAi: Boolean
@@ -3027,12 +3121,16 @@ internal fun HadithBlock(
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun doCopy() {
-        val translationEdition = hadith.sourceEditions?.get(language)?.firstOrNull()?.source?.label
+        val translationEdition = if (hadith.provider == "layered") {
+            loadedTranslation?.sourceLabel
+        } else {
+            hadith.sourceEditions?.get(language)?.firstOrNull()?.source?.label
+        }
         val sourceName = if (translationEdition != null && !visibleTranslation.isNullOrBlank()) {
             val visibleOriginal = hadith.authenticity.sourceName.takeUnless {
                 visibleArabic.isNullOrBlank()
             }
-            listOfNotNull(visibleOriginal, translationEdition).joinToString(" · ")
+            listOfNotNull(visibleOriginal, translationEdition).distinct().joinToString(" · ")
         } else {
             hadith.authenticity.sourceName
         }
@@ -3170,13 +3268,13 @@ internal fun HadithBlock(
         // line (narratorAr, RTL) between the header and the Arabic; a
         // missing line stays hidden. Mixed/translation-only keep the
         // English narrator at the translation's leading edge.
-        val arabicOnly = preferences.arabicVisible && !preferences.translationVisible
+        val arabicOnly = showsArabic && !showsTranslation
         val narratorText = narratorForMode(hadith, arabicOnly)
         if (arabicOnly) {
             NarratorLine(narratorText, preferences, arabicAligned = true)
         }
 
-        if (preferences.arabicVisible) {
+        if (showsArabic) {
             ReaderArabicText(hadith.arabicText, arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
         }
 
@@ -3187,9 +3285,11 @@ internal fun HadithBlock(
             NarratorLine(narratorText, preferences, arabicAligned = false)
         }
 
-        if (preferences.translationVisible) {
+        if (showsTranslation) {
+            val displayLocale = publishedPassage?.locale
+                ?: searchSelection?.locale?.takeUnless { it == "ar" } ?: language
             CompositionLocalProvider(
-                LocalLayoutDirection provides if (LocaleFallback.isRTL(preferences.translationLocale)) {
+                LocalLayoutDirection provides if (LocaleFallback.isRTL(displayLocale)) {
                     LayoutDirection.Rtl
                 } else {
                     LayoutDirection.Ltr
@@ -3198,11 +3298,12 @@ internal fun HadithBlock(
                 TranslationSection(
                     hadith = hadith,
                     translationState = translationState,
+                    publishedPassage = publishedPassage,
                     curatedTranslation = curatedTranslation,
                     curatedGeneration = curatedGeneration,
                     startingCuratedGeneration = startingCuratedGeneration,
                     onCancelCuratedGeneration = onCancelCuratedGeneration,
-                    language = language,
+                    language = displayLocale,
                     fontSize = preferences.translationFontSize,
                     font = preferences.translationFont,
                     bold = preferences.typography.translationBold,
@@ -3313,7 +3414,16 @@ internal fun HadithHeader(
     }
     val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
     val hasMultipleGrades = (hadith.layeredGrades?.size ?: 0) > 1
-    val gradeLabel = if (claim.claimScope == "collection") {
+    val layeredGradeLabel = if (hadith.provider == "layered") {
+        when {
+            hasMultipleGrades -> nativeText("Multiple assessments")
+            hadith.layeredGrades.orEmpty().isEmpty() -> nativeText("No assessment supplied")
+            else -> hadith.layeredGrades.orEmpty().single().label
+        }
+    } else {
+        null
+    }
+    val gradeLabel = layeredGradeLabel ?: if (claim.claimScope == "collection") {
         com.hadithly.app.core.preferences.authenticityText(
             claim.claimScope,
             claim.normalizedGrade,
@@ -3333,9 +3443,10 @@ internal fun HadithHeader(
                     onClickLabel = nativeText("Shows source details"),
                     onClick = onShowSource
                 )
+                .weight(1f, fill = false)
                 .testTag("reader.hadithLabel")
                 .semantics {
-                    contentDescription = if (hasMultipleGrades) heading else "$heading, $gradeLabel"
+                    contentDescription = "$heading, $gradeLabel"
                 },
         ) {
             Box(
@@ -3344,12 +3455,23 @@ internal fun HadithHeader(
                     .background(gradeDotColor(grade, colors), CircleShape),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = heading,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-            )
+            Column {
+                Text(
+                    text = heading,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
+                )
+                if (layeredGradeLabel != null) {
+                    Text(
+                        layeredGradeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.textSecondary,
+                        modifier = Modifier.testTag("reader.scholarlyAssessment")
+                    )
+                }
+            }
         }
         for (marker in savedMiniMarkers(isBookmarked, isFavorite, hasNote)) {
             Spacer(modifier = Modifier.width(7.dp))
@@ -3663,6 +3785,20 @@ internal fun HadithContextMenu(
     }
 }
 
+private fun publishedAvailabilityLabel(block: LayeredReadingTranslation?): String = when (block) {
+    is LayeredReadingTranslation.Available -> error("Available text is rendered separately")
+    is LayeredReadingTranslation.MissingText ->
+        "The selected source has no translation for this passage."
+    LayeredReadingTranslation.NoEligibleSource -> "No verified translation in this language."
+    LayeredReadingTranslation.NotDownloaded -> "Translation not downloaded."
+    LayeredReadingTranslation.Offline -> "Offline. Connect to check for this translation."
+    LayeredReadingTranslation.AccessUnavailable -> "Translation access expired or was withdrawn."
+    LayeredReadingTranslation.TransportFailure -> "Couldn’t load this translation."
+    LayeredReadingTranslation.UnverifiedMapping ->
+        "This translation isn’t verified for this edition."
+    null -> "Loading…"
+}
+
 @Composable
 internal fun TranslationSection(
     hadith: ReaderHadith,
@@ -3682,33 +3818,93 @@ internal fun TranslationSection(
     curatedTranslation: CuratedTranslationState? = null,
     curatedGeneration: CuratedGenerationStatus? = null,
     startingCuratedGeneration: Boolean = false,
-    onCancelCuratedGeneration: () -> Unit = {}
+    onCancelCuratedGeneration: () -> Unit = {},
+    publishedPassage: LayeredPublishedPassage? = null
 ) {
     val colors = LocalHadithlyColors.current
     if (hadith.provider == "layered") {
-        val translation = (translationState as? TranslationUiState.Loaded)?.translation
-        if (translation != null) {
-            Column {
-                TranslationText(
-                    translation.translation,
-                    fontSize = fontSize,
-                    font = font,
-                    bold = bold,
-                    spacing = spacing,
-                    margin = margin,
-                    tracking = tracking,
-                    wordSpacing = wordSpacing,
-                    justified = justified
-                )
+        @Composable
+        fun RenderBlock(block: LayeredReadingTranslation?, locale: String, comparison: Boolean) {
+            val value = block as? LayeredReadingTranslation.Available
+            CompositionLocalProvider(
+                LocalLayoutDirection provides
+                    if (LocaleFallback.isRTL(locale)) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
+                Column {
+                    if (value != null) {
+                        TranslationText(
+                            value.text.translation, fontSize = fontSize, font = font, bold = bold,
+                            spacing = spacing, margin = margin, tracking = tracking,
+                            wordSpacing = wordSpacing, justified = justified
+                        )
+                        Text(
+                            value.text.sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag(
+                                if (comparison) {
+                                    "reader.comparisonPublisher"
+                                } else {
+                                    "reader.publisherEdition"
+                                }
+                            )
+                        )
+                        (
+                            value.text.layeredPublisherDetails?.reference?.takeIf(
+                                String::isNotBlank
+                            )
+                                ?: value.text.layeredOriginalReference
+                            )?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                    } else {
+                        Text(
+                            nativeText(publishedAvailabilityLabel(block)),
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("reader.publishedAvailability")
+                        )
+                    }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (publishedPassage?.selectedBySearch == true) {
                 Text(
-                    translation.sourceLabel,
-                    style = MaterialTheme.typography.labelSmall,
+                    nativeText("Matched in search"),
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
-                    modifier = Modifier.testTag("reader.publisherEdition")
+                    modifier = Modifier.testTag("reader.matchedTranslation")
+                )
+            } else if (publishedPassage?.filledFromAlternative == true) {
+                Text(
+                    nativeText("From another verified edition"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
                 )
             }
-        } else if (language != "ar") {
-            Text(nativeText("No translation yet"), color = colors.textSecondary)
+            if (language != "ar") {
+                RenderBlock(publishedPassage?.primary, language, comparison = false)
+            }
+            val secondary = publishedPassage?.comparison
+            val secondaryLocale = publishedPassage?.comparisonLocale
+            if (secondary != null && secondaryLocale != null) {
+                var expanded by rememberSaveable(hadith.canonicalId, secondaryLocale) {
+                    mutableStateOf(true)
+                }
+                TextButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.testTag("reader.comparison.toggle").semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                ) {
+                    Text(nativeText("Comparison"))
+                }
+                if (expanded) RenderBlock(secondary, secondaryLocale, comparison = true)
+            }
         }
         return
     }
@@ -4436,7 +4632,8 @@ internal fun SettingsSheet(
     onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
     onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
-    publishedLocales: List<String>? = null
+    publishedLocales: List<String>? = null,
+    layeredTextSettings: LayeredTextSettings? = null
 ) {
     val view = LocalView.current
     com.hadithly.app.features.settings.ReaderPreferenceContent(
@@ -4445,6 +4642,7 @@ internal fun SettingsSheet(
         prefix = "reader",
         onLanguage = onLanguage,
         publishedLocales = publishedLocales,
+        layeredTextSettings = layeredTextSettings,
         onArabicFontSize = onArabicFontSize,
         onTranslationFontSize = onTranslationFontSize,
         onTranslationFont = onTranslationFont,

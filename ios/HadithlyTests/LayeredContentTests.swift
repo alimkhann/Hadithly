@@ -6,6 +6,55 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    func testAccountOriginsKeepHostedHTTPSAndOnlyAllowPrivateDebugLAN() {
+        let hosted = URL(string: "https://example.eu-west-1.convex.cloud/")
+        XCTAssertEqual(
+            LayeredContentClient.accountOrigins(for: hosted)?.site.absoluteString,
+            "https://example.eu-west-1.convex.site")
+
+        let lan = URL(string: "http://192.168.100.200:3298/")
+        #if DEBUG
+        let paired = LayeredContentClient.accountOrigins(for: lan)
+        XCTAssertEqual(paired?.api.absoluteString, "http://192.168.100.200:3298")
+        XCTAssertEqual(paired?.site.absoluteString, "http://192.168.100.200:3299")
+        #else
+        XCTAssertNil(LayeredContentClient.accountOrigins(for: lan))
+        #endif
+
+        for denied in [
+            "http://127.0.0.1:3210", "http://localhost:3210",
+            "http://8.8.8.8:3210", "http://172.32.0.1:3210", "http://010.0.0.1:3210",
+            "http://192.168.1.2", "http://192.168.1.2:65535", "http://192.168.1.2:3210/query",
+            "http://192.168.1.2:3210?redirect=1", "http://user@192.168.1.2:3210",
+            "https://192.168.1.2:3210", "https://example.convex.cloud:443",
+            "https://example.convex.cloud.evil.test",
+        ] {
+            XCTAssertNil(LayeredContentClient.accountOrigins(for: URL(string: denied)), denied)
+        }
+        XCTAssertNotNil(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:3210")))
+        XCTAssertNil(LayeredContentClient(localAPI: lan))
+    }
+
+    func testPrivateLocalAccountAcceptsOnlyPublicOrItsOwnScope() throws {
+        let account = LayeredContentClient.Account(
+            sessionID: "sim", subject: "one", isCurrent: { true }, token: { nil })
+        let hosted = try XCTUnwrap(
+            LayeredContentClient(accountAPI: URL(string: "https://example.convex.cloud"), account: account))
+        XCTAssertFalse(hosted.permits(subject: nil))
+        XCTAssertTrue(hosted.permits(subject: "one"))
+        XCTAssertFalse(hosted.permits(subject: "another"))
+        let guest = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18754")))
+        XCTAssertTrue(guest.permits(subject: nil))
+        XCTAssertFalse(guest.permits(subject: "one"))
+        #if DEBUG
+        let local = try XCTUnwrap(
+            LayeredContentClient(accountAPI: URL(string: "http://192.168.1.4:3298"), account: account))
+        XCTAssertTrue(local.permits(subject: nil))
+        XCTAssertTrue(local.permits(subject: "one"))
+        XCTAssertFalse(local.permits(subject: "another"))
+        #endif
+    }
+
     func testPinnedBukhariReaderOpenAndDeferredContents() async throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["HAD73_REAL_BUKHARI"] == "1",

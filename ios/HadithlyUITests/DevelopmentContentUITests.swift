@@ -21,6 +21,48 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
+    func testUnifiedReaderComparesExactEnglishAndRussianHadeethEncTexts() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD91_HEC_COMPARISON"] == "1")
+        let app = openReader(collection: "hadeethenc-pilot", seedEnglish: true)
+        defer { app.terminate() }
+        // The sealed source opens directly at #1751 (first row, volume/shard zero).
+        let anchor = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "1751")).firstMatch
+        XCTAssertTrue(anchor.waitForExistence(timeout: 15))
+        let english = app.staticTexts.matching(identifier: "reader.publisherEdition")
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@", "HadeethEnc.com", "1751"))
+            .firstMatch
+        XCTAssertTrue(english.waitForExistence(timeout: 15))
+        openReaderMenu(in: app)
+        app.buttons["reader.menu.settings"].tap()
+        let settings = app.buttons["reader.settings.translation"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let comparison = app.buttons["reader.comparison"]
+        reveal(comparison, in: app)
+        comparison.tap()
+        let russian = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "reader.comparison.ru."))
+            .firstMatch
+        XCTAssertTrue(russian.waitForExistence(timeout: 10))
+        russian.tap()
+        app.buttons["reader.settings.close"].tap()
+        let disclosure = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Compare translation"))
+            .firstMatch
+        reveal(disclosure, in: app)
+        disclosure.tap()
+        let publisher = app.staticTexts.matching(identifier: "reader.comparisonPublisher")
+            .matching(
+                NSPredicate(
+                    format: "label CONTAINS %@ AND label CONTAINS %@ AND label ENDSWITH %@", "RU", "HadeethEnc.com",
+                    "1751")
+            ).firstMatch
+        XCTAssertTrue(publisher.waitForExistence(timeout: 15))
+        XCTAssertTrue(publisher.label.contains("Привели Аль-Бухари и Муслим"))
+        let text = app.staticTexts.matching(identifier: "reader.comparisonText").firstMatch
+        XCTAssertNotNil(text.label.range(of: "[А-Яа-я]", options: .regularExpression))
+        XCTAssertTrue(english.exists)
+    }
+
     func testPinnedHadeethEncContentsFindsAnExactPublisherReference() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD66_HEC_PUBLISHER_REFERENCE"] == "1")
         continueAfterFailure = false
@@ -120,14 +162,18 @@ final class DevelopmentContentUITests: XCTestCase {
         let field = reader.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
-        field.typeText("6857")
+        field.typeText("intentions")
         let result = reader.buttons["reader.search.result.0"]
         XCTAssertTrue(result.waitForExistence(timeout: 30))
-        XCTAssertTrue(result.label.contains("6857"))
+        XCTAssertTrue(result.label.contains("1"))
         result.tap()
-        let landing = reader.buttons.matching(identifier: "reader.hadithLabel")
-            .matching(NSPredicate(format: "label CONTAINS %@", "6857")).firstMatch
-        XCTAssertTrue(landing.waitForExistence(timeout: 20))
+        let text = reader.staticTexts.matching(identifier: "reader.publishedText")
+            .matching(NSPredicate(format: "label CONTAINS[cd] %@", "intentions")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 20))
+        let source = reader.staticTexts.matching(identifier: "reader.publisherEdition")
+            .matching(NSPredicate(format: "value CONTAINS %@ AND label ENDSWITH %@", "sunnah-now-bukhari-en", " · 1"))
+            .firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 15))
     }
 
     func testPinnedRowadKazakhReaderAndOfflineInstall() throws {
@@ -168,7 +214,8 @@ final class DevelopmentContentUITests: XCTestCase {
         app.buttons["reader.settings.close"].tap()
         let credit = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
         reveal(credit, in: app)
-        XCTAssertEqual(credit.label, "Rowad Translation Center rowad-kk-2020-html · 2020-10-19")
+        XCTAssertTrue(
+            (credit.value as? String)?.contains("Rowad Translation Center rowad-kk-2020-html · 2020-10-19") == true)
         checkedCredit = true
         app.terminate()
 
@@ -391,10 +438,10 @@ final class DevelopmentContentUITests: XCTestCase {
             app.buttons["reader.settings.close"].tap()
             let edition = app.staticTexts.matching(identifier: "reader.publisherEdition").firstMatch
             reveal(edition, in: app)
-            XCTAssertEqual(edition.label, "HadeethEnc.com \(version)")
+            XCTAssertTrue((edition.value as? String)?.contains(version) == true)
         }
         jump(in: app, to: "2936")
-        let missing = app.staticTexts["No translation yet"]
+        let missing = app.staticTexts["This edition does not translate this passage."]
         reveal(missing, in: app)
         XCTAssertTrue(missing.exists)
         app.terminate()

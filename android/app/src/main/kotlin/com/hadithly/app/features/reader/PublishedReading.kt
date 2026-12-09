@@ -1,0 +1,69 @@
+package com.hadithly.app.features.reader
+
+import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredTranslationOption
+
+data class LayeredPublishedPassage(
+    val locale: String,
+    val primary: LayeredReadingTranslation?,
+    val comparisonLocale: String?,
+    val comparison: LayeredReadingTranslation?,
+    val selectedBySearch: Boolean,
+    val filledFromAlternative: Boolean,
+    val privateResult: PrivateReadingResult? = null
+)
+
+data class PrivateReadingResult(
+    val accountSubject: String,
+    val canonicalPassageId: String,
+    val referenceManifestDigest: String,
+    val sourceRevision: String,
+    val locale: String,
+    val resultId: String,
+    val expiresAt: Double
+)
+
+internal fun publishedArabicVisible(
+    layered: Boolean,
+    locale: String,
+    preference: Boolean
+): Boolean = preference || (layered && locale == "ar")
+
+internal data class PublishedReadingResolution(
+    val result: LayeredReadingTranslation,
+    val filledFromAlternative: Boolean = false
+) {
+    val option: LayeredTranslationOption?
+        get() = when (result) {
+            is LayeredReadingTranslation.Available -> result.option
+            is LayeredReadingTranslation.MissingText -> result.option
+            else -> null
+        }
+}
+
+internal suspend fun resolvePublishedReading(
+    locale: String,
+    preferred: String?,
+    fillsMissing: Boolean,
+    options: List<LayeredTranslationOption>,
+    read: suspend (locale: String, expectedDigest: String?) -> LayeredReadingTranslation
+): PublishedReadingResolution {
+    val selected = read(locale, preferred)
+    if (!fillsMissing || selected !is LayeredReadingTranslation.MissingText) {
+        return PublishedReadingResolution(selected)
+    }
+    val alternatives = options
+        .filter { it.locale == locale && it.manifestDigest != selected.option.manifestDigest }
+        .distinctBy { it.manifestDigest }
+        .sortedBy { it.manifestDigest }
+    for (alternative in alternatives.take(2)) {
+        val result = read(locale, alternative.manifestDigest)
+        if (result !is LayeredReadingTranslation.MissingText) {
+            return PublishedReadingResolution(
+                result,
+                filledFromAlternative = result is LayeredReadingTranslation.Available
+            )
+        }
+    }
+    return PublishedReadingResolution(selected)
+}

@@ -151,6 +151,22 @@ test("serves translated chapter titles only as exact private English manifest me
     manifest: { translatedOutline }, access: { manifestSHA256: staged.sha256, protectedAccountSubject: owner.subject },
   });
   expect(updatedApp?.arabic).toEqual(oldApp?.arabic);
+  const catalog = { ...wire, arabicManifestSHA256: base.sha256 };
+  const lookup = { ...catalog, locale: "en" };
+  const outlineOptIn = { translatedOutlineVersion: 1 } as const;
+  const discovery = reader.listLayeredLocales;
+  const translation = reader.getLayeredReadingTranslation;
+  expect((await ownerView.query(discovery, catalog)).items[0]?.manifestSHA256).toBe(legacy.sha256);
+  expect((await ownerView.query(discovery, { ...catalog, ...outlineOptIn })).items[0]?.manifestSHA256)
+    .toBe(staged.sha256);
+  expect(await ownerView.query(translation, { ...lookup, ...outlineOptIn })).toMatchObject({
+    status: "ready", translation: { access: { manifestSHA256: staged.sha256 } },
+  });
+  expect(await ownerView.query(translation, { ...lookup, expectedTranslationManifestSHA256: staged.sha256 }))
+    .toEqual({ status: "accessUnavailable" });
+  expect(await ownerView.query(translation, { ...lookup, ...outlineOptIn, expectedTranslationManifestSHA256: legacy.sha256 }))
+    .toMatchObject({ status: "ready", translation: { access: { manifestSHA256: legacy.sha256 } } });
+  expect(await t.withIdentity(other).query(discovery, { ...catalog, ...outlineOptIn })).toEqual({ items: [], next: null });
   expect((await ownerView.query(reader.getLayeredManifest, { ...optIn, locale: "fr" }))
     ?.translation?.access.manifestSHA256).toBe(differentLocale.sha256);
   expect(await t.withIdentity(other).query(reader.getLayeredManifest, optIn)).toBeNull();
@@ -169,6 +185,8 @@ test("serves translated chapter titles only as exact private English manifest me
   vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
   vi.setSystemTime(expiresAt);
   expect((await ownerView.fetch(url)).status).toBe(404);
+  expect(await ownerView.query(translation, { ...lookup, ...outlineOptIn, expectedTranslationManifestSHA256: staged.sha256 }))
+    .toEqual({ status: "accessUnavailable" });
   expect((await ownerView.query(reader.getLayeredManifest, optIn))?.translation?.access.manifestSHA256)
     .toBe(legacy.sha256);
   await t.mutation(admin.expireLayer, { releaseId: staged.id });
@@ -423,6 +441,96 @@ test("keeps each layer's expiry independent and permits eligible rollback only",
   expect(await t.query(reader.getLayeredManifest, { ...wire, collectionId: f.base.collectionId })).toBeNull();
   expect((await t.fetch(asset(base.sha256, original.sha256, english.shards[0].pack.sha256))).status).toBe(404);
   await expect(f.publish(base.id)).rejects.toThrow("LAYER_UNAVAILABLE");
+});
+
+test("resolves an exact translation on a pinned base without replacing a selected revision", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const original = await f.stage(await buildTranslation(f.artifacts, f.base, "en"), {
+    arabicReleaseId: base.id, account: owner.tokenIdentifier,
+  });
+  await f.publish(original.id);
+  const revised = await f.stage(await buildTranslation(f.artifacts, f.base, "en", "4.3"), {
+    arabicReleaseId: base.id, account: owner.tokenIdentifier,
+  });
+  await f.publish(revised.id, original.sha256);
+  const args = { ...wire, arabicManifestSHA256: base.sha256, locale: "en" };
+  const pinned = { ...args, expectedTranslationManifestSHA256: original.sha256 };
+  const ownerView = t.withIdentity(owner);
+  const read = reader.getLayeredReadingTranslation;
+
+  expect(await ownerView.query(read, args)).toMatchObject({
+    status: "ready", translation: { access: { manifestSHA256: revised.sha256 } },
+  });
+  expect(await ownerView.query(read, pinned)).toMatchObject({
+    status: "ready", translation: { access: { manifestSHA256: original.sha256 } },
+  });
+  const listing = { ...wire, arabicManifestSHA256: base.sha256 };
+  expect(await ownerView.query(reader.listLayeredLocales, listing)).toMatchObject({
+    items: [{ locale: "en", manifestSHA256: revised.sha256 }], next: null,
+  });
+  expect(await t.withIdentity(other).query(reader.listLayeredLocales, listing)).toEqual({ items: [], next: null });
+  expect(await ownerView.query(read, { ...args, locale: "ru" })).toEqual({ status: "unavailable" });
+  expect(await ownerView.query(read, { ...pinned, locale: "ru" })).toEqual({ status: "accessUnavailable" });
+  expect(await t.withIdentity(other).query(read, args)).toEqual({ status: "unavailable" });
+  expect(await t.withIdentity(other).query(read, pinned)).toEqual({ status: "accessUnavailable" });
+  expect(await t.query(read, pinned)).toEqual({ status: "accessUnavailable" });
+
+  await t.mutation(admin.revokeLayerGrant, { grantId: original.grantId });
+  expect(await ownerView.query(read, pinned)).toEqual({ status: "accessUnavailable" });
+  expect(await ownerView.query(read, args)).toMatchObject({
+    status: "ready", translation: { access: { manifestSHA256: revised.sha256 } },
+  });
+  await t.mutation(admin.withdrawLayer, { releaseId: base.id });
+  expect(await ownerView.query(read, args)).toEqual({ status: "accessUnavailable" });
+});
+
+test("offers only explicitly named same-reference alternatives to the authorized reader", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const source = await buildTranslation(f.artifacts, f.base, "en");
+  const alternateManifest = {
+    ...source, edition: { ...source.edition, editionId: "independent-english-print" },
+  };
+  const alternate = await f.stage(alternateManifest, {
+    arabicReleaseId: base.id, account: owner.tokenIdentifier,
+  });
+  const primary = await f.stage(source, { arabicReleaseId: base.id });
+  await f.publish(primary.id);
+  const selection = { primaryManifestSHA256: primary.sha256, releaseIds: [alternate.id] };
+  await expect(t.mutation(admin.setReadingAlternatives, selection)).rejects.toThrow("INELIGIBLE_READING_ALTERNATIVE");
+  await f.publish(alternate.id, primary.sha256);
+  await f.publish(primary.id, alternate.sha256);
+
+  const ownerView = t.withIdentity(owner);
+  const args = { ...wire, arabicManifestSHA256: base.sha256, includeAlternatives: true };
+  const query = reader.listLayeredLocales;
+  expect((await ownerView.query(query, args)).items.map(item => item.manifestSHA256)).toEqual([primary.sha256]);
+  await t.mutation(admin.setReadingAlternatives, selection);
+  expect((await ownerView.query(query, args)).items).toMatchObject([
+    { locale: "en", manifestSHA256: primary.sha256, isDefault: true },
+    { locale: "en", manifestSHA256: alternate.sha256, isDefault: false },
+  ]);
+  expect((await ownerView.query(query, { ...args, includeAlternatives: false })).items.map(item => item.manifestSHA256))
+    .toEqual([primary.sha256]);
+  expect((await t.withIdentity(other).query(query, args)).items.map(item => item.manifestSHA256))
+    .toEqual([primary.sha256]);
+  await expect(t.mutation(admin.setReadingAlternatives, { ...selection, releaseIds: [primary.id] }))
+    .rejects.toThrow("INELIGIBLE_READING_ALTERNATIVE");
+  await t.mutation(admin.revokeLayerGrant, { grantId: primary.grantId });
+  expect((await ownerView.query(query, args)).items).toMatchObject([
+    { manifestSHA256: alternate.sha256, isDefault: false },
+  ]);
+  const read = { ...wire, arabicManifestSHA256: base.sha256, locale: "en" };
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, read)).toEqual({ status: "unavailable" });
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, { ...read, expectedTranslationManifestSHA256: alternate.sha256 }))
+    .toMatchObject({ status: "ready" });
+  await t.mutation(admin.revokeLayerGrant, { grantId: alternate.grantId });
+  expect((await ownerView.query(query, args)).items).toEqual([]);
 });
 
 test("a damaged retained release cannot activate until the exact artifact is restored", async () => {
