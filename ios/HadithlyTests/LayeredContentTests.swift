@@ -326,7 +326,8 @@ extension LayeredContentTests {
 
     @MainActor
     func testColdCanonicalLinkFindsProtectedInstallWithoutCatalog() async throws {
-        let fixture = try XCTUnwrap(LayeredContentClient(localAPI: fixtureURL()))
+        let url = try fixtureURL()
+        let fixture = try XCTUnwrap(LayeredContentClient(localAPI: url))
         let slug = "synthetic-corpus"
         let source = try await fixture.selection(collection: slug, locale: "ar")
         let original = try XCTUnwrap(source)
