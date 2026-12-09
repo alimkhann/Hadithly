@@ -92,7 +92,7 @@ def project(source, source_url):
                 current = {
                     "number": start[1].translate(DIGITS), "printed": start[1], "book": book_id,
                     "chapter": chapter_id, "page": position, "line": line_number, "folio": page["page"],
-                    "parts": [], "footnotes": {},
+                    "parts": [], "footnotes": {}, "unresolvedNotes": set(),
                 }
                 candidates.append(current)
                 line = line[start.end():]
@@ -104,6 +104,8 @@ def project(source, source_url):
             for marker in NOTE_MARKER.findall(line):
                 if marker in notes:
                     current["footnotes"][(position, marker)] = notes[marker]
+                else:
+                    current["unresolvedNotes"].add((position, marker))
 
     by_label = defaultdict(list)
     for row in candidates:
@@ -135,6 +137,8 @@ def project(source, source_url):
             "sourcePages": sorted({p for p, _, _ in row["parts"]}), "sourceLine": line,
             "noteMarkers": [{"sourcePage": p, "marker": marker, "continuationSourcePage": p + 1 if continued else None}
                             for (p, marker), (_, continued) in row["footnotes"].items()],
+            "unresolvedNoteMarkers": [{"sourcePage": p, "marker": marker} for p, marker in
+                                      sorted(row["unresolvedNotes"])],
             "textSHA256": digest(text.encode()),
         })
 

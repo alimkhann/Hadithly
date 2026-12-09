@@ -18,6 +18,7 @@ PUBLISHER = "Mu’assasat al-Risalah Nashirun / Turath"
 EDITION = "Al-Zubaydi, edited by Hasan Abd al-Mun‘im Shalabi and Kisra Salih al-Ali, 1430 AH / 2009"
 SUPPLEMENT = "هذا الحديث من زوائد الضياء الداغستاني وليس من أصل الزبيدي"
 SUPPLEMENT_MARKUP = f'<span data-type="title">{SUPPLEMENT}</span>'
+HEADING = re.compile(r'<span data-type="title" id=toc-(\d+)>(.*?)</span>')
 
 
 def project(book, source_url):
@@ -34,18 +35,23 @@ def project(book, source_url):
         labels_at[page].append(label)
 
     outline = [{"kind": "volume", "id": "edition", "title": title}]
-    passages, held, editorial, supplements = [], [], [], []
+    passages, held, editorial, supplements, headings = [], [], [], [], []
     book_id = chapter_id = None
     for position, page in enumerate(book["pages"], 1):
-        for number, heading in headings_at[position]:
+        raw = page["text"]
+        titles = [(int(match[1]), match[2]) for match in HEADING.finditer(raw)]
+        require([number for number, _ in titles] == [number for number, _ in headings_at[position]],
+                f"Tajrid heading locations differ on page {position}")
+        for (number, title), (_, heading) in zip(titles, headings_at[position], strict=True):
+            headings.append({"sourcePage": position, "tocId": number, "sourceTitle": title,
+                             "indexTitle": heading["title"]})
             if heading["level"] == 1:
                 book_id, chapter_id = f"book-{number}", None
-                outline.append({"kind": "book", "id": book_id, "title": heading["title"]})
+                outline.append({"kind": "book", "id": book_id, "title": title})
             else:
                 require(book_id, "Tajrid chapter precedes its book")
                 chapter_id = f"chapter-{number}"
-                outline.append({"kind": "chapter", "id": chapter_id, "title": heading["title"], "bookId": book_id})
-        raw = page["text"]
+                outline.append({"kind": "chapter", "id": chapter_id, "title": title, "bookId": book_id})
         labels = sorted(labels_at[position], key=int)
         if not labels:
             if raw.startswith("• ") and raw.endswith(SUPPLEMENT_MARKUP):
@@ -94,7 +100,10 @@ def project(book, source_url):
 
     covered = sum(len(row["printedNumbers"]) // 2 for row in passages)
     require(covered + sum(len(row["labels"]) for row in held) == len(index["numbers"]), "Unaccounted Tajrid labels")
-    return title, {"id": "edition", "outline": outline, "passages": passages}, covered, held, editorial, supplements
+    return metadata["ٍ"], {"id": "edition", "outline": outline, "passages": passages}, {
+        "indexedLabelsCovered": covered, "quarantined": held, "editorialPages": editorial,
+        "unnumberedSupplementPassages": supplements, "sourceHeadings": headings,
+    }
 
 
 def build(source, output):
@@ -103,7 +112,7 @@ def build(source, output):
     pin = next(row for row in upstream["artifacts"] if row["path"] == SOURCE)
     content = (source / SOURCE).read_bytes()
     require(len(content) == pin["bytes"] and digest(content) == pin["sha256"], "Tajrid source snapshot changed")
-    title, volume, covered, held, editorial, supplements = project(load_json(content), pin["url"])
+    title, volume, evidence = project(load_json(content), pin["url"])
     with private_output(output) as directory:
         layer = directory / "ar"
         manifest = build_arabic({
@@ -121,8 +130,7 @@ def build(source, output):
         require(list(packed_rows(manifest, layer)) == volume["passages"], "Tajrid readback changed publisher material")
         receipt = {
             "source": pin, "editionCredit": EDITION, "manifestSHA256": sha, "passages": manifest["passageCount"],
-            "indexedLabelsCovered": covered, "quarantined": held, "editorialPages": editorial,
-            "unnumberedSupplementPassages": supplements,
+            **evidence,
             "search": build_search(layer / f"{sha}.json", directory / "ar-search"),
         }
         (directory / "receipt.json").write_bytes(encode(receipt) + b"\n")
