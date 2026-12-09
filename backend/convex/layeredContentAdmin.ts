@@ -518,6 +518,42 @@ export const activateLayer = internalMutation({
   },
 });
 
+export const setReadingAlternatives = internalMutation({
+  args: {
+    primaryManifestSHA256: v.string(),
+    releaseIds: v.array(v.id("layeredContentReleases")),
+  },
+  returns: v.null(),
+  handler: async (ctx, { primaryManifestSHA256, releaseIds }) => {
+    requireLayeredContent();
+    if (releaseIds.length > 2 || new Set(releaseIds).size !== releaseIds.length) {
+      throw new Error("INVALID_READING_ALTERNATIVES");
+    }
+    const now = Date.now();
+    const primary = await findLayer(ctx, primaryManifestSHA256);
+    if (!primary || primary.manifest.kind !== "pack" || primary.manifest.translatedOutline ||
+      !await layeredGrant(ctx, primary, now)) throw new Error("LAYER_UNAVAILABLE");
+
+    const { collectionId, locale } = primary.manifest;
+    const pointer = await findLayeredLocale(ctx, collectionId, primary.arabicContentSHA256, locale);
+    if (!pointer || pointer.releaseId !== primary._id) throw new Error("LAYER_POINTER_CHANGED");
+
+    const editions = new Set([primary.manifest.edition.editionId]);
+    for (const id of releaseIds) {
+      const alternate = await ctx.db.get("layeredContentReleases", id);
+      if (!alternate || alternate.publishedAt === undefined || alternate.manifest.kind !== "pack" ||
+        alternate.manifest.translatedOutline || alternate.manifest.collectionId !== collectionId ||
+        alternate.manifest.locale !== locale || alternate.arabicContentSHA256 !== primary.arabicContentSHA256 ||
+        editions.has(alternate.manifest.edition.editionId) || !await layeredGrant(ctx, alternate, now)) {
+        throw new Error("INELIGIBLE_READING_ALTERNATIVE");
+      }
+      editions.add(alternate.manifest.edition.editionId);
+    }
+    await ctx.db.patch("layeredContentLocales", pointer._id, { readingAlternativeIds: releaseIds });
+    return null;
+  },
+});
+
 export const expireLayer = internalMutation({
   args: { releaseId: v.id("layeredContentReleases") },
   returns: v.null(),

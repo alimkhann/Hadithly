@@ -487,6 +487,52 @@ test("resolves an exact translation on a pinned base without replacing a selecte
   expect(await ownerView.query(read, args)).toEqual({ status: "accessUnavailable" });
 });
 
+test("offers only explicitly named same-reference alternatives to the authorized reader", async () => {
+  const t = deployment();
+  const f = await fixture(t);
+  const base = await f.stage(f.base);
+  await f.publish(base.id);
+  const source = await buildTranslation(f.artifacts, f.base, "en");
+  const alternateManifest = {
+    ...source, edition: { ...source.edition, editionId: "independent-english-print" },
+  };
+  const alternate = await f.stage(alternateManifest, {
+    arabicReleaseId: base.id, account: owner.tokenIdentifier,
+  });
+  const primary = await f.stage(source, { arabicReleaseId: base.id });
+  await f.publish(primary.id);
+  const selection = { primaryManifestSHA256: primary.sha256, releaseIds: [alternate.id] };
+  await expect(t.mutation(admin.setReadingAlternatives, selection)).rejects.toThrow("INELIGIBLE_READING_ALTERNATIVE");
+  await f.publish(alternate.id, primary.sha256);
+  await f.publish(primary.id, alternate.sha256);
+
+  const ownerView = t.withIdentity(owner);
+  const args = { ...wire, arabicManifestSHA256: base.sha256, includeAlternatives: true };
+  const query = reader.listLayeredLocales;
+  expect((await ownerView.query(query, args)).items.map(item => item.manifestSHA256)).toEqual([primary.sha256]);
+  await t.mutation(admin.setReadingAlternatives, selection);
+  expect((await ownerView.query(query, args)).items).toMatchObject([
+    { locale: "en", manifestSHA256: primary.sha256, isDefault: true },
+    { locale: "en", manifestSHA256: alternate.sha256, isDefault: false },
+  ]);
+  expect((await ownerView.query(query, { ...args, includeAlternatives: false })).items.map(item => item.manifestSHA256))
+    .toEqual([primary.sha256]);
+  expect((await t.withIdentity(other).query(query, args)).items.map(item => item.manifestSHA256))
+    .toEqual([primary.sha256]);
+  await expect(t.mutation(admin.setReadingAlternatives, { ...selection, releaseIds: [primary.id] }))
+    .rejects.toThrow("INELIGIBLE_READING_ALTERNATIVE");
+  await t.mutation(admin.revokeLayerGrant, { grantId: primary.grantId });
+  expect((await ownerView.query(query, args)).items).toMatchObject([
+    { manifestSHA256: alternate.sha256, isDefault: false },
+  ]);
+  const read = { ...wire, arabicManifestSHA256: base.sha256, locale: "en" };
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, read)).toEqual({ status: "unavailable" });
+  expect(await ownerView.query(reader.getLayeredReadingTranslation, { ...read, expectedTranslationManifestSHA256: alternate.sha256 }))
+    .toMatchObject({ status: "ready" });
+  await t.mutation(admin.revokeLayerGrant, { grantId: alternate.grantId });
+  expect((await ownerView.query(query, args)).items).toEqual([]);
+});
+
 test("a damaged retained release cannot activate until the exact artifact is restored", async () => {
   const t = deployment();
   const f = await fixture(t);

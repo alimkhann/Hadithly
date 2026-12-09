@@ -77,6 +77,9 @@ known translation digest across catalog updates. Discovery returns only grants
 visible to the current reader; an unavailable pack is not proof that a passage
 is missing. A verified compatible shard is required to establish a source
 omission. Translation choices do not change the Arabic narration's grades.
+Opted-in discovery can list up to two explicitly registered alternatives per
+Arabic content revision and locale, with each grant rechecked. Their registry
+slot does not replace the default or make a denied primary silently fall back.
 
 Installed search serializes index builders separately from installation access
 updates. A cold builder uses verified local shard files and a temporary
