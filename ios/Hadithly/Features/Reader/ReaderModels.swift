@@ -268,6 +268,11 @@ struct ReaderTranslation: Decodable {
     var layeredSourceReference: String? = nil
     var layeredDisplayCredit: String? = nil
     var layeredLicenseLabel: String? = nil
+
+    var layeredCreditLine: String {
+        [layeredDisplayCredit ?? sourceLabel, layeredSourceReference].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
 }
 
 struct CuratedTranslationLookup: Decodable {

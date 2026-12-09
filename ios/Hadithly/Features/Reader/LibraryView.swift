@@ -317,7 +317,10 @@ struct LibraryView: View {
             PublishedCoverageCaption(
                 slug: edition.slug,
                 language: profile?.language ?? environment.preferences.preferences.translationLocale,
-                subject: owner, store: environment.offline)
+                subject: owner,
+                preference: profile?.preferred[
+                    profile?.language ?? environment.preferences.preferences.translationLocale],
+                store: environment.offline)
         }
         #endif
     }
@@ -392,9 +395,16 @@ private struct PublishedCoverageCaption: View {
     let slug: String
     let language: String
     let subject: String?
+    let preference: PublishedLayerChoice?
     let store: OfflineStore
     @State private var coverage: OfflineStore.ReaderCoverage?
-    private var scope: [String] { [slug, language, subject ?? "", store.readingCatalogDigest(slug) ?? ""] }
+    private var scope: [String] {
+        [
+            slug, language, subject ?? "", preference?.digest ?? preference?.editionId ?? "",
+            preference?.revision ?? "",
+            store.readingCatalogDigest(slug) ?? "", store.readingInstallIdentity(slug) ?? "",
+        ]
+    }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -405,17 +415,13 @@ private struct PublishedCoverageCaption: View {
                 Image(systemName: coverage.downloaded ? "arrow.down.circle.fill" : "icloud")
                     .accessibilityLabel(coverage.downloaded ? "Downloaded" : "Not downloaded")
             } else {
-                Text("· Coverage unavailable")
+                Text("· Coverage not loaded")
             }
         }
         .font(.caption2)
         .foregroundStyle(Theme.textSecondary)
         .task(id: scope) {
             coverage = nil
-            let key = PublishedReadingProfile.key(reference: LibraryEditionGroup.workID(for: slug), subject: subject)
-            let preference = UserDefaults.standard.data(forKey: key).flatMap {
-                try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
-            }?.preferred[language]
             let result = await store.readingCoverage(slug, language: language, preferred: preference)
             guard !Task.isCancelled else { return }
             coverage = result

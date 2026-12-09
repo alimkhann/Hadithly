@@ -322,7 +322,8 @@ environment.readerExperience.pageTransition == .fastFade
             model?.configurePublishedProfile(subject: currentLibrarySession()?.subject)
             showQuotaPaywall = false
         }
-        .onChange(of: currentLibrarySession()) { _, _ in
+        .onChange(of: currentLibrarySession()) { _, session in
+            model?.configurePublishedProfile(subject: session?.subject)
             model?.recheckPublishedAccount()
             model?.refreshLayeredAuthorization()
         }
@@ -3057,15 +3058,13 @@ struct HadithBlock: View {
         guard !model.isLocalPreview else { return }
         UIPasteboard.general.string = ReaderShare.copyText(
             for: hadith,
-            arabicVisible: preferences.arabicVisible,
-            translationVisible: preferences.translationVisible,
-            translationText: displayedTranslation,
+            arabicVisible: preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId,
+            translationVisible: preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId),
+            translationText: hadith.provider == "layered" ? activeTranslation?.translation : displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
             locale: locale,
             translationEdition: hadith.provider == "layered"
-                ? activeTranslation.map {
-                    [$0.sourceLabel, $0.layeredSourceReference].compactMap { $0 }.joined(separator: " · ")
-                }
+                ? activeTranslation?.layeredCreditLine
                 : hadith.sourceEditions?[language]?.first?.source.label
         )
     }
@@ -3135,11 +3134,7 @@ struct HadithBlock: View {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
                     .accessibilityIdentifier("reader.publishedText")
-                Text(
-                    verbatim: [
-                        translation.layeredDisplayCredit ?? translation.sourceLabel, translation.layeredSourceReference,
-                    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                )
+                Text(verbatim: translation.layeredCreditLine)
                 .accessibilityValue(Text(verbatim: translation.sourceLabel))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
@@ -3154,7 +3149,7 @@ struct HadithBlock: View {
                     ProgressView().accessibilityLabel("Loading translation")
                 }
             }
-            if let comparison = model.comparisonOutcomes[hadith.internalId] {
+            if preferences.translationVisible, let comparison = model.comparisonOutcomes[hadith.internalId] {
                 DisclosureGroup("Compare translation") {
                     switch comparison {
                     case .available(let block):

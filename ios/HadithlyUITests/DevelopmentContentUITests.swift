@@ -25,7 +25,10 @@ final class DevelopmentContentUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD91_HEC_COMPARISON"] == "1")
         let app = openReader(collection: "hadeethenc-pilot", seedEnglish: true)
         defer { app.terminate() }
-        jump(in: app, to: "1751")
+        // The sealed source opens directly at #1751 (first row, volume/shard zero).
+        let anchor = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label CONTAINS %@", "1751")).firstMatch
+        XCTAssertTrue(anchor.waitForExistence(timeout: 15))
         let english = app.staticTexts.matching(identifier: "reader.publisherEdition")
             .matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@", "HadeethEnc.com", "1751"))
             .firstMatch

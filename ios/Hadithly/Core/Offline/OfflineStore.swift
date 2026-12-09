@@ -448,6 +448,11 @@ final class OfflineStore {
         let downloaded: Bool
     }
 
+    func readingInstallIdentity(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent, let install = installedLayered[slug] else { return nil }
+        return install.arabic.access.manifestSHA256 + (install.translation?.access.manifestSHA256 ?? "")
+    }
+
     func readingCatalogDigest(_ slug: String) -> String? {
         guard layeredScopeIsCurrent else { return nil }
         return layeredCatalog.first {
@@ -466,24 +471,15 @@ final class OfflineStore {
         let catalog = layeredCatalog.first {
             $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
         }
-        guard let digest = active?.arabic.access.manifestSHA256 ?? catalog?.manifestSHA256,
-            let total = active?.arabic.manifest.passageCount ?? catalog?.passageCount,
+        guard let total = active?.arabic.manifest.passageCount ?? catalog?.passageCount,
             !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession
         else { return nil }
         if language == "ar" { return .init(translated: total, total: total, downloaded: active != nil) }
         if let pack = active?.translation, client.permits(pack.access), preferred?.accepts(pack) != false {
             return .init(translated: pack.manifest.passageCount, total: total, downloaded: true)
         }
-        do {
-            let page = try await client.localeCoverage(
-                arabicDigest: digest, after: nil, includeAlternatives: preferred != nil)
-            guard !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession else { return nil }
-            let row = page.items.first { row in
-                row.locale == language
-                    && (preferred.map { $0 == PublishedLayerChoice(row) } ?? (row.isDefault != false))
-            }
-            return .init(translated: row?.passageCount, total: total, downloaded: false)
-        } catch { return nil }
+        // Catalog pages do not include per-language counts. Unknown is not zero or unavailable.
+        return .init(translated: nil, total: total, downloaded: false)
     }
 
     func openLayeredReader(
@@ -648,6 +644,10 @@ final class OfflineStore {
                     || active.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256
             else { throw OfflineDownloadError.changedRevision }
         }
+        try Task.checkCancellation()
+        guard installer === layeredInstallation, layeredScopeIsCurrent, let client = layeredClient,
+            client.permits(selection.arabic.access), selection.translation.map({ client.permits($0.access) }) != false
+        else { throw LayeredInstallation.Failure.denied }
         guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
             let task = layeredRuns[slug]
         else { throw LayeredInstallation.Failure.busy }
