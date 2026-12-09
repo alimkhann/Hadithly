@@ -28,7 +28,10 @@ CHECKS = {
     "all": "Backend, shared, Android and iOS quality passed. All quality suites ran.",
 }
 DOC_READMES = {"backend/README.md", "backend/evidence_processor/README.md"}
-WORKFLOW_FILES = {"scripts/local-ci.py", "scripts/test_local_ci.py"}
+WORKFLOW_FILES = {".coderabbit.yaml", "scripts/local-ci.py", "scripts/test_local_ci.py"}
+BACKEND_LOCK = "backend/package-lock.json"
+NPM_ARTIFACT = re.compile(r"https://registry\.npmjs\.org/[^?#\\\s]+")
+SHA512_INTEGRITY = re.compile(r"sha512-[A-Za-z0-9+/]{85}[AQgw]==")
 CORPUS_AUDIT_ROOT = "docs/evidence/HAD-57/"
 CORPUS_AUDIT_SCRIPTS = {
     "audit.py", "baseline.py", "download.py", "test_audit.py", "convert_quranlab.py",
@@ -193,6 +196,30 @@ def check_document_links(base, head):
                         raise ValueError(f"{name} links to missing Markdown heading {link}.")
 
 
+def check_backend_lock(base, head):
+    """Reject unexpected dependency origins before any backend install."""
+    if not run("git", "diff", "--name-only", "-z", base, head, "--", BACKEND_LOCK, capture=True):
+        return
+    lock = json.loads(run("git", "show", f"{head}:{BACKEND_LOCK}", capture=True))
+    entries = lock.get("packages") if isinstance(lock, dict) else None
+    if (
+        not isinstance(entries, dict)
+        or lock.get("lockfileVersion") != 3
+        or not isinstance(entries.get(""), dict)
+        or len(entries) < 2
+    ):
+        raise ValueError("Backend must use a populated npm v3 lockfile.")
+    for name, package in entries.items():
+        if name == "":
+            continue
+        if (
+            not isinstance(package, dict)
+            or not NPM_ARTIFACT.fullmatch(str(package.get("resolved", "")))
+            or not SHA512_INTEGRITY.fullmatch(str(package.get("integrity", "")))
+        ):
+            raise ValueError(f"{name} must resolve from registry.npmjs.org with SHA-512 integrity.")
+
+
 def check_environment():
     names = (
         "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
@@ -307,6 +334,7 @@ def verify(args):
         try:
             run("git", "diff", "--check", base, head)
             check_document_links(base, head)
+            check_backend_lock(base, head)
             if scope == "workflow":
                 run_workflow_checks()
             elif scope == "corpus-audit":
