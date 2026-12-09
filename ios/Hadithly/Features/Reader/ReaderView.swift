@@ -3169,7 +3169,7 @@ struct HadithBlock: View {
                     case .unavailable(let reason):
                         Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
                     }
-                }.accessibilityIdentifier("reader.comparisonBlock")
+                }
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {

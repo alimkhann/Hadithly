@@ -57,6 +57,7 @@ final class DevelopmentContentUITests: XCTestCase {
                     "1751")
             ).firstMatch
         XCTAssertTrue(publisher.waitForExistence(timeout: 15))
+        XCTAssertTrue(publisher.label.contains("Привели Аль-Бухари и Муслим"))
         let text = app.staticTexts.matching(identifier: "reader.comparisonText").firstMatch
         XCTAssertNotNil(text.label.range(of: "[А-Яа-я]", options: .regularExpression))
         XCTAssertTrue(english.exists)
