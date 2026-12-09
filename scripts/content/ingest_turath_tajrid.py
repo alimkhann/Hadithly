@@ -63,7 +63,7 @@ def project(book, source_url):
                     "text": text, "bookId": book_id, "grades": [], "printedNumbers": [],
                     "publisherDetails": {
                         "title": SUPPLEMENT, "explanation": "", "gradeLabel": "", "attribution": EDITION,
-                        "reference": str(page["page"]), "sourceUrl": source_url, "categories": [],
+                        "sourceUrl": source_url, "categories": [],
                     },
                 }
                 if chapter_id is not None:
