@@ -3,6 +3,112 @@ import XCTest
 @testable import Hadithly
 
 final class ReaderModelsTests: XCTestCase {
+    func testUnifiedReadingFallbackPreservesLanguageAndBoundsReads() async throws {
+        struct Vector: Decodable {
+            let name: String, locale: String, primary: String, outcome: String
+            let allowFallback: Bool
+            let candidates: [[String]]
+            let reads: [String]
+        }
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "unified-reading-selection", withExtension: "json"))
+        for test in try JSONDecoder().decode([Vector].self, from: Data(contentsOf: url)) {
+            var reads: [String] = []
+            let choices = test.candidates.map { row in
+                LayeredLocalePage.Coverage(
+                    manifestSHA256: row[1], locale: row[0], editionId: row[1],
+                    publisher: "Test publisher", revision: "1", passageCount: 1)
+            }
+            let outcome: String
+            do {
+                (outcome, _) = try await PublishedReadingPolicy.read(
+                    locale: test.locale,
+                    allowFallback: test.allowFallback, inventory: { choices },
+                    fetch: { candidate in
+                        let digest = candidate?.id ?? test.primary
+                        reads.append(digest)
+                        let row = try XCTUnwrap(test.candidates.first { $0[1] == digest })
+                        if row[2] == "missingText" { throw VerifiedPublishedOmission(digest: digest) }
+                        if row[2] != "ready" { throw NSError(domain: row[2], code: 1) }
+                        return "ready"
+                    })
+            } catch is VerifiedPublishedOmission { outcome = "missingText" } catch {
+                outcome = (error as NSError).domain
+            }
+            XCTAssertEqual(outcome, test.outcome, test.name)
+            XCTAssertEqual(reads, test.reads, test.name)
+        }
+    }
+
+    func testLibraryGroupsVerifiedWorksWithoutChangingEditionRoutes() throws {
+        let groups = LibraryEditionGroup.visible([
+            ("bukhari", "Sahih al-Bukhari"),
+            ("hadeethenc", "HadeethEnc curated collection"),
+            ("samt-bukhari", "Samt Bukhari, Sultaniyya edition"),
+            ("hadeethenc", "Duplicate curated row"),
+            ("fawaz-ara-bukhari1", "Sahih al-Bukhari"),
+            ("mhashim6-bukhari", "Sahih al-Bukhari"),
+            ("fawaz-ara-bukhari", "Sahih al-Bukhari"),
+            ("unknown-bukhari", "Sahih al-Bukhari"),
+        ])
+        XCTAssertEqual(groups.map(\.id), ["bukhari", "hadeethenc", "unknown-bukhari"])
+        let selected = try XCTUnwrap(LibraryEditionGroup.selection(of: "samt-bukhari", in: groups))
+        XCTAssertEqual(selected.edition.slug, "samt-bukhari")
+        XCTAssertEqual(selected.edition.name, "Samt Bukhari, Sultaniyya edition")
+        XCTAssertEqual(selected.coverSlug, "bukhari")
+        let plain = try XCTUnwrap(LibraryEditionGroup.selection(of: "fawaz-ara-bukhari1", in: groups))
+        let original = try XCTUnwrap(LibraryEditionGroup.selection(of: "fawaz-ara-bukhari", in: groups))
+        XCTAssertTrue(plain.edition.isUnvocalizedFawaz)
+        XCTAssertFalse(original.edition.isUnvocalizedFawaz)
+        XCTAssertNotEqual(plain.edition.slug, original.edition.slug)
+    }
+
+    func testLibraryDefaultUsesOnlyVisibleOriginalFawazWithoutChangingOtherRoutes() throws {
+        let legacy = ("bukhari", "Sahih al-Bukhari")
+        let samt = ("samt-bukhari", "Samt Bukhari")
+        let unvocalized = ("fawaz-ara-bukhari1", "Fawaz Bukhari without diacritics")
+        let original = ("fawaz-ara-bukhari", "Fawaz Bukhari")
+        let unreviewed = ("fawaz-ara-bukhari-future", "Unreviewed alias")
+        let rows = [legacy, samt, unvocalized, original, unreviewed]
+        let visible = LibraryEditionGroup.visible(rows)
+        let bukhari = try XCTUnwrap(visible.first)
+        XCTAssertEqual(bukhari.id, legacy.0)
+        XCTAssertEqual(bukhari.primary.slug, legacy.0)
+        XCTAssertEqual(bukhari.readingEdition.slug, original.0)
+        XCTAssertEqual(LibraryEditionGroup.selection(of: legacy.0, in: visible)?.edition.slug, legacy.0)
+        XCTAssertEqual(LibraryEditionGroup.selection(of: samt.0, in: visible)?.edition.slug, samt.0)
+        XCTAssertEqual(visible.count, 2)
+
+        let afterWithdrawal = LibraryEditionGroup.visible([legacy, samt, unvocalized, unreviewed])
+        XCTAssertEqual(afterWithdrawal.first?.id, bukhari.id)
+        XCTAssertEqual(afterWithdrawal.first?.readingEdition.slug, legacy.0)
+        XCTAssertNil(LibraryEditionGroup.selection(of: original.0, in: afterWithdrawal))
+        XCTAssertEqual(LibraryEditionGroup.visible([unvocalized]).first?.readingEdition.slug, unvocalized.0)
+    }
+
+    func testLibrarySelectionDoesNotResurfaceAnEditionRemovedFromTheVisibleCatalog() {
+        let phase = LibraryEditionGroup.visible([("fawaz-ara-malik", "Muwatta")])
+        XCTAssertEqual(phase.first?.primary.slug, "fawaz-ara-malik")
+        XCTAssertNil(LibraryEditionGroup.selection(of: "samt-muwatta-malik", in: phase))
+
+        let next = LibraryEditionGroup.visible([("samt-muwatta-malik", "Muwatta Malik, Yahya recension")])
+        XCTAssertEqual(next.first?.id, phase.first?.id)
+        XCTAssertEqual(next.first?.primary.slug, "samt-muwatta-malik")
+        XCTAssertNil(LibraryEditionGroup.selection(of: "fawaz-ara-malik", in: next))
+    }
+
+    func testLibraryPreservesBothCatalogPaginationInputsWhenRowsCollapse() {
+        let groups = LibraryEditionGroup.visible([
+            ("muslim", "Sahih Muslim"), ("samt-muslim", "Sahih Muslim, Turkish edition"),
+            ("fawaz-ara-muslim", "Sahih Muslim"),
+        ])
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.routeSlugs, ["muslim", "samt-muslim", "fawaz-ara-muslim"])
+        XCTAssertEqual(LibraryEditionGroup.layeredCursor("next", after: 0, groupCount: groups.count), "next")
+        XCTAssertNil(LibraryEditionGroup.layeredCursor("next", after: 0, groupCount: 2))
+        XCTAssertNil(LibraryEditionGroup.layeredCursor("next", after: -1, groupCount: 0))
+    }
+
     func testReaderHadithInternalIdShape() throws {
         let json = """
         {

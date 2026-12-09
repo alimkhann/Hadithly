@@ -102,14 +102,113 @@ final class ReaderModel {
     }
     private var developmentManifest: OfflineManifest?
     private var layeredSession: LayeredReaderSession?
+    var reviewedLanding: ReviewedReferenceLanding?
     private var firstLayeredTarget: LayeredPassageLocation?
     private var layeredLocales = ["ar"]
 
+    private(set) var publishedChoices: [LayeredLocalePage.Coverage] = []
+    private(set) var publishedProfile = PublishedReadingProfile()
+    private(set) var mainOutcomes: [String: PublishedReadingOutcome] = [:]
+    private(set) var comparisonOutcomes: [String: PublishedReadingOutcome] = [:]
+    private(set) var fallbackPassages: Set<String> = []
+    private var profileKey: String?
+    private(set) var privateReadingResult: PrivateReadingResult?
+    private var matchedSearchSource: (canonical: String, digest: String)?
+    private(set) var arabicSearchPassage: String?
+
+    func configurePublishedProfile(subject: String?) {
+        let key = PublishedReadingProfile.key(
+            reference: LibraryEditionGroup.workID(for: collectionSlug), subject: subject)
+        if key == profileKey { return }
+        profileKey = key
+        publishedProfile =
+            UserDefaults.standard.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0) } ?? .init()
+    }
+
+    private func savePublishedProfile(resetSource: Bool = false, reload: Bool = true) {
+        if let key = profileKey, let data = try? JSONEncoder().encode(publishedProfile) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+        if resetSource {
+            matchedSearchSource = nil
+            arabicSearchPassage = nil
+            layeredSearchRevision += 1
+        }
+        if reload { scheduleTranslationsForCurrentPage() }
+    }
+
+    func selectPublishedLanguage(_ code: String) {
+        publishedProfile.language = code
+        setLanguage(code)
+        savePublishedProfile(reload: false)
+    }
+
+    func setPublishedVisibility(arabic: Bool, translation: Bool) {
+        guard arabic || translation else { return }
+        publishedProfile.arabicVisible = arabic
+        publishedProfile.translationVisible = translation
+        savePublishedProfile(reload: false)
+    }
+
+    func showsSearchTranslation(_ canonical: String) -> Bool { matchedSearchSource?.canonical == canonical }
+
+    func downloadPublished(locale: String, choice: PublishedLayerChoice?) async throws {
+        guard let layeredSession, let offlineStore else { throw PublishedReadingFailure.unavailable }
+        let selection = try await layeredSession.downloadSelection(locale: locale, choice: choice)
+        try Task.checkCancellation()
+        guard self.layeredSession === layeredSession else { throw PublishedReadingFailure.accessUnavailable }
+        try await offlineStore.downloadFromReader(selection)
+    }
+
+    func preferPublished(_ choice: PublishedLayerChoice?) {
+        publishedProfile.preferred[language] = choice
+        if choice != nil { publishedProfile.allowFallback = false }
+        if choice != nil && choice == publishedProfile.comparison { publishedProfile.comparison = nil }
+        savePublishedProfile(resetSource: true)
+    }
+
+    func comparePublished(_ choice: PublishedLayerChoice?) {
+        publishedProfile.comparison = choice
+        savePublishedProfile()
+    }
+
+    func allowPublishedFallback(_ allowed: Bool) {
+        publishedProfile.allowFallback = allowed
+        savePublishedProfile()
+    }
+
+    func reviewedLanding(in destination: LibraryEditionGroup.Edition) async -> ReviewedReferenceLanding? {
+        guard let current = layeredSession, let source = currentPageHadiths.first,
+            let edition = source.layeredArabicEdition, let record = source.layeredSourceRecordID,
+            let store = offlineStore, store.isLayeredCollection(destination.slug),
+            referenceEditions.contains(destination)
+        else { return nil }
+        let address = [
+            "kind": "edition", "collectionId": collectionSlug, "editionId": edition.editionId,
+            "sourceRecordId": record, "snapshotSHA256": edition.snapshotSHA256,
+        ]
+        guard let other = try? await store.openLayeredReader(destination.slug, locale: "ar"),
+            let target = try? await other.location(target: address),
+            layeredSession === current, currentPageHadiths.first?.canonicalId == source.canonicalId,
+            !Task.isCancelled
+        else { return nil }
+        return ReviewedReferenceLanding(
+            manifestDigest: await other.referenceDigest, sourceAddress: address,
+            canonicalID: target.canonicalId)
+    }
+
+    var referenceEditions: [LibraryEditionGroup.Edition] {
+        let groups = LibraryEditionGroup.visible(ReaderModels.collections + (offlineStore?.curatedCollections ?? []))
+        return groups.first { $0.routeSlugs.contains(collectionSlug) }?.editions ?? []
+    }
+
     func loadLayeredLocales() async {
         guard let session = layeredSession else { return }
-        let locales = await session.availableLocales()
+        let choices = await session.availableChoices()
         guard !Task.isCancelled, layeredSession === session else { return }
-        layeredLocales = locales
+        publishedChoices = choices
+        layeredLocales = Array(Set(choices.map(\.locale)).union(["ar"])).sorted()
     }
     var isLayeredReading: Bool { layeredSession != nil }
     private(set) var layeredSearchRevision = 0
@@ -126,9 +225,32 @@ final class ReaderModel {
                         closeCuratedReading()
                     } else if language == locale {
                         layeredSearchRevision += 1
-                        if denial == .translation {
-                            translationTask?.cancel()
-                            translations = [:]
+                    }
+                }
+                guard let self, !Task.isCancelled, layeredSession === session else { return }
+                let displayed = (Array(mainOutcomes.values) + Array(comparisonOutcomes.values)).compactMap {
+                    outcome -> PublishedReadingBlock? in
+                    if case .available(let block) = outcome { block } else { nil }
+                }
+                var checked = Set<String>()
+                for block in displayed where checked.insert(block.digest).inserted {
+                    do { try await session.checkDisplayed(block) } catch
+                        where Task.isCancelled || isLayeredNetworkUnavailable(error)
+                    { return } catch LayeredContentError.expired {
+                        closeCuratedReading()
+                        return
+                    } catch {
+                        guard !Task.isCancelled, layeredSession === session else { return }
+                        for (key, outcome) in mainOutcomes {
+                            if case .available(let current) = outcome, current.digest == block.digest {
+                                mainOutcomes[key] = .unavailable(.init(error))
+                                translations[key] = nil
+                            }
+                        }
+                        for (key, outcome) in comparisonOutcomes {
+                            if case .available(let current) = outcome, current.digest == block.digest {
+                                comparisonOutcomes[key] = .unavailable(.init(error))
+                            }
                         }
                     }
                 }
@@ -939,6 +1061,7 @@ final class ReaderModel {
             layeredSearchRevision += 1
             pageStore.clear()
         }
+        publishedChoices = []
         layeredSession = nil
         firstLayeredTarget = nil
         layeredLocales = ["ar"]
@@ -968,12 +1091,18 @@ final class ReaderModel {
         let session: LayeredReaderSession?
         do {
             session = try await offlineStore.openLayeredReader(
-                collectionSlug, locale: language, installedOnly: installedOnly)
+                collectionSlug, locale: publishedProfile.language ?? language, installedOnly: installedOnly)
         } catch is URLError where !known {
             return nil
         }
         guard let candidate = session else { return nil }
-        if let number = position?.providerHadithId ?? openHadithNumber {
+        if let landing = reviewedLanding {
+            guard await candidate.referenceDigest == landing.manifestDigest,
+                let exact = try await candidate.location(target: landing.sourceAddress),
+                exact.canonicalId == landing.canonicalID
+            else { throw PublishedReadingFailure.unverifiedMapping }
+            firstLayeredTarget = exact
+        } else if let number = position?.providerHadithId ?? openHadithNumber {
             let address: [String: String]
             if position?.provider == "layered" {
                 address = ["canonicalId": number]
@@ -991,6 +1120,7 @@ final class ReaderModel {
         }
         let outline = try await candidate.outline(openingAt: firstLayeredTarget?.volumeId ?? openVolumeId)
         layeredSession = candidate
+        if let savedLanguage = publishedProfile.language { language = savedLanguage }
         pageStore.clear()
         curatedAccessDeadlineTask?.cancel()
         let deadline = await candidate.deadline
@@ -1013,7 +1143,8 @@ final class ReaderModel {
             layeredSession = nil
             firstLayeredTarget = nil
             let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
-            let unreachable = await backendUnreachable()
+            if reviewedLanding != nil && layeredOutline == nil { throw PublishedReadingFailure.unverifiedMapping }
+            let unreachable = layeredOutline == nil ? await backendUnreachable() : false
             guard !Task.isCancelled else { return }
             if unreachable {
                 if !(await useOfflineOutline()) {
@@ -1097,6 +1228,10 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
+            if reviewedLanding != nil {
+                phase = .failed(.page)
+                return
+            }
             if !(await useOfflineOutline()) {
                 phase = .failed(OpeningFailure.outline.resolving(error))
             }
@@ -1573,7 +1708,13 @@ final class ReaderModel {
         guard let location = await session.searchLocation(hit, locale: locale),
             !Task.isCancelled, layeredSession === session, layeredSearchRevision == searchRevision, language == locale
         else { return false }
+        let base = await session.referenceDigest
+        guard !Task.isCancelled, layeredSession === session, layeredSearchRevision == searchRevision else {
+            return false
+        }
         openLayeredLocation(location)
+        matchedSearchSource = hit.searchDigest.flatMap { $0 == base ? nil : (hit.canonicalId, $0) }
+        arabicSearchPassage = hit.searchDigest == base ? hit.canonicalId : nil
         return true
     }
 
@@ -1613,6 +1754,9 @@ final class ReaderModel {
     // MARK: - Adjacent-volume prefetch (R6 round 3)
 
     private func resetReading(preservingPendingTurn: Bool = false) {
+        matchedSearchSource = nil
+        arabicSearchPassage = nil
+        clearPublishedBlocks()
         retainedRenderedContext = nil
         if !preservingPendingTurn { cancelPendingTurn() }
         flushScrollProgress()
@@ -1640,6 +1784,9 @@ final class ReaderModel {
 
     func setLanguage(_ code: String) {
         guard code != language else { return }
+        matchedSearchSource = nil
+        arabicSearchPassage = nil
+        layeredSearchRevision += 1
         language = code
         cancelGenerationRequests()
         translationTask?.cancel()
@@ -1884,35 +2031,101 @@ final class ReaderModel {
     }
 
     /// Opening and paging only read existing exact-locale translations.
+    private func clearPublishedBlocks() {
+        privateReadingResult = nil
+        mainOutcomes = [:]
+        comparisonOutcomes = [:]
+        fallbackPassages = []
+    }
+
+    private func schedulePublishedReading(_ rows: [ReaderHadith], session: LayeredReaderSession) {
+        translationTask?.cancel()
+        publicationDeadlineTask?.cancel()
+        clearPublishedBlocks()
+        translations = [:]
+        let locale = language
+        let profile = publishedProfile
+        let search = matchedSearchSource
+        let choices = publishedChoices
+        translationGeneration += 1
+        let generation = translationGeneration
+        translationTask = Task { [weak self] in
+            for row in rows {
+                let key = row.internalId
+                let pinned = search?.canonical == row.canonicalId ? search?.digest : nil
+                let preference = pinned == nil ? profile.preferred[locale] : nil
+                var actual: PublishedReadingBlock?
+                var fallback = false
+                if locale != "ar" {
+                    let outcome: PublishedReadingOutcome
+                    do {
+                        (actual, fallback) = try await session.readPrimary(
+                            row, locale: locale, preference: preference,
+                            pinned: pinned, allowFallback: profile.allowFallback,
+                            choices: choices)
+                        outcome = actual.map(PublishedReadingOutcome.available) ?? .unavailable(.unavailable)
+                    } catch { outcome = .unavailable(.init(error)) }
+                    guard !Task.isCancelled, self?.translationGeneration == generation,
+                        self?.layeredSession === session
+                    else { return }
+                    self?.mainOutcomes[key] = outcome
+                    if let actual { self?.translations[key] = .loaded(actual.text) }
+                    if fallback { self?.fallbackPassages.insert(key) }
+                    self?.schedulePublishedExpiry()
+                }
+                if let second = profile.comparison, !Task.isCancelled {
+                    let outcome: PublishedReadingOutcome
+                    do {
+                        let block = try await session.readPublished(
+                            row, locale: second.locale, choice: second,
+                            role: .comparison)
+                        guard block.digest != actual?.digest else { continue }
+                        outcome = .available(block)
+                    } catch { outcome = .unavailable(.init(error)) }
+                    guard !Task.isCancelled, self?.translationGeneration == generation,
+                        self?.layeredSession === session
+                    else { return }
+                    self?.comparisonOutcomes[key] = outcome
+                    self?.schedulePublishedExpiry()
+                }
+            }
+        }
+    }
+
+    private func schedulePublishedExpiry() {
+        publicationDeadlineTask?.cancel()
+        let deadlines = (Array(mainOutcomes.values) + Array(comparisonOutcomes.values)).compactMap {
+            outcome -> Double? in
+            if case .available(let block) = outcome { block.expiresAt } else { nil }
+        }
+        guard let next = deadlines.min() else { return }
+        publicationDeadlineTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, next / 1000 - Date.now.timeIntervalSince1970))) } catch {
+                return
+            }
+            guard let self else { return }
+            let now = Date.now.timeIntervalSince1970 * 1000
+            for (key, outcome) in mainOutcomes {
+                if case .available(let block) = outcome, block.expiresAt <= now {
+                    mainOutcomes[key] = .unavailable(.accessUnavailable)
+                    translations[key] = nil
+                }
+            }
+            for (key, outcome) in comparisonOutcomes {
+                if case .available(let block) = outcome, block.expiresAt <= now {
+                    comparisonOutcomes[key] = .unavailable(.accessUnavailable)
+                }
+            }
+            schedulePublishedExpiry()
+        }
+    }
+
     private func scheduleTranslationsForCurrentPage() {
         guard pages.indices.contains(pageIndex) else { return }
         let hadiths = pages[pageIndex].items
         guard !hadiths.isEmpty else { return }
-        if let layeredSession, let hadith = hadiths.first {
-            translationTask?.cancel()
-            publicationDeadlineTask?.cancel()
-            let requested = language
-            translations = [:]
-            translationTask = Task { [weak self] in
-                do {
-                    let result = try await layeredSession.translation(for: hadith, locale: requested)
-                    let deadline = await layeredSession.translationDeadline(for: requested)
-                    guard let self, !Task.isCancelled, language == requested,
-                        currentPageHadiths.first?.canonicalId == hadith.canonicalId
-                    else { return }
-                    translations[hadith.internalId] = result.map(TranslationState.loaded)
-                    if let deadline, result != nil {
-                        publicationDeadlineTask = Task { [weak self] in
-                            let seconds = max(0, deadline / 1_000 - Date.now.timeIntervalSince1970)
-                            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-                            self?.translations[hadith.internalId] = nil
-                        }
-                    }
-                } catch {
-                    guard let self, !Task.isCancelled, language == requested else { return }
-                    translations[hadith.internalId] = nil
-                }
-            }
+        if let layeredSession {
+            schedulePublishedReading(hadiths, session: layeredSession)
             return
         }
         if let localContent {
@@ -2281,6 +2494,7 @@ final class ReaderModel {
     }
 
     func resetTranslationRequestsForAccount() {
+        if layeredSession != nil { closeCuratedReading() }
         cancelScrollProgress()
         translationAllowances = [:]
         translations = translations.filter { _, state in

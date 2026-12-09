@@ -143,6 +143,39 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertNil(retained)
     }
 
+    func testUnifiedHadeethEncComparisonUsesTwoAttributedTextsAtOneArabicAnchor() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD91_HEC_COMPARISON"] == "1")
+        let client = try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:18758")))
+        let selected = try await client.selection(collection: "hadeethenc-pilot", locale: "en")
+        let base = try XCTUnwrap(selected)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = LayeredReaderSession(
+            selection: base, installation: LayeredInstallation(root: root, appVersion: "0.1.0"),
+            client: client, appVersion: "0.1.0")
+        let id = "7fffad46-0f3b-4b48-a5df-a2dfe734cf9b"
+        let found = try await session.location(target: ["canonicalId": id])
+        let target = try XCTUnwrap(found)
+        let page = try await session.page(volume: target.volumeId, index: 0, target: target)
+        let hadith = try XCTUnwrap(page.items.first { $0.canonicalId == id })
+        let choices = await session.availableChoices()
+        let english = try await session.readPrimary(
+            hadith, locale: "en", preference: nil, pinned: nil, allowFallback: false, choices: choices)
+        let russianSource = try XCTUnwrap(choices.first { $0.locale == "ru" && $0.isDefault != false })
+        let russian = try await session.readPublished(
+            hadith, locale: "ru", choice: PublishedLayerChoice(russianSource), role: .comparison)
+        XCTAssertFalse(english.1)
+        XCTAssertEqual(english.0.digest, "0352e2a028a8697253ca8d493353c8e78052b6ee8dbf311ebd01b8d23a1d93b2")
+        XCTAssertEqual(russian.digest, "c411d3a58b200e67c6bb560e8bb93ae79e186d2b3d17b144ef8a5555dbd7201e")
+        XCTAssertTrue(english.0.text.sourceLabel.contains("HadeethEnc.com"))
+        XCTAssertTrue(russian.text.sourceLabel.contains("HadeethEnc.com"))
+        XCTAssertEqual(english.0.sourceReference, "1751")
+        XCTAssertEqual(russian.sourceReference, "1751")
+        XCTAssertNotNil(russian.text.translation.range(of: "[А-Яа-я]", options: .regularExpression))
+        let repeated = try await session.page(volume: target.volumeId, index: 0, target: target)
+        XCTAssertEqual(repeated.items.first?.canonicalId, hadith.canonicalId)
+    }
+
     func testPinnedBukhariSearchAndIndependentWithdrawal() async throws {
         guard ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1" else {
             throw XCTSkip("Run against the owner-local pinned Sunnah.now registry on port 18754")
@@ -220,8 +253,18 @@ final class LayeredSearchTests: XCTestCase {
         let englishPage = try await reader.page(volume: englishAnchor.volumeId, index: 0, target: englishAnchor)
         let englishPassage = try XCTUnwrap(englishPage.items.first)
         XCTAssertEqual(englishPassage.canonicalId, englishHit.canonicalId)
-        let englishText = try await reader.translation(for: englishPassage, locale: "en")
-        XCTAssertTrue(try XCTUnwrap(englishText).translation.lowercased().contains("intentions"))
+        let englishText = try await reader.readPublished(
+            englishPassage, locale: "en", choice: nil,
+            expectedDigest: englishHit.searchDigest, role: .main)
+        XCTAssertEqual(englishText.digest, englishHit.searchDigest)
+        XCTAssertTrue(englishText.text.translation.lowercased().contains("intentions"))
+        XCTAssertTrue(englishText.text.sourceLabel.contains("sunnah-now-bukhari-en"))
+        do {
+            _ = try await reader.readPublished(
+                XCTUnwrap(exact.items.first), locale: "en", choice: nil,
+                expectedDigest: englishHit.searchDigest, role: .comparison)
+            XCTFail("The real 6857 omission must not substitute another text.")
+        } catch let gap as VerifiedPublishedOmission { XCTAssertEqual(gap.digest, englishHit.searchDigest) }
         let queryTimes = try await measureQueries(reader, clock: clock)
         var pageTimes: [Duration] = []
         for index in 1...100 {

@@ -164,7 +164,7 @@ final class OfflineStore {
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
-        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return true }
+        guard let account, let client = LayeredContentClient(accountAPI: api, account: account) else { return true }
         let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
         let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
             .appendingPathComponent(namespace, isDirectory: true)
@@ -175,7 +175,7 @@ final class OfflineStore {
         if let bytes = try? Data(contentsOf: catalog), bytes.count <= 256 * 1024,
             let items = try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)
         {
-            layeredCatalog = items.filter { $0.protectedAccountSubject == account.subject }
+            layeredCatalog = items.filter { client.permits(subject: $0.protectedAccountSubject) }
         }
         return true
     }
@@ -442,6 +442,50 @@ final class OfflineStore {
         }
     }
 
+    struct ReaderCoverage {
+        let translated: Int?
+        let total: Int
+        let downloaded: Bool
+    }
+
+    func readingCatalogDigest(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent else { return nil }
+        return layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }?.manifestSHA256
+    }
+
+    /// Read metadata for one visible card. Never opens a Reader or downloads text or indexes.
+    func readingCoverage(_ slug: String, language: String, preferred: PublishedLayerChoice?) async -> ReaderCoverage? {
+        guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent else {
+            return nil
+        }
+        let session = layeredSession
+        let installed = try? await installation.active(collection: slug, locale: language)
+        let active = installed.flatMap { client.permits($0.arabic.access) ? $0 : nil }
+        let catalog = layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }
+        guard let digest = active?.arabic.access.manifestSHA256 ?? catalog?.manifestSHA256,
+            let total = active?.arabic.manifest.passageCount ?? catalog?.passageCount,
+            !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession
+        else { return nil }
+        if language == "ar" { return .init(translated: total, total: total, downloaded: active != nil) }
+        if let pack = active?.translation, client.permits(pack.access), preferred?.accepts(pack) != false {
+            return .init(translated: pack.manifest.passageCount, total: total, downloaded: true)
+        }
+        do {
+            let page = try await client.localeCoverage(
+                arabicDigest: digest, after: nil, includeAlternatives: preferred != nil)
+            guard !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession else { return nil }
+            let row = page.items.first { row in
+                row.locale == language
+                    && (preferred.map { $0 == PublishedLayerChoice(row) } ?? (row.isDefault != false))
+            }
+            return .init(translated: row?.passageCount, total: total, downloaded: false)
+        } catch { return nil }
+    }
+
     func openLayeredReader(
         _ slug: String, locale: String, installedOnly: Bool = false
     ) async throws -> LayeredReaderSession? {
@@ -536,7 +580,7 @@ final class OfflineStore {
     }
 
     @discardableResult
-    func downloadLayered(_ slug: String, locale: String?) -> OfflineEnqueueResult {
+    func downloadLayered(_ slug: String, locale: String?, pinned: LayeredSelection? = nil) -> OfflineEnqueueResult {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
             return .blocked(reason: "Another collection is downloading.")
@@ -550,10 +594,27 @@ final class OfflineStore {
             do {
                 let old = try await layeredInstallation.active(collection: slug, locale: nil)
                 let expected = locale != nil ? old?.arabicContentSHA256 : nil
-                guard
-                    let selection = try await layeredClient.selection(
+                let selection: LayeredSelection
+                if let pinned {
+                    guard pinned.arabic.manifest.collectionId == slug, layeredClient.permits(pinned.arabic.access),
+                        pinned.translation.map({ layeredClient.permits($0.access) }) != false,
+                        old?.arabic.access.manifestSHA256 == nil
+                            || old?.arabic.access.manifestSHA256 == pinned.arabic.access.manifestSHA256
+                    else { throw OfflineDownloadError.changedRevision }
+                    if let existing = try await layeredInstallation.active(collection: slug, locale: locale)?
+                        .translation,
+                        existing.access.manifestSHA256 != pinned.translation?.access.manifestSHA256
+                    {
+                        throw OfflineDownloadError.changedRevision
+                    }
+                    selection = pinned
+                } else {
+                    guard
+                        let current = try await layeredClient.selection(
                         collection: slug, locale: locale, expectedArabicDigest: expected)
-                else { throw OfflineDownloadError.changedRevision }
+                    else { throw OfflineDownloadError.changedRevision }
+                    selection = current
+                }
                 if let locale, locale != "ar", selection.translation == nil {
                     throw OfflineDownloadError.noData
                 }
@@ -573,6 +634,29 @@ final class OfflineStore {
             }
         }
         return .started
+    }
+
+    func downloadFromReader(_ selection: LayeredSelection) async throws {
+        let slug = selection.arabic.manifest.collectionId
+        let locale = selection.translation?.manifest.locale ?? "ar"
+        guard let installer = layeredInstallation, layeredScopeIsCurrent else {
+            throw LayeredInstallation.Failure.denied
+        }
+        if let active = try await installer.active(collection: slug, locale: locale) {
+            guard active.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+                active.translation == nil
+                    || active.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256
+            else { throw OfflineDownloadError.changedRevision }
+        }
+        guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
+            let task = layeredRuns[slug]
+        else { throw LayeredInstallation.Failure.busy }
+        await task.value
+        let retained = try await installer.active(collection: slug, locale: locale)
+        guard layeredScopeIsCurrent, installer === layeredInstallation,
+            retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            retained?.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256
+        else { throw OfflineDownloadError.noData }
     }
 
     private func recordLayeredProgress(

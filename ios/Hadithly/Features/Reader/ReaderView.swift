@@ -30,6 +30,7 @@ struct ReaderView: View {
     var openHadithNumber: String?
     var openPosition: ReadingPosition?
     var targetSource: ReaderTargetSource = .collection
+    var reviewedLanding: ReviewedReferenceLanding?
 
     private var reduceMotion: Bool {
 #if DEBUG
@@ -86,7 +87,14 @@ environment.readerExperience.pageTransition == .fastFade
 #if DEBUG
         if let fixturePreferences { return fixturePreferences }
 #endif
-        return environment.preferences.preferences
+        var values = environment.preferences.preferences
+        if let model, model.isLayeredReading {
+            values.translationLocale = model.language
+            values.arabicVisible =
+                model.language == "ar" || (model.publishedProfile.arabicVisible ?? values.arabicVisible)
+            values.translationVisible = model.publishedProfile.translationVisible ?? values.translationVisible
+        }
+        return values
     }
 
     @State private var model: ReaderModel?
@@ -293,6 +301,8 @@ environment.readerExperience.pageTransition == .fastFade
                         || environment.offline.isPublishedCollection(collectionSlug)
                         ? nil : environment.readerPages
                 )
+                model?.reviewedLanding = reviewedLanding
+                model?.configurePublishedProfile(subject: currentLibrarySession()?.subject)
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
                 model?.beginMeasurement()
@@ -309,6 +319,7 @@ environment.readerExperience.pageTransition == .fastFade
         .onChange(of: clerk?.user?.id) { _, _ in
             model?.clearRecentPositions(restartLoading: true)
             model?.resetTranslationRequestsForAccount()
+            model?.configurePublishedProfile(subject: currentLibrarySession()?.subject)
             showQuotaPaywall = false
         }
         .onChange(of: currentLibrarySession()) { _, _ in
@@ -357,7 +368,8 @@ environment.readerExperience.pageTransition == .fastFade
             readerSheet {
                 if let model, model.phase == .reading {
                     ReaderSettingsSheet(
-                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales
+                        onLanguage: model.setLanguage, publishedLocales: model.publishedTranslationLocales,
+                        reader: model
                     )
                     .task { await model.loadLayeredLocales() }
                 }
@@ -2762,7 +2774,7 @@ struct HadithBlock: View {
                 Text("No Arabic text in this Fawaz edition.")
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("fawaz.arabic.missing")
-            } else if preferences.arabicVisible {
+            } else if preferences.arabicVisible || model.arabicSearchPassage == hadith.canonicalId {
                 ReaderArabicText(text: hadith.arabicText, size: arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
 
@@ -2770,7 +2782,7 @@ struct HadithBlock: View {
                 narratorView(arabicAligned: false)
             }
 
-            if preferences.translationVisible {
+            if preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
                 VStack(alignment: .leading, spacing: 8) {
                     translationSection
 
@@ -2861,11 +2873,20 @@ struct HadithBlock: View {
     private var headerRow: some View {
         let claim = hadith.authenticity
         let kind = ReaderGradeKind(normalizedGrade: claim.claimScope == "hadith" ? claim.normalizedGrade : nil)
-        let gradeLabel =
-            claim.claimScope == "collection"
+        let gradeLabel: String
+        if let grades = hadith.layeredGrades {
+            switch grades.count {
+            case 0: gradeLabel = AppLocalization.string("No assessment supplied", locale: locale)
+            case 1: gradeLabel = [grades[0].authority, grades[0].label].filter { !$0.isEmpty }.joined(separator: ": ")
+            default: gradeLabel = AppLocalization.string("Multiple assessments", locale: locale)
+            }
+        } else {
+            gradeLabel =
+                claim.claimScope == "collection"
             ? AppLocalization.authenticity(
                 scope: claim.claimScope, grade: claim.normalizedGrade, sourceName: claim.sourceName, locale: locale)
             : AppLocalization.string(kind.accessibilityName, locale: locale)
+        }
         let bookmarked = model.isBookmarked(hadith)
         let favorited = model.isFavorite(hadith)
         let hasNote = model.noteContent(for: hadith) != nil
@@ -2886,9 +2907,7 @@ struct HadithBlock: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
             .accessibilityLabel(
-                (hadith.layeredGrades?.count ?? 0) > 1
-                    ? ReaderSourceLabel.text(for: hadith)
-                    : "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
+                "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
             )
             .accessibilityHint("Shows source details")
             .accessibilityActions {
@@ -3043,7 +3062,11 @@ struct HadithBlock: View {
             translationText: displayedTranslation,
             translationIsAI: activeTranslation?.source == "gemini_ai",
             locale: locale,
-            translationEdition: hadith.sourceEditions?[language]?.first?.source.label
+            translationEdition: hadith.provider == "layered"
+                ? activeTranslation.map {
+                    [$0.sourceLabel, $0.layeredSourceReference].compactMap { $0 }.joined(separator: " · ")
+                }
+                : hadith.sourceEditions?[language]?.first?.source.label
         )
     }
 
@@ -3111,13 +3134,47 @@ struct HadithBlock: View {
         } else if hadith.provider == "layered" {
             if let translation = activeTranslation {
                 translationText(translation.translation, storedTranslation: translation)
-                Text(verbatim: translation.sourceLabel)
+                    .accessibilityIdentifier("reader.publishedText")
+                Text(
+                    verbatim: [
+                        translation.layeredDisplayCredit ?? translation.sourceLabel, translation.layeredSourceReference,
+                    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                )
+                .accessibilityValue(Text(verbatim: translation.sourceLabel))
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityIdentifier("reader.publisherEdition")
+                if model.fallbackPassages.contains(hadith.internalId) {
+                    Text("Fallback edition for this passage").font(.caption)
+                }
             } else if language != "ar" {
-                Text("No translation yet")
-                    .foregroundStyle(palette.textSecondary)
+                if case .unavailable(let reason) = model.mainOutcomes[hadith.internalId] {
+                    Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
+                } else {
+                    ProgressView().accessibilityLabel("Loading translation")
+                }
+            }
+            if let comparison = model.comparisonOutcomes[hadith.internalId] {
+                DisclosureGroup("Compare translation") {
+                    switch comparison {
+                    case .available(let block):
+                        VStack(alignment: .leading, spacing: 8) {
+                            translationText(block.text.translation, storedTranslation: block.text)
+                                .accessibilityIdentifier("reader.comparisonText")
+                            Text(
+                                verbatim: [
+                                    block.locale.uppercased(),
+                                    block.text.layeredDisplayCredit ?? block.text.sourceLabel, block.sourceReference,
+                                ]
+                                .filter { !$0.isEmpty }.joined(separator: " · ")
+                            ).font(.caption)
+                                .accessibilityIdentifier("reader.comparisonPublisher")
+                        }.environment(
+                            \.layoutDirection, LocaleFallback.isRTL(block.locale) ? .rightToLeft : .leftToRight)
+                    case .unavailable(let reason):
+                        Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
+                    }
+                }.accessibilityIdentifier("reader.comparisonBlock")
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
@@ -3556,6 +3613,8 @@ struct HadithSourceSheet: View {
                                 layeredSourceCitation(grade.sourceUrl)
                             }
                         }
+                    } else if hadith.layeredGrades != nil {
+                        Text("No assessment supplied for this passage.").foregroundStyle(palette.textSecondary)
                     } else {
                         Text(hadith.authenticity.sourceName)
                             .font(.headline)
@@ -3602,6 +3661,9 @@ struct HadithSourceSheet: View {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
                         } else {
                             TranslationSourceDetails(translation: translation, showsTranslation: false)
+                        }
+                        if let license = translation.layeredLicenseLabel, !license.isEmpty {
+                            Text(verbatim: license).font(.footnote)
                         }
                         if let details = translation.layeredPublisherDetails {
                             publisherDetails(details)

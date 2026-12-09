@@ -9,6 +9,7 @@ enum ReaderPreferencePanel: String, Hashable {
 }
 
 struct ReaderQuickSettings: View {
+    var unifiedReading = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
@@ -113,7 +114,7 @@ struct ReaderQuickSettings: View {
                         .accessibilityIdentifier("reader.quickTheme.\(preset.rawValue)")
                     }
                 }
-                ReaderPreferenceSections(prefix: "reader", inQuickSettings: true)
+                ReaderPreferenceSections(prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
@@ -188,6 +189,7 @@ struct ReaderQuickSettings: View {
 struct ReaderPreferenceSections: View {
     let prefix: String
     var inQuickSettings = false
+    var unifiedReading = false
     var onLanguage: (String) -> Void = { _ in }
     var publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
@@ -207,6 +209,7 @@ struct ReaderPreferenceSections: View {
                         .padding(16)
                 }
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                if !unifiedReading {
                 Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(.top, 8)
                 VStack(spacing: 0) {
                     visibilityToggle("Arabic", arabic: true).padding(16)
@@ -215,6 +218,7 @@ struct ReaderPreferenceSections: View {
                 }
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
                 Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
+                }
             }
         } else {
             Section("Reader settings") {
@@ -253,7 +257,7 @@ struct ReaderPreferenceSections: View {
 
     private func row(_ panel: ReaderPreferencePanel, value: String) -> some View {
         HStack {
-            Text(LocalizedStringKey(panel.rawValue))
+            Text(LocalizedStringKey(unifiedReading && panel == .translation ? "Text and translations" : panel.rawValue))
             Spacer()
             Text(value).font(.subheadline).foregroundStyle(palette.textSecondary)
                 .multilineTextAlignment(.trailing)
@@ -280,6 +284,7 @@ struct ReaderPreferenceSections: View {
 }
 
 struct ReaderPreferenceDetail: View {
+    var typographyOnly = false
     let panel: ReaderPreferencePanel
     let prefix: String
     var onLanguage: (String) -> Void = { _ in }
@@ -375,6 +380,7 @@ struct ReaderPreferenceDetail: View {
                     }
                 }
                 .listRowBackground(palette.surface)
+                if !typographyOnly {
                 Section {
                     let languages =
                         publishedLocales?.map { code in
@@ -406,6 +412,7 @@ struct ReaderPreferenceDetail: View {
                     }
                 }
                 .listRowBackground(palette.surface)
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
