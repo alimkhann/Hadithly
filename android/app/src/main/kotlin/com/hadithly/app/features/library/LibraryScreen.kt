@@ -104,10 +104,10 @@ fun LibraryScreen(
     val availability =
         remember(curated, offlineRevision, profiles, readerPreferences.translationLocale) {
             (Collections.all + curated).mapNotNull { (slug, _) ->
-                val language =
-                    profiles[libraryWorkIdentity(slug)]?.language
-                        ?: readerPreferences.translationLocale
-                app.offline.layeredLibraryAvailability(slug, language)?.let { slug to it }
+                val profile = profiles[libraryWorkIdentity(slug)]?.forReference(slug)
+                val language = profile?.language ?: readerPreferences.translationLocale
+                val preferred = profile?.preferredSource?.takeIf { it.locale == language }?.manifestDigest
+                app.offline.layeredLibraryAvailability(slug, language, preferred)?.let { slug to it }
             }.toMap()
         }
     LaunchedEffect(Unit) {

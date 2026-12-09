@@ -716,7 +716,8 @@ class OfflineStore(
 
     internal fun layeredLibraryAvailability(
         slug: String,
-        locale: String
+        locale: String,
+        preferredManifestDigest: String? = null
     ): LayeredLibraryAvailability? {
         if (!layeredScopeIsCurrent) return null
         val time = System.currentTimeMillis()
@@ -732,6 +733,7 @@ class OfflineStore(
         if (catalog == null && installed == null) return null
         val translation = installed?.translation?.takeIf {
             it.manifest.locale == locale && it.access.allowsReading(time) &&
+                (preferredManifestDigest == null || it.access.manifestSHA256 == preferredManifestDigest) &&
                 layeredInstallation?.isDenied(it.access.manifestSHA256) == false
         }
         return LayeredLibraryAvailability(
