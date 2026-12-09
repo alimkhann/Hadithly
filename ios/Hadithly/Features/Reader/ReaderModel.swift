@@ -960,7 +960,8 @@ final class ReaderModel {
         let position = openPosition?.anchor
         let known = offlineStore.isLayeredCollection(collectionSlug)
         let hasTarget = position != nil || openHadithNumber != nil
-        let canDiscoverRemotely = known || position?.provider == "layered"
+        let canDiscoverRemotely =
+            known || position?.provider == "layered"
             || offlineStore.permitsLocalLayeredDiscovery && hasTarget
         let installedOnly = !canDiscoverRemotely && targetSource == .canonicalLink && openHadithNumber != nil
         guard canDiscoverRemotely || installedOnly else { return nil }

@@ -355,20 +355,25 @@ extension LayeredContentTests {
             reviews: fixture.reviewedAliases
         )
         let store = OfflineStore(rootURL: root, layeredHostedAPI: endpoint) {
-            .init(sessionID: "owner-session", subject: subject, isCurrent: { true }, token: {
-                throw URLError(.notConnectedToInternet)
-            })
+            .init(
+                sessionID: "owner-session", subject: subject, isCurrent: { true },
+                token: {
+                    throw URLError(.notConnectedToInternet)
+                })
         }
         store.layeredAccountChanged()
         XCTAssertFalse(store.isLayeredCollection(slug))
         XCTAssertFalse(store.permitsLocalLayeredDiscovery)
-        let expected = try await fixture.locate(arabicDigest: installed.arabic.access.manifestSHA256, target: [
-            "kind": "legacy", "provider": "sunnah_now", "collectionSlug": slug, "providerHadithId": "7",
-        ])
+        let expected = try await fixture.locate(
+            arabicDigest: installed.arabic.access.manifestSHA256,
+            target: [
+                "kind": "legacy", "provider": "sunnah_now", "collectionSlug": slug, "providerHadithId": "7",
+            ])
         let exact = try XCTUnwrap(expected)
-        let routerLink = try XCTUnwrap(CanonicalHadithLink.parse(
-            XCTUnwrap(URL(string: "https://hadithly.app/hadith/\(slug)/7"))
-        ))
+        let routerLink = try XCTUnwrap(
+            CanonicalHadithLink.parse(
+                XCTUnwrap(URL(string: "https://hadithly.app/hadith/\(slug)/7"))
+            ))
         let target = ReaderOpenTarget.link(routerLink)
         let disconnected = "http://127.0.0.1:65534"
         let reader = ReaderModel(
@@ -389,10 +394,12 @@ extension LayeredContentTests {
         XCTAssertEqual(reader.currentPageHadiths.first?.canonicalId, exact.canonicalId)
         XCTAssertEqual(reader.currentPageHadiths.first?.layeredLegacyAnchor, exact.legacyAnchor)
         let other = OfflineStore(rootURL: root, layeredHostedAPI: endpoint) {
-            .init(sessionID: "other-session", subject: "other-fixture", isCurrent: { true }, token: {
-                XCTFail("Installed-only lookup must not fetch another account's catalog")
-                return nil
-            })
+            .init(
+                sessionID: "other-session", subject: "other-fixture", isCurrent: { true },
+                token: {
+                    XCTFail("Installed-only lookup must not fetch another account's catalog")
+                    return nil
+                })
         }
         let forbidden = try await other.openLayeredReader(slug, locale: "ar", installedOnly: true)
         XCTAssertNil(forbidden)
