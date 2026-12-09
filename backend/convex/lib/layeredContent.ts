@@ -8,11 +8,13 @@ import {
   layerManifestValidator,
   LAYERED_LIMITS,
   outlineRows,
+  translatedOutlineRows,
   translationRows,
   type ArabicManifest,
   type ArabicRow,
   type ArtifactReceipt,
   type LayerManifest,
+  type TranslationManifest,
   type TranslationRow,
   type PassageValidator,
 } from "./layeredContentContract";
@@ -51,6 +53,19 @@ const https = (value: string) => {
 
 function validReceipt(receipt: ArtifactReceipt, limit: number): boolean {
   return SHA256.test(receipt.sha256) && integer(receipt.byteSize, limit);
+}
+
+const sunnahBukhariSnapshot = "https://github.com/sunnah-now/database/releases/download/v0.1.1/bukhari.zip";
+
+function isSunnahBukhariEdition(manifest: LayerManifest, locale: "ar" | "en"): boolean {
+  const { edition } = manifest;
+  return manifest.collectionId === "bukhari" && manifest.locale === locale &&
+    edition.editionId === `sunnah-now-bukhari-${locale}` && edition.publisher === "Sunnah.now" &&
+    edition.revision === "v0.1.1" && edition.sourceUrl === sunnahBukhariSnapshot;
+}
+
+function outlineShardKey(volumeId: string, sha256: string) {
+  return `${volumeId}:${sha256}`;
 }
 
 export function validateLayerManifest(value: unknown): LayerManifest {
@@ -122,6 +137,27 @@ export function validateLayerManifest(value: unknown): LayerManifest {
         value.shards.every((shard) => SHA256.test(shard.arabicIndexSHA256)),
       "Arabic dependency",
     );
+    if (value.translatedOutline !== undefined) {
+      requireValid(
+        isSunnahBukhariEdition(value, "en") &&
+          integer(value.translatedOutline.length, LAYERED_LIMITS.shardsPerLayer),
+        "translated outline edition or shard count",
+      );
+      const dependencies = new Set<string>();
+      const objects = new Set(value.shards.flatMap(shard => [shard.pack.sha256, shard.index.sha256]));
+      for (const shard of value.translatedOutline) {
+        const dependency = outlineShardKey(shard.volumeId, shard.arabicOutlineSHA256);
+        requireValid(
+          STABLE_ID.test(shard.volumeId) && SHA256.test(shard.arabicOutlineSHA256) &&
+            integer(shard.count, LAYERED_LIMITS.rowsPerShard) &&
+            validReceipt(shard.object, LAYERED_LIMITS.outlineBytes) &&
+            !dependencies.has(dependency) && !objects.has(shard.object.sha256),
+          "translated outline shard bounds or duplicate",
+        );
+        dependencies.add(dependency);
+        objects.add(shard.object.sha256);
+      }
+    }
   }
   return value;
 }
@@ -216,6 +252,8 @@ async function readPassages<V extends PassageValidator>(
   return pack;
 }
 
+type IndexedOutline = { order: number; chapterPositions: Map<string, number> };
+
 async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
   const volumes = new Map<
     string,
@@ -231,13 +269,16 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
   let volumeId: string | undefined;
   let bookId: string | undefined;
   const outlineShards: HeadingSummary[][] = [];
-  for (const shard of manifest.outline) {
+  const indexedOutlines = new Map<string, IndexedOutline>();
+  for (const [order, shard] of manifest.outline.entries()) {
     const headings = await readVerifiedJSON(shard.object, read);
     assertWireShape(headings, outlineRows, "outline");
     requireValid(headings.length === shard.count, "outline count");
     const summaries: HeadingSummary[] = [];
     outlineShards.push(summaries);
-    for (const heading of headings) {
+    const chapterPositions = new Map<string, number>();
+    indexedOutlines.set(outlineShardKey(shard.volumeId, shard.object.sha256), { order, chapterPositions });
+    for (const [index, heading] of headings.entries()) {
       requireValid(STABLE_ID.test(heading.id) && nonblank(heading.title, 512), "heading");
       if (heading.kind === "volume") {
         requireValid(heading.id === shard.volumeId && !volumes.has(heading.id), "volume boundary");
@@ -275,10 +316,11 @@ async function readOutline(manifest: ArabicManifest, read: ReadArtifact) {
         requireValid(bookId === heading.bookId, "chapter book membership");
         const chapters = volume.chapters.get(heading.bookId)!;
         chapters.set(heading.id, chapters.size + 1);
+        chapterPositions.set(heading.id, index);
       }
     }
   }
-  return { volumes, outlineShards };
+  return { volumes, outlineShards, indexedOutlines };
 }
 
 function registerPassage(row: Passage, canonical: Set<string>, source: Set<string>) {
@@ -298,7 +340,9 @@ type HeadingSummary = {
 
 type VerifiedArabic = {
   collectionId: string;
+  edition: ArabicManifest["edition"];
   contentSHA256: string;
+  indexedOutlines: ReadonlyMap<string, IndexedOutline>;
   indexes: ReadonlyMap<string, { order: number; volumeId: string; ids: ReadonlyMap<string, number> }>;
   outlineSummaries: Required<HeadingSummary>[][];
 };
@@ -306,7 +350,7 @@ type VerifiedArabic = {
 export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Promise<VerifiedArabic> {
   const manifest = validateLayerManifest(value);
   requireValid(manifest.kind === "base", "Arabic manifest kind");
-  const { volumes, outlineShards } = await readOutline(manifest, read);
+  const { volumes, outlineShards, indexedOutlines } = await readOutline(manifest, read);
   const canonical = new Set<string>();
   const source = new Set<string>();
   const followsSourceOrder = manifest.passageOrder === "source";
@@ -363,11 +407,46 @@ export async function verifyArabicLayer(value: unknown, read: ReadArtifact): Pro
   }
   return {
     collectionId: manifest.collectionId,
+    edition: manifest.edition,
     contentSHA256: await arabicContentSHA256(manifest),
+    indexedOutlines,
     indexes,
     outlineSummaries: outlineShards.map(summaries => summaries.flatMap(({ headingId, count, first }) =>
       first ? [{ headingId, count, first }] : [])),
   };
+}
+
+async function verifyTranslatedOutline(manifest: TranslationManifest, arabic: VerifiedArabic, read: ReadArtifact) {
+  if (!manifest.translatedOutline) return;
+  requireValid(
+    arabic.edition.editionId === "sunnah-now-bukhari-ar" &&
+      arabic.edition.publisher === manifest.edition.publisher &&
+      arabic.edition.revision === manifest.edition.revision &&
+      arabic.edition.sourceUrl === manifest.edition.sourceUrl &&
+      arabic.edition.snapshotSHA256 === manifest.edition.snapshotSHA256,
+    "translated outline Arabic edition",
+  );
+  let previousOutline = -1;
+  for (const shard of manifest.translatedOutline) {
+    const anchor = arabic.indexedOutlines.get(outlineShardKey(shard.volumeId, shard.arabicOutlineSHA256));
+    requireValid(
+      anchor && anchor.order > previousOutline && shard.count <= anchor.chapterPositions.size,
+      "translated outline Arabic shard membership",
+    );
+    const rows = await readVerifiedJSON(shard.object, read);
+    assertWireShape(rows, translatedOutlineRows, "translated outline rows");
+    requireValid(rows.length === shard.count, "translated outline row count");
+    let previousHeading = -1;
+    for (const row of rows) {
+      const position = anchor.chapterPositions.get(row.headingId);
+      requireValid(
+        position !== undefined && position > previousHeading && nonblank(row.title, 512),
+        "translated outline chapter membership",
+      );
+      previousHeading = position;
+    }
+    previousOutline = anchor.order;
+  }
 }
 
 export async function verifyTranslationLayer(
@@ -383,6 +462,7 @@ export async function verifyTranslationLayer(
       manifest.arabicContentSHA256 === arabic.contentSHA256,
     "translation Arabic revision",
   );
+  await verifyTranslatedOutline(manifest, arabic, read);
   const canonical = new Set<string>();
   const source = new Set<string>();
   let previousShard = -1;

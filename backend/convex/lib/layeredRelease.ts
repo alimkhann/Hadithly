@@ -55,6 +55,8 @@ export async function layeredGrant(
   if (!grant || grant.revokedAt !== undefined || !("kind" in grant.scope) ||
     grant.scope.manifestSHA256 !== release.manifestSHA256 || grant.scope.expiresAt <= now ||
     layeredHostedAccountOnly() && grant.scope.audience.kind !== "account") return null;
+  if (release.manifest.kind === "pack" && release.manifest.translatedOutline !== undefined &&
+    (grant.scope.audience.kind !== "account" || !isLocalContentBackend(process.env.CONVEX_CLOUD_URL))) return null;
   const license = await ctx.db.get("licenseRecords", grant.licenseId);
   if (!license || license.terms.kind !== "verified" || !license.terms.permitsDisplay ||
     !license.terms.permitsOfflineDistribution || !license.terms.permitsRedistribution ||
@@ -77,8 +79,9 @@ export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentR
 }
 
 export function layerObjects(manifest: LayerManifest) {
+  const outline = manifest.kind === "base" ? manifest.outline : (manifest.translatedOutline ?? []);
   return [
-    ...(manifest.kind === "base" ? manifest.outline.map(shard => shard.object) : []),
+    ...outline.map(shard => shard.object),
     ...manifest.shards.flatMap(shard => [shard.index, shard.pack]),
   ];
 }

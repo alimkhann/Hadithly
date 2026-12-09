@@ -245,6 +245,12 @@ async function stage() {
   const manifest = JSON.parse(bytes);
   if (manifest.format !== "hadithly-offline-manifest" || manifest.schemaVersion !== 3 ||
     !["base", "pack"].includes(manifest.kind)) throw new StagingInputError("Expected a schema 3 layer manifest");
+  if (manifest.translatedOutline !== undefined &&
+    (deployment || manifest.kind !== "pack" || manifest.locale !== "en" ||
+      !Array.isArray(manifest.translatedOutline) || manifest.translatedOutline.length < 1 ||
+      manifest.translatedOutline.length > 256)) {
+    throw new StagingInputError("Translated outline staging is limited to an exact local English pack");
+  }
   const terms = manifest.license?.terms;
   if (terms?.kind !== "verified" || !["permitsDisplay", "permitsOfflineDistribution", "permitsRedistribution"]
     .every(use => terms[use] === true)) throw new StagingInputError("Verified layer rights are required");
@@ -278,7 +284,8 @@ async function stage() {
     add(shard.pack, limits.pack);
     add(shard.index, limits.index);
   }
-  if (manifest.kind === "base") for (const shard of manifest.outline) add(shard.object, limits.outline);
+  const outline = manifest.kind === "base" ? manifest.outline : (manifest.translatedOutline ?? []);
+  for (const shard of outline) add(shard.object, limits.outline);
   const staged = await admin("reusableObjects", { digests: [...receipts.keys()] });
   const known = new Map(staged.map(object => [object.sha256, object]));
 

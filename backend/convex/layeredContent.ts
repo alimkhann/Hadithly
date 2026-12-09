@@ -69,16 +69,25 @@ function isTranslation(release: Doc<"layeredContentReleases">, base: Doc<"layere
     release.arabicContentSHA256 === base.arabicContentSHA256;
 }
 
+function hasTranslatedOutline(manifest: Doc<"layeredContentReleases">["manifest"]) {
+  return manifest.kind === "pack" && manifest.translatedOutline !== undefined;
+}
+
+function sameProtectedSubject(base?: string, pack?: string) {
+  return base !== undefined && base === pack;
+}
+
 export const layeredManifestArgs = {
   schemaVersion: v.literal(3),
   collectionId: v.string(),
   locale: v.optional(v.string()),
   expectedArabicContentSHA256: v.optional(v.string()),
+  translatedOutlineVersion: v.optional(v.literal(1)),
 };
 const layerResponse = v.object({ manifest: layerManifestValidator, access: layerAccess });
 
 export async function selectLayeredManifest(ctx: QueryCtx, args: {
-  collectionId: string; locale?: string; expectedArabicContentSHA256?: string;
+  collectionId: string; locale?: string; expectedArabicContentSHA256?: string; translatedOutlineVersion?: 1;
 }) {
   if (!layeredContentEnabled() || !CORPUS_ID.test(args.collectionId) ||
     args.locale !== undefined && canonicalizeLocaleTag(args.locale) !== args.locale ||
@@ -91,9 +100,18 @@ export async function selectLayeredManifest(ctx: QueryCtx, args: {
 
   const localePointer = args.locale && args.locale !== "ar"
     ? await findLayeredLocale(ctx, args.collectionId, base.release.arabicContentSHA256, args.locale) : null;
-  const selected = await readableLayer(ctx, await loaded(ctx, localePointer?.releaseId), identity, now);
-  const translation = selected && isTranslation(selected.release, base.release) &&
-    selected.release.manifest.locale === args.locale ? { manifest: selected.release.manifest, access: selected.access } : null;
+  const compatible = args.locale === "en" && args.translatedOutlineVersion === 1 &&
+    base.access.protectedAccountSubject !== undefined
+    ? await readableLayer(ctx, await loaded(ctx, localePointer?.translatedOutlineReleaseId), identity, now)
+    : null;
+  const revised = compatible && hasTranslatedOutline(compatible.release.manifest) &&
+    sameProtectedSubject(base.access.protectedAccountSubject, compatible.access.protectedAccountSubject) &&
+    isTranslation(compatible.release, base.release) && compatible.release.manifest.locale === args.locale
+    ? compatible : null;
+  const current = revised ?? await readableLayer(ctx, await loaded(ctx, localePointer?.releaseId), identity, now);
+  const selected = current && (revised || !hasTranslatedOutline(current.release.manifest)) &&
+    isTranslation(current.release, base.release) && current.release.manifest.locale === args.locale ? current : null;
+  const translation = selected && { manifest: selected.release.manifest, access: selected.access };
   return {
     arabic: { manifest: base.release.manifest, access: base.access },
     arabicContentSHA256: base.release.arabicContentSHA256,
@@ -155,6 +173,10 @@ export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: s
   const layer = translationManifestSHA256 ? await findLayer(ctx, translationManifestSHA256) : null;
   const translation = layer && isTranslation(layer, arabic.release)
     ? await readableLayer(ctx, layer, identity, now) : null;
+  if (translation && hasTranslatedOutline(translation.release.manifest) &&
+    !sameProtectedSubject(arabic.access.protectedAccountSubject, translation.access.protectedAccountSubject)) {
+    return { arabic, translation: null };
+  }
   return { arabic, translation };
 }
 
