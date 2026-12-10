@@ -119,6 +119,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -189,6 +190,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
@@ -4366,6 +4368,7 @@ internal fun ContentsSheet(
     val colors = LocalHadithlyColors.current
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
+    val numbers = remember(locale) { java.text.NumberFormat.getIntegerInstance(locale) }
     var jumpInput by remember { mutableStateOf("") }
     var jumpError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(expandedVolumeId, loadVolumeContents != null) {
@@ -4467,59 +4470,83 @@ internal fun ContentsSheet(
                 modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
             )
         }
-        items(volumes, key = { it.volumeId }) { volume ->
-            LaunchedEffect(volume.volumeId, loadVolumeTitle != null) {
-                loadVolumeTitle?.invoke(volume.volumeId)
-            }
-            val selected = volume.volumeId == selectedVolumeId
+        volumes.forEach { volume ->
             val expanded = expandedVolumeId == volume.volumeId
-            val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
-            val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    val name = volumeHeaderTitle(volume)
-                    val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
-                    val title = if (ReaderViewModel.volumeTitleNumber(name) != null || number == null) name
-                        else "${java.text.NumberFormat.getIntegerInstance(locale).format(number)}. $name"
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                text = title,
-                                style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle),
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) colors.interactive else colors.textPrimary,
-                                maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                        },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(java.text.NumberFormat.getIntegerInstance(locale).format(volume.hadithCount.toInt()), color = colors.textSecondary)
-                                val icon = when {
-                                    !hasChapters -> Icons.AutoMirrored.Filled.NavigateNext
-                                    expanded -> Icons.Filled.ExpandLess
-                                    else -> Icons.Filled.ExpandMore
-                                }
-                                Icon(icon, contentDescription = null, tint = colors.textSecondary)
-                            }
-                        },
-                        colors = ListItemDefaults.colors(
-                            containerColor = if (selected) colors.interactiveSoft else Color.Transparent,
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("reader.contents.volume.${volume.volumeId}")
-                            .semantics {
-                                this.selected = selected
-                                if (hasChapters) stateDescription = expansionState
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button) {
-                                if (hasChapters) expandedVolumeId = if (expanded) null else volume.volumeId
-                                else onSelect(volume.volumeId)
+            item(key = "volume:${volume.volumeId}", contentType = "volume") {
+                LaunchedEffect(volume.volumeId, loadVolumeTitle != null) {
+                    loadVolumeTitle?.invoke(volume.volumeId)
+                }
+                val selected = volume.volumeId == selectedVolumeId
+                val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
+                val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        val titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        val titleColor = if (selected) colors.interactive else colors.textPrimary
+                        val background = if (selected) colors.interactiveSoft else Color.Transparent
+                        val name = volumeHeaderTitle(volume)
+                        val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
+                        val title = if (ReaderViewModel.volumeTitleNumber(name) != null ||
+                            number == null
+                        ) {
+                            name
+                        } else {
+                            "${numbers.format(number)}. $name"
+                        }
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    text = title,
+                                    style = LocalTextStyle.current.merge(contentsLabelStyle),
+                                    fontWeight = titleWeight,
+                                    color = titleColor,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             },
-                    )
-                    if (expanded && hasChapters) {
-                        if (volume.hadithCount > 0 || loadVolumeContents == null) {
+                            trailingContent = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        numbers.format(volume.hadithCount.toInt()),
+                                        color = colors.textSecondary
+                                    )
+                                    val icon = when {
+                                        !hasChapters -> Icons.AutoMirrored.Filled.NavigateNext
+                                        expanded -> Icons.Filled.ExpandLess
+                                        else -> Icons.Filled.ExpandMore
+                                    }
+                                    Icon(
+                                        icon,
+                                        contentDescription = null,
+                                        tint = colors.textSecondary
+                                    )
+                                }
+                            },
+                            colors = ListItemDefaults.colors(
+                                containerColor = background
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                                .testTag("reader.contents.volume.${volume.volumeId}")
+                                .semantics {
+                                    this.selected = selected
+                                    if (hasChapters) stateDescription = expansionState
+                                }
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button) {
+                                    if (hasChapters) {
+                                        expandedVolumeId =
+                                            if (expanded) null else volume.volumeId
+                                    } else {
+                                        onSelect(volume.volumeId)
+                                    }
+                                }
+                        )
+                        if (expanded && hasChapters &&
+                            (volume.hadithCount > 0 || loadVolumeContents == null)
+                        ) {
                             ListItem(
                                 headlineContent = {
                                     Text(
@@ -4543,72 +4570,105 @@ internal fun ContentsSheet(
                                     .clickable(role = Role.Button) { onSelect(volume.volumeId) }
                             )
                         }
-                        for (chapter in volume.chapters) {
-                            val chapterIdentity =
-                                chapter.chapterId.takeIf { chapter.isLayeredHeading }
-                                    ?: chapter.firstProviderHadithId
-                            HorizontalDivider(
-                                color = colors.divider.copy(alpha = 0.5f),
-                                modifier = Modifier.padding(start = 16.dp)
-                            )
-                            val arabic = visibleArabicChapterTitle(
-                                arabicVisible = arabicVisible,
-                                title = chapter.title,
-                                arabicTitle = chapter.arabicTitle,
-                            )
-                            ListItem(
-                                headlineContent = {
-                                    Text(chapter.title, style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle), color = colors.textPrimary, maxLines = 2,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                },
-                                supportingContent = arabic?.let { title ->
-                                    { Text(title, style = androidx.compose.material3.LocalTextStyle.current.merge(contentsLabelStyle), color = colors.textSecondary, maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                                },
-                                trailingContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            if (chapter.isLayeredHeading) {
-                                                chapter.hadithCount.toInt().toString()
-                                            } else {
-                                                chapter.firstProviderHadithId
-                                            },
-                                            color = colors.textSecondary
-                                        )
-                                        if (chapter.firstProviderHadithId.isNotEmpty()) {
-                                            Icon(
-                                                Icons.AutoMirrored.Filled.NavigateNext,
-                                                null,
-                                                tint = colors.textSecondary
-                                            )
-                                        }
-                                    }
-                                },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(
-                                        start = if (chapter.isLayeredHeading &&
-                                            !chapter.isBookHeading
-                                        ) {
-                                            32.dp
-                                        } else {
-                                            16.dp
-                                        }
-                                    )
-                                    .clickable(
-                                        enabled = chapter.firstProviderHadithId.isNotEmpty()
-                                    ) {
-                                        onSelectChapter(volume.volumeId, chapter)
-                                    }
-                                    .testTag(
-                                        "reader.contents.chapter.${volume.volumeId}.$chapterIdentity"
-                                    )
-                            )
+                    }
+                }
+                if (!expanded || volume.chapters.isEmpty()) {
+                    HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
+                }
+            }
+            if (expanded) {
+                items(
+                    count = volume.chapters.size,
+                    key = { index ->
+                        val id = volume.chapters[index].chapterId
+                        if (id != null) {
+                            "chapter:${volume.volumeId}:$id"
+                        } else {
+                            "chapter-index:${volume.volumeId}:$index"
                         }
+                    },
+                    contentType = { "chapter" }
+                ) { index ->
+                    val chapter = volume.chapters[index]
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        val chapterIdentity =
+                            chapter.chapterId.takeIf { chapter.isLayeredHeading }
+                                ?: chapter.firstProviderHadithId
+                        HorizontalDivider(
+                            color = colors.divider.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                        val arabic = visibleArabicChapterTitle(
+                            arabicVisible = arabicVisible,
+                            title = chapter.title,
+                            arabicTitle = chapter.arabicTitle
+                        )
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    chapter.title,
+                                    style = LocalTextStyle.current.merge(contentsLabelStyle),
+                                    color = colors.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = arabic?.let { title ->
+                                {
+                                    Text(
+                                        title,
+                                        style = LocalTextStyle.current.merge(contentsLabelStyle),
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (chapter.isLayeredHeading) {
+                                            chapter.hadithCount.toInt().toString()
+                                        } else {
+                                            chapter.firstProviderHadithId
+                                        },
+                                        color = colors.textSecondary
+                                    )
+                                    if (chapter.firstProviderHadithId.isNotEmpty()) {
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.NavigateNext,
+                                            null,
+                                            tint = colors.textSecondary
+                                        )
+                                    }
+                                }
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(
+                                    start = if (chapter.isLayeredHeading &&
+                                        !chapter.isBookHeading
+                                    ) {
+                                        32.dp
+                                    } else {
+                                        16.dp
+                                    }
+                                )
+                                .clickable(
+                                    enabled = chapter.firstProviderHadithId.isNotEmpty()
+                                ) {
+                                    onSelectChapter(volume.volumeId, chapter)
+                                }
+                                .testTag(
+                                    "reader.contents.chapter.${volume.volumeId}.$chapterIdentity"
+                                )
+                        )
+                    }
+                    if (index == volume.chapters.lastIndex) {
+                        HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
                     }
                 }
             }
-            HorizontalDivider(color = colors.divider.copy(alpha = 0.5f))
         }
     }
 }
