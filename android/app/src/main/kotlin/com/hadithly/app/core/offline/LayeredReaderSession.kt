@@ -103,18 +103,15 @@ internal class LayeredReaderSession(
         val collection = selection.arabic.manifest.collectionId
         val choices = linkedMapOf<String, LayeredTranslationOption>()
         val locales = mutableSetOf("ar")
-        val installedLocales = installation.activeLocales(collection, referenceDigest)
-        for (locale in installedLocales) {
-            if (locale == "ar") continue
-            val installed = installation.active(collection, locale)?.takeIf {
-                it.arabic.access.manifestSHA256 == referenceDigest
-            }?.translation?.takeIf(::allows)
-            if (installed != null) {
-                locales.add(locale)
-                choices[installed.access.manifestSHA256] = installed.option()
-            }
+        for (installed in installation.activeTranslations(collection, referenceDigest)) {
+            val layer = installed.layer.takeIf(::allows) ?: continue
+            locales.add(layer.manifest.locale)
+            choices[layer.access.manifestSHA256] =
+                layer.option().copy(isDefault = installed.isDefault)
         }
         if (networkAvailable) {
+            val installedDefaults = choices.values.filter { it.isDefault == true }
+                .associate { it.locale to it.manifestDigest }
             var cursor: String? = null
             try {
                 repeat(16) {
@@ -132,7 +129,7 @@ internal class LayeredReaderSession(
                                 row.editionId,
                                 row.revision,
                                 row.passageCount,
-                                row.isDefault
+                                installedDefaults[row.locale]?.let { digest == it } ?: row.isDefault
                             )
                         }
                     }
@@ -192,7 +189,10 @@ internal class LayeredReaderSession(
         val shown = hostedSearchDigests[locale].orEmpty()
         if (shown.isNotEmpty()) {
             val available = try {
-                hostedSearchIndexes(locale).map { it.access.manifestSHA256 }
+                shown.flatMap { digest ->
+                    hostedSearchIndexes(locale, digest.takeUnless { it == referenceDigest })
+                        .map { it.access.manifestSHA256 }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -416,12 +416,13 @@ internal class LayeredReaderSession(
         }
     }
 
-    suspend fun searchCoverage(locale: String): List<String> {
+    suspend fun searchCoverage(locale: String, preferredDigest: String? = null): List<String> {
         if (runCatching(::requireArabicAccess).isFailure) return emptyList()
         val coverage = installation.searchCoverage(
             selection.arabic.manifest.collectionId,
             selection.arabic.access.manifestSHA256,
-            locale
+            locale,
+            preferredDigest ?: defaultTranslationDigests[locale]
         )
         return coverage.takeIf { runCatching(::requireArabicAccess).isSuccess }.orEmpty()
     }
@@ -437,9 +438,10 @@ internal class LayeredReaderSession(
 
     suspend fun combinedSearchCoverage(
         locale: String,
-        networkAvailable: Boolean = true
+        networkAvailable: Boolean = true,
+        preferredDigest: String? = null
     ): SearchCoverage {
-        val downloaded = searchCoverage(locale)
+        val downloaded = searchCoverage(locale, preferredDigest)
         if (!networkAvailable) {
             return SearchCoverage(
                 downloaded,
@@ -453,7 +455,7 @@ internal class LayeredReaderSession(
             return SearchCoverage(downloaded, emptyList())
         }
         val sources = try {
-            hostedSearchIndexes(locale)
+            hostedSearchIndexes(locale, preferredDigest)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -466,9 +468,12 @@ internal class LayeredReaderSession(
         )
     }
 
-    private suspend fun hostedSearchIndexes(locale: String): List<LayeredHostedSearch> {
+    private suspend fun hostedSearchIndexes(
+        locale: String,
+        preferredDigest: String? = null
+    ): List<LayeredHostedSearch> {
         requireArabicAccess()
-        val exact = defaultTranslationDigests[locale]
+        val exact = preferredDigest ?: defaultTranslationDigests[locale]
         val rows = client.searchIndexes(selection.arabic.access, exact, locale)
         requireArabicAccess()
         return rows.filterNot { installation.isDenied(it.access.manifestSHA256) }
@@ -478,14 +483,15 @@ internal class LayeredReaderSession(
         text: String,
         locale: String,
         referencesOnly: Boolean = false,
-        networkAvailable: Boolean = true
+        networkAvailable: Boolean = true,
+        preferredDigest: String? = null
     ): List<EnglishSearchResult> {
         val limit = if (referencesOnly) 2 else 25
         requireArabicAccess()
         if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) return emptyList()
         val base = selection.arabic
         val collection = base.manifest.collectionId
-        val installedLocales = searchCoverage(locale)
+        val installedLocales = searchCoverage(locale, preferredDigest)
         val local = if (installedLocales.isEmpty()) {
             emptyList()
         } else {
@@ -495,13 +501,14 @@ internal class LayeredReaderSession(
                 locale,
                 text,
                 limit,
-                referencesOnly
+                referencesOnly,
+                preferredDigest ?: defaultTranslationDigests[locale]
             )
         }
         val hosted = mutableListOf<EnglishSearchResult>()
         if (networkAvailable && (locale !in installedLocales || "ar" !in installedLocales)) {
             val sources = try {
-                hostedSearchIndexes(locale)
+                hostedSearchIndexes(locale, preferredDigest)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -574,7 +581,13 @@ internal class LayeredReaderSession(
         val target = hit.layeredLocation
         if (target == null) {
             return try {
-                val authorized = hostedSearchIndexes(locale).any {
+                val authorized = hostedSearchIndexes(
+                    locale,
+                    digest.takeUnless {
+                        it ==
+                            referenceDigest
+                    }
+                ).any {
                     it.access.manifestSHA256 ==
                         digest
                 }
@@ -863,7 +876,7 @@ internal class LayeredReaderSession(
             !installation.isDenied(digest) && expiresAt > System.currentTimeMillis()
 
     private fun allows(layer: AuthorizedLayer): Boolean =
-        !installation.isDenied(layer.access.manifestSHA256) &&
+        client.permits(layer.access) && !installation.isDenied(layer.access.manifestSHA256) &&
             layer.access.allowsReading(System.currentTimeMillis())
 
     private fun AuthorizedLayer.option() = LayeredTranslationOption(
@@ -896,14 +909,12 @@ internal class LayeredReaderSession(
             }
             return LayerLookup.Ready(layer)
         }
-        translationLayers[digest]?.let { return ready(it) }
         if (digest?.let(installation::isDenied) == true) {
             return LayerLookup.Unavailable(LayeredReadingTranslation.AccessUnavailable)
         }
         val base = selection.arabic.manifest
-        val installed = installation.active(base.collectionId, locale)?.takeIf {
-            it.arabic.access.manifestSHA256 == referenceDigest &&
-                (digest == null || it.translation?.access?.manifestSHA256 == digest)
+        val installed = installation.active(base.collectionId, locale, digest)?.takeIf {
+            it.arabic.access.manifestSHA256 == referenceDigest
         }?.translation
         if (!networkAvailable || source == Source.OFFLINE_RECEIPT) {
             return installed?.let(::ready) ?: LayerLookup.Unavailable(
@@ -916,9 +927,15 @@ internal class LayeredReaderSession(
                 }
             )
         }
+        translationLayers[digest]?.let { return ready(it) }
         if (installed != null && digest == null) {
             val reauthorized = try {
-                installation.reauthorize(base.collectionId, locale, referenceDigest, client::check)
+                installation.reauthorize(
+                    base.collectionId,
+                    locale,
+                    referenceDigest,
+                    check = client::check
+                )
             } catch (error: IOException) {
                 if (!isLayeredNetworkUnavailable(error)) throw error
                 return ready(installed)
@@ -960,11 +977,6 @@ internal class LayeredReaderSession(
     }
 
     suspend fun downloadBytes(locale: String?, expected: String?): Long? {
-        if (locale != null && expected != null) {
-            val installed = installation.active(selection.arabic.manifest.collectionId, locale)
-            val installedDigest = installed?.translation?.access?.manifestSHA256
-            if (installedDigest != null && installedDigest != expected) return null
-        }
         fun objects(manifest: LayeredManifest) = buildList {
             for (shard in manifest.shards) {
                 add(shard.index)
@@ -975,9 +987,19 @@ internal class LayeredReaderSession(
         val layers = if (locale == null) {
             listOf(selection.arabic)
         } else {
-            val layer = translationMutex.withLock { translationLayer(locale, expected, true) }
-                as? LayerLookup.Ready ?: return null
-            listOf(selection.arabic, layer.layer)
+            requireArabicAccess()
+            val ready = client.readingTranslation(referenceDigest, locale, expected)
+            val layer = ready.translation?.takeIf { ready.status == "ready" } ?: return null
+            require(expected == null || layer.access.manifestSHA256 == expected)
+            selection.copy(translation = layer, artifactPath = requireNotNull(ready.artifactPath))
+                .validate(
+                    selection.arabic.manifest.collectionId,
+                    locale,
+                    appVersion,
+                    System.currentTimeMillis()
+                )
+            requireArabicAccess()
+            listOf(selection.arabic, layer)
         }
         return layers.flatMap { objects(it.manifest) }.distinctBy { it.sha256 }
             .sumOf { it.byteSize.toLong() }

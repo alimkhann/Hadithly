@@ -176,6 +176,165 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertEqual(repeated.items.first?.canonicalId, hadith.canonicalId)
     }
 
+    func testTwoSyntheticEnglishEditionsRemainIndependentAcrossRestartAndWithdrawal() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var artifacts: [String: Data] = [:]
+        func store(_ data: Data) -> LayeredArtifact {
+            let sha = LayeredContent.digest(data)
+            artifacts[sha] = data
+            return .init(sha256: sha, byteSize: data.count)
+        }
+        func json(_ object: Any) throws -> Data {
+            try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        }
+        let headings = try store(
+            json([
+                ["kind": "volume", "id": "volume", "title": "Volume"], ["kind": "book", "id": "book", "title": "Book"],
+            ]))
+        let slug = "synthetic-editions"
+        let deadline = Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000
+        let source = "https://example.com/fixture"
+        func layer(_ id: String, _ revision: String, _ marker: String, base: AuthorizedLayer? = nil) throws
+            -> AuthorizedLayer
+        {
+            var row: [String: Any] = [
+                "canonicalId": "anchor", "sourceRecordId": "record", "text": marker,
+                "printedNumbers": [["scheme": "fixture", "label": "1"]],
+            ]
+            if base == nil {
+                row["bookId"] = "book"
+                row["grades"] = []
+            }
+            let data = try json(row)
+            let pack = store(Data([91]) + data + Data([93]))
+            let index = try store(
+                json([
+                    [
+                        "canonicalId": "anchor", "offset": 1, "byteSize": data.count,
+                        "sha256": LayeredContent.digest(data),
+                    ]
+                ]))
+            let manifest = LayeredManifest(
+                format: "hadithly-offline-manifest", schemaVersion: 3,
+                kind: base == nil ? "base" : "pack", collectionId: slug, collectionName: "Synthetic editions",
+                edition: .init(
+                    editionId: id, publisher: "Fixture " + id, sourceUrl: source, revision: revision,
+                    snapshotSHA256: pack.sha256),
+                locale: base == nil ? "ar" : "en", minAppVersion: "0.1.0", passageCount: 1,
+                license: .init(
+                    sourceKey: id, sourceName: id, sourceUrl: source,
+                    terms: .init(
+                        kind: "verified", licenseName: "Fixture", licenseUrl: source, permitsDisplay: true,
+                        permitsRedistribution: true, permitsOfflineDistribution: true, verifiedAt: 1)),
+                shards: [
+                    .init(
+                        volumeId: "volume", count: 1, index: index, pack: pack, firstPosition: base == nil ? 1 : nil,
+                        arabicIndexSHA256: base?.manifest.shards.first?.index.sha256)
+                ],
+                outline: base == nil ? [.init(volumeId: "volume", count: 2, object: headings)] : nil,
+                arabicContentSHA256: base?.access.manifestSHA256, passageOrder: nil)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return try .init(
+                manifest: manifest,
+                access: .init(manifestSHA256: LayeredContent.digest(encoder.encode(manifest)), expiresAt: deadline))
+        }
+        let arabic = try layer("arabic", "one", "الأصل")
+        let a1 = try layer("first", "one", "ambermarker", base: arabic)
+        let a2 = try layer("first", "two", "olivemarker", base: arabic)
+        let b = try layer("second", "one", "violetmarker", base: arabic)
+        let base = arabic.access.manifestSHA256
+        let immutableObjects = artifacts
+        let receipts = [a1.access, a2.access, b.access]
+        let check: LayeredInstallation.Check = { digest, requested in
+            guard digest == base else { return nil }
+            return LayeredInstalledAccess(
+                arabic: arabic.access, translation: receipts.first { $0.manifestSHA256 == requested })
+        }
+        func install(_ layer: AuthorizedLayer, _ storage: LayeredInstallation) async throws {
+            let selection = LayeredSelection(
+                arabic: arabic, arabicContentSHA256: base, translation: layer, artifactPath: "/content/layered/")
+            try await storage.install(
+                selection, locale: "en",
+                fetch: { receipt, _, _ in
+                    try XCTUnwrap(immutableObjects[receipt.sha256])
+                }, check: check)
+        }
+        let initial = LayeredInstallation(root: root, appVersion: "0.1.0")
+        try await install(a1, initial)
+        let record = root.appendingPathComponent(slug + ".json")
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
+        var old = try XCTUnwrap(legacy["active"] as? [String: Any])
+        let encoded = try XCTUnwrap(old.removeValue(forKey: "translationEditions") as? [String: Any])
+        old["translations"] = ["en": try XCTUnwrap(encoded.values.first)]
+        old.removeValue(forKey: "translationDefaults")
+        old.removeValue(forKey: "previousTranslations")
+        legacy["active"] = old
+        try json(legacy).write(to: record, options: .atomic)
+        let reopened = LayeredInstallation(root: root, appVersion: "0.1.0")
+        try await install(b, reopened)
+        var retired = old
+        retired["translations"] = ["en": try JSONSerialization.jsonObject(with: JSONEncoder().encode(b))]
+        legacy["previous"] = retired
+        try json(legacy).write(to: record, options: .atomic)
+        let migrated = try await reopened.translationSlots(collection: slug)
+        let archived = try XCTUnwrap(
+            migrated.first(where: { $0.previous?.access.manifestSHA256 == b.access.manifestSHA256 }))
+        XCTAssertNil(archived.current)
+        let recovered = try await reopened.rollbackTranslation(
+            collection: slug, arabicDigest: base, currentDigest: nil,
+            previousDigest: b.access.manifestSHA256, check: check)
+        XCTAssertTrue(recovered)
+        try await install(a2, reopened)
+        let store = LayeredInstallation(root: root, appVersion: "0.1.0")
+        func expectSearch(_ layer: AuthorizedLayer, _ marker: String) async throws {
+            let hits = try await store.search(
+                collection: slug, arabicDigest: base, locale: "en",
+                translationDigest: layer.access.manifestSHA256, text: marker, limit: 10)
+            XCTAssertEqual(hits.map(\.canonicalId), ["anchor"])
+            XCTAssertEqual(hits.first?.searchDigest, layer.access.manifestSHA256)
+        }
+        try await expectSearch(a1, "ambermarker")
+        try await expectSearch(a2, "olivemarker")
+        try await expectSearch(b, "violetmarker")
+        let defaultPack = try await store.active(collection: slug, locale: "en")
+        XCTAssertEqual(defaultPack?.translation?.access.manifestSHA256, a2.access.manifestSHA256)
+        let session = LayeredReaderSession(
+            selection: try XCTUnwrap(defaultPack), installation: store,
+            client: try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534"))),
+            appVersion: "0.1.0", source: .offlineReceipt)
+        let page = try await session.page(volume: "volume", index: 0)
+        let hadith = try XCTUnwrap(page.items.first)
+        let primary = try await session.readPublished(
+            hadith, locale: "en", choice: nil, expectedDigest: a2.access.manifestSHA256, role: .main)
+        let alternate = try await session.readPublished(
+            hadith, locale: "en", choice: nil, expectedDigest: b.access.manifestSHA256, role: .comparison)
+        XCTAssertEqual(primary.text.translation, "olivemarker")
+        XCTAssertEqual(alternate.text.translation, "violetmarker")
+        XCTAssertTrue(primary.text.sourceLabel.contains("Fixture first"))
+        XCTAssertTrue(alternate.text.sourceLabel.contains("Fixture second"))
+        let rolled = try await store.rollbackTranslation(
+            collection: slug, arabicDigest: base,
+            currentDigest: a2.access.manifestSHA256, previousDigest: a1.access.manifestSHA256, check: check)
+        XCTAssertTrue(rolled)
+        try await expectSearch(a1, "ambermarker")
+        try await expectSearch(b, "violetmarker")
+        try await store.removeTranslation(collection: slug, arabicDigest: base, currentDigest: a1.access.manifestSHA256)
+        try await expectSearch(b, "violetmarker")
+        try await install(a1, store)
+        _ = try await store.recordAuthorization(
+            collection: slug, locale: "en", arabicDigest: base,
+            translationDigest: a1.access.manifestSHA256, access: .init(arabic: arabic.access, translation: nil))
+        let cold = LayeredInstallation(root: root, appVersion: "0.1.0")
+        let withdrawn = try await cold.active(
+            collection: slug, locale: "en", translationDigest: a1.access.manifestSHA256)
+        XCTAssertNil(withdrawn?.translation)
+        let remaining = try await cold.active(
+            collection: slug, locale: "en", translationDigest: b.access.manifestSHA256)
+        XCTAssertEqual(remaining?.translation?.access.manifestSHA256, b.access.manifestSHA256)
+    }
+
     func testPinnedBukhariSearchAndIndependentWithdrawal() async throws {
         guard ProcessInfo.processInfo.environment["HAD64_REAL_BUKHARI"] == "1" else {
             throw XCTSkip("Run against the owner-local pinned Sunnah.now registry on port 18754")

@@ -33,6 +33,14 @@ final class DevelopmentContentUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@", "HadeethEnc.com", "1751"))
             .firstMatch
         XCTAssertTrue(english.waitForExistence(timeout: 15))
+        let readingAssessment = anchor.label
+        XCTAssertTrue(readingAssessment.contains("HadeethEnc.com:"))
+        anchor.tap()
+        let assessment = app.descendants(matching: .any)["reader.sourceSheet.grade.0"]
+        XCTAssertTrue(assessment.waitForExistence(timeout: 5))
+        XCTAssertTrue(assessment.label.contains("HadeethEnc.com"))
+        XCTAssertTrue(assessment.label.contains("صحيح"))
+        app.buttons["Done"].tap()
         openReaderMenu(in: app)
         app.buttons["reader.menu.settings"].tap()
         let settings = app.buttons["reader.settings.translation"]
@@ -61,6 +69,51 @@ final class DevelopmentContentUITests: XCTestCase {
         let text = app.staticTexts.matching(identifier: "reader.comparisonText").firstMatch
         XCTAssertNotNil(text.label.range(of: "[А-Яа-я]", options: .regularExpression))
         XCTAssertTrue(english.exists)
+        XCTAssertEqual(anchor.label, readingAssessment)
+    }
+
+    func testUnifiedReaderKeepsHadeethEncPositionAcrossCJKAndRTLSelectionsAtLargeText() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAD91_HEC_SCRIPTS"] == "1")
+        let app = openReader(collection: "hadeethenc-pilot", seedEnglish: true, accessibilityText: true)
+        defer { app.terminate() }
+        jump(in: app, to: "3061")
+        let variants = [
+            ("ja", "v1.8.0", #"[ぁ-んァ-ン]"#),
+            ("ur", "v1.36.0", #"[\p{Arabic}]"#),
+            ("zh", "v1.16.0", #"[\p{Han}]"#),
+        ]
+        for (locale, version, script) in variants {
+            let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+            for _ in 0..<8 where !arabic.isHittable { app.swipeDown() }
+            openReaderMenu(in: app)
+            app.buttons["reader.menu.settings"].tap()
+            let settings = app.buttons["reader.settings.translation"]
+            reveal(settings, in: app)
+            settings.tap()
+            let languageMenu = app.buttons["reader.translationLanguages"]
+            reveal(languageMenu, in: app)
+            languageMenu.tap()
+            let language = app.buttons["reader.language.\(locale)"]
+            reveal(language, in: app)
+            language.tap()
+            app.buttons["reader.settings.close"].tap()
+            let credit = app.staticTexts.matching(identifier: "reader.publisherEdition")
+                .matching(
+                    NSPredicate(
+                        format: "label CONTAINS %@ AND label ENDSWITH %@ AND value CONTAINS %@",
+                        "HadeethEnc.com", "3061", version)
+                ).firstMatch
+            XCTAssertTrue(credit.waitForExistence(timeout: 15), locale)
+            reveal(credit, in: app)
+            let translated = app.staticTexts.matching(identifier: "reader.publishedText").firstMatch
+            XCTAssertNotNil(translated.label.range(of: script, options: .regularExpression), locale)
+        }
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        for _ in 0..<8 where !arabic.isHittable { app.swipeDown() }
+        jump(in: app, to: "2936")
+        let missing = app.staticTexts["This edition does not translate this passage."]
+        XCTAssertTrue(missing.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts.matching(identifier: "reader.publishedText").firstMatch.exists)
     }
 
     func testPinnedHadeethEncContentsFindsAnExactPublisherReference() throws {
@@ -155,8 +208,12 @@ final class DevelopmentContentUITests: XCTestCase {
         }
         app.terminate()
 
+        let disconnected = try closeOwnedContentOrigin()
         let reader = openReader(collection: "bukhari", seedEnglish: true)
         defer { reader.terminate() }
+        if disconnected {
+            assertExactBukhariOne(in: reader)
+        }
         openReaderMenu(in: reader)
         reader.buttons["reader.menu.search"].tap()
         let field = reader.searchFields.firstMatch
@@ -167,6 +224,22 @@ final class DevelopmentContentUITests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 30))
         XCTAssertTrue(result.label.contains("1"))
         result.tap()
+        assertExactBukhariOne(in: reader)
+    }
+
+    private func closeOwnedContentOrigin() throws -> Bool {
+        guard let path = ProcessInfo.processInfo.environment["HAD91_OFFLINE_BARRIER"] else { return false }
+        let denied = path + ".denied"
+        XCTAssertFalse(FileManager.default.fileExists(atPath: denied))
+        try Data("content installed, app terminated".utf8).write(
+            to: URL(fileURLWithPath: path + ".ready"), options: .atomic)
+        let originClosed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: denied) }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [originClosed], timeout: 30), .completed)
+        return true
+    }
+
+    private func assertExactBukhariOne(in reader: XCUIApplication) {
         let text = reader.staticTexts.matching(identifier: "reader.publishedText")
             .matching(NSPredicate(format: "label CONTAINS[cd] %@", "intentions")).firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: 20))
@@ -521,10 +594,13 @@ final class DevelopmentContentUITests: XCTestCase {
         app.terminate()
     }
 
-    private func openReader(collection: String? = nil, seedEnglish: Bool = false, offlineOverlayFixture: Bool = false)
-        -> XCUIApplication
-    {
-        let app = launch(seedEnglish: seedEnglish, offlineOverlayFixture: offlineOverlayFixture)
+    private func openReader(
+        collection: String? = nil, seedEnglish: Bool = false, offlineOverlayFixture: Bool = false,
+        accessibilityText: Bool = false
+    ) -> XCUIApplication {
+        let app = launch(
+            seedEnglish: seedEnglish, offlineOverlayFixture: offlineOverlayFixture, accessibilityText: accessibilityText
+        )
         app.tabBars.buttons["Library"].tap()
         let row = app.buttons["library.collection.\(collection ?? slug)"]
         XCTAssertTrue(row.waitForExistence(timeout: 12))
@@ -542,9 +618,16 @@ final class DevelopmentContentUITests: XCTestCase {
         menu.tap()
     }
 
-    private func launch(seedEnglish: Bool = false, offlineOverlayFixture: Bool = false) -> XCUIApplication {
+    private func launch(
+        seedEnglish: Bool = false, offlineOverlayFixture: Bool = false, accessibilityText: Bool = false
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        if accessibilityText {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+        }
         if seedEnglish {
             app.launchArguments += ["-reader.preferences.v1", "{}", "-user.preferredLanguage", "en"]
         }

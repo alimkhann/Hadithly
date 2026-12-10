@@ -83,14 +83,14 @@ actor LayeredReaderSession {
             }
         } catch  where isLayeredNetworkUnavailable(error) {
             let collection = base.manifest.collectionId
-            let locales =
-                (try? await installation.activeLocales(collection: collection, arabicDigest: referenceDigest)) ?? []
-            for locale in locales where locale != "ar" {
-                guard let installed = try? await installation.active(collection: collection, locale: locale),
-                    installed.arabic.access.manifestSHA256 == referenceDigest, let layer = installed.translation,
-                    client.permits(layer.access)
-                else { continue }
-                choices.append(Self.coverage(layer))
+            let layers =
+                (try? await installation.installedTranslations(collection: collection, arabicDigest: referenceDigest))
+                ?? []
+            for layer in layers where client.permits(layer.access) {
+                let ordinary = try? await installation.active(collection: collection, locale: layer.manifest.locale)
+                choices.append(
+                    Self.coverage(
+                        layer, isDefault: ordinary?.translation?.access.manifestSHA256 == layer.access.manifestSHA256))
             }
         } catch { return [] }
         guard (try? await requireArabicAccess()) != nil else { return [] }
@@ -99,10 +99,10 @@ actor LayeredReaderSession {
             .sorted { ($0.locale, $0.editionId, $0.revision, $0.id) < ($1.locale, $1.editionId, $1.revision, $1.id) }
     }
 
-    private static func coverage(_ layer: AuthorizedLayer) -> LayeredLocalePage.Coverage {
+    private static func coverage(_ layer: AuthorizedLayer, isDefault: Bool = true) -> LayeredLocalePage.Coverage {
         let m = layer.manifest
         return .init(
-            manifestSHA256: layer.access.manifestSHA256, isDefault: true, locale: m.locale,
+            manifestSHA256: layer.access.manifestSHA256, isDefault: isDefault, locale: m.locale,
             editionId: m.edition.editionId,
             publisher: m.edition.publisher, revision: m.edition.revision, passageCount: m.passageCount)
     }
@@ -136,7 +136,7 @@ actor LayeredReaderSession {
         func installedLayer() async throws -> AuthorizedLayer {
             guard
                 let installed = try await installation.active(
-                    collection: selection.arabic.manifest.collectionId, locale: locale),
+                    collection: selection.arabic.manifest.collectionId, locale: locale, translationDigest: expected),
                 installed.arabic.access.manifestSHA256 == referenceDigest, let retained = installed.translation,
                 matches(retained), client.permits(retained.access)
             else { throw PublishedReadingFailure.notDownloaded }
@@ -227,15 +227,22 @@ actor LayeredReaderSession {
         let result = try await client.check(arabicDigest: referenceDigest, translationDigest: block.digest)
         try Task.checkCancellation()
         try await requireArabicAccess()
+        func recordDenial() async throws {
+            _ = try await installation.recordAuthorization(
+                collection: selection.arabic.manifest.collectionId,
+                locale: block.locale, arabicDigest: referenceDigest, translationDigest: block.digest, access: result)
+        }
         guard result?.arabic.manifestSHA256 == referenceDigest, result?.arabic.allowsReading(at: Date()) == true else {
             installation.markDenied(referenceDigest)
             revokeArabic()
+            try await recordDenial()
             throw LayeredContentError.expired
         }
         guard result?.translation?.manifestSHA256 == block.digest,
             result?.translation?.allowsReading(at: Date()) == true
         else {
             installation.markDenied(block.digest)
+            try await recordDenial()
             throw PublishedReadingFailure.accessUnavailable
         }
     }
@@ -505,7 +512,8 @@ actor LayeredReaderSession {
         guard client.permits(selection.arabic.access), (try? await requireArabicAccess()) != nil,
             let installed = try? await installation.searchSelection(
                 collection: selection.arabic.manifest.collectionId,
-                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale,
+                translationDigest: translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil),
             (try? await requireArabicAccess()) != nil
         else { return [] }
         return [installed.arabic, installed.translation].compactMap { layer in
@@ -535,7 +543,9 @@ actor LayeredReaderSession {
             ? []
             : try await installation.search(
                 collection: collection, arabicDigest: base.access.manifestSHA256,
-                locale: locale, text: text, limit: limit, referencesOnly: referencesOnly)
+                locale: locale,
+                translationDigest: translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil,
+                text: text, limit: limit, referencesOnly: referencesOnly)
         var hits: [EnglishSearchResult] = []
         if !installedLocales.contains(locale) || !installedLocales.contains("ar") {
             let editions: [LayeredHostedSearch]
@@ -587,7 +597,7 @@ actor LayeredReaderSession {
             guard
                 let installed = try? await installation.searchSelection(
                     collection: selection.arabic.manifest.collectionId,
-                    arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+                    arabicDigest: selection.arabic.access.manifestSHA256, locale: locale, translationDigest: digest),
                 (try? await requireArabicAccess()) != nil, !installation.isDenied(digest),
                 digest == installed.arabic.access.manifestSHA256
                     || digest == installed.translation?.access.manifestSHA256

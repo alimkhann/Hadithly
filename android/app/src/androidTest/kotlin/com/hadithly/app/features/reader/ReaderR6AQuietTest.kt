@@ -396,6 +396,50 @@ class ReaderR6AQuietTest {
     }
 
     @Test
+    fun layeredAssessmentsRenderTheirAuthorityAndNeverReplaceMissingWithLegacyClaims() {
+        val first = com.hadithly.app.core.offline.LayeredPassageGrade(
+            "unknown",
+            "Original label A",
+            "Test authority A",
+            "https://example.org/assessment-a"
+        )
+        val second = first.copy(
+            label = "Original label B",
+            authority = "Test authority B",
+            sourceUrl = "https://example.org/assessment-b"
+        )
+        val grades = mutableStateOf(listOf(first))
+        val showingSource = mutableStateOf(false)
+        compose.setContent {
+            val passage = hadith().copy(provider = "layered", layeredGrades = grades.value)
+            HadithlyTheme {
+                if (showingSource.value) {
+                    HadithSourceSheet(hadith = passage)
+                } else {
+                    HadithHeader(passage, false, false, { showingSource.value = true })
+                }
+            }
+        }
+
+        val label = compose.onNodeWithTag("reader.scholarlyAssessment", useUnmergedTree = true)
+        label.assertTextEquals("Test authority A: Original label A").assertIsDisplayed()
+        compose.runOnIdle { grades.value = listOf(first, second) }
+        label.assertTextEquals("Multiple assessments").assertIsDisplayed()
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        for (index in 0..1) {
+            compose.onNodeWithTag("reader.sourceSheet.grade.$index", useUnmergedTree = true).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Test authority A", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Original label B", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.runOnIdle { grades.value = emptyList() }
+        compose.onNodeWithTag("reader.sourceSheet.noAssessment", useUnmergedTree = true)
+            .assertTextEquals("No assessment supplied").assertIsDisplayed()
+        compose.onNodeWithText("Sahih hadith · Sunnah.now", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
     fun sourceSheetShowsNameScopeAndUrl() {
         compose.setContent {
             HadithlyTheme { HadithSourceSheet(hadith = hadith()) }
