@@ -112,7 +112,7 @@ final class ReaderModel {
     private(set) var comparisonOutcomes: [String: PublishedReadingOutcome] = [:]
     private(set) var fallbackPassages: Set<String> = []
     private var profileKey: String?
-    private(set) var privateReadingResult: PrivateReadingResult?
+    @ObservationIgnored lazy var privateTranslation = LayeredPrivateTranslation(transport: .convex(convex))
     private var matchedSearchSource: (canonical: String, digest: String)?
     private(set) var arabicSearchPassage: String?
 
@@ -236,6 +236,62 @@ final class ReaderModel {
     var referenceEditions: [LibraryEditionGroup.Edition] {
         let groups = LibraryEditionGroup.visible(ReaderModels.collections + (offlineStore?.curatedCollections ?? []))
         return groups.first { $0.routeSlugs.contains(collectionSlug) }?.editions ?? []
+    }
+
+    func offersPrivateTranslation(for hadith: ReaderHadith) -> Bool {
+        layeredSession != nil && hadith.provider == "layered" && !hadith.arabicText.isEmpty
+    }
+
+    func defaultPrivateTranslationLocale() -> String? {
+        LayeredPrivateTranslation.locales.contains(language) ? language : nil
+    }
+
+    func inspectPrivateTranslation(for hadith: ReaderHadith, locale: String) {
+        guard offersPrivateTranslation(for: hadith), LayeredPrivateTranslation.locales.contains(locale),
+            currentPageHadiths.contains(hadith), let session = layeredSession
+        else {
+            privateTranslation.close()
+            return
+        }
+        guard let binding = readingBinding, currentLibrarySession() == binding else {
+            privateTranslation.requiresSignIn()
+            return
+        }
+        let generation = translationGeneration
+        let readingGeneration = readingBindingGeneration
+        let key = hadith.internalId
+        let publisherDigest = matchedSearchSource.flatMap { $0.canonical == hadith.canonicalId ? $0.digest : nil }
+        let selectedDigest = (locale == language ? publisherDigest : nil) ?? publishedProfile.preferred[locale]?.digest
+        privateTranslation.inspect(
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return self.layeredSession === session && self.translationGeneration == generation
+                    && self.readingBindingGeneration == readingGeneration && currentLibrarySession() == binding
+                    && self.currentPageHadiths.contains(hadith)
+            },
+            resolve: { [weak self] in
+                let source = try await session.privateTranslationSource(for: hadith, locale: locale)
+                return .init(
+                    source: source, subject: binding.subject,
+                    publisherIsRendered: self?.renderedPublisher(for: key, locale: locale) == true,
+                    selectedPublisherDigest: selectedDigest)
+            })
+    }
+
+    func generatePrivateTranslation(for hadith: ReaderHadith, locale: String) {
+        if renderedPublisher(for: hadith.internalId, locale: locale) {
+            inspectPrivateTranslation(for: hadith, locale: locale)
+        } else {
+            privateTranslation.generate()
+        }
+    }
+
+    private func renderedPublisher(for key: String, locale: String) -> Bool {
+        let now = Date().timeIntervalSince1970 * 1000
+        return [mainOutcomes[key], comparisonOutcomes[key]].contains { outcome in
+            guard case .available(let block)? = outcome else { return false }
+            return block.locale == locale && block.expiresAt > now
+        }
     }
 
     func loadLayeredLocales() async {
@@ -2081,7 +2137,7 @@ final class ReaderModel {
 
     /// Opening and paging only read existing exact-locale translations.
     private func clearPublishedBlocks() {
-        privateReadingResult = nil
+        privateTranslation.close()
         mainOutcomes = [:]
         comparisonOutcomes = [:]
         fallbackPassages = []
@@ -2555,6 +2611,7 @@ final class ReaderModel {
     }
 
     private func cancelGenerationRequests() {
+        privateTranslation.close()
         generationRequestEpoch += 1
         for task in generationTasks.values { task.cancel() }
         generationTasks = [:]

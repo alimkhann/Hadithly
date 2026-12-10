@@ -24,6 +24,7 @@ private struct GenerationChallenge: Decodable {
 
 private struct CuratedGenerationChallenge: Decodable {
     let kind: String
+    let jobId: String?
     let challenge: GenerationChallenge?
 }
 
@@ -56,6 +57,39 @@ enum GenerationRequest {
             return challenge
         }
         return credentials?.merging(["target": target.arguments]) { _, target in target }
+    }
+
+    static func startLayered(
+        target: LayeredGenerationTarget, expectedSubject: String, isCurrent: @MainActor () -> Bool,
+        convex: ConvexClientWithAuth<String>
+    ) async throws -> String {
+        guard isCurrent(), Clerk.shared.user?.id == expectedSubject else { throw CancellationError() }
+        let base: [String: ConvexEncodable?] = ["target": target.arguments, "expectedSubject": expectedSubject]
+        var existing: String?
+        let credentials = try await proof { keyId in
+            guard isCurrent() else { throw CancellationError() }
+            var request = base
+            if let keyId { request["keyId"] = keyId }
+            let response: CuratedGenerationChallenge = try await convex.mutation(
+                "generationIntegrity:beginV2Challenge", with: request)
+            guard isCurrent() else { throw CancellationError() }
+            if response.kind == "existing", let jobId = response.jobId {
+                existing = jobId
+                return nil
+            }
+            guard response.kind == "challenge", let challenge = response.challenge else {
+                throw GenerationRequestError.integrity
+            }
+            return challenge
+        }
+        guard isCurrent() else { throw CancellationError() }
+        if let existing { return existing }
+        guard let credentials else { throw GenerationRequestError.integrity }
+        let admission: CuratedGenerationAdmission = try await convex.action(
+            "actions/v2TranslationGeneration:start", with: base.merging(credentials) { _, proof in proof })
+        guard isCurrent() else { throw CancellationError() }
+        guard admission.kind == "job", let jobId = admission.jobId else { throw GenerationRequestError.integrity }
+        return jobId
     }
 
     private static func proof(

@@ -291,7 +291,11 @@ fun ReaderScreen(
     }
     DisposableEffect(viewModel) {
         viewModel.beginMeasurement()
-        onDispose { viewModel.endMeasurement(); viewModel.saveCurrentProgress() }
+        onDispose {
+            viewModel.closeLayeredAi()
+            viewModel.endMeasurement()
+            viewModel.saveCurrentProgress()
+        }
     }
     val readingWidthClass = ReadingWidthClass.fromWidthDp(
         LocalConfiguration.current.screenWidthDp.toDouble()
@@ -332,6 +336,9 @@ fun ReaderScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuotaPaywall by remember { mutableStateOf(false) }
     var showPageJump by remember { mutableStateOf(false) }
+    val aiPanel by viewModel.layeredAiState.collectAsStateWithLifecycle()
+    val modalVisible =
+        showContents || showSettings || showPageJump || showQuotaPaywall || aiPanel != null
     val canShowReaderSheets = state.phase == ReaderViewModel.Phase.Reading
     LaunchedEffect(canShowReaderSheets) {
         if (!canShowReaderSheets) {
@@ -347,6 +354,7 @@ fun ReaderScreen(
     }
     BackHandler {
         when {
+            aiPanel != null -> viewModel.closeLayeredAi()
             showQuotaPaywall -> showQuotaPaywall = false
             showPageJump -> showPageJump = false
             showSettings -> showSettings = false
@@ -381,7 +389,7 @@ fun ReaderScreen(
                     arabicFontSize = preferences.arabicFontSize,
                     preferences = preferences,
                     instanceKey = instanceKey,
-                    modalVisible = showContents || showSettings || showPageJump || showQuotaPaywall,
+                        modalVisible = modalVisible,
                     onOpenContents = { showContents = true },
                     onOpenSettings = { showSettings = true },
                     onOpenPageJump = { showPageJump = true },
@@ -391,6 +399,16 @@ fun ReaderScreen(
                 )
             }
         }
+
+            aiPanel?.takeIf { canShowReaderSheets }?.let {
+                LayeredAiSheet(
+                    panel = it,
+                    onLocale = viewModel::checkLayeredAi,
+                    onGenerate = viewModel::generateLayeredAi,
+                    onCancel = viewModel::cancelLayeredAi,
+                    onDismiss = viewModel::closeLayeredAi
+                )
+            }
 
             if (showContents && canShowReaderSheets) {
                 // Long list: settles expanded with the drag handle; sized to
@@ -2230,6 +2248,11 @@ private fun ReaderPage(
                             hadith = hadith,
                             translationState = state.translations[hadith.internalId],
                             publishedPassage = state.publishedPassages[hadith.internalId],
+                            onOpenLayeredAi = if (hadith.provider == "layered") {
+                                { viewModel.openLayeredAi(hadith) }
+                            } else {
+                                null
+                            },
                             searchSelection = state.searchSelection?.takeIf {
                                 it.canonicalId == hadith.canonicalId
                             },
@@ -3068,7 +3091,8 @@ internal fun HadithBlock(
     onReportShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     onSuggestShared: ((CuratedTranslationState.Shared) -> Unit)? = null,
     publishedPassage: LayeredPublishedPassage? = null,
-    searchSelection: ReaderViewModel.LayeredSearchSelection? = null
+    searchSelection: ReaderViewModel.LayeredSearchSelection? = null,
+    onOpenLayeredAi: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     val clipboard = LocalClipboard.current
@@ -3227,7 +3251,18 @@ internal fun HadithBlock(
                 null
             }
         )
-    )
+    ) + if (onOpenLayeredAi == null) {
+        emptyList()
+    } else {
+        listOf(
+            HadithMenuAction(
+                testTag = "reader.ai.options",
+                label = stringResource(R.string.reader_ai_options),
+                secondary = true,
+                onInvoke = onOpenLayeredAi
+            )
+        )
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),

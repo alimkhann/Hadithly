@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">Opções de tradução por IA</string>
+    <string name="reader_ai_private">Tradução privada por IA</string>
+    <string name="reader_ai_publisher">Há uma tradução publicada. Leia em Texto e traduções.</string>
+    <string name="reader_ai_private_note">Gerada só para você. Não é uma tradução publicada e pode conter erros.</string>
+    <string name="reader_ai_denied">Não é permitido traduzir este trecho para esse idioma com IA.</string>
+</resources>

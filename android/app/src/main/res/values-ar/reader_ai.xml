@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">خيارات الترجمة بالذكاء الاصطناعي</string>
+    <string name="reader_ai_private">ترجمة خاصة بالذكاء الاصطناعي</string>
+    <string name="reader_ai_publisher">تتوفر ترجمة منشورة. يمكنك قراءتها في قسم النص والترجمات.</string>
+    <string name="reader_ai_private_note">أُنشئت لك وحدك. ليست ترجمة منشورة وقد تحتوي على أخطاء.</string>
+    <string name="reader_ai_denied">الترجمة بالذكاء الاصطناعي غير مسموح بها لهذا النص وبهذه اللغة.</string>
+</resources>

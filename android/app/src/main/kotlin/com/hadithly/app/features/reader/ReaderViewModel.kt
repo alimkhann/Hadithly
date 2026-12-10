@@ -11,6 +11,7 @@ import com.hadithly.app.core.data.CuratedGenerationTarget
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.LayeredGenerationTarget
 import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
@@ -145,6 +146,9 @@ class ReaderViewModel(
     private var readingProfileSubject: String? = null
     private var searchSelection: LayeredSearchSelection? = null
     private var loadedTranslationChoices = false
+    private val layeredAi = LayeredAiReader(viewModelScope, app.repository.layeredGeneration())
+    internal val layeredAiState = layeredAi.state
+    private var layeredAiPassage: ReaderHadith? = null
 
     data class LayeredSearchSelection(
         val canonicalId: String,
@@ -887,6 +891,7 @@ class ReaderViewModel(
     fun hasKnownVolumeRange(volume: String) = pageStore.hasCompleteVolume(collectionSlug, volume)
 
     fun closeReaderSession() {
+        closeLayeredAi()
         outlineJob?.cancel()
         cancelPendingTurn()
         saveCurrentProgress()
@@ -2073,7 +2078,93 @@ class ReaderViewModel(
 
     // Translations
 
+    internal fun openLayeredAi(hadith: ReaderHadith, locale: String? = null) {
+        val session = layeredSession ?: return
+        val current = _state.value
+        val passage = currentPageHadiths().firstOrNull { it == hadith } ?: return
+        if (!isLiveLayeredSession() || session.deadline <= System.currentTimeMillis()) return
+        val preferredLanguage =
+            current.publishedPassages[passage.internalId]?.locale ?: current.language
+        val targetLanguage = (locale ?: preferredLanguage).takeIf { it in layeredAiLocales } ?: "en"
+        val account = currentLibrarySession()
+        layeredAiPassage = passage
+        if (account == null || !hasDefaultNetwork()) {
+            layeredAi.showUnavailable(
+                passage.referenceDisplay,
+                targetLanguage,
+                if (account == null) "sign_in_required" else "offline"
+            )
+            return
+        }
+        val target = LayeredGenerationTarget(
+            collectionId = session.referenceCollectionId,
+            editionId = session.referenceEdition.editionId,
+            arabicManifestSHA256 = session.referenceDigest,
+            canonicalId = passage.canonicalId,
+            locale = targetLanguage
+        )
+        val renderedPrimary =
+            current.publishedPassages[passage.internalId]?.takeIf { it.locale == targetLanguage }
+                ?.primary
+        val selectedTranslation = searchSelection?.takeIf {
+            it.canonicalId == passage.canonicalId && it.locale == targetLanguage
+        }?.digest ?: current.readingProfile.preferredSource?.takeIf {
+            it.locale == targetLanguage
+        }?.manifestDigest ?: current.readingProfile.comparison?.takeIf {
+            it.locale == targetLanguage && targetLanguage != current.language
+        }?.manifestDigest ?: when (renderedPrimary) {
+            is LayeredReadingTranslation.Available -> renderedPrimary.option.manifestDigest
+            is LayeredReadingTranslation.MissingText -> renderedPrimary.option.manifestDigest
+            else -> null
+        }
+        layeredAi.open(
+            LayeredAiSelection(
+                target = target,
+                subject = account.subject,
+                originalDigest = OfflineDumps.sha256Hex(passage.arabicText.encodeToByteArray()),
+                reference = passage.referenceDisplay,
+                translationDigest = selectedTranslation,
+                hasRenderedPublisher = {
+                    val published = _state.value.publishedPassages[passage.internalId]
+                    listOfNotNull(published?.primary, published?.comparison)
+                        .filterIsInstance<LayeredReadingTranslation.Available>()
+                        .any {
+                            it.option.locale == targetLanguage &&
+                                session.stillAllows(it.option.manifestDigest, it.expiresAt)
+                        }
+                },
+                isCurrent = {
+                    val now = _state.value
+                    layeredSession === session &&
+                        isLiveLayeredSession() &&
+                        currentLibrarySession() == account &&
+                        session.deadline > System.currentTimeMillis() &&
+                        now.language == current.language &&
+                        now.readingProfile == current.readingProfile &&
+                        now.searchSelection == current.searchSelection &&
+                        now.pageIndex == current.pageIndex &&
+                        now.selectedVolumeId == current.selectedVolumeId &&
+                        currentPageHadiths().any { it == passage }
+                }
+            )
+        )
+    }
+
+    internal fun checkLayeredAi(locale: String) {
+        layeredAiPassage?.let { openLayeredAi(it, locale) }
+    }
+
+    internal fun generateLayeredAi() = layeredAi.generate()
+
+    internal fun cancelLayeredAi() = layeredAi.cancel()
+
+    internal fun closeLayeredAi() {
+        layeredAiPassage = null
+        layeredAi.clear()
+    }
+
     private fun cancelTranslationRun() {
+        closeLayeredAi()
         translationJob?.cancel()
         translationJob = null
         translationGeneration += 1
@@ -2087,6 +2178,7 @@ class ReaderViewModel(
         layered: LayeredReaderSession,
         hadiths: List<ReaderHadith>
     ) {
+        closeLayeredAi()
         translationJob?.cancel()
         publicationDeadlineJob?.cancel()
         val current = _state.value
