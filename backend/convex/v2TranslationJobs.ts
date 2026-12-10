@@ -3,14 +3,15 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { optionalIdentity } from "./lib/identity";
+import { layeredProcessingContext } from "./layeredTranslation";
 import { GENERATION_MODEL, LEASE_MS, PRICING_VERSION, PROVIDER_TIMEOUT_MS, telemetryValidator } from "./lib/generationPolicy";
 import {
-  V2_ATTEMPT_LIMIT, V2_ATTEMPT_WINDOW_MS, V2_GENERATION_ENABLED, V2_PRIVATE_RESULT_MS,
+  layeredGenerationTarget, V2_ATTEMPT_LIMIT, V2_ATTEMPT_WINDOW_MS, V2_GENERATION_ENABLED, V2_PRIVATE_RESULT_MS,
   V2_RETRY_DELAY_MS, supportsV2GenerationLocale, v2GenerationKey, v2GenerationTarget, type V2GenerationTarget,
 } from "./lib/v2Generation";
 import { comparisonProvenance, translationTextDigest } from "./lib/v2Translation";
 import {
-  canStartGenerationProvider, clearGenerationProbe, recordGenerationReservation, recordProviderOutcome,
+  allowanceFor, canStartGenerationProvider, clearGenerationProbe, layeredReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
   reserveGenerationAttempt, settleGenerationAttempt,
 } from "./quotas";
 import { generationLookup, processingContextFor } from "./v2Translations";
@@ -27,12 +28,46 @@ const noProviderUsage = { inputTokens: 0, outputTokens: 0, thinkingTokens: 0, to
 type Telemetry = Infer<typeof telemetryValidator>;
 type Job = Doc<"aiGenerationJobs"> & { v2: NonNullable<Doc<"aiGenerationJobs">["v2"]> };
 
-function targetOf({ collectionSlug, contentVersion, canonicalId, locale }: Job["v2"]) {
+function targetOf(job: Job["v2"]): V2GenerationTarget {
+  if ("schemaVersion" in job) {
+    const { schemaVersion, collectionId, editionId, arabicManifestSHA256, canonicalId, locale, profile } = job;
+    return { schemaVersion, collectionId, editionId, arabicManifestSHA256, canonicalId, locale, profile };
+  }
+  const { collectionSlug, contentVersion, canonicalId, locale } = job;
   return { collectionSlug, contentVersion, canonicalId, locale };
+}
+
+type ProcessingGrant = NonNullable<Awaited<ReturnType<typeof processingContextFor>>>;
+
+async function findProcessingGrant(ctx: QueryCtx, target: V2GenerationTarget, accountDigest?: string): Promise<
+  { state: "ready"; grant: ProcessingGrant }
+  | { state: "source_missing" | "source_changed" | "processing_denied" | "cached" | "unavailable" }
+> {
+  if ("schemaVersion" in target) return layeredProcessingContext(ctx, target, accountDigest ?? "");
+  const lookup = await generationLookup(ctx, target);
+  if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" };
+  const grant = lookup.state === "missing" && await processingContextFor(ctx, target);
+  return grant ? { state: "ready", grant } : { state: "unavailable" };
+}
+
+async function ownerJobForKey(ctx: QueryCtx, flightKey: string, userId: string) {
+  const generationKey = await translationTextDigest(JSON.stringify([flightKey, userId]));
+  const job = await ctx.db.query("aiGenerationJobs").withIndex("by_key", q => q.eq("generationKey", generationKey)).unique();
+  return { generationKey, job };
 }
 
 function reject(code: string, retryAt: number | null = null) {
   return { kind: "rejected" as const, code, retryAt };
+}
+
+function retryBlock(job: Doc<"aiGenerationJobs"> | null, now: number) {
+  if (job?.status === "pending") return { code: "AI_GENERATION_BUSY", retryAt: now + V2_RETRY_DELAY_MS };
+  const state = job?.v2;
+  if (state?.retryAt && state.retryAt > now) return { code: "AI_GENERATION_RETRY", retryAt: state.retryAt };
+  if (state && state.windowStartedAt + V2_ATTEMPT_WINDOW_MS > now && state.windowAttempts >= V2_ATTEMPT_LIMIT) {
+    return { code: "AI_RATE_LIMITED", retryAt: state.windowStartedAt + V2_ATTEMPT_WINDOW_MS };
+  }
+  return null;
 }
 
 function activeAttempt(job: Doc<"aiGenerationJobs"> | null, attempt: number, now: number): job is Job {
@@ -41,71 +76,130 @@ function activeAttempt(job: Doc<"aiGenerationJobs"> | null, attempt: number, now
 
 async function currentGrant(ctx: QueryCtx, job: Job) {
   const target = targetOf(job.v2);
-  const grant = await processingContextFor(ctx, target);
-  if (grant?.grantId !== job.v2.grantId || grant.originalRevision !== job.sourceDigest) return null;
-  return await generationLookup(ctx, target).then(result => result.state === "missing" ? grant : null);
+  const binding = await findProcessingGrant(ctx, target, "schemaVersion" in job.v2 ? job.v2.accountDigest : undefined);
+  if (binding.state !== "ready" || binding.grant.grantId !== job.v2.grantId ||
+    binding.grant.originalRevision !== job.sourceDigest) return null;
+  if ("schemaVersion" in target && await v2GenerationKey(
+    binding.grant.originalKey, target.locale, binding.grant.grantId, undefined, target.profile,
+  ) !== job.v2FlightKey) return null;
+  return binding.grant;
 }
 
 async function callerJob(ctx: QueryCtx, job: Doc<"aiGenerationJobs"> | null): Promise<Job | null> {
   if (!job?.v2 || !job.userId) return null;
   const identity = await optionalIdentity(ctx);
   const user = identity && await ctx.db.get("users", job.userId);
-  return user && user.clerkId === identity.clerkId ? job as Job : null;
+  return user && user.clerkId === identity.clerkId &&
+    (!("schemaVersion" in job.v2) || job.v2.accountDigest === await translationTextDigest(identity.tokenIdentifier)) ? job as Job : null;
 }
 
-export async function generationRequestContext(ctx: QueryCtx, target: V2GenerationTarget) {
-  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) {
+export async function generationRequestContext(ctx: QueryCtx, target: V2GenerationTarget, accountDigest?: string) {
+  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) return { state: "unavailable" as const };
+  const binding = await findProcessingGrant(ctx, target, accountDigest);
+  if (binding.state !== "ready") return binding;
+  const grant = binding.grant;
+  if (!("schemaVersion" in target) && grant.expiresAt <= Date.now() + LEASE_MS) {
     return { state: "unavailable" as const };
   }
-  const lookup = await generationLookup(ctx, target);
-  if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" as const };
-  const grant = lookup.state === "missing" && await processingContextFor(ctx, target);
-  if (!grant || grant.expiresAt <= Date.now() + LEASE_MS) return { state: "unavailable" as const };
-  return { state: "ready" as const, grant, generationKey: await v2GenerationKey(grant.originalKey, target.locale, grant.grantId, grant.comparison?.textSHA256) };
+  return { state: "ready" as const, grant, generationKey: await v2GenerationKey(
+    grant.originalKey, target.locale, grant.grantId, grant.comparison?.textSHA256,
+    "schemaVersion" in target ? target.profile : undefined,
+  ) };
+}
+
+export const inspectLayered = query({
+  args: { target: layeredGenerationTarget },
+  handler: async (ctx, { target }) => {
+    const identity = await optionalIdentity(ctx);
+    if (!identity) return { state: "sign_in_required" } as const;
+    const accountDigest = await translationTextDigest(identity.tokenIdentifier);
+    const context = await generationRequestContext(ctx, target, accountDigest);
+    if (context.state !== "ready") return { state: context.state } as const;
+    const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
+    if (!user) return { state: "sign_in_required" } as const;
+    const { job } = await ownerJobForKey(ctx, context.generationKey, user._id);
+    const now = Date.now();
+    if (job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest) {
+      if (job.status === "completed" && job.v2.result && job.v2.result.expiresAt > now) {
+        return { state: "private_cached", jobId: job._id } as const;
+      }
+      if (activeAttempt(job, job.attempt, now)) return { state: "job", jobId: job._id } as const;
+      const blocked = retryBlock(job, now);
+      if (blocked) return { state: job.v2.held ? "held" : "temporary_failure", ...blocked } as const;
+    }
+    if (context.grant.expiresAt <= now + LEASE_MS) return { state: "processing_denied" } as const;
+    const allowance = await allowanceFor(ctx, user, now);
+    if (!allowance.remaining) return { state: "quota_exhausted", retryAt: allowance.retryAt } as const;
+    return { state: "eligible" } as const;
+  },
+});
+
+export async function reusableJob(ctx: QueryCtx, target: V2GenerationTarget, accountDigest: string, flightKey: string) {
+  if (!("schemaVersion" in target)) return null;
+  const identity = await optionalIdentity(ctx);
+  if (!identity || await translationTextDigest(identity.tokenIdentifier) !== accountDigest) return null;
+  const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
+  if (!user) return null;
+  const { job } = await ownerJobForKey(ctx, flightKey, user._id);
+  const now = Date.now();
+  return job?.v2 && "schemaVersion" in job.v2 && job.v2.accountDigest === accountDigest &&
+    (activeAttempt(job, job.attempt, now) || job.status === "completed" && (job.v2.result?.expiresAt ?? 0) > now)
+    ? job._id : null;
 }
 
 export const requestContext = internalQuery({
-  args: { target: v2GenerationTarget },
-  handler: (ctx, { target }) => generationRequestContext(ctx, target),
+  args: { target: v2GenerationTarget, accountDigest: v.optional(v.string()) },
+  handler: async (ctx, { target, accountDigest }) => {
+    const context = await generationRequestContext(ctx, target, accountDigest);
+    if (context.state !== "ready" || !accountDigest) return context;
+    const jobId = await reusableJob(ctx, target, accountDigest, context.generationKey);
+    return jobId ? { state: "existing" as const, jobId, generationKey: context.generationKey } : context;
+  },
 });
 
 export const enqueue = internalMutation({
-  args: { target: v2GenerationTarget, clerkId: v.string(), verifiedGenerationKey: v.string(), signal: signalValidator },
+  args: { target: v2GenerationTarget, clerkId: v.string(), accountDigest: v.optional(v.string()), verifiedGenerationKey: v.string(), signal: signalValidator },
   returns: admission,
-  handler: async (ctx, { target, clerkId, verifiedGenerationKey, signal }): Promise<Infer<typeof admission>> => {
+  handler: async (ctx, { target, clerkId, accountDigest, verifiedGenerationKey, signal }): Promise<Infer<typeof admission>> => {
     const now = Date.now();
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique();
     if (!user) return reject("Unauthenticated");
-    const context = await generationRequestContext(ctx, target);
+    const context = await generationRequestContext(ctx, target, accountDigest);
     if (context.state === "cached") return { kind: "cached" };
     if (context.state !== "ready") return reject("AI_SOURCE_UNAVAILABLE");
     const { grant, generationKey: flightKey } = context;
     if (verifiedGenerationKey !== flightKey) return reject("AI_INTEGRITY_REJECTED");
-    const generationKey = await translationTextDigest(JSON.stringify([flightKey, user._id]));
-    const prior = await ctx.db.query("aiGenerationJobs").withIndex("by_key", q => q.eq("generationKey", generationKey)).unique();
+    const { generationKey, job: prior } = await ownerJobForKey(ctx, flightKey, user._id);
+    if ("schemaVersion" in target && (!accountDigest || prior?.v2 && "schemaVersion" in prior.v2 && prior.v2.accountDigest !== accountDigest)) {
+      return reject("AI_SOURCE_UNAVAILABLE");
+    }
     if (prior?.v2 && (activeAttempt(prior, prior.attempt, now) ||
       (prior.status === "completed" && (prior.v2.result?.expiresAt ?? 0) > now))) {
       return { kind: "job", jobId: prior._id };
     }
     // A timed-out job must settle before an explicit retry creates a new attempt.
-    if (prior?.status === "pending") return reject("AI_GENERATION_BUSY", now + V2_RETRY_DELAY_MS);
+    if (grant.expiresAt <= now + LEASE_MS) return reject("AI_SOURCE_UNAVAILABLE");
+    const blocked = retryBlock(prior, now);
+    if (blocked) return reject(blocked.code, blocked.retryAt);
     const [busy] = await ctx.db.query("aiGenerationJobs").withIndex("by_v2_flight", q =>
       q.eq("v2FlightKey", flightKey).eq("status", "pending").gt("expiresAt", now)).take(1);
     if (busy) return reject("AI_GENERATION_BUSY", busy.expiresAt);
-    const retryAt = prior?.v2?.retryAt;
-    if (retryAt && retryAt > now) return reject("AI_GENERATION_RETRY", retryAt);
     const windowStartedAt = prior?.v2 && prior.v2.windowStartedAt + V2_ATTEMPT_WINDOW_MS > now
       ? prior.v2.windowStartedAt : now;
     const windowAttempts = prior?.v2?.windowStartedAt === windowStartedAt ? prior.v2.windowAttempts : 0;
-    if (windowAttempts >= V2_ATTEMPT_LIMIT) return reject("AI_RATE_LIMITED", windowStartedAt + V2_ATTEMPT_WINDOW_MS);
     const reservation = await reserveGenerationAttempt(ctx, user, signal, now);
     if (reservation.kind === "rejected") return reservation;
     const attempt = (prior?.attempt ?? 0) + 1;
     const expiresAt = now + LEASE_MS;
+    const attemptFields = { grantId: grant.grantId, phase: "queued" as const,
+      windowStartedAt, windowAttempts: windowAttempts + 1 };
+    const v2 = "schemaVersion" in target
+      ? { ...target, ...attemptFields, accountDigest }
+      : { ...target, ...attemptFields };
     const row = {
       generationKey, v2FlightKey: flightKey, sourceDigest: grant.originalRevision, language: target.locale,
       userId: user._id, origin: "user", status: "pending", attempt, expiresAt, createdAt: now,
-      v2: { ...target, grantId: grant.grantId, phase: "queued", windowStartedAt, windowAttempts: windowAttempts + 1 },
+      v2,
     } satisfies Omit<Doc<"aiGenerationJobs">, "_id" | "_creationTime">;
     const jobId = prior ? prior._id : await ctx.db.insert("aiGenerationJobs", row);
     if (prior) await ctx.db.patch("aiGenerationJobs", jobId, row);
@@ -118,7 +212,7 @@ export const enqueue = internalMutation({
 
 export const claim = internalMutation({
   args: attemptArgs,
-  returns: v.union(v.null(), v.object({ target: v2GenerationTarget, grantId: v.id("v2TranslationProcessingGrants") })),
+  returns: v.union(v.null(), v.object({ target: v2GenerationTarget, grantId: v.id("v2TranslationProcessingGrants"), accountDigest: v.optional(v.string()) })),
   handler: async (ctx, { jobId, attempt }) => {
     const job = await ctx.db.get("aiGenerationJobs", jobId);
     if (!activeAttempt(job, attempt, Date.now()) || job.v2.phase !== "queued") return null;
@@ -127,7 +221,7 @@ export const claim = internalMutation({
       return null;
     }
     await ctx.db.patch("aiGenerationJobs", jobId, { v2: { ...job.v2, phase: "verifying_source" } });
-    return { target: targetOf(job.v2), grantId: job.v2.grantId };
+    return { target: targetOf(job.v2), grantId: job.v2.grantId, ...("schemaVersion" in job.v2 ? { accountDigest: job.v2.accountDigest } : {}) };
   },
 });
 
@@ -149,7 +243,8 @@ export const startProvider = internalMutation({
       await closeWithoutProvider(ctx, job, "superseded");
       return false;
     }
-    if (job.expiresAt < now + PROVIDER_TIMEOUT_MS + 5_000 || !await canStartGenerationProvider(ctx, job, now)) {
+    if (job.expiresAt < now + PROVIDER_TIMEOUT_MS + 5_000 || !await canStartGenerationProvider(ctx, job, now) ||
+      ("schemaVersion" in job.v2 && !await layeredReservationIsCurrent(ctx, job, now))) {
       await closeWithoutProvider(ctx, job, "failed");
       return false;
     }
@@ -217,7 +312,8 @@ export const finish = internalMutation({
     } else {
       const phase = job.v2.phase === "cancelled" ? "cancelled" : grant ? "failed" : "superseded";
       await ctx.db.patch("aiGenerationJobs", jobId, {
-        status: "failed", expiresAt: now, v2: { ...job.v2, phase, retryAt: now + V2_RETRY_DELAY_MS },
+        status: "failed", expiresAt: now, v2: { ...job.v2, phase, retryAt: now + V2_RETRY_DELAY_MS,
+          ...("schemaVersion" in job.v2 && grant && telemetry.failureReason === "invalid_response" ? { held: true as const } : {}) },
       });
     }
     return null;

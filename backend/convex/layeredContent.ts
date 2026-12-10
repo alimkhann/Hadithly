@@ -64,7 +64,7 @@ const readArabic = async (ctx: QueryCtx, collectionId: string, identity: UserIde
     authorized.release.manifest.collectionId === collectionId ? authorized : null;
 };
 
-function isTranslation(release: Doc<"layeredContentReleases">, base: Doc<"layeredContentReleases">) {
+export function isTranslation(release: Doc<"layeredContentReleases">, base: Doc<"layeredContentReleases">) {
   return release.manifest.kind === "pack" && release.manifest.collectionId === base.manifest.collectionId &&
     release.arabicContentSHA256 === base.arabicContentSHA256;
 }

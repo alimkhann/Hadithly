@@ -802,7 +802,7 @@ export default defineSchema({
   }).index("by_sha256", ["sha256"]),
 
   v2TranslationSources: defineTable({
-    releaseId: v.id("contentReleases"),
+    releaseId: v.union(v.id("contentReleases"), v.id("layeredContentReleases")),
     ...translationSource.fields,
   }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
   v2TranslationComparisonReviews: defineTable({
@@ -823,7 +823,13 @@ export default defineSchema({
     comparison: v.optional(comparisonAuthorization),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
-  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),
+    layeredAccount: v.optional(v.string()),
+    layeredOwnerId: v.optional(v.id("users")),
+    publisherDigests: v.optional(v.array(v.string())),
+  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"])
+    .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel"])
+    .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])
+    .index("by_layered_owner", ["layeredOwnerId"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
     correction: v.optional(v.object({

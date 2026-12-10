@@ -66,10 +66,14 @@ export async function layeredGrant(
     ? grant.scope : null;
 }
 
+export function publishedLayerGrant(ctx: QueryCtx, release: Doc<"layeredContentReleases">, now: number) {
+  return release.publishedAt === undefined ? null : layeredGrant(ctx, release, now);
+}
+
 export async function readableLayer(ctx: QueryCtx, release: Doc<"layeredContentReleases"> | null,
   identity: UserIdentity | null, now: number) {
-  if (!release || release.publishedAt === undefined) return null;
-  const scope = await layeredGrant(ctx, release, now);
+  if (!release) return null;
+  const scope = await publishedLayerGrant(ctx, release, now);
   if (!scope || scope.audience.kind === "account" && (scope.audience.tokenIdentifier !== identity?.tokenIdentifier ||
     !identity.subject)) return null;
   return { release, access: {

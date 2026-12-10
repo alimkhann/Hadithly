@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import { GENERATION_MODEL, generationLanguage } from "./generationPolicy";
+import { GENERATION_MODEL, GENERATION_PROVIDER_SETTINGS, generationLanguage } from "./generationPolicy";
 import { comparisonProvenance, translationTextDigest } from "./v2Translation";
 
 export const V2_GENERATION_ENABLED = () => process.env.AI_ENABLE_V2_GENERATION === "true";
@@ -18,16 +18,26 @@ export const V2_RETRY_DELAY_MS = 30_000;
 export const V2_ATTEMPT_WINDOW_MS = 30 * 60_000;
 export const V2_PRIVATE_RESULT_MS = 24 * 60 * 60_000;
 
-export const v2GenerationTarget = v.object({
+const legacyGenerationTarget = v.object({
   collectionSlug: v.string(),
   contentVersion: v.string(),
   canonicalId: v.string(),
   locale: v.string(),
 });
+export const layeredGenerationTarget = v.object({
+  schemaVersion: v.literal(3),
+  collectionId: v.string(),
+  editionId: v.string(),
+  arabicManifestSHA256: v.string(),
+  canonicalId: v.string(),
+  locale: v.string(),
+  profile: v.literal("arabic-direct-v1"),
+});
+export const v2GenerationTarget = v.union(legacyGenerationTarget, layeredGenerationTarget);
 export type V2GenerationTarget = Infer<typeof v2GenerationTarget>;
+export type LayeredGenerationTarget = Infer<typeof layeredGenerationTarget>;
 
-export const v2GenerationJob = v.object({
-  ...v2GenerationTarget.fields,
+const generationJobFields = {
   grantId: v.id("v2TranslationProcessingGrants"),
   phase: v.union(v.literal("queued"), v.literal("verifying_source"), v.literal("generating"),
     v.literal("complete"), v.literal("failed"), v.literal("cancelled"), v.literal("superseded")),
@@ -37,15 +47,21 @@ export const v2GenerationJob = v.object({
   verifiedComparison: v.optional(comparisonProvenance),
   providerStartedAt: v.optional(v.number()),
   retryAt: v.optional(v.number()),
+  held: v.optional(v.literal(true)),
   result: v.optional(v.object({
     content: v.string(), expiresAt: v.number(), comparison: v.optional(comparisonProvenance),
   })),
-});
+};
+export const v2GenerationJob = v.union(
+  v.object({ ...legacyGenerationTarget.fields, ...generationJobFields }),
+  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, accountDigest: v.optional(v.string()) }),
+);
 
-export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string) {
+export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {
   return translationTextDigest(JSON.stringify([
     "hadithly-generation-v2", "hadith-translation", originalKey, locale,
     GENERATION_MODEL, V2_PROMPT_VERSION, grantId,
+    ...(layeredProfile ? [layeredProfile, GENERATION_PROVIDER_SETTINGS] : []),
     ...(comparisonSHA256 ? [V2_COMPARISON_VERSION, comparisonSHA256] : []),
   ]));
 }

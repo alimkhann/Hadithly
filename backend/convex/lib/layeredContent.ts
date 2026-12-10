@@ -184,7 +184,7 @@ export async function arabicContentSHA256(manifest: ArabicManifest): Promise<str
 
 type ReadArtifact = (receipt: ArtifactReceipt) => Promise<Uint8Array>;
 
-async function readVerifiedJSON(receipt: ArtifactReceipt, read: ReadArtifact): Promise<unknown> {
+export async function readVerifiedJSON(receipt: ArtifactReceipt, read: ReadArtifact): Promise<unknown> {
   const bytes = await read(receipt);
   requireValid(bytes.length === receipt.byteSize, "artifact size");
   requireValid((await describeArtifact(bytes)).sha256 === receipt.sha256, "artifact digest");

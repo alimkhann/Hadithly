@@ -50,7 +50,7 @@ const outcome = v.union(
   v.object({ state: v.literal("unavailable") }),
 );
 
-export function sourceFor(ctx: QueryCtx, releaseId: Id<"contentReleases">, canonicalId: string) {
+export function sourceFor(ctx: QueryCtx, releaseId: Id<"contentReleases"> | Id<"layeredContentReleases">, canonicalId: string) {
   return ctx.db.query("v2TranslationSources").withIndex("by_release_and_canonical", q =>
     q.eq("releaseId", releaseId).eq("canonicalId", canonicalId),
   ).unique();

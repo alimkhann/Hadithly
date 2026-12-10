@@ -1,0 +1,30 @@
+# Schema 3 private AI translation
+
+The published Reader contract stays in `layeredContent`. Library, Reader, locale and source switches, comparison, prefetch, and download issue no AI calls. The native client can present the generation affordance after the reader asks for AI options. Dot owns that wiring and the integrated local deployment.
+
+## Native contract
+
+Build the following target from the Arabic side of the selected schema 3 Reader session.
+
+| Field | Source |
+| --- | --- |
+| `schemaVersion` | `3` |
+| `collectionId` | Arabic manifest collection |
+| `editionId` | Arabic manifest edition |
+| `arabicManifestSHA256` | Arabic access manifest digest, the exact release revision |
+| `canonicalId` | Current Arabic passage's canonical ID |
+| `locale` | Exact target locale |
+| `profile` | `arabic-direct-v1` |
+
+The server resolves the passage in the selected release's locator and checks the registered artifact hashes. It does not accept text in the target. Display and download access never imply AI-processing permission. The current private processing grant must cover the authenticated account, exact Arabic revision and passage, target locale, and model.
+
+1. Preserve Dot's published Reader and reading alternatives. An already rendered publisher translation stays the primary published result. If the exact publisher state is unknown, `layeredTranslation:inspectPublisher` reads the matching authorized translation indexes on demand. It accepts `target`, `expectedSubject`, and optionally the exact selected `expectedTranslationManifestSHA256` from the published Reader contract. It reports publisher availability, absent text, stale or missing source, account change, or temporary failure.
+2. `v2TranslationJobs:inspectLayered` accepts `target` and reads eligibility, quota, or the owner-only pending or cached job. It performs no writes. `source_missing` also covers an inaccessible release. A held or temporarily failed attempt may have a retry time.
+3. After an explicit Generate action, pass `target` and the captured Clerk `expectedSubject` to `generationIntegrity:beginV2Challenge`. Supply the challenge and the existing device proof to `actions/v2TranslationGeneration:start`, with the same target and subject. If the challenge endpoint returns `existing`, observe that job directly. The server rechecks authorization and atomically admits or reuses the exact private job. New reservations go through the same Free or Pro allowance and monthly provider budget as schema 2. An already authorized owner-only pending job or cached result remains reusable without a new provider request.
+4. Observe the owner-only `v2TranslationJobs:status` using the returned ID. The response repeats the target and the exact original text digest. Ignore a response after the account, source, passage, or locale changes. A completed result is private AI text. Keep it separate from publisher translations and attributed grades. Use `v2TranslationJobs:cancel` for a pending job. No shared publication or offline publisher pack is created.
+
+## Processing approval and integration
+
+The operator action `layeredTranslation:approveProcessing` accepts the exact target, verified account token identifier, the SHA-256 reference to the applicable processing permission record, expiry, and the expected prior grant ID and revocation timestamp, with null for an absent value. A revoked or expired approval requires a fresh receipt. Record only a reviewed approval that covers private display and processing by the pinned Gemini model for this exact material. The action verifies the Arabic bytes, checks publisher membership for the target locale, then binds the receipt to the existing processing-grant table. Changes to authorized publisher candidates invalidate the prior binding until it is reviewed for the same exact target. Use the existing processing-grant revocation operation.
+
+The runtime remains `gemini-2.5-flash-lite` with the existing temperature, output cap, and disabled thinking. The December 2 generator evaluation remains a separate evidence set. The bridge does not add a provider fallback or enable shared AI publication. Live signed native acceptance needs Dot's coordinated runtime integration. Live provider acceptance needs a separately recorded, applicable authorization and verified unspent budget.
