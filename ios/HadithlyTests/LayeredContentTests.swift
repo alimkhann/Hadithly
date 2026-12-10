@@ -39,14 +39,18 @@ final class LayeredContentTests: XCTestCase {
         let fresh = InstallTokenLatch()
         defer {
             Task {
-                await old.release(); await fresh.release()
+                await old.release()
+                await fresh.release()
             }
         }
-        var account = LayeredContentClient.Account(sessionID: "a-first", subject: "test-a", isCurrent: { true }) {
-            oldToken.fulfill()
-            await old.wait()
-            throw CancellationError()
-        }
+        var account = LayeredContentClient.Account(
+            sessionID: "a-first", subject: "test-a", isCurrent: { true },
+            token: {
+                oldToken.fulfill()
+                await old.wait()
+                throw CancellationError()
+            }
+        )
         let store = OfflineStore(
             rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredHostedAPI: endpoint
         ) { account }
@@ -55,11 +59,14 @@ final class LayeredContentTests: XCTestCase {
         await fulfillment(of: [oldToken], timeout: 3)
         account = .init(sessionID: "b", subject: "test-b", isCurrent: { true }, token: { throw CancellationError() })
         XCTAssertTrue(store.layeredAccountChanged())
-        account = .init(sessionID: "a-fresh", subject: "test-a", isCurrent: { true }) {
-            freshToken.fulfill()
-            await fresh.wait()
-            throw CancellationError()
-        }
+        account = .init(
+            sessionID: "a-fresh", subject: "test-a", isCurrent: { true },
+            token: {
+                freshToken.fulfill()
+                await fresh.wait()
+                throw CancellationError()
+            }
+        )
         XCTAssertTrue(store.layeredAccountChanged())
         await store.removeLayered("synthetic-work", locale: "ar")
         XCTAssertEqual(store.lastError, "Another collection is downloading.")
