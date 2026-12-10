@@ -13,6 +13,12 @@ from ingest_layered_search import build as build_search
 from ingest_rowad_layered import AUDIT, packed_rows
 
 OPENITI_LINK = re.compile(r"^\|\s*(\w+)\s*\|\s*(\S+)\s*\|\s*(https://\S+)\s*\|$", re.MULTILINE)
+DARIMI_VERSION = "0255CabdAllahDarimi.Sunan.JK000842-ara1"
+DARIMI_PRIMARY_URL = (
+    "https://raw.githubusercontent.com/OpenITI/release/cfc4157a3cf2054c0888f133970a4eaa3e22e58c/"
+    "data/0255CabdAllahDarimi/0255CabdAllahDarimi.Sunan/" + DARIMI_VERSION
+)
+DARIMI_PRIMARY_SHA256 = "9018a1a6cb4301d4e085c0f35a248cc0e0b4d88b4deed8ab2ee92995a5c8b248"
 
 
 def project(collection, lines):
@@ -68,6 +74,12 @@ def build(source, output, books):
         member = archive.extractfile(f"hadith-db-{revision}/openiti_sources/SOURCES.md")
         require(member is not None, "No OpenITI source ledger in the pinned archive")
         upstream = {key: (uri, url) for key, uri, url in OPENITI_LINK.findall(member.read().decode())}
+        if "darimi" in books:
+            # The mirror includes the digital witness even though its source table omits it.
+            darimi = archive.extractfile(f"hadith-db-{revision}/openiti_sources/darimi.mARkdown")
+            require(darimi is not None and file_digest(darimi, "sha256").hexdigest() == DARIMI_PRIMARY_SHA256,
+                    "Darimi differs from its pinned OpenITI digital witness")
+            upstream["darimi"] = (DARIMI_VERSION, DARIMI_PRIMARY_URL)
     require(books and set(books) <= upstream.keys(), "Select exact OpenITI-backed publisher collections")
     editions = {}
     with private_output(output) as directory:
@@ -103,6 +115,8 @@ def build(source, output, books):
                 "passages": manifest["passageCount"], "editorialBlocks": len(introductions),
                 "quarantined": quarantine, "oversizedSourceHeadings": len(headings), "search": search,
             }
+            if key == "darimi":
+                editions[collection]["openitiSnapshotSHA256"] = DARIMI_PRIMARY_SHA256
         require(len(editions) == len(set(books)), "Missing requested OpenITI edition")
         result = {"archive": pin, "editions": editions}
         (directory / "receipt.json").write_bytes(encode(result) + b"\n")
