@@ -6,6 +6,70 @@ import XCTest
 @testable import Hadithly
 
 final class LayeredContentTests: XCTestCase {
+    @MainActor
+    func testRebindingDoesNotShowThePreviousAccountsPendingInstall() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let endpoint = try XCTUnwrap(URL(string: "http://192.168.250.250:18760"))
+        var current = "test-a"
+        func account(_ id: String) -> LayeredContentClient.Account {
+            .init(sessionID: id, subject: id, isCurrent: { true }, token: { throw CancellationError() })
+        }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"),
+            layeredHostedAPI: endpoint
+        ) { account(current) }
+        XCTAssertTrue(store.layeredAccountChanged())
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        current = "test-b"
+        XCTAssertTrue(store.layeredAccountChanged())
+        XCTAssertEqual(store.layeredStatus("synthetic-work"), .notInstalled)
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        store.pauseLayered("synthetic-work")
+    }
+
+    @MainActor
+    func testRetiredInstallCannotClearANewerRunForTheSameAccount() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let endpoint = try XCTUnwrap(URL(string: "http://192.168.250.250:18760"))
+        let oldToken = expectation(description: "Original A reached the token boundary")
+        let freshToken = expectation(description: "Fresh A reached the token boundary")
+        let old = InstallTokenLatch()
+        let fresh = InstallTokenLatch()
+        defer {
+            Task {
+                await old.release(); await fresh.release()
+            }
+        }
+        var account = LayeredContentClient.Account(sessionID: "a-first", subject: "test-a", isCurrent: { true }) {
+            oldToken.fulfill()
+            await old.wait()
+            throw CancellationError()
+        }
+        let store = OfflineStore(
+            rootURL: root, chunkDirectory: root.appendingPathComponent("chunks"), layeredHostedAPI: endpoint
+        ) { account }
+
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        await fulfillment(of: [oldToken], timeout: 3)
+        account = .init(sessionID: "b", subject: "test-b", isCurrent: { true }, token: { throw CancellationError() })
+        XCTAssertTrue(store.layeredAccountChanged())
+        account = .init(sessionID: "a-fresh", subject: "test-a", isCurrent: { true }) {
+            freshToken.fulfill()
+            await fresh.wait()
+            throw CancellationError()
+        }
+        XCTAssertTrue(store.layeredAccountChanged())
+        await store.removeLayered("synthetic-work", locale: "ar")
+        XCTAssertEqual(store.lastError, "Another collection is downloading.")
+        XCTAssertEqual(store.downloadLayered("synthetic-work", locale: "ar"), .started)
+        await old.release()
+        await fulfillment(of: [freshToken], timeout: 3)
+        XCTAssertEqual(store.layeredStatus("synthetic-work"), .verifying)
+        await fresh.release()
+    }
+
     func testAccountOriginsKeepHostedHTTPSAndOnlyAllowPrivateDebugLAN() {
         let hosted = URL(string: "https://example.eu-west-1.convex.cloud/")
         XCTAssertEqual(
@@ -756,5 +820,21 @@ extension LayeredContentTests {
             }, check: client.check, reviews: client.reviewedAliases,
             report: { status in await measure.recordProgress(status) })
         return elapsed(since: start)
+    }
+}
+
+private actor InstallTokenLatch {
+    private var released = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        guard !released else { return }
+        await withCheckedContinuation { waiter = $0 }
+    }
+
+    func release() {
+        released = true
+        waiter?.resume()
+        waiter = nil
     }
 }
