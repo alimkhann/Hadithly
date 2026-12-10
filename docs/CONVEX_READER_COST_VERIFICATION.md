@@ -131,8 +131,15 @@ and verify the native test's guest assertion. Compare the `51ee40d` production
 prefetch files with the candidate using the same test. Never reset a user's
 signed-in device. The UTC-window capture rejects malformed bounds, filters
 completions to the requested interval, retains only allowlisted numeric metadata
-and marks missing dimensions null. A synthetic canary verifies outside-window
-exclusion, unknown-field/payload redaction and missing-value handling.
+and marks missing dimensions null. Usage totals must match the expected unit for
+each metric. The two edge observations report whether the sampled completions
+reach the requested start or end. They are not evidence of a complete stream:
+a quiet tail may have no completion at or after the exclusive end, and a later
+completion does not prove no records are missing. Only completions inside the
+window contribute to its totals. A synthetic canary verifies outside-window
+exclusion, unknown-field/payload redaction and missing-value handling. Run the
+local capture contract tests with `python3 -B scripts/test_capture_convex_cost_baseline.py`;
+they do not call Convex.
 
 Authoritative artifacts under `verification/convex-cost/`:
 
@@ -141,6 +148,17 @@ Authoritative artifacts under `verification/convex-cost/`:
 - `android-controlled-idle-before.json` and `android-controlled-idle-after.json`
 - `idle-observation.json`
 - `ios-reader-journey.json`, `ios-reader-usage.json`, `ios-reader-idle.json` and `ios-idle-control.json`
+
+To summarize retained completion JSONL from an isolated local run without
+calling Convex's CLI, supply an explicit UTC window:
+
+`python3 scripts/capture-convex-cost-baseline.py --local-log completion.jsonl --since <start-UTC> --until <end-UTC> --output local-evidence.json`
+
+The local report leaves deployment usage unavailable. Function storage read
+and write bytes are separate from DB I/O, network egress and response size. A
+counter missing from any counted completion stays null; a reported zero is
+not treated as missing. Layered artifact routes are grouped without storing
+their individual object identities.
 
 For iOS, select a separate fresh simulator and keep normal simulator signing:
 
