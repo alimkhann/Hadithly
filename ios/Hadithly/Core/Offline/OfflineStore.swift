@@ -585,10 +585,11 @@ final class OfflineStore {
                         currentDigest: slot.current?.access.manifestSHA256,
                         previousDigest: previous.access.manifestSHA256, check: layeredClient.check)
                 else { throw OfflineDownloadError.changedRevision }
-            } else if !rollback, let current = slot.current {
+            } else if !rollback {
                 try await layeredInstallation.removeTranslation(
                     collection: slug, arabicDigest: slot.arabicDigest,
-                    currentDigest: current.access.manifestSHA256)
+                    currentDigest: slot.current?.access.manifestSHA256,
+                    previousDigest: slot.previous?.access.manifestSHA256)
             }
             guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug, locale: locale)

@@ -274,7 +274,14 @@ actor LayeredReaderSession {
         }
         if let shown = hostedSearchDigests[locale], !shown.isEmpty {
             let available: [LayeredHostedSearch]
-            do { available = try await hostedSearchIndexes(locale: locale) } catch
+            do {
+                var exact: [LayeredHostedSearch] = []
+                for digest in shown {
+                    exact += try await hostedSearchIndexes(
+                        locale: locale, translationDigest: digest == referenceDigest ? nil : digest)
+                }
+                available = exact
+            } catch
                 where isLayeredNetworkUnavailable(error)
             { return } catch {
                 try Task.checkCancellation()
@@ -496,24 +503,24 @@ actor LayeredReaderSession {
         var hasNoIndexes: Bool { !onlineUnavailable && downloaded.isEmpty && online.isEmpty }
     }
 
-    func combinedSearchCoverage(locale: String) async -> SearchCoverage {
-        let downloaded = await searchCoverage(locale: locale)
+    func combinedSearchCoverage(locale: String, translationDigest: String? = nil) async -> SearchCoverage {
+        let downloaded = await searchCoverage(locale: locale, translationDigest: translationDigest)
         if downloaded.contains(locale), downloaded.contains("ar") {
             return .init(downloaded: downloaded, online: [], onlineUnavailable: false)
         }
-        let descriptors = try? await hostedSearchIndexes(locale: locale)
+        let descriptors = try? await hostedSearchIndexes(locale: locale, translationDigest: translationDigest)
         return SearchCoverage(
             downloaded: downloaded,
             online: (descriptors ?? []).map(\.locale).filter { !downloaded.contains($0) },
             onlineUnavailable: descriptors == nil)
     }
 
-    func searchCoverage(locale: String) async -> [String] {
+    func searchCoverage(locale: String, translationDigest: String? = nil) async -> [String] {
         guard client.permits(selection.arabic.access), (try? await requireArabicAccess()) != nil,
             let installed = try? await installation.searchSelection(
                 collection: selection.arabic.manifest.collectionId,
                 arabicDigest: selection.arabic.access.manifestSHA256, locale: locale,
-                translationDigest: translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil),
+                translationDigest: translationDigest),
             (try? await requireArabicAccess()) != nil
         else { return [] }
         return [installed.arabic, installed.translation].compactMap { layer in
@@ -522,34 +529,39 @@ actor LayeredReaderSession {
         }
     }
 
-    private func hostedSearchIndexes(locale: String) async throws -> [LayeredHostedSearch] {
+    private func hostedSearchIndexes(locale: String, translationDigest: String? = nil) async throws
+        -> [LayeredHostedSearch]
+    {
         try await requireArabicAccess()
-        let exact = translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil
-        let rows = try await client.searchIndexes(arabic: selection.arabic.access, translation: exact, locale: locale)
+        let rows = try await client.searchIndexes(
+            arabic: selection.arabic.access, translation: translationDigest, locale: locale)
         try await requireArabicAccess()
         return rows.filter { !installation.isDenied($0.access.manifestSHA256) }
     }
 
-    func search(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) async throws
+    func search(
+        _ text: String, locale: String, translationDigest: String? = nil, limit: Int, referencesOnly: Bool = false
+    ) async throws
         -> [EnglishSearchResult]
     {
         try await requireArabicAccess()
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         let base = selection.arabic
         let collection = base.manifest.collectionId
-        let installedLocales = await searchCoverage(locale: locale)
+        let installedLocales = await searchCoverage(locale: locale, translationDigest: translationDigest)
         let local =
             installedLocales.isEmpty
             ? []
             : try await installation.search(
                 collection: collection, arabicDigest: base.access.manifestSHA256,
                 locale: locale,
-                translationDigest: translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil,
+                translationDigest: translationDigest,
                 text: text, limit: limit, referencesOnly: referencesOnly)
         var hits: [EnglishSearchResult] = []
         if !installedLocales.contains(locale) || !installedLocales.contains("ar") {
             let editions: [LayeredHostedSearch]
-            do { editions = try await hostedSearchIndexes(locale: locale) } catch {
+            do { editions = try await hostedSearchIndexes(locale: locale, translationDigest: translationDigest) } catch
+            {
                 if installedLocales.isEmpty { throw error }
                 try await requireArabicAccess()
                 return local.filter { $0.searchDigest.map(installation.isDenied) == false }
@@ -604,7 +616,9 @@ actor LayeredReaderSession {
             else { return nil }
             return target
         }
-        guard let sources = try? await hostedSearchIndexes(locale: locale),
+        guard
+            let sources = try? await hostedSearchIndexes(
+                locale: locale, translationDigest: digest == referenceDigest ? nil : digest),
             sources.contains(where: { $0.access.manifestSHA256 == digest })
         else { return nil }
         guard let target = try? await location(target: ["canonicalId": hit.canonicalId]),

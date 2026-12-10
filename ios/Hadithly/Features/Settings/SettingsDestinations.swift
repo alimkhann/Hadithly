@@ -715,7 +715,7 @@ struct OfflineCollectionRow: View {
                             Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: true) }
                         }
                     }
-                    if slot.current != nil {
+                    if slot.current != nil || slot.previous != nil {
                         Button("Remove", role: .destructive) {
                             Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: false) }
                         }

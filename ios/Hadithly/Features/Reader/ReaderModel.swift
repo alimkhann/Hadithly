@@ -69,10 +69,10 @@ final class ReaderModel {
     private let isSignedIn: () -> Bool
     private let library: UserLibraryModel?
     /// Volume to open first (continue-reading / saved-item deep links).
-    private let openVolumeId: String?
+    private let entryVolumeId: String?
     /// Hadith number to land on within that volume.
-    private let openHadithNumber: String?
-    private let openPosition: ReadingPosition?
+    private let entryHadithNumber: String?
+    private let entryPosition: ReadingPosition?
     private let targetSource: ReaderTargetSource
     private let currentPreferences: () -> ReaderPreferences
     private let widthClass: ReadingWidthClass
@@ -119,11 +119,27 @@ final class ReaderModel {
     private var readingBinding: LibrarySyncSession?
     private var readingBindingGeneration = 0
 
+    private var readingBindingInitialized = false
+    private var hasReboundReadingAccount = false
+
+    private var canResumeEntry: Bool {
+        !hasReboundReadingAccount || (targetSource != .saved && targetSource != .continueReading)
+    }
+
+    private var openPosition: ReadingPosition? { hasReboundReadingAccount ? nil : entryPosition }
+    private var openHadithNumber: String? { canResumeEntry ? entryHadithNumber : nil }
+    private var openVolumeId: String? {
+        canResumeEntry && !(hasReboundReadingAccount && entryPosition != nil) ? entryVolumeId : nil
+    }
+    private var activeReviewedLanding: ReviewedReferenceLanding? { canResumeEntry ? reviewedLanding : nil }
+
     func updateReadingBinding(_ binding: LibrarySyncSession?) {
+        defer { readingBindingInitialized = true }
         guard binding != readingBinding else {
             configurePublishedProfile(subject: binding?.subject)
             return
         }
+        if readingBindingInitialized { hasReboundReadingAccount = true }
         readingBinding = binding
         readingBindingGeneration += 1
         translationGeneration += 1
@@ -943,9 +959,9 @@ final class ReaderModel {
         self.language = language
         self.isSignedIn = localContent == nil ? isSignedIn : { false }
         self.library = localContent == nil ? library : nil
-        self.openVolumeId = openVolumeId
-        self.openHadithNumber = openHadithNumber
-        self.openPosition = openPosition
+        self.entryVolumeId = openVolumeId
+        self.entryHadithNumber = openHadithNumber
+        self.entryPosition = openPosition
         self.targetSource = targetSource
         self.currentPreferences = currentPreferences
         self.widthClass = widthClass
@@ -1118,7 +1134,7 @@ final class ReaderModel {
         }
         guard let candidate = session else { return nil }
         var landingTarget: LayeredPassageLocation?
-        if let landing = reviewedLanding {
+        if let landing = activeReviewedLanding {
             guard await candidate.referenceDigest == landing.manifestDigest,
                 let exact = try await candidate.location(target: landing.sourceAddress),
                 exact.canonicalId == landing.canonicalID
@@ -1168,7 +1184,7 @@ final class ReaderModel {
             layeredSession = nil
             firstLayeredTarget = nil
             let layeredOutline = localContent == nil ? try await openLayeredOutline() : nil
-            if reviewedLanding != nil && layeredOutline == nil { throw PublishedReadingFailure.unverifiedMapping }
+            if activeReviewedLanding != nil && layeredOutline == nil { throw PublishedReadingFailure.unverifiedMapping }
             let unreachable = layeredOutline == nil ? await backendUnreachable() : false
             guard !Task.isCancelled else { return }
             if unreachable {
@@ -1253,7 +1269,7 @@ final class ReaderModel {
             }
         } catch {
             guard !Task.isCancelled else { return }
-            if reviewedLanding != nil {
+            if activeReviewedLanding != nil {
                 phase = .failed(.page)
                 return
             }
@@ -1715,13 +1731,21 @@ final class ReaderModel {
     }
 
     func searchCoverage() async -> LayeredReaderSession.SearchCoverage {
-        await layeredSession?.combinedSearchCoverage(locale: language)
+        await layeredSession?.combinedSearchCoverage(
+            locale: language, translationDigest: publishedProfile.preferred[language]?.digest)
             ?? .init(downloaded: [], online: [], onlineUnavailable: false)
     }
 
     func searchReader(text: String) async throws -> [EnglishSearchResult] {
         guard let session = layeredSession else { return await searchEnglish(text: text) }
-        return try await session.search(text, locale: language, limit: ReaderPrefetchTargets.defaultSearchLimit)
+        let locale = language
+        let revision = layeredSearchRevision
+        let hits = try await session.search(
+            text, locale: locale, translationDigest: publishedProfile.preferred[locale]?.digest,
+            limit: ReaderPrefetchTargets.defaultSearchLimit)
+        guard !Task.isCancelled, layeredSession === session, layeredSearchRevision == revision, language == locale
+        else { throw CancellationError() }
+        return hits
     }
 
     func openSearchResult(_ hit: EnglishSearchResult) async -> Bool {

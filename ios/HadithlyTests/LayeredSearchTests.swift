@@ -304,6 +304,11 @@ final class LayeredSearchTests: XCTestCase {
             selection: try XCTUnwrap(defaultPack), installation: store,
             client: try XCTUnwrap(LayeredContentClient(localAPI: URL(string: "http://127.0.0.1:65534"))),
             appVersion: "0.1.0", source: .offlineReceipt)
+        let exactHits = try await session.search(
+            "violetmarker", locale: "en", translationDigest: b.access.manifestSHA256, limit: 10)
+        XCTAssertEqual(exactHits.first?.searchDigest, b.access.manifestSHA256)
+        let withoutPreference = try await session.search("violetmarker", locale: "en", limit: 10)
+        XCTAssertTrue(withoutPreference.isEmpty)
         let page = try await session.page(volume: "volume", index: 0)
         let hadith = try XCTUnwrap(page.items.first)
         let primary = try await session.readPublished(

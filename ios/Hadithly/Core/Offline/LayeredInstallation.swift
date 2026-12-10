@@ -711,12 +711,24 @@ actor LayeredInstallation {
         return true
     }
 
-    func removeTranslation(collection: String, arabicDigest: String, currentDigest: String) throws {
+    func removeTranslation(
+        collection: String, arabicDigest: String, currentDigest: String?, previousDigest: String? = nil
+    ) throws {
         guard !changing else { throw Failure.busy }
         guard let releases = try read(collection), var active = releases.active,
-            active.arabic.access.manifestSHA256 == arabicDigest,
-            let entry = active.translationEditions.first(where: { $0.value.access.manifestSHA256 == currentDigest })
+            active.arabic.access.manifestSHA256 == arabicDigest
         else { return }
+        let entry =
+            currentDigest.flatMap { digest in
+                active.translationEditions.first { $0.value.access.manifestSHA256 == digest }
+            }
+            ?? (currentDigest == nil
+                ? previousDigest.flatMap { digest in
+                    active.previousTranslations.first {
+                        $0.value.access.manifestSHA256 == digest && active.translationEditions[$0.key] == nil
+                    }
+                } : nil)
+        guard let entry else { return }
         active.translationEditions.removeValue(forKey: entry.key)
         active.previousTranslations.removeValue(forKey: entry.key)
         if active.translationDefaults[entry.value.manifest.locale] == entry.key {
