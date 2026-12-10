@@ -773,6 +773,27 @@ private fun OfflineCollectionRow(
                 modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress"),
             )
         }
+        if (layered && status is OfflineCollectionStatus.Active) {
+            for (translation in store.managedLayeredTranslations(slug)) {
+                val edition = translation.layer.manifest.edition
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${edition.publisher} · ${translation.layer.manifest.locale} · ${edition.revision}",
+                        modifier = Modifier.weight(1f),
+                        color = colors.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    if (translation.canRollback) {
+                        TextButton(onClick = {
+                            scope.launch { store.rollbackLayered(slug, locale, translation) }
+                        }) { Text(nativeText("Roll back"), color = colors.accent) }
+                    }
+                    TextButton(onClick = {
+                        scope.launch { store.removeLayered(slug, locale, translation) }
+                    }) { Text(nativeText("Remove"), color = colors.destructive) }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (layered) {
                 when (status) {

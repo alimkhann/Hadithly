@@ -372,7 +372,7 @@ class LayeredNativeJourneyTest {
             val filtered = reopened.active(slug, "ru")
             assertTrue(filtered != null)
             assertNull(filtered?.translation)
-            assertTrue(reopened.rollback(slug, "en", client::check))
+            assertTrue(reopened.rollback(slug, "en", check = client::check))
             val afterRollback = reopened.active(slug, "ru")
             assertTrue(afterRollback != null)
             assertNull(afterRollback?.translation)

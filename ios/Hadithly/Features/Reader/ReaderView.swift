@@ -302,7 +302,7 @@ environment.readerExperience.pageTransition == .fastFade
                         ? nil : environment.readerPages
                 )
                 model?.reviewedLanding = reviewedLanding
-                model?.configurePublishedProfile(subject: currentLibrarySession()?.subject)
+                model?.updateReadingBinding(currentLibrarySession())
                 model?.offlineStore = environment.offline
                 model?.analytics = environment.analytics
                 model?.beginMeasurement()
@@ -323,7 +323,7 @@ environment.readerExperience.pageTransition == .fastFade
             showQuotaPaywall = false
         }
         .onChange(of: currentLibrarySession()) { _, session in
-            model?.configurePublishedProfile(subject: session?.subject)
+            model?.updateReadingBinding(session)
             model?.recheckPublishedAccount()
             model?.refreshLayeredAuthorization()
         }
@@ -2899,10 +2899,17 @@ struct HadithBlock: View {
                     Circle()
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
-                    Text(ReaderSourceLabel.headerText(for: hadith))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ReaderSourceLabel.headerText(for: hadith))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.textPrimary)
+                        if hadith.layeredGrades != nil {
+                            Text(verbatim: gradeLabel)
+                                .font(.caption2)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
                 }
             }
             .buttonStyle(.plain)
@@ -3609,7 +3616,9 @@ struct HadithSourceSheet: View {
                             }
                         }
                     } else if hadith.layeredGrades != nil {
-                        Text("No assessment supplied for this passage.").foregroundStyle(palette.textSecondary)
+                        Text("No assessment supplied")
+                            .foregroundStyle(palette.textSecondary)
+                            .accessibilityIdentifier("reader.sourceSheet.noAssessment")
                     } else {
                         Text(hadith.authenticity.sourceName)
                             .font(.headline)

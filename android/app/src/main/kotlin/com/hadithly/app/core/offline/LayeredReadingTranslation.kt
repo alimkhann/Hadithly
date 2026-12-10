@@ -19,7 +19,7 @@ data class LayeredTranslationOption(
     val passageCount: Int? = null,
     val isDefault: Boolean? = null
 ) {
-    val label: String get() = publisher
+    val label: String get() = "$publisher · $editionId · $revision"
 }
 
 sealed interface LayeredReadingTranslation {

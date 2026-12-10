@@ -279,9 +279,9 @@ fun ReaderScreen(
         clerkReady && it.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
     }
     LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
+        viewModel.refreshLayeredAuthorization()
         viewModel.updateRecentPositionAccount(activeSession?.id)
         viewModel.resetTranslationRequestsForAccount()
-        viewModel.refreshLayeredAuthorization()
     }
     val isReading = state.phase == ReaderViewModel.Phase.Reading
     LaunchedEffect(viewModel, state.selectedVolumeId, isReading) {
@@ -3413,15 +3413,12 @@ internal fun HadithHeader(
         hadithHeaderText(hadith.collectionSlug, hadith.collectionName, hadith.providerHadithId)
     }
     val grade = ReaderGrade.from(claim.normalizedGrade.takeIf { claim.claimScope == "hadith" })
-    val hasMultipleGrades = (hadith.layeredGrades?.size ?: 0) > 1
-    val layeredGradeLabel = if (hadith.provider == "layered") {
-        when {
-            hasMultipleGrades -> nativeText("Multiple assessments")
-            hadith.layeredGrades.orEmpty().isEmpty() -> nativeText("No assessment supplied")
-            else -> hadith.layeredGrades.orEmpty().single().label
+    val layeredGradeLabel = hadith.layeredGrades?.let { grades ->
+        when (grades.size) {
+            0 -> nativeText("No assessment supplied")
+            1 -> grades.single().let { "${it.authority}: ${it.label}" }
+            else -> nativeText("Multiple assessments")
         }
-    } else {
-        null
     }
     val gradeLabel = layeredGradeLabel ?: if (claim.claimScope == "collection") {
         com.hadithly.app.core.preferences.authenticityText(
@@ -3542,7 +3539,14 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
             LayeredSourceCitation(edition.sourceUrl)
         }
         val grades = hadith.layeredGrades.orEmpty()
-        if (grades.isEmpty()) {
+        if (hadith.layeredGrades != null && grades.isEmpty()) {
+            Text(
+                nativeText("No assessment supplied"),
+                fontSize = 13.sp,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("reader.sourceSheet.noAssessment")
+            )
+        } else if (grades.isEmpty()) {
             val claim = hadith.authenticity
             Text(
                 text = claim.sourceName,

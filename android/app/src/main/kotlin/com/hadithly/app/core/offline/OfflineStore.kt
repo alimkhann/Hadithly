@@ -104,6 +104,8 @@ class OfflineStore(
     private var layeredCatalogRequest: Any? = null
     private val installedLayered = mutableMapOf<String, LayeredSelection>()
     private val layeredRollback = mutableSetOf<String>()
+    private val layeredTranslations =
+        mutableMapOf<String, List<LayeredInstallation.InstalledTranslation>>()
     var retainedLayeredCollections: List<Pair<String, String>> = emptyList()
         private set
     private val layeredRuns = mutableMapOf<String, Job>()
@@ -119,8 +121,10 @@ class OfflineStore(
         layeredCatalogRequest = null
         installedLayered.clear()
         layeredRollback.clear()
+        layeredTranslations.clear()
         retainedLayeredCollections = emptyList()
         layeredRuns.values.toList().forEach { it.cancel() }
+        layeredRuns.clear()
         layeredProgress.clear()
         layeredClient = null
         layeredInstallation = null
@@ -524,7 +528,11 @@ class OfflineStore(
         }
         val selection = authorized ?: client.selection(slug, locale) ?: return null
         client.requireCurrentAccount()
-        if (!client.permits(selection.arabic.access)) return null
+        if (!client.permits(selection.arabic.access) ||
+            selection.translation?.let { !client.permits(it.access) } == true
+        ) {
+            return null
+        }
         selection.validate(slug, locale, appVersion, System.currentTimeMillis())
         val source = when {
             usingOfflineReceipt -> LayeredReaderSession.Source.OFFLINE_RECEIPT
@@ -543,8 +551,13 @@ class OfflineStore(
     private suspend fun refreshRetainedLayeredCollections() {
         layeredAccountChanged()
         val session = layeredSession
-        val next = layeredInstallation?.retainedCollections().orEmpty()
-        if (session != layeredSession || !layeredScopeIsCurrent) return
+        val installer = layeredInstallation
+        val next = installer?.retainedCollections().orEmpty()
+        if (session != layeredSession || installer !== layeredInstallation ||
+            !layeredScopeIsCurrent
+        ) {
+            return
+        }
         if (retainedLayeredCollections != next) {
             retainedLayeredCollections = next
             changed()
@@ -555,9 +568,22 @@ class OfflineStore(
         layeredAccountChanged()
         val session = layeredSession
         val installation = layeredInstallation
-        val active = layeredInstallation?.active(slug, locale)
+        val active = installation?.active(slug, locale)
         val available = installation?.hasPrevious(slug) == true
-        if (session != layeredSession || !layeredScopeIsCurrent) return
+        val options = if (installation != null && active != null) {
+            installation.activeTranslations(
+                slug,
+                active.arabic.access.manifestSHA256,
+                includeBackups = true
+            )
+        } else {
+            emptyList()
+        }
+        if (session != layeredSession || installation !== layeredInstallation ||
+            !layeredScopeIsCurrent
+        ) {
+            return
+        }
         val previous = if (active ==
             null
         ) {
@@ -572,36 +598,78 @@ class OfflineStore(
         } else {
             layeredRollback.remove(slug)
         }
-        if (previous != active || changedAvailability) changed()
+        val oldTranslations = layeredTranslations.put(slug, options)
+        if (previous != active || changedAvailability || oldTranslations != options) changed()
+    }
+
+    internal fun managedLayeredTranslations(
+        slug: String
+    ): List<LayeredInstallation.InstalledTranslation> {
+        if (!layeredScopeIsCurrent) return emptyList()
+        val client = layeredClient ?: return emptyList()
+        val installation = layeredInstallation ?: return emptyList()
+        return layeredTranslations[slug].orEmpty().filter {
+            client.permits(it.layer.access) &&
+                !installation.isDenied(it.layer.access.manifestSHA256) &&
+                it.layer.access.allowsReading(System.currentTimeMillis())
+        }
     }
 
     fun canRollbackLayered(slug: String): Boolean = layeredScopeIsCurrent && slug in layeredRollback
 
-    suspend fun rollbackLayered(slug: String, locale: String) {
+    internal suspend fun rollbackLayered(
+        slug: String,
+        locale: String,
+        translation: LayeredInstallation.InstalledTranslation? = null
+    ) {
         layeredAccountChanged()
         val client = layeredClient ?: return
+        val installation = layeredInstallation ?: return
+        if (translation != null && translation.installation !== installation) return
         try {
-            if (layeredInstallation?.rollback(slug, locale, client::check) != true) {
-                throw java.io.IOException("Previous layered edition is unavailable")
+            val restored = installation.rollback(
+                slug,
+                translation?.layer?.manifest?.locale,
+                translation?.layer?.manifest?.edition?.editionId,
+                translation?.layer?.access?.manifestSHA256,
+                check = client::check
+            )
+            if (!restored) throw java.io.IOException("Previous layered edition is unavailable")
+            if (installation === layeredInstallation && layeredScopeIsCurrent) {
+                updateLayeredInstallStatus(slug, locale)
             }
-            updateLayeredInstallStatus(slug, locale)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            if (installation !== layeredInstallation || !layeredScopeIsCurrent) return
             lastError = "The previous edition is unavailable."
             changed()
         }
     }
 
-    suspend fun removeLayered(slug: String, locale: String) {
+    internal suspend fun removeLayered(
+        slug: String,
+        locale: String,
+        translation: LayeredInstallation.InstalledTranslation? = null
+    ) {
         layeredAccountChanged()
+        val installation = layeredInstallation ?: return
+        if (translation != null && translation.installation !== installation) return
         try {
-            layeredInstallation?.remove(slug)
-            refreshRetainedLayeredCollections()
-            updateLayeredInstallStatus(slug, locale)
+            installation.remove(
+                slug,
+                translation?.layer?.manifest?.locale,
+                translation?.layer?.manifest?.edition?.editionId,
+                translation?.layer?.access?.manifestSHA256
+            )
+            if (installation === layeredInstallation && layeredScopeIsCurrent) {
+                refreshRetainedLayeredCollections()
+                updateLayeredInstallStatus(slug, locale)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
+            if (installation !== layeredInstallation || !layeredScopeIsCurrent) return
             lastError = "Could not remove the selected edition."
             changed()
         }
@@ -632,15 +700,6 @@ class OfflineStore(
                 val selection = if (locale != null && expectedTranslation != null &&
                     expectedArabic != null
                 ) {
-                    val current = installation.active(
-                        slug,
-                        locale
-                    )?.translation?.access?.manifestSHA256
-                    if (current != null && current != expectedTranslation) {
-                        throw java.io.IOException(
-                            "Another translation for this language is already downloaded"
-                        )
-                    }
                     val base = client.selection(slug, null, expected)
                         ?: throw java.io.IOException("The Arabic revision changed")
                     if (base.arabic.access.manifestSHA256 != expectedArabic) {
@@ -683,15 +742,21 @@ class OfflineStore(
                         }
                     }
                 }
-                updateLayeredInstallStatus(slug, locale ?: "ar")
+                if (layeredInstallation === installation && layeredScopeIsCurrent) {
+                    updateLayeredInstallStatus(slug, locale ?: "ar")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                lastError = "Could not download the selected edition."
+                if (layeredInstallation === installation && layeredScopeIsCurrent) {
+                    lastError = "Could not download the selected edition."
+                }
             } finally {
-                layeredProgress.remove(slug)
-                layeredRuns.remove(slug)
-                changed()
+                if (layeredInstallation === installation && layeredScopeIsCurrent) {
+                    layeredProgress.remove(slug)
+                    layeredRuns.remove(slug)
+                    changed()
+                }
             }
         }
         layeredRuns[slug] = job
@@ -733,13 +798,19 @@ class OfflineStore(
                 layeredInstallation?.isDenied(it.arabic.access.manifestSHA256) == false
         }
         if (catalog == null && installed == null) return null
-        val translation = installed?.translation?.takeIf {
-            it.manifest.locale == locale && it.access.allowsReading(time) &&
-                (
-                    preferredManifestDigest == null ||
-                        it.access.manifestSHA256 == preferredManifestDigest
-                    ) &&
-                layeredInstallation?.isDenied(it.access.manifestSHA256) == false
+        val translation = if (preferredManifestDigest == null) {
+            installed?.translation
+        } else {
+            if (installed != null) {
+                managedLayeredTranslations(slug).firstOrNull {
+                    it.isInstalled && it.layer.access.manifestSHA256 == preferredManifestDigest
+                }?.layer
+            } else {
+                null
+            }?.takeIf {
+                it.manifest.locale == locale && it.access.allowsReading(time) &&
+                    layeredInstallation?.isDenied(it.access.manifestSHA256) == false
+            }
         }
         return LayeredLibraryAvailability(
             locale = locale,

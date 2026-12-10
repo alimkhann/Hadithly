@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -553,6 +554,64 @@ class DevelopmentContentJourneyTest {
         compose.onNodeWithTag("reader.language.ru").performScrollTo().performClick()
         compose.onNodeWithTag("reader.settings.close").performClick()
         assertEdition("HadeethEnc.com v2.25.0")
+    }
+
+    @Test
+    fun unifiedReaderKeepsHadeethEncPositionAcrossCjkAndRtlSelectionsAtLargeText() {
+        assumeTrue(
+            "Requires the isolated six-locale HAD-91 HadeethEnc origin",
+            BuildConfig.CONVEX_URL == "http://127.0.0.1:18758"
+        )
+        val app = compose.activity.application as HadithlyApplication
+        val previousSize = app.preferences.preferences.value.translationFontSize
+        try {
+            compose.runOnIdle { app.preferences.setTranslationFontSize(22f) }
+            openReader(app, "hadeethenc-pilot")
+            jumpTo("3061")
+            val variants = listOf(
+                Triple("ja", "v1.8.0", Regex("[ぁ-んァ-ン]")),
+                Triple("ur", "v1.36.0", Regex("[ٹڈڑںھہےۓ]")),
+                Triple("zh", "v1.16.0", Regex("[\\p{IsHan}]"))
+            )
+            val credit = hasTestTag("reader.publisherEdition") and
+                hasText("HadeethEnc.com", substring = true)
+            for ((locale, revision, script) in variants) {
+                openReaderMenu()
+                compose.onNodeWithTag("reader.menu.settings").performClick()
+                compose.onNodeWithTag("reader.settings.translation")
+                    .performScrollTo().performClick()
+                compose.onNodeWithTag("reader.translationLanguages")
+                    .performScrollTo().performClick()
+                compose.onNodeWithTag("reader.language.$locale").performScrollTo().performClick()
+                compose.onNodeWithTag("reader.publishedSource").performScrollTo().performClick()
+                compose.onNodeWithText("HadeethEnc.com · hadeethenc-$locale · $revision")
+                    .performScrollTo().performClick()
+                compose.onNodeWithTag("reader.settings.close").performClick()
+                val translated = SemanticsMatcher("Published $locale script") { node ->
+                    node.config.getOrNull(SemanticsProperties.Text)
+                        ?.any { script.containsMatchIn(it.text) } == true
+                }
+                val credits = compose.onAllNodes(credit, useUnmergedTree = true)
+                val scriptNodes = compose.onAllNodes(translated, useUnmergedTree = true)
+                compose.waitUntil(15_000) {
+                    credits.fetchSemanticsNodes().isNotEmpty() &&
+                        scriptNodes.fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag(
+                    "reader.exactPassage.b31425e3-e5df-5e55-8bbd-8d54db8cd597",
+                    useUnmergedTree = true
+                ).assertExists()
+            }
+            jumpTo("2936")
+            val missing = hasTestTag("reader.publishedAvailability") and
+                hasText("The selected source has no translation for this passage.")
+            val matches = compose.onAllNodes(missing, useUnmergedTree = true)
+            compose.waitUntil(15_000) { matches.fetchSemanticsNodes().isNotEmpty() }
+            val staleCredits = compose.onAllNodes(credit, useUnmergedTree = true)
+            assertTrue(staleCredits.fetchSemanticsNodes().isEmpty())
+        } finally {
+            compose.runOnIdle { app.preferences.setTranslationFontSize(previousSize) }
+        }
     }
 
     @Test fun trialLocalesRenderAndRemainSparse() {

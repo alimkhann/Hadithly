@@ -708,6 +708,25 @@ struct OfflineCollectionRow: View {
             if store.canRollbackLayered(slug) {
                 Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
             }
+            ForEach(store.installedTranslationSlots(slug)) { slot in
+                Menu {
+                    if slot.previous != nil {
+                        Button("Roll back") {
+                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: true) }
+                        }
+                    }
+                    if slot.current != nil || slot.previous != nil {
+                        Button("Remove", role: .destructive) {
+                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: false) }
+                        }
+                    }
+                } label: {
+                    Text(
+                        verbatim:
+                            "\(slot.layer.manifest.edition.publisher) · \(slot.layer.manifest.locale) · \(slot.layer.manifest.edition.editionId) · \(slot.layer.manifest.edition.revision)"
+                    )
+                }
+            }
             Button("Remove", role: .destructive) { Task { await store.removeLayered(slug, locale: locale) } }
         default:
             VStack(alignment: .trailing) {

@@ -57,13 +57,65 @@ actor LayeredInstallation {
     }
 
     private struct Edition: Codable {
-        let arabic: AuthorizedLayer
+        var arabic: AuthorizedLayer
         let arabicContentSHA256: String
-        var translations: [String: AuthorizedLayer]
+        var translationEditions: [String: AuthorizedLayer] = [:]
+        var translationDefaults: [String: String] = [:]
+        var previousTranslations: [String: AuthorizedLayer] = [:]
 
-        func selection(locale: String?, now: Date) -> LayeredSelection? {
+        static func key(_ layer: AuthorizedLayer) -> String {
+            "\(layer.manifest.locale):\(layer.manifest.edition.editionId)"
+        }
+        fileprivate var isLegacy = false
+        enum CodingKeys: String, CodingKey {
+            case arabic, arabicContentSHA256, translationEditions, translationDefaults, previousTranslations
+        }
+        private enum Legacy: CodingKey { case translations }
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            arabic = try values.decode(AuthorizedLayer.self, forKey: .arabic)
+            arabicContentSHA256 = try values.decode(String.self, forKey: .arabicContentSHA256)
+            if values.contains(.translationEditions) {
+                translationEditions = try values.decode([String: AuthorizedLayer].self, forKey: .translationEditions)
+                translationDefaults = try values.decode([String: String].self, forKey: .translationDefaults)
+                previousTranslations = try values.decode([String: AuthorizedLayer].self, forKey: .previousTranslations)
+            } else {
+                isLegacy = true
+                let legacy = try decoder.container(keyedBy: Legacy.self)
+                for (locale, layer) in try legacy.decode([String: AuthorizedLayer].self, forKey: .translations) {
+                    let id = Self.key(layer)
+                    guard locale == layer.manifest.locale, translationEditions[id] == nil else {
+                        throw LayeredContentError.invalidManifest
+                    }
+                    translationEditions[id] = layer
+                    translationDefaults[locale] = id
+                }
+            }
+        }
+
+        init(arabic: AuthorizedLayer, arabicContentSHA256: String) {
+            self.arabic = arabic
+            self.arabicContentSHA256 = arabicContentSHA256
+        }
+
+        func layer(locale: String?, digest: String? = nil) -> AuthorizedLayer? {
+            guard let locale else { return nil }
+            if let digest {
+                for layers in [translationEditions, previousTranslations] {
+                    if let layer = layers.values.first(where: {
+                        $0.manifest.locale == locale && $0.access.manifestSHA256 == digest
+                    }) {
+                        return layer
+                    }
+                }
+                return nil
+            }
+            return translationDefaults[locale].flatMap { translationEditions[$0] }
+        }
+
+        func selection(locale: String?, digest: String? = nil, now: Date) -> LayeredSelection? {
             guard arabic.access.allowsReading(at: now) else { return nil }
-            let translation = locale.flatMap { translations[$0] }.flatMap { layer in
+            let translation = layer(locale: locale, digest: digest).flatMap { layer in
                 layer.access.allowsReading(at: now) ? layer : nil
             }
             return LayeredSelection(
@@ -78,24 +130,27 @@ actor LayeredInstallation {
         let previous: Edition?
     }
 
-    func active(collection: String, locale: String?) throws -> LayeredSelection? {
-        guard let selection = readableSelection(try read(collection)?.active, locale: locale) else { return nil }
+    func active(collection: String, locale: String?, translationDigest: String? = nil) throws -> LayeredSelection? {
+        guard let selection = readableSelection(try read(collection)?.active, locale: locale, digest: translationDigest)
+        else { return nil }
         try selection.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         return selection
     }
 
-    func searchSelection(collection: String, arabicDigest: String, locale: String) throws -> LayeredSelection? {
+    func searchSelection(collection: String, arabicDigest: String, locale: String, translationDigest: String? = nil)
+        throws -> LayeredSelection?
+    {
         let edition = try read(collection)?.active
         pruneSearch(collection: collection, active: edition)
-        guard let selected = readableSelection(edition, locale: locale),
+        guard let selected = readableSelection(edition, locale: locale, digest: translationDigest),
             selected.arabic.access.manifestSHA256 == arabicDigest
         else { return nil }
         try selected.validate(collection: collection, locale: locale, appVersion: appVersion, now: now())
         return selected
     }
 
-    private func readableSelection(_ edition: Edition?, locale: String?) -> LayeredSelection? {
-        guard let selected = edition?.selection(locale: locale, now: now()),
+    private func readableSelection(_ edition: Edition?, locale: String?, digest: String? = nil) -> LayeredSelection? {
+        guard let selected = edition?.selection(locale: locale, digest: digest, now: now()),
             !isDenied(selected.arabic.access.manifestSHA256)
         else { return nil }
         if let translation = selected.translation, isDenied(translation.access.manifestSHA256) {
@@ -107,7 +162,8 @@ actor LayeredInstallation {
     }
 
     func search(
-        collection: String, arabicDigest: String, locale: String, text: String, limit: Int, referencesOnly: Bool = false
+        collection: String, arabicDigest: String, locale: String, translationDigest: String? = nil, text: String,
+        limit: Int, referencesOnly: Bool = false
     ) async throws -> [EnglishSearchResult] {
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         await acquireInstalledSearch()
@@ -118,7 +174,8 @@ actor LayeredInstallation {
         for _ in 0..<3 {
             guard
                 let selection = try searchSelection(
-                    collection: collection, arabicDigest: arabicDigest, locale: locale
+                    collection: collection, arabicDigest: arabicDigest, locale: locale,
+                    translationDigest: translationDigest
                 )
             else {
                 throw Failure.denied
@@ -359,7 +416,10 @@ actor LayeredInstallation {
             return
         }
         try Task.checkCancellation()
-        guard let current = try searchSelection(collection: collection, arabicDigest: arabicDigest, locale: locale)
+        guard
+            let current = try searchSelection(
+                collection: collection, arabicDigest: arabicDigest, locale: locale,
+                translationDigest: digest == arabicDigest ? nil : digest)
         else { throw Failure.denied }
         guard digest == arabicDigest || digest == current.translation?.access.manifestSHA256 else { return }
         if !fs.fileExists(atPath: file.path) {
@@ -391,9 +451,11 @@ actor LayeredInstallation {
             !isDenied(active.arabic.access.manifestSHA256)
         {
             keep.insert(active.arabic.access.manifestSHA256 + ".sqlite")
-            for layer in active.translations.values
-            where layer.access.allowsReading(at: now()) && !isDenied(layer.access.manifestSHA256) {
-                keep.insert(layer.access.manifestSHA256 + ".sqlite")
+            for layers in [active.translationEditions, active.previousTranslations] {
+                for layer in layers.values
+                where layer.access.allowsReading(at: now()) && !isDenied(layer.access.manifestSHA256) {
+                    keep.insert(layer.access.manifestSHA256 + ".sqlite")
+                }
             }
         }
         for file in (try? fs.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -506,10 +568,8 @@ actor LayeredInstallation {
         guard let access, let edition = confirmed(selection, access: access, current: latest?.active) else {
             throw Failure.denied
         }
-        let oldPack = locale.flatMap { latest?.active?.translations[$0]?.access.manifestSHA256 }
-        let replacedPack = oldPack != nil && selection.translation?.access.manifestSHA256 != oldPack
         let replacedArabic = latest?.active?.arabic.access.manifestSHA256 != edition.arabic.access.manifestSHA256
-        let previous = replacedArabic || replacedPack ? latest?.active ?? latest?.previous : latest?.previous
+        let previous = replacedArabic ? latest?.active ?? latest?.previous : latest?.previous
         try write(Releases(active: edition, previous: previous), collection: collection)
         try? pruneObjects(removing: [])
     }
@@ -517,14 +577,16 @@ actor LayeredInstallation {
     /// Keep valid Arabic if the service explicitly denies only the selected translation.
     /// Network errors leave the saved receipt available until its own deadline.
     func reauthorize(
-        collection: String, locale: String?, expectedArabic: String? = nil, check: Check
+        collection: String, locale: String?, expectedArabic: String? = nil, translationDigest: String? = nil,
+        check: Check
     ) async throws -> LayeredSelection? {
         guard let pinned = try read(collection)?.active,
             expectedArabic.map({ $0 == pinned.arabic.access.manifestSHA256 }) != false
         else { return nil }
 
         let base = pinned.arabic
-        let translation = locale.flatMap { pinned.translations[$0] }
+        let translation = pinned.layer(locale: locale, digest: translationDigest)
+        guard translationDigest == nil || translation != nil else { return nil }
         let access = try await check(base.access.manifestSHA256, translation?.access.manifestSHA256)
         try Task.checkCancellation()
         return try recordAuthorization(
@@ -558,20 +620,22 @@ actor LayeredInstallation {
             guard let edition else { return nil }
             let sameArabic = edition.arabic.access.manifestSHA256 == arabicDigest
             if sameArabic && refreshedArabic == nil { return nil }
-            var translations = edition.translations
-            if refreshedArabic != nil, let locale, let translation = translations[locale],
-                translation.access.manifestSHA256 == translationDigest
-            {
-                translations[locale] = refreshedTranslation.map { refreshed in
-                    AuthorizedLayer(manifest: translation.manifest, access: refreshed)
-                }
+            var renewed = edition
+            if let refreshedArabic, sameArabic {
+                renewed.arabic = AuthorizedLayer(manifest: edition.arabic.manifest, access: refreshedArabic)
             }
-            return Edition(
-                arabic: AuthorizedLayer(
-                    manifest: edition.arabic.manifest,
-                    access: (sameArabic ? refreshedArabic : nil) ?? edition.arabic.access),
-                arabicContentSHA256: edition.arabicContentSHA256, translations: translations
-            )
+            if refreshedArabic != nil, let translationDigest {
+                func refresh(_ layers: inout [String: AuthorizedLayer]) {
+                    guard let entry = layers.first(where: { $0.value.access.manifestSHA256 == translationDigest })
+                    else { return }
+                    layers[entry.key] = refreshedTranslation.map {
+                        AuthorizedLayer(manifest: entry.value.manifest, access: $0)
+                    }
+                }
+                refresh(&renewed.translationEditions)
+                refresh(&renewed.previousTranslations)
+            }
+            return renewed
         }
 
         let active = renewed(current.active)
@@ -585,7 +649,93 @@ actor LayeredInstallation {
             try write(Releases(active: active, previous: previous), collection: collection)
         }
         guard active?.arabic.access.manifestSHA256 == arabicDigest else { return nil }
-        return active?.selection(locale: locale, now: checkedAt)
+        return active?.selection(locale: locale, digest: translationDigest, now: checkedAt)
+    }
+
+    struct TranslationSlot: Identifiable, Sendable {
+        let installation: LayeredInstallation
+        let arabicDigest: String
+        let current: AuthorizedLayer?
+        let previous: AuthorizedLayer?
+        let layer: AuthorizedLayer
+        var id: String { layer.access.manifestSHA256 }
+    }
+
+    private func readableSlot(_ layer: AuthorizedLayer?) -> AuthorizedLayer? {
+        layer.flatMap { !isDenied($0.access.manifestSHA256) && $0.access.allowsReading(at: now()) ? $0 : nil }
+    }
+
+    func translationSlots(collection: String) throws -> [TranslationSlot] {
+        guard let active = try read(collection)?.active, readableSlot(active.arabic) != nil else { return [] }
+        return Set(active.translationEditions.keys).union(active.previousTranslations.keys).sorted().compactMap { key in
+            let current = readableSlot(active.translationEditions[key])
+            let previous = readableSlot(active.previousTranslations[key])
+            guard let layer = current ?? previous else { return nil }
+            return TranslationSlot(
+                installation: self, arabicDigest: active.arabic.access.manifestSHA256,
+                current: current, previous: previous, layer: layer)
+        }
+    }
+
+    func rollbackTranslation(
+        collection: String, arabicDigest: String, currentDigest: String?, previousDigest: String,
+        check: Check
+    ) async throws -> Bool {
+        guard !changing else { throw Failure.busy }
+        guard let active = try read(collection)?.active,
+            active.arabic.access.manifestSHA256 == arabicDigest,
+            let entry = active.previousTranslations.first(where: { $0.value.access.manifestSHA256 == previousDigest }),
+            readableSlot(active.translationEditions[entry.key])?.access.manifestSHA256 == currentDigest
+        else { return false }
+        changing = true
+        defer { changing = false }
+        let prior = entry.value
+        let selection = LayeredSelection(
+            arabic: active.arabic, arabicContentSHA256: active.arabicContentSHA256,
+            translation: prior, artifactPath: "/content/layered/")
+        try selection.validate(
+            collection: collection, locale: prior.manifest.locale, appVersion: appVersion, now: now())
+        guard try missingObjects(prior.manifest).isEmpty,
+            let access = try await check(arabicDigest, previousDigest)
+        else { return false }
+        try Task.checkCancellation()
+        guard let latest = try read(collection), let edition = latest.active,
+            edition.arabic.access.manifestSHA256 == arabicDigest,
+            readableSlot(edition.translationEditions[entry.key])?.access.manifestSHA256 == currentDigest,
+            edition.previousTranslations[entry.key]?.access.manifestSHA256 == previousDigest,
+            var restored = confirmed(selection, access: access, current: edition)
+        else { return false }
+        if currentDigest == nil { restored.previousTranslations.removeValue(forKey: entry.key) }
+        try write(Releases(active: restored, previous: latest.previous), collection: collection)
+        return true
+    }
+
+    func removeTranslation(
+        collection: String, arabicDigest: String, currentDigest: String?, previousDigest: String? = nil
+    ) throws {
+        guard !changing else { throw Failure.busy }
+        guard let releases = try read(collection), var active = releases.active,
+            active.arabic.access.manifestSHA256 == arabicDigest
+        else { return }
+        let entry =
+            currentDigest.flatMap { digest in
+                active.translationEditions.first { $0.value.access.manifestSHA256 == digest }
+            }
+            ?? (currentDigest == nil
+                ? previousDigest.flatMap { digest in
+                    active.previousTranslations.first {
+                        $0.value.access.manifestSHA256 == digest
+                            && readableSlot(active.translationEditions[$0.key]) == nil
+                    }
+                } : nil)
+        guard let entry else { return }
+        active.translationEditions.removeValue(forKey: entry.key)
+        active.previousTranslations.removeValue(forKey: entry.key)
+        if active.translationDefaults[entry.value.manifest.locale] == entry.key {
+            active.translationDefaults.removeValue(forKey: entry.value.manifest.locale)
+        }
+        try write(Releases(active: active, previous: releases.previous), collection: collection)
+        try? pruneObjects(removing: digests(releases.active))
     }
 
     func rollback(collection: String, locale: String?, check: Check) async throws -> Bool {
@@ -641,7 +791,9 @@ actor LayeredInstallation {
 
     private func digests(_ edition: Edition?) -> Set<String> {
         guard let edition else { return [] }
-        let manifests = [edition.arabic.manifest] + edition.translations.values.map(\.manifest)
+        let manifests =
+            [edition.arabic.manifest] + edition.translationEditions.values.map(\.manifest)
+            + edition.previousTranslations.values.map(\.manifest)
         let summaries = (edition.arabic.manifest.outline ?? []).indices.map {
             contentsName(digest: edition.arabicContentSHA256, index: $0)
         }
@@ -715,11 +867,18 @@ actor LayeredInstallation {
         return nil
     }
 
-    func activeLocales(collection: String, arabicDigest: String) throws -> [String] {
+    func installedTranslations(collection: String, arabicDigest: String) throws -> [AuthorizedLayer] {
         guard let edition = try read(collection)?.active, edition.arabic.access.manifestSHA256 == arabicDigest,
-            edition.arabic.access.allowsReading(at: now())
+            edition.arabic.access.allowsReading(at: now()), !isDenied(arabicDigest)
         else { return [] }
-        return edition.translations.values.filter { $0.access.allowsReading(at: now()) }.map(\.manifest.locale)
+        return edition.translationEditions.values.filter {
+            $0.access.allowsReading(at: now()) && !isDenied($0.access.manifestSHA256)
+        }
+    }
+
+    func activeLocales(collection: String, arabicDigest: String) throws -> [String] {
+        try Set(installedTranslations(collection: collection, arabicDigest: arabicDigest).map(\.manifest.locale))
+            .sorted()
     }
 
     func savedAlias(_ anchor: ReadingPositionAnchor, arabic: LayeredAccess) -> LayeredPassageLocation? {
@@ -885,20 +1044,26 @@ actor LayeredInstallation {
             !isDenied(access.arabic.manifestSHA256),
             access.arabic.allowsReading(at: now())
         else { return nil }
-        var translations =
-            current?.arabicContentSHA256 == selection.arabicContentSHA256
-            ? current?.translations.filter { !isDenied($0.value.access.manifestSHA256) } ?? [:] : [:]
+        let arabic = AuthorizedLayer(manifest: selection.arabic.manifest, access: access.arabic)
+        var result = Edition(arabic: arabic, arabicContentSHA256: selection.arabicContentSHA256)
+        if let current, current.arabicContentSHA256 == selection.arabicContentSHA256 {
+            result = current
+            result.arabic = arabic
+        }
         if let requested = selection.translation {
             guard let confirmed = access.translation, confirmed.manifestSHA256 == requested.access.manifestSHA256,
-                !isDenied(confirmed.manifestSHA256),
-                confirmed.allowsReading(at: now())
+                !isDenied(confirmed.manifestSHA256), confirmed.allowsReading(at: now())
             else { return nil }
-            translations[requested.manifest.locale] = AuthorizedLayer(manifest: requested.manifest, access: confirmed)
+            let id = Edition.key(requested)
+            if let old = result.translationEditions[id], old.access.manifestSHA256 != confirmed.manifestSHA256 {
+                result.previousTranslations[id] = old
+            }
+            result.translationEditions[id] = AuthorizedLayer(manifest: requested.manifest, access: confirmed)
+            if result.translationDefaults[requested.manifest.locale] == nil {
+                result.translationDefaults[requested.manifest.locale] = id
+            }
         }
-        return Edition(
-            arabic: AuthorizedLayer(manifest: selection.arabic.manifest, access: access.arabic),
-            arabicContentSHA256: selection.arabicContentSHA256, translations: translations
-        )
+        return result
     }
 
     private func verifyShard(
@@ -980,7 +1145,19 @@ actor LayeredInstallation {
         guard let bytes = try file.read(upToCount: limit + 1), bytes.count <= limit else {
             throw LayeredContentError.invalidManifest
         }
-        return try JSONDecoder().decode(Releases.self, from: bytes)
+        let releases = try JSONDecoder().decode(Releases.self, from: bytes)
+        if var active = releases.active, let previous = releases.previous,
+            active.arabic.access.manifestSHA256 == previous.arabic.access.manifestSHA256,
+            active.isLegacy
+        {
+            for (id, prior) in previous.translationEditions {
+                if active.translationEditions[id]?.access.manifestSHA256 != prior.access.manifestSHA256 {
+                    active.previousTranslations[id] = prior
+                }
+            }
+            return Releases(active: active, previous: nil)
+        }
+        return releases
     }
 
     private func write(_ releases: Releases, collection: String) throws {

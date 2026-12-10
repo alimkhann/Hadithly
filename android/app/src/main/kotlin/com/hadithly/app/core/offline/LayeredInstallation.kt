@@ -63,58 +63,99 @@ internal class LayeredInstallation(
     private data class Edition(
         val arabic: AuthorizedLayer,
         val arabicContentSHA256: String,
-        val translations: Map<String, AuthorizedLayer>
+        val translations: Map<String, AuthorizedLayer>,
+        val defaults: Map<String, String>? = null,
+        val previousTranslations: Map<String, AuthorizedLayer> = emptyMap()
     ) {
-        fun selection(locale: String?, now: Long): LayeredSelection? {
+        fun normalize(): Edition {
+            if (defaults != null) return this
+            val installed = translations.values.associateBy {
+                slot(it.manifest.locale, it.manifest.edition.editionId)
+            }
+            require(installed.size == translations.size)
+            return copy(
+                translations = installed,
+                defaults = translations.mapValues {
+                    slot(it.value.manifest.locale, it.value.manifest.edition.editionId)
+                }
+            )
+        }
+
+        fun translation(locale: String?, digest: String?): AuthorizedLayer? = if (digest == null) {
+            translations[defaults?.get(locale)]
+        } else {
+            translations.values.firstOrNull { it.matches(locale, digest) }
+                ?: previousTranslations.values.firstOrNull { it.matches(locale, digest) }
+        }
+
+        private fun AuthorizedLayer.matches(locale: String?, digest: String): Boolean =
+            manifest.locale == locale && access.manifestSHA256 == digest
+
+        fun selection(locale: String?, now: Long, digest: String? = null): LayeredSelection? {
             if (!arabic.access.allowsReading(now)) return null
-            val translation = translations[locale]?.takeIf { it.access.allowsReading(now) }
+            val translation = translation(locale, digest)?.takeIf { it.access.allowsReading(now) }
+            if (digest != null && translation == null) return null
             return LayeredSelection(arabic, arabicContentSHA256, translation, "/content/layered/")
+        }
+
+        companion object {
+            fun slot(locale: String, editionId: String): String = "$locale:$editionId"
         }
     }
 
     @Serializable
     private data class Releases(val active: Edition?, val previous: Edition? = null)
 
-    suspend fun active(collection: String, locale: String?): LayeredSelection? =
-        withContext(Dispatchers.IO) {
-            recordWrites.withLock {
-                readableSelection(read(collection)?.active, locale)?.also {
-                    it.validate(collection, locale, appVersion, now())
-                }
+    suspend fun active(
+        collection: String,
+        locale: String?,
+        translationDigest: String? = null
+    ): LayeredSelection? = withContext(Dispatchers.IO) {
+        recordWrites.withLock {
+            readableSelection(read(collection)?.active, locale, translationDigest)?.also {
+                it.validate(collection, locale, appVersion, now())
             }
         }
+    }
 
     private fun searchSelection(
         collection: String,
         arabicDigest: String,
-        locale: String
+        locale: String,
+        translationDigest: String?
     ): LayeredSelection? {
         val edition = read(collection)?.active
         pruneSearch(collection, edition)
-        val selected = readableSelection(edition, locale) ?: return null
+        val selected = readableSelection(edition, locale, translationDigest)
+            ?: readableSelection(edition, null) ?: return null
         if (selected.arabic.access.manifestSHA256 != arabicDigest) return null
         selected.validate(collection, locale, appVersion, now())
         return selected
     }
 
-    private fun readableSelection(edition: Edition?, locale: String?): LayeredSelection? {
-        val selected = edition?.selection(locale, now()) ?: return null
+    private fun readableSelection(
+        edition: Edition?,
+        locale: String?,
+        translationDigest: String? = null
+    ): LayeredSelection? {
+        val selected = edition?.selection(locale, now(), translationDigest) ?: return null
         if (selected.arabic.access.manifestSHA256 in deniedDigests) return null
-        return selected.copy(
-            translation = selected.translation?.takeUnless {
-                it.access.manifestSHA256 in deniedDigests
-            }
-        )
+        if (selected.translation?.access?.manifestSHA256?.let(::isDenied) == true) {
+            return if (translationDigest == null) selected.copy(translation = null) else null
+        }
+        return selected
     }
 
     suspend fun searchCoverage(
         collection: String,
         arabicDigest: String,
-        locale: String
+        locale: String,
+        translationDigest: String? = null
     ): List<String> = withContext(Dispatchers.IO) {
         recordWrites.withLock {
             val selection =
-                searchSelection(collection, arabicDigest, locale) ?: return@withLock emptyList()
+                searchSelection(collection, arabicDigest, locale, translationDigest)
+                    ?: return@withLock emptyList()
             listOfNotNull(
                 selection.arabic.manifest.locale,
                 selection.translation?.takeUnless {
@@ -132,7 +173,7 @@ internal class LayeredInstallation(
     ): Boolean = withContext(Dispatchers.IO) {
         recordWrites.withLock {
             val selected =
-                searchSelection(collection, arabicDigest, locale) ?: return@withLock false
+                searchSelection(collection, arabicDigest, locale, source) ?: return@withLock false
             source == arabicDigest || source == selected.translation?.access?.manifestSHA256
         }
     }
@@ -143,7 +184,8 @@ internal class LayeredInstallation(
         locale: String,
         text: String,
         limit: Int,
-        referencesOnly: Boolean = false
+        referencesOnly: Boolean = false,
+        translationDigest: String? = null
     ): List<EnglishSearchResult> = withContext(Dispatchers.IO) {
         if (text.toByteArray().size > LayeredSearchIndex.MAX_QUERY_BYTES) {
             return@withContext emptyList()
@@ -152,8 +194,9 @@ internal class LayeredInstallation(
             var retriedCorruption = false
             repeat(3) {
                 val missing = recordWrites.withLock {
-                    val selection = searchSelection(collection, arabicDigest, locale)
-                        ?: throw IOException("Collection is not installed")
+                    val selection =
+                        searchSelection(collection, arabicDigest, locale, translationDigest)
+                            ?: throw IOException("Collection is not installed")
                     val layers = listOfNotNull(selection.arabic, selection.translation)
                     val unavailable = layers.filterNot { searchFile(it).isFile }
                     if (unavailable.isNotEmpty()) {
@@ -175,7 +218,7 @@ internal class LayeredInstallation(
                     }
                 }
                 for (layer in missing) {
-                    buildSearchIndex(layer, collection, arabicDigest, locale)
+                    buildSearchIndex(layer, collection, arabicDigest, locale, translationDigest)
                 }
             }
             throw IOException("Installed search database unavailable")
@@ -355,7 +398,8 @@ internal class LayeredInstallation(
         layer: AuthorizedLayer,
         collection: String,
         arabicDigest: String,
-        locale: String
+        locale: String,
+        translationDigest: String?
     ) {
         val file = searchFile(layer)
         if (file.isFile) {
@@ -377,7 +421,7 @@ internal class LayeredInstallation(
             }
             recordWrites.withLock {
                 coroutineContext.ensureActive()
-                val current = searchSelection(collection, arabicDigest, locale)
+                val current = searchSelection(collection, arabicDigest, locale, translationDigest)
                     ?: throw IOException("Collection is not installed")
                 val activeTranslation = current.translation?.access?.manifestSHA256
                 if (digest == arabicDigest || digest == activeTranslation) {
@@ -418,7 +462,7 @@ internal class LayeredInstallation(
             active.arabic.access.manifestSHA256 !in deniedDigests
         ) {
             keep.add("${active.arabic.access.manifestSHA256}.sqlite")
-            for (layer in active.translations.values) {
+            for (layer in active.translations.values + active.previousTranslations.values) {
                 if (layer.access.allowsReading(checkedAt) &&
                     layer.access.manifestSHA256 !in deniedDigests
                 ) {
@@ -545,12 +589,9 @@ internal class LayeredInstallation(
                 val latest = read(collection)
                 val edition = access?.let { confirmed(selection, it, latest?.active) }
                     ?: throw IOException("Layered delivery grant denied")
-                val oldPack = latest?.active?.translations?.get(locale)?.access?.manifestSHA256
-                val replacedPack =
-                    oldPack != null && selection.translation?.access?.manifestSHA256 != oldPack
                 val replacedArabic = latest?.active?.arabic?.access?.manifestSHA256 !=
                     edition.arabic.access.manifestSHA256
-                val previous = if (replacedArabic || replacedPack) {
+                val previous = if (replacedArabic) {
                     latest?.active ?: latest?.previous
                 } else {
                     latest?.previous
@@ -568,6 +609,7 @@ internal class LayeredInstallation(
         collection: String,
         locale: String?,
         expectedArabic: String? = null,
+        translationDigest: String? = null,
         check: CheckLayeredAccess
     ): LayeredSelection? = withContext(Dispatchers.IO) {
         val pinned = read(collection)?.active ?: return@withContext null
@@ -577,16 +619,25 @@ internal class LayeredInstallation(
         ) {
             return@withContext null
         }
-        val translation = pinned.translations[locale]
+        val translation = pinned.translation(locale, translationDigest)
+        if (translationDigest != null && translation == null) return@withContext null
         val access = check(base.access.manifestSHA256, translation?.access?.manifestSHA256)
         ensureActive()
-        recordAuthorization(
+        val refreshed = recordAuthorization(
             collection,
             locale,
             base.access.manifestSHA256,
             translation?.access?.manifestSHA256,
             access
         )
+        if (refreshed == null && translationDigest == null) {
+            active(collection, null)?.takeIf {
+                it.arabic.access.manifestSHA256 ==
+                    base.access.manifestSHA256
+            }
+        } else {
+            refreshed
+        }
     }
 
     suspend fun recordAuthorization(
@@ -619,22 +670,29 @@ internal class LayeredInstallation(
                 if (edition == null) return null
                 val sameArabic = edition.arabic.access.manifestSHA256 == arabicDigest
                 if (sameArabic && refreshedArabic == null) return null
-                val translations = edition.translations.toMutableMap()
-                val translation = translations[locale]
-                if (refreshedArabic != null && locale != null && translation != null &&
-                    translation.access.manifestSHA256 == translationDigest
-                ) {
-                    if (refreshedTranslation == null) {
-                        translations.remove(locale)
+                fun renewLayers(
+                    values: Map<String, AuthorizedLayer>
+                ): Map<String, AuthorizedLayer> = values.mapNotNull { (id, layer) ->
+                    if (translationDigest == null ||
+                        layer.access.manifestSHA256 != translationDigest
+                    ) {
+                        id to layer
+                    } else if (refreshedTranslation == null) {
+                        null
                     } else {
-                        translations[locale] = translation.copy(access = refreshedTranslation)
+                        id to
+                            layer.copy(
+                                access =
+                                refreshedTranslation.takeIf { sameArabic } ?: layer.access
+                            )
                     }
-                }
+                }.toMap()
                 return edition.copy(
                     arabic = edition.arabic.copy(
                         access = refreshedArabic?.takeIf { sameArabic } ?: edition.arabic.access
                     ),
-                    translations = translations
+                    translations = renewLayers(edition.translations),
+                    previousTranslations = renewLayers(edition.previousTranslations)
                 )
             }
 
@@ -653,46 +711,82 @@ internal class LayeredInstallation(
                 write(Releases(active, previous), collection)
             }
             active?.takeIf { it.arabic.access.manifestSHA256 == arabicDigest }
-                ?.selection(locale, checkedAt)
+                ?.selection(locale, checkedAt, translationDigest)
         }
     }
 
-    suspend fun rollback(collection: String, locale: String?, check: CheckLayeredAccess): Boolean =
-        withContext(Dispatchers.IO) {
-            if (!changes.tryLock()) throw IOException("Another layered installation is running")
-            try {
-                val saved = read(collection) ?: return@withContext false
-                val previous = saved.previous ?: return@withContext false
-                val selection = previous.selection(locale, now()) ?: return@withContext false
-                selection.validate(collection, locale, appVersion, now())
-                val manifests =
-                    listOfNotNull(selection.arabic.manifest, selection.translation?.manifest)
-                if (manifests.any { missingObjects(it).isNotEmpty() }) return@withContext false
-                val access = check(
-                    selection.arabic.access.manifestSHA256,
-                    selection.translation?.access?.manifestSHA256
-                ) ?: return@withContext false
-                ensureActive()
-                recordWrites.withLock {
-                    val latest = read(collection) ?: return@withLock false
-                    val prior = latest.previous?.selection(locale, now()) ?: return@withLock false
-                    val sameArabic =
-                        prior.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256
-                    if (!sameArabic ||
-                        prior.translation?.access?.manifestSHA256 !=
-                        selection.translation?.access?.manifestSHA256
+    suspend fun rollback(
+        collection: String,
+        locale: String?,
+        translationEditionId: String? = null,
+        expectedDigest: String? = null,
+        check: CheckLayeredAccess
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!changes.tryLock()) throw IOException("Another layered installation is running")
+        try {
+            val saved = read(collection) ?: return@withContext false
+            val current = saved.active
+            val slot = if (translationEditionId == null) {
+                current?.defaults?.get(locale)
+            } else {
+                Edition.slot(requireNotNull(locale), translationEditionId)
+            }
+            val candidate = current?.previousTranslations?.get(slot)
+            if (expectedDigest != null && expectedDigest !=
+                (
+                    current?.translations?.get(slot)?.takeIf {
+                        it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
+                    } ?: candidate
+                    )?.access?.manifestSHA256
+            ) {
+                return@withContext false
+            }
+            val exact = if (candidate != null && current != null) {
+                current.copy(
+                    translations =
+                    current.translations + (requireNotNull(slot) to candidate)
+                )
+                    .selection(locale, now(), candidate.access.manifestSHA256)
+            } else {
+                if (translationEditionId != null) return@withContext false
+                saved.previous?.selection(locale, now())
+            } ?: return@withContext false
+            exact.validate(collection, locale, appVersion, now())
+            val manifests = listOfNotNull(exact.arabic.manifest, exact.translation?.manifest)
+            if (manifests.any { missingObjects(it).isNotEmpty() }) return@withContext false
+            val access =
+                check(exact.arabic.access.manifestSHA256, exact.translation?.access?.manifestSHA256)
+                    ?: return@withContext false
+            ensureActive()
+            recordWrites.withLock {
+                val latest = read(collection) ?: return@withLock false
+                if (candidate != null) {
+                    val active = latest.active ?: return@withLock false
+                    if (active.arabic.access.manifestSHA256 != exact.arabic.access.manifestSHA256 ||
+                        active.previousTranslations[slot] != candidate ||
+                        active.translations[slot] != current?.translations?.get(slot)
                     ) {
                         return@withLock false
                     }
-                    val restored =
-                        confirmed(prior, access, latest.previous) ?: return@withLock false
+                    val restored = confirmed(exact, access, active) ?: return@withLock false
+                    write(latest.copy(active = restored), collection)
+                } else {
+                    val previous = latest.previous ?: return@withLock false
+                    if (previous.selection(locale, now()) != exact ||
+                        latest.active?.arabic?.access?.manifestSHA256 !=
+                        current?.arabic?.access?.manifestSHA256
+                    ) {
+                        return@withLock false
+                    }
+                    val restored = confirmed(exact, access, previous) ?: return@withLock false
                     write(Releases(restored, latest.active), collection)
-                    true
                 }
-            } finally {
-                changes.unlock()
+                true
             }
+        } finally {
+            changes.unlock()
         }
+    }
 
     suspend fun retainedCollections(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
         root.listFiles().orEmpty().mapNotNull { file ->
@@ -710,13 +804,36 @@ internal class LayeredInstallation(
         read(collection)?.previous?.arabic?.access?.allowsReading(now()) == true
     }
 
-    suspend fun remove(collection: String): Unit = withContext(Dispatchers.IO) {
+    suspend fun remove(
+        collection: String,
+        locale: String? = null,
+        translationEditionId: String? = null,
+        expectedDigest: String? = null
+    ): Unit = withContext(Dispatchers.IO) {
         if (!changes.tryLock()) throw IOException("Another layered installation is running")
         try {
             val existing = recordWrites.withLock {
                 val saved = read(collection) ?: return@withLock null
-                Files.deleteIfExists(recordFile(collection).toPath())
-                pruneSearch(collection, null)
+                if (translationEditionId == null) {
+                    Files.deleteIfExists(recordFile(collection).toPath())
+                    pruneSearch(collection, null)
+                } else {
+                    val slot = Edition.slot(requireNotNull(locale), translationEditionId)
+                    val active = saved.active ?: return@withLock null
+                    val selected = active.translations[slot]?.takeIf {
+                        it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
+                    } ?: active.previousTranslations[slot]
+                    if (selected == null || expectedDigest != null &&
+                        selected.access.manifestSHA256 != expectedDigest
+                    ) {
+                        throw IOException("Installed translation changed")
+                    }
+                    val updated = active.copy(
+                        translations = active.translations - slot,
+                        previousTranslations = active.previousTranslations - slot
+                    )
+                    write(Releases(updated, saved.previous), collection)
+                }
                 saved
             } ?: return@withContext
             runCatching { pruneObjects(digests(existing.active) + digests(existing.previous)) }
@@ -727,8 +844,8 @@ internal class LayeredInstallation(
 
     private fun digests(edition: Edition?): Set<String> {
         if (edition == null) return emptySet()
-        val manifests =
-            listOf(edition.arabic.manifest) + edition.translations.values.map { it.manifest }
+        val manifests = listOf(edition.arabic.manifest) +
+            (edition.translations.values + edition.previousTranslations.values).map { it.manifest }
         val names = edition.arabic.manifest.outline.orEmpty().indices.mapTo(mutableSetOf()) {
             contentsName(edition.arabicContentSHA256, it)
         }
@@ -810,18 +927,42 @@ internal class LayeredInstallation(
         }
     }
 
-    suspend fun activeLocales(collection: String, arabicDigest: String): List<String> =
-        withContext(Dispatchers.IO) {
-            val active = read(collection)?.active ?: return@withContext emptyList()
-            if (active.arabic.access.manifestSHA256 != arabicDigest ||
-                !active.arabic.access.allowsReading(now())
-            ) {
-                return@withContext emptyList()
-            }
-            active.translations.values.filter {
-                it.access.allowsReading(now())
-            }.map { it.manifest.locale }
+    data class InstalledTranslation(
+        val installation: LayeredInstallation,
+        val layer: AuthorizedLayer,
+        val isDefault: Boolean,
+        val canRollback: Boolean,
+        val isInstalled: Boolean
+    )
+
+    suspend fun activeTranslations(
+        collection: String,
+        arabicDigest: String,
+        includeBackups: Boolean = false
+    ): List<InstalledTranslation> = withContext(Dispatchers.IO) {
+        val active = read(collection)?.active ?: return@withContext emptyList()
+        if (active.arabic.access.manifestSHA256 != arabicDigest ||
+            readableSelection(active, null) == null
+        ) {
+            return@withContext emptyList()
         }
+        val readable = active.translations.filterValues {
+            it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
+        }
+        val backups = active.previousTranslations.filterValues {
+            it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
+        }
+        val entries = if (includeBackups) backups + readable else readable
+        entries.map { (slot, layer) ->
+            InstalledTranslation(
+                this@LayeredInstallation,
+                layer,
+                active.defaults?.get(layer.manifest.locale) == slot,
+                slot in backups,
+                slot in readable
+            )
+        }
+    }
 
     suspend fun savedAlias(
         anchor: ReadingPositionAnchor,
@@ -1003,12 +1144,14 @@ internal class LayeredInstallation(
         ) {
             return null
         }
-        val translations = current?.takeIf {
+        val compatible = current?.takeIf {
             it.arabicContentSHA256 == selection.arabicContentSHA256
         }
-            ?.translations.orEmpty()
-            .filterValues { it.access.manifestSHA256 !in deniedDigests }
-            .toMutableMap()
+        val translations = compatible?.translations.orEmpty()
+            .filterValues { it.access.manifestSHA256 !in deniedDigests }.toMutableMap()
+        val defaults = compatible?.defaults.orEmpty().toMutableMap()
+        val previousTranslations = compatible?.previousTranslations.orEmpty()
+            .filterValues { it.access.manifestSHA256 !in deniedDigests }.toMutableMap()
         selection.translation?.let { requested ->
             val receipt = access.translation ?: return null
             if (receipt.manifestSHA256 != requested.access.manifestSHA256 ||
@@ -1017,12 +1160,24 @@ internal class LayeredInstallation(
             ) {
                 return null
             }
-            translations[requested.manifest.locale] = requested.copy(access = receipt)
+            val slot = Edition.slot(requested.manifest.locale, requested.manifest.edition.editionId)
+            val old = translations[slot]
+            if (old != null && old.access.manifestSHA256 != receipt.manifestSHA256) {
+                previousTranslations[slot] = old
+            } else if (previousTranslations[slot]?.access?.manifestSHA256 ==
+                receipt.manifestSHA256
+            ) {
+                previousTranslations.remove(slot)
+            }
+            translations[slot] = requested.copy(access = receipt)
+            defaults.putIfAbsent(requested.manifest.locale, slot)
         }
         return Edition(
             selection.arabic.copy(access = access.arabic),
             selection.arabicContentSHA256,
-            translations
+            translations,
+            defaults,
+            previousTranslations
         )
     }
 
@@ -1099,9 +1254,20 @@ internal class LayeredInstallation(
             requireNotNull(readBounded(file, limit)) {
                 "Layered installation record exceeds maximum size"
             }
-        return LayeredContent.json.decodeFromString<Releases>(
+        val decoded = LayeredContent.json.decodeFromString<Releases>(
             bytes.decodeToString(throwOnInvalidSequence = true)
         )
+        val active = decoded.active?.normalize()
+        val previous = decoded.previous?.normalize()
+        if (decoded.active?.defaults == null && active != null && previous != null &&
+            active.arabic.access.manifestSHA256 == previous.arabic.access.manifestSHA256
+        ) {
+            val revisions = previous.translations.filter { (id, layer) ->
+                active.translations[id]?.access?.manifestSHA256 != layer.access.manifestSHA256
+            }
+            return Releases(active.copy(previousTranslations = revisions), null)
+        }
+        return Releases(active, previous)
     }
 
     private fun readBounded(file: File, limit: Int): ByteArray? = file.source().buffer().use {
