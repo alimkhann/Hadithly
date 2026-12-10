@@ -709,6 +709,21 @@ test("registers and activates exact R2 artifacts, then denies unauthorized or co
     expect((await t.withIdentity(other).fetch(path)).status).toBe(404);
     expect(origin).not.toHaveBeenCalled();
     const readerA = t.withIdentity(owner);
+    const invalidRange = { Range: `bytes=${base.shards[0].pack.byteSize}-` };
+    const rejectedRange = await readerA.fetch(path, { headers: invalidRange });
+    expect(rejectedRange.status).toBe(416);
+    expect(rejectedRange.headers.get("Content-Range")).toBe(`bytes */${base.shards[0].pack.byteSize}`);
+    expect((await rejectedRange.arrayBuffer()).byteLength).toBe(0);
+    expect((await readerA.fetch(path, { headers: { Range: "bytes=wrong" } })).status).toBe(416);
+    expect((await t.withIdentity(other).fetch(path, { headers: invalidRange })).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "false");
+    expect((await readerA.fetch(path, { headers: invalidRange })).status).toBe(404);
+    vi.stubEnv("HADITHLY_LAYERED_R2_ENABLED", "true");
+    expect(origin).not.toHaveBeenCalled();
+
+    const full = await readerA.fetch(path, { headers: { ...invalidRange, "If-Range": '"previous"' } });
+    expect(full.status).toBe(200);
+    expect(new Uint8Array(await full.arrayBuffer())).toEqual(Uint8Array.from(await artifacts.read(receipts.get(hash)!)));
     const response = await readerA.fetch(path, { headers: { Range: "bytes=0-7" } });
     expect(response.status).toBe(206);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(
