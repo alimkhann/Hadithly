@@ -92,6 +92,13 @@ def source_rows(source, arabic_path):
     return pin, arabic, rows, arabic_by_number
 
 
+def publisher_details(edition, notes):
+    return {
+        "title": "", "explanation": "\n\n".join(note["text"] for note in notes), "gradeLabel": "",
+        "attribution": edition["publisher"], "sourceUrl": edition["sourceUrl"], "categories": [],
+    }
+
+
 def build(source, arabic_path, previous_path, output, review_path=None, review_sha256=None):
     pin, arabic, rows, witnesses = source_rows(source, arabic_path)
     previous = read_object(previous_path, previous_path.stem, MANIFEST_BYTES)
@@ -114,7 +121,7 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
     for row in rows.values():
         row.setdefault("status", "ambiguous_label" if row["hasRepeatedLabel"] else "pending_review")
 
-    decisions = {}
+    decisions, note_augmentations = {}, {}
     if review_path is not None:
         data = review_path.read_bytes()
         require(digest(data) == review_sha256, "Reviewed alignment receipt changed")
@@ -123,6 +130,20 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
                 and review["previousManifestSHA256"] == previous_path.stem,
                 "Review is bound to a different publisher source or release")
         decisions = review["decisions"]
+        note_augmentations = review.get("noteAugmentations", {})
+    for source_id, review in note_augmentations.items():
+        member = members[source_id]
+        row = rows[source_id]
+        notes = row["footnotes"]
+        require(
+            "publisherDetails" not in member and not row["layoutElements"] and notes
+            and all(note["text"] for note in notes) and review["footnotesSHA256"] == digest(encode(notes))
+            and review["canonicalId"] == member["canonicalId"] and review["kazakhTextSHA256"] == row["textSHA256"]
+            and review["evidence"].strip(),
+            f"Invalid prior passage footnote review at {source_id}",
+        )
+        members[source_id] = {**member, "publisherDetails": publisher_details(edition, notes)}
+        row["publisherNoteEvidence"] = review["evidence"]
     for source_id, decision in decisions.items():
         row = rows[source_id]
         target = decision.get("arabicSourceRecordId", row["candidateArabicSourceRecordId"])
@@ -150,10 +171,7 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
                 "printedNumbers": [{"scheme": NUMBER_SCHEME, "label": row["printedLabel"]}],
             }
             if notes:
-                member["publisherDetails"] = {
-                    "title": "", "explanation": "\n\n".join(note["text"] for note in notes), "gradeLabel": "",
-                    "attribution": edition["publisher"], "sourceUrl": edition["sourceUrl"], "categories": [],
-                }
+                member["publisherDetails"] = publisher_details(edition, notes)
             members[source_id] = member
             row["status"] = "reviewed_match"
             row["mappedArabicId"] = canonical
@@ -169,9 +187,10 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
                 {str(index) for index in range(1, 1897)} - {r["printedLabel"] for r in rows.values()}, key=int),
             "statusCounts": dict(Counter(row["status"] for row in rows.values())),
             "footnotedOccurrences": sum(bool(row["footnotes"]) for row in rows.values()),
+            "priorPassagesWithReviewedNotesAdded": len(note_augmentations),
         }
         (directory / "alignment.json").write_bytes(encode(rows) + b"\n")
-        if len(members) > len(prior):
+        if len(members) > len(prior) or note_augmentations:
             folder = directory / "kk"
             release = build_translation({
                 "edition": edition, "license": {**previous["license"], "terms": {"kind": "unverified"}}, "locale": "kk",
