@@ -5,6 +5,7 @@ import { generationIdentity, generationLanguage } from "./lib/generationPolicy";
 import { parseInternalHadithId } from "./lib/sunnahNow";
 import { admitRate } from "./quotas";
 import type { Id } from "./_generated/dataModel";
+import { translationTextDigest } from "./lib/v2Translation";
 import { v2GenerationTarget } from "./lib/v2Generation";
 import { generationRequestContext } from "./v2TranslationJobs";
 
@@ -70,7 +71,7 @@ export const beginV2Challenge = mutation({
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) throw new Error("AI_ACCOUNT_CHANGED");
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user) throw new Error("Unauthenticated");
-    const context = await generationRequestContext(ctx, target, identity.tokenIdentifier);
+    const context = await generationRequestContext(ctx, target, await translationTextDigest(identity.tokenIdentifier));
     if (context.state !== "ready") return { kind: context.state };
     return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, context.generationKey, keyId) };
   },

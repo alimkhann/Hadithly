@@ -25,15 +25,17 @@ export const start = action({
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) {
       throw new ConvexError({ code: "AI_ACCOUNT_CHANGED" });
     }
-    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, account: identity.tokenIdentifier });
+    const accountDigest = "schemaVersion" in target ? await translationTextDigest(identity.tokenIdentifier) : undefined;
+    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, accountDigest });
     if (context.state === "cached") return { kind: "cached" };
+    if (context.state === "existing" && context.jobId) return { kind: "job", jobId: context.jobId };
     if (context.state !== "ready") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
     if (!process.env.GEMINI_API_KEY) throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     const verified = await verifyGenerationProof(ctx, {
       clerkId: identity.clerkId, language: target.locale, generationKey: context.generationKey, challengeId, proof,
     });
     const admission = await ctx.runMutation(internal.v2TranslationJobs.enqueue, {
-      target, clerkId: identity.clerkId, account: identity.tokenIdentifier, ...verified,
+      target, clerkId: identity.clerkId, accountDigest, ...verified,
     });
     if (admission.kind === "rejected") throw new ConvexError({ code: admission.code, retryAt: admission.retryAt });
     return admission;
@@ -56,7 +58,7 @@ export const run = internalAction({
       if (!apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
       const inputs: { arabicText: string; comparison?: Infer<typeof translationComparison> } = "schemaVersion" in claim.target
         ? await ctx.runAction(internal.layeredTranslation.readForProcessing, {
-          target: claim.target, account: claim.account ?? "", grantId: claim.grantId,
+          target: claim.target, accountDigest: claim.accountDigest ?? "", grantId: claim.grantId,
         })
         : await ctx.runAction(internal.v2Translations.readSourceForProcessing, { ...claim.target, grantId: claim.grantId });
       const { arabicText, comparison } = inputs;

@@ -85,8 +85,10 @@ async function fixture() {
   const target: LayeredGenerationTarget = { schemaVersion: 3, collectionId: base.collectionId,
     editionId: base.edition.editionId, arabicManifestSHA256: release.sha256, canonicalId: original.canonicalId,
     locale: "ru", profile: "arabic-direct-v1" };
-  const approve = (exact = target, expiresAt = fixtureTime + 600_000) => db.action(
-    internal.layeredTranslation.approveProcessing, { target: exact, account: identity.tokenIdentifier, termsReceipt, expiresAt },
+  const approve = (exact = target, expiresAt = fixtureTime + 600_000,
+      expectedGrantId: Id<"v2TranslationProcessingGrants"> | null = null, receipt = termsReceipt) => db.action(
+    internal.layeredTranslation.approveProcessing,
+    { target: exact, account: identity.tokenIdentifier, termsReceipt: receipt, expiresAt, expectedGrantId },
   );
   const info = (exact = target) => owner.query(api.v2TranslationJobs.inspectLayered, { target: exact });
   const begin = async () => {
@@ -164,6 +166,11 @@ test("concurrent devices share one exact private job, proof, cache and allowance
   expect(await f.status(id1)).toMatchObject({ phase: "complete", result: { content: "A deterministic private translation." } });
   expect(await f.info()).toEqual({ state: "private_cached", jobId: id1 });
   expect(await f.request()).toBe(id1);
+  vi.setSystemTime(fixtureTime + 600_000 - 10);
+  expect(await f.info()).toEqual({ state: "private_cached", jobId: id1 });
+  vi.stubEnv("GEMINI_API_KEY", "");
+  const reused = await f.owner.action(api.actions.v2TranslationGeneration.start, { target: f.target, expectedSubject: subject });
+  expect(reused).toEqual({ kind: "job", jobId: id1 });
   expect(await f.reservations()).toHaveLength(1);
   expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 1, reserved: 0 });
   for (const table of ["hadiths", "translations", "v2TranslationRevisions", "v2TranslationHeads"] as const) {
@@ -176,7 +183,9 @@ test("a stale revision, revoked processing and withdrawn source stop queued or d
   const old = await f.approve();
   await f.revoke(old);
   expect(await f.info()).toEqual({ state: "processing_denied" });
-  await f.approve();
+  await expect(f.approve()).rejects.toThrow("AI_PROCESSING_APPROVAL_CHANGED");
+  await expect(f.approve(f.target, fixtureTime + 600_000, old)).rejects.toThrow("AI_PROCESSING_APPROVAL_REPLAY");
+  await f.approve(f.target, fixtureTime + 600_000, old, "c".repeat(64));
   const id = await f.request();
   provider.mockImplementationOnce(async () => {
     await f.db.mutation(internal.layeredContentAdmin.withdrawLayer, { releaseId: f.release.releaseId });
@@ -213,6 +222,7 @@ test("cancellation and provider failure settle without yielding private or publi
   expect(await f.status(second)).toMatchObject({ phase: "cancelled", result: null });
   vi.setSystemTime(fixtureTime + 60_002);
   await expect(f.request()).rejects.toThrow("AI_RATE_LIMITED");
+  expect(await f.info()).toMatchObject({ state: "temporary_failure", code: "AI_RATE_LIMITED" });
   expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
 });
 
@@ -286,12 +296,12 @@ test("an expiring Pro entitlement is rechecked before dispatch and existing Free
 
 test("a processing grant with too little time never reserves quota and a provider rejection keeps unknown cost", async () => {
   const f = await fixture();
-  await f.approve(f.target, fixtureTime + 500);
+  const old = await f.approve(f.target, fixtureTime + 500);
   expect(await f.info()).toEqual({ state: "processing_denied" });
   vi.setSystemTime(fixtureTime + 501);
   expect(await f.info()).toEqual({ state: "processing_denied" });
   expect(await f.reservations()).toEqual([]);
-  await f.approve();
+  await f.approve(f.target, fixtureTime + 600_000, old, "c".repeat(64));
   const jobId = await f.request();
   provider.mockRejectedValueOnce(new Error("provider fixture failure"));
   await f.runJob(jobId);
@@ -301,4 +311,25 @@ test("a processing grant with too little time never reserves quota and a provide
     { outcome: "failed", failureReason: "provider_error", tokenUsageKnown: false },
   ]);
   expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+});
+
+test("erasing the account removes private processing ownership and suppresses delayed results", async () => {
+  const f = await fixture();
+  const approval = await f.approve();
+  const jobId = await f.request();
+  provider.mockImplementationOnce(async () => {
+    const userId = await f.db.run(async ctx => (await ctx.db.query("users").withIndex("by_clerk_id", q =>
+      q.eq("clerkId", subject)).unique())!._id);
+    const deletion = await f.owner.mutation(api.users.prepareAccountDeletion, {});
+    await f.owner.mutation(api.users.deleteCurrentUser, { authorization: deletion.authorization });
+    await f.db.mutation(internal.layeredTranslation.eraseProcessingOwner, { userId });
+    expect(await f.db.run(ctx => ctx.db.get("v2TranslationProcessingGrants", approval))).toBeNull();
+    return result();
+  });
+  await f.runJob(jobId);
+  expect(await f.status(jobId)).toBeNull();
+  const [retained] = await f.jobs();
+  expect(retained.userId).toBeUndefined();
+  expect(retained.v2).not.toHaveProperty("accountDigest");
+  expect(retained.v2).not.toHaveProperty("result");
 });

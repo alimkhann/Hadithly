@@ -441,7 +441,8 @@ export const deleteCurrentUser = mutation({
     // still cache public content, but cannot charge a deleted/recreated account.
     for await (const row of ctx.db.query("aiGenerationJobs").withIndex("by_user_status", q => q.eq("userId", user._id))) await ctx.db.patch(row._id, {
       userId: undefined,
-      ...(row.v2 ? { v2: { ...row.v2, result: undefined } } : {}),
+      ...(row.v2 ? { v2: { ...row.v2, result: undefined,
+        ...("schemaVersion" in row.v2 ? { accountDigest: undefined } : {}) } } : {}),
     });
     for (const row of await ctx.db.query("generationChallenges").withIndex("by_user_time", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("generationCredentials").withIndex("by_user", q => q.eq("userId", user._id)).collect()) await ctx.db.delete(row._id);
@@ -459,6 +460,7 @@ export const deleteCurrentUser = mutation({
 
     await ctx.db.delete(user._id);
     await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
+    await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });
     return { subject: identity.clerkId, deleted: true };
   },
 });

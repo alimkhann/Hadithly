@@ -52,6 +52,21 @@ export async function canStartGenerationProvider(ctx: MutationCtx, job: Doc<"aiG
   return health.openUntil <= now && health.probe?.jobId === job._id && health.probe.attempt === job.attempt;
 }
 
+export async function layeredReservationIsCurrent(ctx: MutationCtx, job: Doc<"aiGenerationJobs">, now: number) {
+  const user = job.userId && await ctx.db.get("users", job.userId);
+  if (!user) return false;
+  const allowance = await allowanceFor(ctx, user, now);
+  if (allowance.used + allowance.reserved > allowance.limit) return false;
+  const reservation = await ctx.db.query("aiSpendReservations").withIndex("by_job_attempt", q =>
+    q.eq("jobId", job._id).eq("attempt", job.attempt)).unique();
+  const policy = monthlyGenerationSpendPolicy(now);
+  if (!reservation || reservation.settled || reservation.monthKey !== policy.monthKey ||
+    (generationLimit(user, now) === 5 && !reservation.freePool)) return false;
+  const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", policy.monthKey)).unique();
+  return !!budget && budget.committedMicroUsd <= policy.budgetMicroUsd &&
+    (!reservation.freePool || (budget.freeCommittedMicroUsd ?? budget.committedMicroUsd) <= policy.freeLimit);
+}
+
 type Admission =
   | { kind: "cached"; translation: Doc<"translations"> }
   | { kind: "busy"; retryAt: number }

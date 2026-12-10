@@ -54,7 +54,7 @@ const generationJobFields = {
 };
 export const v2GenerationJob = v.union(
   v.object({ ...legacyGenerationTarget.fields, ...generationJobFields }),
-  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, account: v.string() }),
+  v.object({ ...layeredGenerationTarget.fields, ...generationJobFields, accountDigest: v.optional(v.string()) }),
 );
 
 export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {
