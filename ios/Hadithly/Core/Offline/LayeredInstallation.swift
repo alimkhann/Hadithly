@@ -661,16 +661,15 @@ actor LayeredInstallation {
         var id: String { layer.access.manifestSHA256 }
     }
 
+    private func readableSlot(_ layer: AuthorizedLayer?) -> AuthorizedLayer? {
+        layer.flatMap { !isDenied($0.access.manifestSHA256) && $0.access.allowsReading(at: now()) ? $0 : nil }
+    }
+
     func translationSlots(collection: String) throws -> [TranslationSlot] {
-        guard let active = try read(collection)?.active, !isDenied(active.arabic.access.manifestSHA256),
-            active.arabic.access.allowsReading(at: now())
-        else { return [] }
-        func readable(_ layer: AuthorizedLayer?) -> AuthorizedLayer? {
-            layer.flatMap { !isDenied($0.access.manifestSHA256) && $0.access.allowsReading(at: now()) ? $0 : nil }
-        }
+        guard let active = try read(collection)?.active, readableSlot(active.arabic) != nil else { return [] }
         return Set(active.translationEditions.keys).union(active.previousTranslations.keys).sorted().compactMap { key in
-            let current = readable(active.translationEditions[key])
-            let previous = readable(active.previousTranslations[key])
+            let current = readableSlot(active.translationEditions[key])
+            let previous = readableSlot(active.previousTranslations[key])
             guard let layer = current ?? previous else { return nil }
             return TranslationSlot(
                 installation: self, arabicDigest: active.arabic.access.manifestSHA256,
@@ -686,7 +685,7 @@ actor LayeredInstallation {
         guard let active = try read(collection)?.active,
             active.arabic.access.manifestSHA256 == arabicDigest,
             let entry = active.previousTranslations.first(where: { $0.value.access.manifestSHA256 == previousDigest }),
-            active.translationEditions[entry.key]?.access.manifestSHA256 == currentDigest
+            readableSlot(active.translationEditions[entry.key])?.access.manifestSHA256 == currentDigest
         else { return false }
         changing = true
         defer { changing = false }
@@ -702,7 +701,7 @@ actor LayeredInstallation {
         try Task.checkCancellation()
         guard let latest = try read(collection), let edition = latest.active,
             edition.arabic.access.manifestSHA256 == arabicDigest,
-            edition.translationEditions[entry.key]?.access.manifestSHA256 == currentDigest,
+            readableSlot(edition.translationEditions[entry.key])?.access.manifestSHA256 == currentDigest,
             edition.previousTranslations[entry.key]?.access.manifestSHA256 == previousDigest,
             var restored = confirmed(selection, access: access, current: edition)
         else { return false }
@@ -725,7 +724,7 @@ actor LayeredInstallation {
             ?? (currentDigest == nil
                 ? previousDigest.flatMap { digest in
                     active.previousTranslations.first {
-                        $0.value.access.manifestSHA256 == digest && active.translationEditions[$0.key] == nil
+                        $0.value.access.manifestSHA256 == digest && readableSlot(active.translationEditions[$0.key]) == nil
                     }
                 } : nil)
         guard let entry else { return }
