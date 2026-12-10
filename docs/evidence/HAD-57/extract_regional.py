@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 RIYADH_LABEL = re.compile(r"^\s*(\d{1,4})(?:[.]\s*|\s+(?=Хабар\s+бойынша,))(?=\S)")
-RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s+ТАРАУ\s*$")
+RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s*ТАРАУ\s*$")
 RIYADH_BOOK = re.compile(r"^\s*[А-ЯӘІҢҒҮҰҚӨҺ ]+\s+КІТАБЫ\s*$")
 
 HTML_BLOCK = re.compile(
