@@ -427,7 +427,10 @@ class ReaderR6AQuietTest {
         label.assertTextEquals("Multiple assessments").assertIsDisplayed()
         compose.onNodeWithTag("reader.hadithLabel").performClick()
         for (index in 0..1) {
-            compose.onNodeWithTag("reader.sourceSheet.grade.$index", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag(
+                "reader.sourceSheet.grade.$index",
+                useUnmergedTree = true
+            ).assertIsDisplayed()
         }
         compose.onNodeWithText("Test authority A", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Original label B", useUnmergedTree = true).assertIsDisplayed()

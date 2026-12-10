@@ -553,7 +553,11 @@ class OfflineStore(
         val session = layeredSession
         val installer = layeredInstallation
         val next = installer?.retainedCollections().orEmpty()
-        if (session != layeredSession || installer !== layeredInstallation || !layeredScopeIsCurrent) return
+        if (session != layeredSession || installer !== layeredInstallation ||
+            !layeredScopeIsCurrent
+        ) {
+            return
+        }
         if (retainedLayeredCollections != next) {
             retainedLayeredCollections = next
             changed()
@@ -575,7 +579,11 @@ class OfflineStore(
         } else {
             emptyList()
         }
-        if (session != layeredSession || installation !== layeredInstallation || !layeredScopeIsCurrent) return
+        if (session != layeredSession || installation !== layeredInstallation ||
+            !layeredScopeIsCurrent
+        ) {
+            return
+        }
         val previous = if (active ==
             null
         ) {

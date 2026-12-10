@@ -724,7 +724,8 @@ actor LayeredInstallation {
             ?? (currentDigest == nil
                 ? previousDigest.flatMap { digest in
                     active.previousTranslations.first {
-                        $0.value.access.manifestSHA256 == digest && readableSlot(active.translationEditions[$0.key]) == nil
+                        $0.value.access.manifestSHA256 == digest
+                            && readableSlot(active.translationEditions[$0.key]) == nil
                     }
                 } : nil)
         guard let entry else { return }
