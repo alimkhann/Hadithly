@@ -1,26 +1,31 @@
 "use node";
 import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
 import { action, internalAction } from "../_generated/server";
 import { integrityProof } from "../generationIntegrity";
 import { optionalIdentity } from "../lib/identity";
 import { parseTranslationPayload, untrustedProviderDataBlock } from "../lib/grounding";
 import { LEASE_MS, generationFailureReason } from "../lib/generationPolicy";
 import { v2GenerationTarget } from "../lib/v2Generation";
-import { translationTextDigest } from "../lib/v2Translation";
+import { translationComparison, translationTextDigest } from "../lib/v2Translation";
 import { generationReferenceBlock } from "../lib/generationReferences";
 import { verifyGenerationProof } from "./generationIntegrity";
 import { requestGeminiTranslation } from "./translationProvider";
 
-type StartResult = { kind: "cached" } | { kind: "job"; jobId: Id<"aiGenerationJobs"> };
+const startResult = v.union(v.object({ kind: v.literal("cached") }),
+  v.object({ kind: v.literal("job"), jobId: v.id("aiGenerationJobs") }));
+type StartResult = Infer<typeof startResult>;
 
 export const start = action({
-  args: { target: v2GenerationTarget, challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
-  handler: async (ctx, { target, challengeId, proof }): Promise<StartResult> => {
+  args: { target: v2GenerationTarget, expectedSubject: v.optional(v.string()), challengeId: v.optional(v.id("generationChallenges")), proof: v.optional(integrityProof) },
+  returns: startResult,
+  handler: async (ctx, { target, expectedSubject, challengeId, proof }): Promise<StartResult> => {
     const identity = await optionalIdentity(ctx);
     if (!identity) throw new ConvexError({ code: "UNAUTHENTICATED" });
-    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target });
+    if ("schemaVersion" in target && identity.clerkId !== expectedSubject) {
+      throw new ConvexError({ code: "AI_ACCOUNT_CHANGED" });
+    }
+    const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, account: identity.tokenIdentifier });
     if (context.state === "cached") return { kind: "cached" };
     if (context.state !== "ready") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
     if (!process.env.GEMINI_API_KEY) throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
@@ -28,7 +33,7 @@ export const start = action({
       clerkId: identity.clerkId, language: target.locale, generationKey: context.generationKey, challengeId, proof,
     });
     const admission = await ctx.runMutation(internal.v2TranslationJobs.enqueue, {
-      target, clerkId: identity.clerkId, ...verified,
+      target, clerkId: identity.clerkId, account: identity.tokenIdentifier, ...verified,
     });
     if (admission.kind === "rejected") throw new ConvexError({ code: admission.code, retryAt: admission.retryAt });
     return admission;
@@ -49,9 +54,12 @@ export const run = internalAction({
     try {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
-      const { arabicText, comparison } = await ctx.runAction(internal.v2Translations.readSourceForProcessing, {
-        ...claim.target, grantId: claim.grantId,
-      });
+      const inputs: { arabicText: string; comparison?: Infer<typeof translationComparison> } = "schemaVersion" in claim.target
+        ? await ctx.runAction(internal.layeredTranslation.readForProcessing, {
+          target: claim.target, account: claim.account ?? "", grantId: claim.grantId,
+        })
+        : await ctx.runAction(internal.v2Translations.readSourceForProcessing, { ...claim.target, grantId: claim.grantId });
+      const { arabicText, comparison } = inputs;
       const source = untrustedProviderDataBlock({ arabicText, referenceDisplay: "" });
       if (new TextEncoder().encode(source).byteLength > 32_000) throw new Error("AI_SOURCE_UNAVAILABLE");
       let comparisonBlock: string | undefined;

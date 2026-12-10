@@ -63,13 +63,14 @@ async function writeChallenge(
 }
 
 export const beginV2Challenge = mutation({
-  args: { target: v2GenerationTarget, keyId: v.optional(v.string()) },
-  handler: async (ctx, { target, keyId }) => {
+  args: { target: v2GenerationTarget, expectedSubject: v.optional(v.string()), keyId: v.optional(v.string()) },
+  handler: async (ctx, { target, expectedSubject, keyId }) => {
     if ((keyId?.length ?? 0) > 200) throw new Error("AI_INTEGRITY_REJECTED");
     const identity = await requireIdentity(ctx);
+    if ("schemaVersion" in target && identity.clerkId !== expectedSubject) throw new Error("AI_ACCOUNT_CHANGED");
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user) throw new Error("Unauthenticated");
-    const context = await generationRequestContext(ctx, target);
+    const context = await generationRequestContext(ctx, target, identity.tokenIdentifier);
     if (context.state !== "ready") return { kind: context.state };
     return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, context.generationKey, keyId) };
   },

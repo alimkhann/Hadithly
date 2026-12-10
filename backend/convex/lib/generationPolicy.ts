@@ -7,6 +7,7 @@ import { textDigest } from "./evidenceReviewPolicy";
 import { untrustedProviderDataBlock } from "./grounding";
 
 export const GENERATION_MODEL = "gemini-2.5-flash-lite";
+export const GENERATION_PROVIDER_SETTINGS = { temperature: 0.2, maxOutputTokens: 8192, thinkingBudget: 0 } as const;
 export const GENERATION_PROMPT_VERSION = "q1-v2";
 export const GENERATION_COMPARISON_VERSION = "comparisons-v1";
 export const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
