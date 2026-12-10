@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 RIYADH_LABEL = re.compile(r"^\s*(\d{1,4})(?:[.]\s*|\s+(?=Хабар\s+бойынша,))(?=\S)")
-RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s+ТАРАУ\s*$")
+RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s*ТАРАУ\s*$")
 RIYADH_BOOK = re.compile(r"^\s*[А-ЯӘІҢҒҮҰҚӨҺ ]+\s+КІТАБЫ\s*$")
 
 HTML_BLOCK = re.compile(
@@ -76,8 +76,7 @@ def word_paragraphs(path):
         yield "".join(run.text or "" for run in paragraph.iter(f"{WORD}t")).strip()
 
 
-def riyadh_records(root):
-    paragraphs = list(word_paragraphs(root / "raw/islamcontent-riyadh.docx"))
+def riyadh_spans(paragraphs):
     matches = []
     for index, paragraph in enumerate(paragraphs):
         if match := RIYADH_LABEL.match(paragraph):
@@ -101,6 +100,13 @@ def riyadh_records(root):
             if RIYADH_CHAPTER.fullmatch(paragraph) or RIYADH_BOOK.fullmatch(paragraph):
                 break
             end += 1
+        yield index, label, body_start, end, chapter
+        previous_end = end
+
+
+def riyadh_records(root):
+    paragraphs = list(word_paragraphs(root / "raw/islamcontent-riyadh.docx"))
+    for position, (index, label, body_start, end, chapter) in enumerate(riyadh_spans(paragraphs)):
         body = "\n".join(
             paragraph for paragraph in [paragraphs[index][body_start:], *paragraphs[index + 1:end]]
             if paragraph
@@ -122,7 +128,6 @@ def riyadh_records(root):
             "scope": "partial",
             "version": "IslamHouse item 2777936 / IslamContent item 499, 2015 DOCX",
         }
-        previous_end = end
 
 
 QASIM_HEADING = re.compile(r"[А-ЯӘІҢҒҮҰҚӨҺ ]+ ХАДИС")
