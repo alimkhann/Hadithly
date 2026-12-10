@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.hadithly.app.R
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.nativeText
@@ -57,7 +59,8 @@ internal fun LayeredAiSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surface
+        containerColor = colors.surface,
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),

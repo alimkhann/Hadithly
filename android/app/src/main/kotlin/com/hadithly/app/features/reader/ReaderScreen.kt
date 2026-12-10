@@ -131,6 +131,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -273,6 +274,9 @@ fun ReaderScreen(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         viewModel.refreshLayeredAuthorization()
     }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        viewModel.closeLayeredAi()
+    }
     val clerkSession by com.clerk.api.Clerk.sessionFlow.collectAsStateWithLifecycle()
     val clerkReady by com.clerk.api.Clerk.isInitialized.collectAsStateWithLifecycle()
     val activeSession = clerkSession?.takeIf {
@@ -336,7 +340,7 @@ fun ReaderScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuotaPaywall by remember { mutableStateOf(false) }
     var showPageJump by remember { mutableStateOf(false) }
-    val aiPanel by viewModel.layeredAiState.collectAsStateWithLifecycle()
+    val aiPanel by viewModel.layeredAiState.collectAsState()
     val modalVisible =
         showContents || showSettings || showPageJump || showQuotaPaywall || aiPanel != null
     val canShowReaderSheets = state.phase == ReaderViewModel.Phase.Reading

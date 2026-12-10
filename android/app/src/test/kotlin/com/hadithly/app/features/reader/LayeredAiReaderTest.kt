@@ -156,6 +156,36 @@ class LayeredAiReaderTest {
     }
 
     @Test
+    fun acknowledgedCancellationWithoutStatusAllowsRetryAfterGracePeriod() = runTest {
+        val reader = LayeredAiReader(backgroundScope, transport)
+        transport.eligibility = LayeredGenerationEligibility("job", "active")
+        reader.open(selection())
+        runCurrent()
+        transport.events.emit(LayeredGenerationStatus(target, original, "generating"))
+        runCurrent()
+
+        reader.cancel()
+        runCurrent()
+        advanceTimeBy(1_999)
+        runCurrent()
+        assertEquals(LayeredAiStage.Pending(cancelRequested = true), reader.state.value?.stage)
+        reader.cancel()
+        assertEquals(1, transport.calls.count { it == "cancel:active" })
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(LayeredAiStage.Pending(cancelFailed = true), reader.state.value?.stage)
+        reader.cancel()
+        runCurrent()
+        assertEquals(2, transport.calls.count { it == "cancel:active" })
+        transport.events.emit(LayeredGenerationStatus(target, original, "cancelled"))
+        runCurrent()
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(LayeredAiStage.Blocked("cancelled"), reader.state.value?.stage)
+    }
+
+    @Test
     fun rejectsModifiedTargetAndOriginalDigestEvenForAnOwnerCachedJob() = runTest {
         transport.eligibility = LayeredGenerationEligibility("private_cached", "cached")
         val reader = LayeredAiReader(backgroundScope, transport) { 0 }

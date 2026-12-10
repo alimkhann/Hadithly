@@ -150,8 +150,9 @@ internal class LayeredAiReader(
             } catch (_: Exception) {
                 false
             }
+            if (cancelled) delay(CANCEL_CONFIRMATION_MILLIS)
             requireCurrent(reading)
-            if (pendingJobId == jobId && !cancelled) {
+            if (pendingJobId == jobId) {
                 set(reading, LayeredAiStage.Pending(cancelFailed = true))
             }
         }
@@ -273,6 +274,7 @@ internal class LayeredAiReader(
     }
 
     private companion object {
+        const val CANCEL_CONFIRMATION_MILLIS = 2_000L
         val pendingPhases = setOf("queued", "verifying_source", "generating")
     }
 }
