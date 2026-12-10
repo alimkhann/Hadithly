@@ -5,9 +5,10 @@ import { generationIdentity, generationLanguage } from "./lib/generationPolicy";
 import { parseInternalHadithId } from "./lib/sunnahNow";
 import { admitRate } from "./quotas";
 import type { Id } from "./_generated/dataModel";
+import { LEASE_MS } from "./lib/generationPolicy";
 import { translationTextDigest } from "./lib/v2Translation";
 import { v2GenerationTarget } from "./lib/v2Generation";
-import { generationRequestContext } from "./v2TranslationJobs";
+import { generationRequestContext, reusableJob } from "./v2TranslationJobs";
 
 export const integrityProof = v.union(
   v.object({ kind: v.literal("app_attest"), keyId: v.string(), attestation: v.optional(v.string()), assertion: v.optional(v.string()) }),
@@ -71,8 +72,14 @@ export const beginV2Challenge = mutation({
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) throw new Error("AI_ACCOUNT_CHANGED");
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
     if (!user) throw new Error("Unauthenticated");
-    const context = await generationRequestContext(ctx, target, await translationTextDigest(identity.tokenIdentifier));
+    const accountDigest = await translationTextDigest(identity.tokenIdentifier);
+    const context = await generationRequestContext(ctx, target, accountDigest);
     if (context.state !== "ready") return { kind: context.state };
+    if ("schemaVersion" in target) {
+      const jobId = await reusableJob(ctx, target, accountDigest, context.generationKey);
+      if (jobId) return { kind: "existing" as const, jobId };
+      if (context.grant.expiresAt <= Date.now() + LEASE_MS) return { kind: "processing_denied" as const };
+    }
     return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, context.generationKey, keyId) };
   },
 });

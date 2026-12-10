@@ -172,7 +172,8 @@ const sameDigests = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
 
 const approvalArgs = { target: layeredGenerationTarget, termsReceipt: v.string(), expiresAt: v.number(),
-  expectedGrantId: v.union(v.id("v2TranslationProcessingGrants"), v.null()) };
+  expectedGrantId: v.union(v.id("v2TranslationProcessingGrants"), v.null()),
+  expectedRevokedAt: v.union(v.number(), v.null()) };
 
 export const ownerForSubject = internalQuery({
   args: { subject: v.string() },
@@ -184,7 +185,7 @@ export const ownerForSubject = internalQuery({
 export const approveProcessing = internalAction({
   args: { ...approvalArgs, account: v.string() },
   returns: v.id("v2TranslationProcessingGrants"),
-  handler: async (ctx, { target, account, termsReceipt, expiresAt, expectedGrantId }): Promise<Id<"v2TranslationProcessingGrants">> => {
+  handler: async (ctx, { target, account, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt }): Promise<Id<"v2TranslationProcessingGrants">> => {
     if (!SHA256.test(termsReceipt) || !supportsV2GenerationLocale(target.locale)) throw new Error("AI_PROCESSING_DENIED");
     const separator = account.lastIndexOf("|");
     if (separator < 1 || separator === account.length - 1 || account.length > 512) throw new Error("AI_PROCESSING_DENIED");
@@ -194,7 +195,7 @@ export const approveProcessing = internalAction({
     const source = await verifiedSource(ctx, target, accountDigest);
     if (source.publisher) throw new Error("AI_PUBLISHER_AVAILABLE");
     return await ctx.runMutation(internal.layeredTranslation.recordApproval, {
-      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, publisherDigests: source.publisherDigests,
+      target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests: source.publisherDigests,
       originalRevision: await translationTextDigest(source.arabicText),
     });
   },
@@ -203,7 +204,7 @@ export const approveProcessing = internalAction({
 export const recordApproval = internalMutation({
   args: { ...approvalArgs, accountDigest: v.string(), ownerId: v.id("users"), publisherDigests: v.array(v.string()), originalRevision: v.string() },
   returns: v.id("v2TranslationProcessingGrants"),
-  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, publisherDigests, originalRevision }) => {
+  handler: async (ctx, { target, accountDigest, ownerId, termsReceipt, expiresAt, expectedGrantId, expectedRevokedAt, publisherDigests, originalRevision }) => {
     const binding = await sourceBinding(ctx, target, accountDigest);
     if (binding.state !== "bound" || !sameDigests(publisherDigests, binding.publishers.map(row => row.digest)) ||
       !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > binding.delivery.expiresAt ||
@@ -228,7 +229,9 @@ export const recordApproval = internalMutation({
     if (existing && existing.layeredOwnerId === ownerId && existing.revokedAt === undefined && existing.termsReceipt === termsReceipt &&
       existing.expiresAt === expiresAt && existing.expiresAt > Date.now() &&
       sameDigests(existing.publisherDigests ?? [], publisherDigests)) return existing._id;
-    if ((existing?._id ?? null) !== expectedGrantId) throw new Error("AI_PROCESSING_APPROVAL_CHANGED");
+    if ((existing?._id ?? null) !== expectedGrantId || (existing?.revokedAt ?? null) !== expectedRevokedAt) {
+      throw new Error("AI_PROCESSING_APPROVAL_CHANGED");
+    }
     const usedReceipt = await ctx.db.query("v2TranslationProcessingGrants").withIndex("by_source_account_locale_receipt", q =>
       q.eq("sourceId", sourceId).eq("layeredAccount", accountDigest).eq("locale", target.locale).eq("termsReceipt", termsReceipt)
     ).first();

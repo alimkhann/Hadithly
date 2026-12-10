@@ -134,7 +134,7 @@ export const inspectLayered = query({
   },
 });
 
-async function reusableJob(ctx: QueryCtx, target: V2GenerationTarget, accountDigest: string, flightKey: string) {
+export async function reusableJob(ctx: QueryCtx, target: V2GenerationTarget, accountDigest: string, flightKey: string) {
   if (!("schemaVersion" in target)) return null;
   const identity = await optionalIdentity(ctx);
   if (!identity || await translationTextDigest(identity.tokenIdentifier) !== accountDigest) return null;
@@ -153,7 +153,7 @@ export const requestContext = internalQuery({
     const context = await generationRequestContext(ctx, target, accountDigest);
     if (context.state !== "ready" || !accountDigest) return context;
     const jobId = await reusableJob(ctx, target, accountDigest, context.generationKey);
-    return jobId ? { state: "existing" as const, jobId } : context;
+    return jobId ? { state: "existing" as const, jobId, generationKey: context.generationKey } : context;
   },
 });
 

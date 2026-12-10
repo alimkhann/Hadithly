@@ -28,7 +28,14 @@ export const start = action({
     const accountDigest = "schemaVersion" in target ? await translationTextDigest(identity.tokenIdentifier) : undefined;
     const context = await ctx.runQuery(internal.v2TranslationJobs.requestContext, { target, accountDigest });
     if (context.state === "cached") return { kind: "cached" };
-    if (context.state === "existing" && context.jobId) return { kind: "job", jobId: context.jobId };
+    if (context.state === "existing") {
+      if (challengeId || proof) {
+        await verifyGenerationProof(ctx, {
+          clerkId: identity.clerkId, language: target.locale, generationKey: context.generationKey, challengeId, proof,
+        });
+      }
+      return { kind: "job", jobId: context.jobId };
+    }
     if (context.state !== "ready") throw new ConvexError({ code: "AI_SOURCE_UNAVAILABLE" });
     if (!process.env.GEMINI_API_KEY) throw new ConvexError({ code: "AI_SERVICE_UNAVAILABLE" });
     const verified = await verifyGenerationProof(ctx, {
