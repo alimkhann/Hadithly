@@ -158,7 +158,11 @@ The local report leaves deployment usage unavailable. Function storage read
 and write bytes are separate from DB I/O, network egress and response size. A
 counter missing from any counted completion stays null; a reported zero is
 not treated as missing. Layered artifact routes are grouped without storing
-their individual object identities.
+their individual object identities. Only fixed Reader, Library, and delivery
+function names are retained; every other name is counted under `other`.
+Malformed or truncated entries mark the report partial and increment a
+counter without retaining the raw input. No rejected records does not
+establish that the sample captured every completion.
 
 For iOS, select a separate fresh simulator and keep normal simulator signing:
 

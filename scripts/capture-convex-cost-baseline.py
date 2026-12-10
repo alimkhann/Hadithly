@@ -26,6 +26,19 @@ LOG_COUNTERS = (
     "databaseWriteDocuments", "databaseWriteIndexRows", "storageReadBytes", "storageWriteBytes",
 )
 LAYERED_GET = re.compile(r"GET /content/layered(?:/\*?|(?:/[0-9a-f]{64}){3})?")
+OBSERVED_FUNCTIONS = frozenset({
+    "actions/daily:getDailyHadith", "actions/daily:getDailyWidgetPayload", "actions/daily:sendDueDailyPushes",
+    "actions/hadithData:getCollectionOutline", "actions/hadithData:getReaderPage", "actions/hadithData:listBooks",
+    "collections:getOutline", "collections:list", "hadiths:listByCollection", "hadiths:listByVolume",
+    "hadiths:listDailyCandidates", "hadiths:resolveCanonicalLink", "translations:getReaderDefaults",
+    "layeredContent:authorizeLayeredArtifact", "layeredContent:getLayeredContents",
+    "layeredContent:getLayeredInstalledAccess", "layeredContent:getLayeredManifest",
+    "layeredContent:getLayeredReadingTranslation", "layeredContent:getLayeredSearchIndexes",
+    "layeredContent:listLayeredCatalog", "layeredContent:listLayeredLocales",
+    "library:listCollectionProgressSummaries", "library:listReadingProgressDetailed", "library:listSavedSnapshot",
+    "librarySync:positionsSnapshot", "librarySync:savedSnapshot", "offlineDumps:getOfflineManifests",
+})
+
 
 
 def read_usage(backend, args):
@@ -85,64 +98,72 @@ def sample_logs(executable, backend, args):
 def summarize_execution(lines, args, window):
     summaries = {}
     first = last = first_seen = last_seen = None
+    rejected = 0
     for line in lines:
+        if not line.strip():
+            continue
         try:
             event = json.loads(line)
-            if event.get("kind") != "Completion":
-                continue
-            name = event["identifier"]
-            if LAYERED_GET.fullmatch(name):
-                name = "GET /content/layered/"
-            elif not re.fullmatch(r"[A-Za-z0-9_./:-]+", name):
-                continue
-            timestamp = event["timestamp"]
-            if type(timestamp) not in (int, float) or not 0 <= timestamp < 253_402_300_800:
-                continue
-            first_seen = timestamp if first_seen is None else min(first_seen, timestamp)
-            last_seen = timestamp if last_seen is None else max(last_seen, timestamp)
-            if window and not window[0] <= timestamp < window[1]:
-                continue
-            first = timestamp if first is None else min(first, timestamp)
-            last = timestamp if last is None else max(last, timestamp)
-            usage_stats = event.get("usageStats")
-            if not isinstance(usage_stats, dict):
-                usage_stats = {}
-            row = summaries.setdefault(name, dict.fromkeys(LOG_COUNTERS, 0) | {
-                "completionEvents": 0, "cachedResultEvents": 0, "executionSeconds": 0, "failedEvents": 0,
-                "actionMemoryGbHours": 0 if event.get("udfType") == "Action" else None,
-            })
-            row["completionEvents"] += 1
-            row["cachedResultEvents"] += event.get("cachedResult") is True
-            row["failedEvents"] += bool(event.get("error"))
-            execution = event.get("executionTime")
-            if type(execution) in (int, float) and math.isfinite(execution) and execution >= 0:
-                if row["executionSeconds"] is not None:
-                    row["executionSeconds"] += execution
-            else:
-                row["executionSeconds"] = None
-            if event.get("udfType") == "Action":
-                memory = usage_stats.get("memoryUsedMb")
-                if (type(memory) in (int, float) and math.isfinite(memory) and memory >= 0
-                        and type(execution) in (int, float) and math.isfinite(execution) and execution >= 0):
-                    if row["actionMemoryGbHours"] is not None:
-                        row["actionMemoryGbHours"] += memory * execution / (1024 * 3600)
-                else:
-                    row["actionMemoryGbHours"] = None
-            for key in LOG_COUNTERS:
-                number = usage_stats.get(key)
-                if type(number) in (int, float) and math.isfinite(number) and number >= 0:
-                    if row[key] is not None:
-                        row[key] += number
-                else:
-                    row[key] = None
-        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        except (ValueError, RecursionError):
+            rejected += 1
             continue
+        if isinstance(event, dict) and event.get("kind") == "Progress":
+            continue
+        if not isinstance(event, dict) or event.get("kind") != "Completion":
+            rejected += 1
+            continue
+        name = event.get("identifier")
+        timestamp = event.get("timestamp")
+        usage_stats = event.get("usageStats", {})
+        if (not isinstance(name, str) or not name or type(timestamp) not in (int, float)
+                or not 0 <= timestamp < 253_402_300_800 or not isinstance(usage_stats, dict)):
+            rejected += 1
+            continue
+        if LAYERED_GET.fullmatch(name):
+            name = "GET /content/layered/"
+        elif name not in OBSERVED_FUNCTIONS:
+            name = "other"
+        first_seen = timestamp if first_seen is None else min(first_seen, timestamp)
+        last_seen = timestamp if last_seen is None else max(last_seen, timestamp)
+        if window and not window[0] <= timestamp < window[1]:
+            continue
+        first = timestamp if first is None else min(first, timestamp)
+        last = timestamp if last is None else max(last, timestamp)
+        row = summaries.setdefault(name, dict.fromkeys(LOG_COUNTERS, 0) | {
+            "completionEvents": 0, "cachedResultEvents": 0, "executionSeconds": 0, "failedEvents": 0,
+            "actionMemoryGbHours": 0 if name != "other" and event.get("udfType") == "Action" else None,
+        })
+        row["completionEvents"] += 1
+        row["cachedResultEvents"] += event.get("cachedResult") is True
+        row["failedEvents"] += bool(event.get("error"))
+        execution = event.get("executionTime")
+        if type(execution) in (int, float) and math.isfinite(execution) and execution >= 0:
+            if row["executionSeconds"] is not None:
+                row["executionSeconds"] += execution
+        else:
+            row["executionSeconds"] = None
+        if name != "other" and event.get("udfType") == "Action":
+            memory = usage_stats.get("memoryUsedMb")
+            if (type(memory) in (int, float) and math.isfinite(memory) and memory >= 0
+                    and type(execution) in (int, float) and math.isfinite(execution) and execution >= 0):
+                if row["actionMemoryGbHours"] is not None:
+                    row["actionMemoryGbHours"] += memory * execution / (1024 * 3600)
+            else:
+                row["actionMemoryGbHours"] = None
+        for key in LOG_COUNTERS:
+            number = usage_stats.get(key)
+            if type(number) in (int, float) and math.isfinite(number) and number >= 0:
+                if row[key] is not None:
+                    row[key] += number
+            else:
+                row[key] = None
     return {
         "scope": (
             "retained local execution logs; not billed usage" if args.local_log else
             "execution completions within requested UTC window; attribution needs workload evidence" if window else
             "ambient logs including requested history; not a controlled idle or native workload"
         ),
+        "quality": {"partial": rejected > 0, "rejectedOrTruncatedRecords": rejected},
         "requestedWindow": {"sinceUtc": args.since, "untilUtc": args.until} if window else None,
         "historyReachesWindowStart": first_seen <= window[0] if window and first_seen is not None else None,
         "observedCompletionAtOrAfterWindowEnd": (

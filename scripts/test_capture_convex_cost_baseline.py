@@ -29,7 +29,7 @@ class CaptureCostBaselineTest(unittest.TestCase):
                 },
             }
             logs = [
-                {"kind": "Completion", "identifier": "reader:page", "timestamp": timestamp}
+                {"kind": "Completion", "identifier": "actions/hadithData:getReaderPage", "timestamp": timestamp}
                 for timestamp in (timestamps or [])
             ]
             executable.write_text(
@@ -68,8 +68,8 @@ class CaptureCostBaselineTest(unittest.TestCase):
         sample = output["sampledExecutionLogs"]
         self.assertIs(sample["historyReachesWindowStart"], True)
         self.assertIs(sample["observedCompletionAtOrAfterWindowEnd"], True)
-        self.assertEqual(sample["functions"]["reader:page"]["completionEvents"], 2)
-        self.assertIsNone(sample["functions"]["reader:page"]["databaseReadDocuments"])
+        self.assertEqual(sample["functions"]["actions/hadithData:getReaderPage"]["completionEvents"], 2)
+        self.assertIsNone(sample["functions"]["actions/hadithData:getReaderPage"]["databaseReadDocuments"])
 
     def test_distinguishes_unobserved_end_and_no_completions(self):
         result, output = self.capture(timestamps=[99, 150])
@@ -86,7 +86,9 @@ class CaptureCostBaselineTest(unittest.TestCase):
             script.parent.mkdir()
             shutil.copyfile(SOURCE, script)
             source = root / "events.jsonl"
-            source.write_text("\n".join(map(json.dumps, logs)), encoding="utf-8")
+            source.write_text(
+                "\n".join(event if isinstance(event, str) else json.dumps(event) for event in logs), encoding="utf-8",
+            )
             output = root / "capture.json"
             command = [
                 sys.executable, str(script), "--local-log", str(source), "--output", str(output),
@@ -107,7 +109,7 @@ class CaptureCostBaselineTest(unittest.TestCase):
                                     "databaseIoReadBytes": 64, "networkEgressBytes": 17}),
             completion(198, "GET /content/layered/*", {"storageReadBytes": 0, "storageWriteBytes": 0,
                                                    "databaseIoReadBytes": 0, "networkEgressBytes": 0}),
-            completion(199, "reader:page", {"databaseIoReadBytes": 64}),
+            completion(199, "actions/hadithData:getReaderPage", {"databaseIoReadBytes": 64}),
             completion(200, route, {"storageReadBytes": 9000}),
         ])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -120,7 +122,7 @@ class CaptureCostBaselineTest(unittest.TestCase):
         self.assertEqual(row["storageWriteBytes"], 0)
         self.assertEqual(row["databaseIoReadBytes"], 64)
         self.assertEqual(row["networkEgressBytes"], 17)
-        self.assertIsNone(sample["functions"]["reader:page"]["storageReadBytes"])
+        self.assertIsNone(sample["functions"]["actions/hadithData:getReaderPage"]["storageReadBytes"])
         self.assertTrue(sample["historyReachesWindowStart"])
         self.assertTrue(sample["observedCompletionAtOrAfterWindowEnd"])
         self.assertNotIn("DO NOT COPY", json.dumps(output))
@@ -130,6 +132,37 @@ class CaptureCostBaselineTest(unittest.TestCase):
         result, output = self.capture_retained_local_log([], ["--log-sample-seconds", "1"])
         self.assertNotEqual(result.returncode, 0)
         self.assertIsNone(output)
+
+    def test_unknown_identifiers_are_aggregated_without_echoing_values(self):
+        identifiers = ["account:private_subject_8372", "https://private.example/secret-user", "f" * 64]
+        result, output = self.capture_retained_local_log([
+            {"kind": "Completion", "timestamp": 130, "identifier": identifier,
+             "usageStats": {"storageReadBytes": 1}} for identifier in identifiers
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sample = output["sampledExecutionLogs"]
+        self.assertEqual(set(sample["functions"]), {"other"})
+        self.assertEqual(sample["functions"]["other"]["storageReadBytes"], 3)
+        for identifier in identifiers:
+            self.assertNotIn(identifier, json.dumps(output))
+        self.assertEqual(sample["quality"], {"partial": False, "rejectedOrTruncatedRecords": 0})
+
+    def test_marks_malformed_records_partial_without_leaking_them(self):
+        result, output = self.capture_retained_local_log([
+            {"kind": "Completion", "timestamp": 130, "identifier": "collections:getOutline"},
+            {"kind": "Progress", "message": "not a completion"},
+            {"kind": "Completion", "timestamp": "private_timestamp", "identifier": "collections:getOutline"},
+            {"kind": "Completion", "timestamp": 131},
+            {"kind": "Completion", "timestamp": 132, "identifier": "collections:getOutline", "usageStats": "bad"},
+            "[]",
+            '{"kind":"Completion","identifier":"truncated_private_value"',
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sample = output["sampledExecutionLogs"]
+        self.assertEqual(sample["quality"], {"partial": True, "rejectedOrTruncatedRecords": 5})
+        self.assertEqual(sample["functions"]["collections:getOutline"]["completionEvents"], 1)
+        self.assertNotIn("truncated_private_value", json.dumps(output))
+        self.assertNotIn("private_timestamp", json.dumps(output))
 
 
 if __name__ == "__main__":
