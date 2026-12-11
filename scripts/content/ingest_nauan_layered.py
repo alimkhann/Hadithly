@@ -67,14 +67,19 @@ def source_rows(source, arabic_path):
     label_counts = Counter(row["id"] for row in published)
     body_counts = Counter(row["text"] for row in published)
     rows = {}
+    layout_tags = {word + tag for tag in ("br", "tab", "drawing", "endnoteReference")}
     for row, (start, label, _, end, _) in zip(published, spans, strict=True):
         record_id = f"docx-passage-{row['membership_sequence']}"
         witness = arabic_by_number.get(label)
         footnotes = [{"id": ref.attrib[word + "id"], "text": notes[ref.attrib[word + "id"]],
                       "paragraph": index + 1}
                      for index in range(start, end) for ref in xml[index].iter(word + "footnoteReference")]
-        layout = sorted({tag for tag in ("br", "tab", "drawing", "endnoteReference")
-                         if any(next(p.iter(word + tag), None) is not None for p in xml[start:end])})
+        layout = [node for paragraph in xml[start:end] for node in paragraph.iter() if node.tag in layout_tags]
+        unsupported_layout = [
+            node for node in layout
+            if not extract["word_inline_layout"](node)
+            and not (node.tag == word + "tab" and node.get(word + "pos") is not None)
+        ]
         rows[record_id] = {
             "printedLabel": label,
             "paragraphs": [start + 1, end],
@@ -84,7 +89,8 @@ def source_rows(source, arabic_path):
             "hasRepeatedLabel": label_counts[label] > 1,
             "hasRepeatedBody": body_counts[row["text"]] > 1,
             "footnotes": footnotes,
-            "layoutElements": layout,
+            "layoutElements": sorted({node.tag.removeprefix(word) for node in layout}),
+            "unsupportedLayoutElements": sorted({node.tag.removeprefix(word) for node in unsupported_layout}),
             "candidateArabicId": witness["canonicalId"] if witness else None,
             "candidateArabicSourceRecordId": witness["sourceRecordId"] if witness else None,
             "candidateArabicTextSHA256": digest(witness["text"].encode()) if witness else None,
@@ -136,7 +142,7 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
         row = rows[source_id]
         notes = row["footnotes"]
         require(
-            "publisherDetails" not in member and not row["layoutElements"] and notes
+            "publisherDetails" not in member and not row["unsupportedLayoutElements"] and notes
             and all(note["text"] for note in notes) and review["footnotesSHA256"] == digest(encode(notes))
             and review["canonicalId"] == member["canonicalId"] and review["kazakhTextSHA256"] == row["textSHA256"]
             and review["evidence"].strip(),
@@ -158,7 +164,7 @@ def build(source, arabic_path, previous_path, output, review_path=None, review_s
         row["status"] = "reviewed_hold"
         if action == "approve":
             require(witness and (not row["hasRepeatedLabel"] or "arabicSourceRecordId" in decision)
-                    and not row["layoutElements"],
+                    and not row["unsupportedLayoutElements"],
                     f"Approved passage still requires disambiguation or annotation handling at {source_id}")
             canonical = witness["canonicalId"]
             require(canonical not in used, f"Arabic witness already assigned at {source_id}")
