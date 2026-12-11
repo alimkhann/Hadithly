@@ -42,6 +42,11 @@ class TokenLintTests(unittest.TestCase):
         self.assertFalse(scan("site/index.html", '<p data-style="sample">Example</p>'))
         self.assertTrue(scan("site/index.html", '<p style="color: white">Example</p>'))
 
+    def test_named_color_and_inline_stylesheet_fail(self):
+        self.assertTrue(scan("site/styles.css", ".note { color: tomato; }"))
+        self.assertFalse(scan("site/styles.css", ".note { color: CanvasText; }"))
+        self.assertTrue(scan("site/index.html", "<style>.note { color: red; }</style>"))
+
     def test_native_palette_is_an_owner_and_feature_uses_it(self):
         for theme, feature, source in (
             ("ios/Hadithly/Core/Theme/Theme.swift", "ios/Hadithly/Features/Reader/View.swift", 'Color(hex: "F59E0B")'),
@@ -53,6 +58,10 @@ class TokenLintTests(unittest.TestCase):
                 self.assertFalse(scan(feature, "// " + source))
                 self.assertEqual(len(scan(feature, source)), 1)
                 self.assertFalse(scan(feature, "palette.bookmark"))
+
+    def test_native_hex_with_hash_is_still_a_literal(self):
+        path = "ios/Hadithly/Features/Today/View.swift"
+        self.assertEqual(scan(path, 'Color(hex: "#F59E0B")'), scan(path, 'Color(hex: "F59E0B")'))
 
 
 class PaletteLintTests(unittest.TestCase):

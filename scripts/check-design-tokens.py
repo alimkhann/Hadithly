@@ -20,7 +20,7 @@ CSS_COLOR = re.compile(
 CSS_URI_OR_STRING = re.compile(r"""url\([^)]*\)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", re.I)
 CSS_VAR = re.compile(r"var\(--[-\w]+\)")
 NATIVE_COLOR = re.compile(
-    r"\b(?:Color|UIColor)\s*\(\s*(?:hex\s*:\s*\"(?P<hex>[a-f\d]{3,8})\""
+    r"\b(?:Color|UIColor)\s*\(\s*(?:hex\s*:\s*\"#?(?P<hex>[a-f\d]{3,8})\""
     r"|0x(?P<argb>[a-f\d_]{6,16})\b|(?P<rgb>red\s*[:=]\s*[\d.]+f?\s*,"
     r"\s*green\s*[:=]\s*[\d.]+f?\s*,\s*blue\s*[:=]\s*[\d.]+f?"
     r"(?:\s*,\s*(?:alpha|opacity)\s*[:=]\s*[\d.]+f?)?))",
@@ -30,7 +30,14 @@ COMMENTS_OR_STRINGS = re.compile(
     r"""(?P<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|/\*[\s\S]*?\*/|//[^\n]*""",
 )
 INLINE_STYLE = re.compile(r"""<[\w-]+\b[^<>]*\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
+STYLE_ELEMENT = re.compile(r"<style(?:\s[^>]*)?>(.*?)</style\s*>", re.I | re.S)
 TEXT_KEYWORDS = {"inherit", "initial", "unset", "revert", "revert-layer"}
+COLOR_KEYWORDS = TEXT_KEYWORDS | {
+    "auto", "none", "transparent", "currentcolor", "accentcolor", "accentcolortext", "activetext",
+    "buttonborder", "buttonface", "buttontext", "canvas", "canvastext", "field", "fieldtext",
+    "graytext", "highlight", "highlighttext", "linktext", "mark", "marktext", "selecteditem",
+    "selecteditemtext", "visitedtext",
+}
 
 
 def blank(value):
@@ -46,10 +53,12 @@ def css_declarations(source):
             continue
         value = re.sub(r"\s+", " ", value.removesuffix("!important").strip())
         masked = CSS_VAR.sub("", value).strip()
+        color_property = prop == "color" or prop.endswith("-color") or prop in {"fill", "stroke"}
         if (
             (CSS_TEXT.fullmatch(prop) and masked and masked not in TEXT_KEYWORDS)
             or ((CSS_SPACE.fullmatch(prop) or CSS_RADIUS.fullmatch(prop)) and CSS_NUMBER.search(masked))
             or (prop in {"box-shadow", "text-shadow"} and masked and masked not in TEXT_KEYWORDS | {"none"})
+            or (color_property and re.fullmatch(r"[a-z]+", masked, re.I) and masked.lower() not in COLOR_KEYWORDS)
             or CSS_COLOR.search(CSS_URI_OR_STRING.sub("", masked))
         ):
             findings.append(((prop, value), source.count("\n", 0, match.start(1)) + 1))
@@ -71,9 +80,12 @@ def scan(path, source):
             return css_declarations(source)
         if path.endswith(".html"):
             return [
-                (("inline style", re.sub(r"\s+", " ", match[1] or match[2])), source.count("\n", 0, match.start()) + 1)
-                for match in INLINE_STYLE.finditer(source)
-                if match[1] or match[2]
+                (("inline style", re.sub(r"\s+", " ", next(group for group in match.groups() if group))),
+                 source.count("\n", 0, match.start()) + 1)
+                for match in sorted(
+                    (*INLINE_STYLE.finditer(source), *STYLE_ELEMENT.finditer(source)), key=lambda match: match.start(),
+                )
+                if any(match.groups())
             ]
     native = (
         path.startswith(("ios/Hadithly/", "ios/HadithlyWidgets/")) and path.endswith(".swift")
