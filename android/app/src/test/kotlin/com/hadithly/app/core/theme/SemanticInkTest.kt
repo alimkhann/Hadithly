@@ -1,0 +1,44 @@
+package com.hadithly.app.core.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import com.hadithly.app.core.preferences.ReaderAppearance
+import com.hadithly.app.core.preferences.ReaderPreset
+import com.hadithly.app.core.preferences.ReaderStyle
+import com.hadithly.app.core.preferences.ReaderTheme
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SemanticInkTest {
+    @Test
+    fun errorTextAndSavedMarkersContrastInEveryPalette() {
+        for (preset in ReaderPreset.entries) {
+            for (appearance in listOf(ReaderAppearance.LIGHT, ReaderAppearance.DARK)) {
+                val palette = ReaderPalettes.resolved(
+                    ReaderStyle(preset, appearance, ReaderTheme.SYSTEM),
+                    ReaderTheme.SYSTEM,
+                    systemDark = false,
+                    surroundings = ReaderSurroundings()
+                )
+                for (surface in listOf(
+                    palette.background,
+                    palette.surface,
+                    palette.surfaceElevated
+                )) {
+                    val error = SemanticInk.error.on(surface)
+                    val banner = error.copy(alpha = ChromeOpacity.ERROR_FILL).compositeOver(surface)
+                    assertContrast(error, banner, 4.5)
+                    assertContrast(palette.bookmark, surface, 3.0)
+                    assertContrast(palette.favorite, surface, 3.0)
+                }
+            }
+        }
+    }
+
+    private fun assertContrast(ink: Color, surface: Color, minimum: Double) {
+        val limits = listOf(ink.luminance(), surface.luminance()).sorted()
+        val ratio = (limits.last() + 0.05) / (limits.first() + 0.05)
+        assertTrue("$ink on $surface: $ratio < $minimum", ratio >= minimum)
+    }
+}

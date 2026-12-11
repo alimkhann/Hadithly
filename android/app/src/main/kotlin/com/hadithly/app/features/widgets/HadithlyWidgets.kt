@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -31,6 +30,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.ThemeColors
 import com.hadithly.app.core.widgets.ContinueWidgetPresentation
 import com.hadithly.app.core.widgets.DailyWidgetSnapshot
 import com.hadithly.app.core.widgets.WidgetCopy
@@ -41,9 +42,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-private val background = ColorProvider(Color(0xFF1A1A1A))
-private val foreground = ColorProvider(Color(0xFFF2F2F2))
-private val secondary = ColorProvider(Color(0xFF98989E))
+private val background = ColorProvider(ThemeColors.Surface)
+private val foreground = ColorProvider(ThemeColors.TextPrimary)
+private val secondary = ColorProvider(ThemeColors.TextSecondary)
 private fun isLocked(context: Context): Boolean =
     context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
@@ -52,11 +53,13 @@ private fun widgetLocales() = HadithlyApplication.instance().preferences.prefere
     .distinctUntilChanged()
 
 class DailyHadithWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(
-        androidx.compose.ui.unit.DpSize(180.dp, 110.dp),
-        androidx.compose.ui.unit.DpSize(220.dp, 160.dp),
-        androidx.compose.ui.unit.DpSize(320.dp, 250.dp),
-    ))
+    override val sizeMode = SizeMode.Responsive(
+        setOf(
+            androidx.compose.ui.unit.DpSize(180.dp, 110.dp),
+            androidx.compose.ui.unit.DpSize(220.dp, 160.dp),
+            androidx.compose.ui.unit.DpSize(320.dp, 250.dp)
+        )
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val locked = isLocked(context)
@@ -70,27 +73,106 @@ class DailyHadithWidget : GlanceAppWidget() {
             val fallbackLocale by locales.collectAsState(initialLocale)
             val snapshot = if (locked) null else current
             val locale = snapshot?.locale ?: fallbackLocale
-            val alignment = if (com.hadithly.app.core.preferences.LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
+            val alignment = if (com.hadithly.app.core.preferences.LocaleFallback.isRTL(
+                    locale
+                )
+            ) {
+                TextAlign.Right
+            } else {
+                TextAlign.Left
+            }
             val size = dailyWidgetSize(LocalSize.current)
-            Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp), verticalAlignment = Alignment.Top) {
-                Text(WidgetCopy.text(WidgetCopy.Key.dailyTitle, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))
+            Column(
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    WidgetCopy.text(WidgetCopy.Key.dailyTitle, locale),
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    style = TextStyle(
+                        color = secondary,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = alignment
+                    )
+                )
                 if (snapshot == null) {
-                    Text(WidgetCopy.text(if (locked) WidgetCopy.Key.dailyLocked else WidgetCopy.Key.dailyEmpty, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = foreground, textAlign = alignment))
+                    Text(
+                        WidgetCopy.text(
+                            if (locked) WidgetCopy.Key.dailyLocked else WidgetCopy.Key.dailyEmpty,
+                            locale
+                        ),
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        style = TextStyle(color = foreground, textAlign = alignment)
+                    )
                 } else {
-                    Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity(ComponentName(context, DailyWidgetEntryActivity::class.java)))) {
-                        Text(snapshot.reference, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = foreground, fontWeight = FontWeight.Bold, textAlign = alignment), maxLines = 1)
+                    Column(
+                        modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(
+                            actionStartActivity(
+                                ComponentName(context, DailyWidgetEntryActivity::class.java)
+                            )
+                        )
+                    ) {
+                        Text(
+                            snapshot.reference,
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            style = TextStyle(
+                                color = foreground,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = alignment
+                            ),
+                            maxLines = 1
+                        )
                         if (LocalSize.current.height >= 160.dp) {
-                            if (size == DailyWidgetSize.LARGE && snapshot.arabicVisible && snapshot.translationVisible) {
-                                Text(snapshot.arabicText, modifier = GlanceModifier.fillMaxWidth().defaultWeight(), style = TextStyle(color = foreground, textAlign = TextAlign.Right), maxLines = 4)
-                                Text(snapshot.text, modifier = GlanceModifier.fillMaxWidth().defaultWeight(), style = TextStyle(color = foreground, textAlign = alignment), maxLines = 4)
+                            if (size == DailyWidgetSize.LARGE && snapshot.arabicVisible &&
+                                snapshot.translationVisible
+                            ) {
+                                Text(
+                                    snapshot.arabicText,
+                                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                                    style = TextStyle(
+                                        color = foreground,
+                                        textAlign = TextAlign.Right
+                                    ),
+                                    maxLines = 4
+                                )
+                                Text(
+                                    snapshot.text,
+                                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                                    style = TextStyle(color = foreground, textAlign = alignment),
+                                    maxLines = 4
+                                )
                             } else {
-                                Text(if (snapshot.arabicVisible && !snapshot.translationVisible) snapshot.arabicText else snapshot.text,
-                                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(), style = TextStyle(color = foreground, textAlign = if (snapshot.arabicVisible && !snapshot.translationVisible) TextAlign.Right else alignment), maxLines = size.previewLines)
+                                Text(
+                                    if (snapshot.arabicVisible &&
+                                        !snapshot.translationVisible
+                                    ) {
+                                        snapshot.arabicText
+                                    } else {
+                                        snapshot.text
+                                    },
+                                    modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+                                    style = TextStyle(
+                                        color = foreground,
+                                        textAlign = if (snapshot.arabicVisible &&
+                                            !snapshot.translationVisible
+                                        ) {
+                                            TextAlign.Right
+                                        } else {
+                                            alignment
+                                        }
+                                    ),
+                                    maxLines = size.previewLines
+                                )
                             }
                         } else {
                             androidx.glance.layout.Spacer(GlanceModifier.defaultWeight())
                         }
-                        Text(dailyMetadata(snapshot), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, textAlign = alignment), maxLines = 3)
+                        Text(
+                            dailyMetadata(snapshot),
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            style = TextStyle(color = secondary, textAlign = alignment),
+                            maxLines = 3
+                        )
                     }
                 }
             }
@@ -140,7 +222,7 @@ class ContinueReadingWidget : GlanceAppWidget() {
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             val size = continueWidgetSize(LocalSize.current)
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp),
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(copy.title, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))

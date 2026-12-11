@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -30,17 +30,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -49,9 +49,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.theme.LocalHadithlyColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import java.text.NumberFormat
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -69,14 +71,17 @@ internal fun ReaderJumpSheet(
     viewModel: ReaderViewModel,
     initialVolumeId: String,
     initialPageIndex: Int,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val wheelRowHeight = with(androidx.compose.ui.platform.LocalDensity.current) { maxOf(40.dp, 31.sp.toDp()) }
+    val wheelRowHeight =
+        with(androidx.compose.ui.platform.LocalDensity.current) { maxOf(40.dp, 31.sp.toDp()) }
     var counts by remember { mutableStateOf(mapOf<String, ReaderViewModel.JumpPageCount>()) }
-    var selection by remember { mutableStateOf(ReaderJumpPosition(initialVolumeId, initialPageIndex)) }
+    var selection by remember {
+        mutableStateOf(ReaderJumpPosition(initialVolumeId, initialPageIndex))
+    }
     var pending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var retryTarget by remember { mutableStateOf(initialVolumeId to initialPageIndex) }
@@ -98,7 +103,7 @@ internal fun ReaderJumpSheet(
             counts = counts + (volumeId to known)
             selection = ReaderJumpPosition(
                 volumeId,
-                desiredPage.coerceIn(0, known.count - 1),
+                desiredPage.coerceIn(0, known.count - 1)
             )
             wheelGeneration++
             pending = false
@@ -112,7 +117,7 @@ internal fun ReaderJumpSheet(
                 counts = counts + (volumeId to count)
                 selection = ReaderJumpPosition(
                     volumeId,
-                    desiredPage.coerceIn(0, count.count - 1),
+                    desiredPage.coerceIn(0, count.count - 1)
                 )
                 wheelGeneration++
                 pending = false
@@ -137,20 +142,30 @@ internal fun ReaderJumpSheet(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.background)
-            .padding(horizontal = 20.dp, vertical = 6.dp)
-            .testTag("reader.jump.sheet"),
+            .padding(horizontal = Spacing.xl, vertical = Spacing.sm)
+            .testTag("reader.jump.sheet")
     ) {
         Box(Modifier.fillMaxWidth().height(36.dp)) {
-            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp).testTag("reader.jump.close")) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(
+                    Alignment.CenterEnd
+                ).size(48.dp).testTag("reader.jump.close")
+            ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(28.dp).background(colors.surface, CircleShape),
+                    modifier = Modifier.size(28.dp).background(colors.surface, CircleShape)
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = nativeText("Close"), tint = colors.textPrimary, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = nativeText("Close"),
+                        tint = colors.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -159,25 +174,25 @@ internal fun ReaderJumpSheet(
                 nativeText("volume").uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.weight(1f),
+                style = ChromeType.caption,
+                modifier = Modifier.weight(1f)
             )
             Text(
                 nativeText("page").uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
-                fontSize = 12.sp,
-                modifier = Modifier.weight(1f),
+                style = ChromeType.caption,
+                modifier = Modifier.weight(1f)
             )
         }
         Box(Modifier.fillMaxWidth().height(192.dp)) {
             Row(
                 Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = Spacing.xl)
                     .fillMaxWidth()
                     .height(wheelRowHeight)
-                    .background(colors.surface, CircleShape),
+                    .background(colors.surface, CircleShape)
             ) {}
             Row(Modifier.fillMaxWidth().height(192.dp)) {
                 ReaderJumpWheel(
@@ -192,7 +207,7 @@ internal fun ReaderJumpSheet(
                     enabled = true,
                     testTag = "reader.jump.volume",
                     accessibilityLabel = nativeText("volume"),
-                    itemHeight = wheelRowHeight,
+                    itemHeight = wheelRowHeight
                 )
                 if (pageCount > 0) {
                     key(selection.volumeId, pageCount) {
@@ -205,7 +220,7 @@ internal fun ReaderJumpSheet(
                             label = { format.format(it) },
                             testTag = "reader.jump.page",
                             accessibilityLabel = nativeText("page"),
-                            itemHeight = wheelRowHeight,
+                            itemHeight = wheelRowHeight
                         )
                     }
                 }
@@ -213,18 +228,18 @@ internal fun ReaderJumpSheet(
         }
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth().height(36.dp).testTag("reader.jump.status"),
+            modifier = Modifier.fillMaxWidth().height(36.dp).testTag("reader.jump.status")
         ) {
             if (pending) {
                 CircularProgressIndicator(
                     color = colors.interactive,
-                    modifier = Modifier.size(24.dp).testTag("reader.jump.loading"),
+                    modifier = Modifier.size(24.dp).testTag("reader.jump.loading")
                 )
             } else if (failed) {
                 TextButton(
                     onClick = { chooseVolume(retryTarget.first, retryTarget.second) },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.interactive),
-                    modifier = Modifier.testTag("reader.jump.retry"),
+                    modifier = Modifier.testTag("reader.jump.retry")
                 ) {
                     Text(nativeText("Retry"))
                 }
@@ -236,15 +251,23 @@ internal fun ReaderJumpSheet(
                 if (selection.pageIndex !in 0 until count.count) return@Button
                 onDismiss()
                 viewModel.jumpToPage(
-                    ReaderViewModel.JumpDestination(selection.volumeId, selection.pageIndex, count),
+                    ReaderViewModel.JumpDestination(selection.volumeId, selection.pageIndex, count)
                 )
             },
             enabled = !pending && !failed && pageCount > 0,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("reader.jump.go"),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.interactive,
+                contentColor = colors.onInteractive
+            ),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("reader.jump.go")
         ) {
-            Text(nativeText("Go"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                nativeText("Go"),
+                style = ChromeType.body,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = Spacing.sm)
+            )
         }
     }
 }
@@ -402,7 +425,7 @@ private fun MagnifiedWheelRow(
     ) {
         Text(
             text,
-            fontSize = 19.sp,
+            style = ChromeType.title,
             color = colors.textPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.graphicsLayer {

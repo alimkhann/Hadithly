@@ -1,10 +1,17 @@
 package com.hadithly.app
 
+import androidx.compose.ui.graphics.luminance
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.preferences.ReaderAppearance
+import com.hadithly.app.core.preferences.ReaderPageTurn
+import com.hadithly.app.core.preferences.ReaderPreset
+import com.hadithly.app.core.preferences.ReaderStyle
+import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.ReaderSurroundings
 import com.hadithly.app.features.reader.ReaderChapterBoundaries
 import com.hadithly.app.features.reader.ReaderGrade
 import com.hadithly.app.features.reader.ReaderPagePills
@@ -18,14 +25,13 @@ import com.hadithly.app.features.reader.savedMiniMarkers
 import com.hadithly.app.features.reader.shouldShowNarrator
 import com.hadithly.app.features.reader.visibleArabicChapterTitle
 import com.hadithly.app.features.reader.volumeCornerText
-import com.hadithly.app.core.preferences.ReaderPageTurn
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * R6A slice A (quiet page): grade-dot mapping across all four reader themes,
@@ -57,25 +63,36 @@ class ReaderR6ATest {
     }
 
     @Test
-    fun `grade dots resolve from the palette in every reader theme`() {
-        val palettes = listOf(
-            ReaderPalettes.light,
-            ReaderPalettes.paper,
-            ReaderPalettes.dark,
-            ReaderPalettes.resolved(
-                com.hadithly.app.core.preferences.ReaderTheme.SYSTEM,
-                systemDark = true,
-            ),
-            ReaderPalettes.resolved(
-                com.hadithly.app.core.preferences.ReaderTheme.SYSTEM,
-                systemDark = false,
-            ),
-        )
-        for (palette in palettes) {
-            assertEquals(palette.gradeSahih, gradeDotColor(ReaderGrade.SAHIH, palette))
-            assertEquals(palette.bookmark, gradeDotColor(ReaderGrade.HASAN, palette))
-            assertEquals(palette.destructive, gradeDotColor(ReaderGrade.DAIF, palette))
-            assertEquals(palette.textSecondary, gradeDotColor(ReaderGrade.OTHER, palette))
+    fun `grade dots contrast on Reader and Today surfaces for every preset and appearance`() {
+        for (preset in ReaderPreset.entries) {
+            for (appearance in ReaderAppearance.entries) {
+                for (systemDark in listOf(false, true)) {
+                    for (ambientDark in listOf(null, false, true)) {
+                        val palette = ReaderPalettes.resolved(
+                            ReaderStyle(preset, appearance, ReaderTheme.SYSTEM),
+                            ReaderTheme.SYSTEM,
+                            systemDark,
+                            ReaderSurroundings(dark = ambientDark, available = ambientDark != null)
+                        )
+                        for (surface in listOf(
+                            palette.background,
+                            palette.surface,
+                            palette.surfaceElevated
+                        )) {
+                            val inks = ReaderGrade.entries.map { gradeDotColor(it, surface) }
+                            assertEquals(4, inks.toSet().size)
+                            inks.forEach { ink ->
+                                val limits = listOf(surface.luminance(), ink.luminance()).sorted()
+                                val contrast = (limits.last() + 0.05) / (limits.first() + 0.05)
+                                assertTrue(
+                                    "$preset / $appearance / $surface / $ink: $contrast",
+                                    contrast >= 3.0
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -83,7 +100,7 @@ class ReaderR6ATest {
 
     private fun outline() = listOf(
         OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 58.0),
-        OutlineVolume(volumeId = "2", title = "Volume 2", hadithCount = 44.0),
+        OutlineVolume(volumeId = "2", title = "Volume 2", hadithCount = 44.0)
     )
 
     @Test
@@ -99,48 +116,49 @@ class ReaderR6ATest {
         assertNull(
             ReaderViewModel.volumeHadithRange(
                 listOf(OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 0.0)),
-                "1",
-            ),
+                "1"
+            )
         )
         assertNull(
             ReaderViewModel.volumeHadithRange(
                 outline() + OutlineVolume(volumeId = "3", title = "Volume 3", hadithCount = -2.0),
-                "3",
-            ),
+                "3"
+            )
         )
     }
+
     @Test
     fun `fully cached gate needs every page loaded`() {
         assertFalse(ReaderViewModel.isVolumeFullyCached(emptyList()))
         assertFalse(
             ReaderViewModel.isVolumeFullyCached(
-                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true)),
-            ),
+                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true))
+            )
         )
         assertFalse(
             ReaderViewModel.isVolumeFullyCached(
                 listOf(
                     ReaderPageResult(items = emptyList(), page = 1.0),
-                    ReaderPageResult(items = emptyList(), page = 2.0, hasMore = true),
-                ),
-            ),
+                    ReaderPageResult(items = emptyList(), page = 2.0, hasMore = true)
+                )
+            )
         )
         // Skipped-by-jump placeholders (page == 0) are not a full cache.
         assertFalse(
             ReaderViewModel.isVolumeFullyCached(
                 listOf(
                     ReaderPageResult(items = emptyList(), page = 0.0),
-                    ReaderPageResult(items = emptyList(), page = 3.0),
-                ),
-            ),
+                    ReaderPageResult(items = emptyList(), page = 3.0)
+                )
+            )
         )
         assertTrue(
             ReaderViewModel.isVolumeFullyCached(
                 listOf(
                     ReaderPageResult(items = emptyList(), page = 1.0),
-                    ReaderPageResult(items = emptyList(), page = 2.0),
-                ),
-            ),
+                    ReaderPageResult(items = emptyList(), page = 2.0)
+                )
+            )
         )
     }
 
@@ -155,7 +173,7 @@ class ReaderR6ATest {
             "abu-dawood" to "Abu Dawood",
             "tirmidhi" to "Tirmidhi",
             "ibn-majah" to "Ibn Majah",
-            "mishkat-al-masabih" to "Mishkat",
+            "mishkat-al-masabih" to "Mishkat"
         )
         for ((slug, short) in cases) {
             assertEquals(short, ReaderViewModel.shortCollectionName(slug, "Full Name"))
@@ -178,9 +196,19 @@ class ReaderR6ATest {
     @Test
     fun `arabic title returns only when present and different`() {
         val chapters = listOf(
-            OutlineChapter(title = "Revelation", arabicTitle = "الوحي", hadithCount = 7.0, firstProviderHadithId = "1"),
+            OutlineChapter(
+                title = "Revelation",
+                arabicTitle = "الوحي",
+                hadithCount = 7.0,
+                firstProviderHadithId = "1"
+            ),
             OutlineChapter(title = "Belief", hadithCount = 51.0, firstProviderHadithId = "8"),
-            OutlineChapter(title = "Same", arabicTitle = "Same", hadithCount = 1.0, firstProviderHadithId = "9"),
+            OutlineChapter(
+                title = "Same",
+                arabicTitle = "Same",
+                hadithCount = 1.0,
+                firstProviderHadithId = "9"
+            )
         )
         assertEquals("الوحي", ReaderChapterBoundaries.arabicTitleFor(chapters, "Revelation"))
         assertNull(ReaderChapterBoundaries.arabicTitleFor(chapters, "Belief"))
@@ -227,20 +255,30 @@ class ReaderR6ATest {
         assertEquals(setOf("one", "other"), pluralQuantities("values", "reader_hadith_count"))
         assertEquals(
             setOf("zero", "one", "two", "few", "many", "other"),
-            pluralQuantities("values-ar", "reader_hadith_count"),
+            pluralQuantities("values-ar", "reader_hadith_count")
         )
         assertEquals(setOf("one", "other"), pluralQuantities("values-ur", "reader_hadith_count"))
     }
 
     @Test
     fun `volume title string is localized and formatted`() {
-        for ((dir, language) in listOf("values" to "en", "values-ar" to "ar", "values-ur" to "ur")) {
+        for ((dir, language) in listOf(
+            "values" to "en",
+            "values-ar" to "ar",
+            "values-ur" to "ur"
+        )) {
             val template = stringValue(dir, "reader_volume_title")
             assertTrue("$dir template is blank", template.isNotBlank())
-            assertTrue("$dir template needs a number slot: $template", template.contains("%d") || template.contains("%1\$d"))
+            assertTrue(
+                "$dir template needs a number slot: $template",
+                template.contains("%d") || template.contains("%1\$d")
+            )
             val locale = java.util.Locale.forLanguageTag(language)
             val number = java.text.NumberFormat.getIntegerInstance(locale).format(7)
-            assertEquals(template.replace("%1\$d", "%d").replace("%d", number), String.format(locale, template, 7))
+            assertEquals(
+                template.replace("%1\$d", "%d").replace("%d", number),
+                String.format(locale, template, 7)
+            )
         }
     }
 
@@ -251,7 +289,7 @@ class ReaderR6ATest {
         isFavorite: Boolean = false,
         hasNote: Boolean = false,
         loadedTranslation: ReaderTranslation? = null,
-        calls: MutableList<String> = mutableListOf(),
+        calls: MutableList<String> = mutableListOf()
     ) = hadithMenuActions(
         isBookmarked = isBookmarked,
         isFavorite = isFavorite,
@@ -263,14 +301,14 @@ class ReaderR6ATest {
         onCopy = { calls.add("copy") },
         onShare = { calls.add("share") },
         onReport = { calls.add("report") },
-        onSuggest = { calls.add("suggest") },
+        onSuggest = { calls.add("suggest") }
     )
 
     private fun loadedTranslation() = ReaderTranslation(
         translationId = "t1",
         translation = "Kazakh rendering",
         source = "gemini_ai",
-        sourceLabel = "AI",
+        sourceLabel = "AI"
     )
 
     @Test
@@ -284,9 +322,9 @@ class ReaderR6ATest {
                 "reader.copy",
                 "reader.share",
                 "reader.reportTranslation",
-                "reader.suggestTranslation",
+                "reader.suggestTranslation"
             ),
-            actions.map { it.testTag },
+            actions.map { it.testTag }
         )
     }
 
@@ -296,7 +334,7 @@ class ReaderR6ATest {
             isBookmarked = true,
             isFavorite = true,
             hasNote = true,
-            loadedTranslation = loadedTranslation(),
+            loadedTranslation = loadedTranslation()
         )
         assertEquals(
             listOf(
@@ -306,9 +344,9 @@ class ReaderR6ATest {
                 "Copy",
                 "Share",
                 "Report translation",
-                "Suggest translation",
+                "Suggest translation"
             ),
-            actions.map { it.label },
+            actions.map { it.label }
         )
         val fresh = menuActions()
         assertEquals("Bookmark", fresh[0].label)
@@ -331,7 +369,7 @@ class ReaderR6ATest {
         actions.forEach { it.onInvoke() }
         assertEquals(
             listOf("bookmark", "favorite", "note", "copy", "share", "report", "suggest"),
-            calls,
+            calls
         )
     }
 
@@ -357,7 +395,7 @@ class ReaderR6ATest {
 
     private fun cachedPages(): List<ReaderPageResult> = listOf(
         ReaderPageResult(items = emptyList(), page = 1.0),
-        ReaderPageResult(items = emptyList(), page = 2.0),
+        ReaderPageResult(items = emptyList(), page = 2.0)
     )
 
     @Test
@@ -365,11 +403,11 @@ class ReaderR6ATest {
         // Volume 2 of the fixture outline spans 59–102.
         assertEquals(
             "Volume 2: 59–102",
-            volumeCornerText("Volume 2", outline(), "2", cachedPages()),
+            volumeCornerText("Volume 2", outline(), "2", cachedPages())
         )
         assertEquals(
             "Volume 1: 1–58",
-            volumeCornerText("Volume 1", outline(), "1", cachedPages()),
+            volumeCornerText("Volume 1", outline(), "1", cachedPages())
         )
     }
 
@@ -382,8 +420,8 @@ class ReaderR6ATest {
                 "Volume 2",
                 outline(),
                 "2",
-                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true)),
-            ),
+                listOf(ReaderPageResult(items = emptyList(), page = 1.0, hasMore = true))
+            )
         )
         // No pages yet.
         assertEquals("Volume 2", volumeCornerText("Volume 2", outline(), "2", emptyList()))
@@ -398,17 +436,41 @@ class ReaderR6ATest {
                 "Volume 1",
                 listOf(OutlineVolume(volumeId = "1", title = "Volume 1", hadithCount = 0.0)),
                 "1",
-                cachedPages(),
-            ),
+                cachedPages()
+            )
         )
     }
 
     @Test
     fun `narrator shows in every valid visibility mode`() {
-        assertTrue(shouldShowNarrator("Narrated Abu Huraira:", arabicVisible = true, translationVisible = true))
-        assertTrue(shouldShowNarrator("Narrated Abu Huraira:", arabicVisible = true, translationVisible = false))
-        assertTrue(shouldShowNarrator("Narrated Abu Huraira:", arabicVisible = false, translationVisible = true))
-        assertFalse(shouldShowNarrator("Narrated Abu Huraira:", arabicVisible = false, translationVisible = false))
+        assertTrue(
+            shouldShowNarrator(
+                "Narrated Abu Huraira:",
+                arabicVisible = true,
+                translationVisible = true
+            )
+        )
+        assertTrue(
+            shouldShowNarrator(
+                "Narrated Abu Huraira:",
+                arabicVisible = true,
+                translationVisible = false
+            )
+        )
+        assertTrue(
+            shouldShowNarrator(
+                "Narrated Abu Huraira:",
+                arabicVisible = false,
+                translationVisible = true
+            )
+        )
+        assertFalse(
+            shouldShowNarrator(
+                "Narrated Abu Huraira:",
+                arabicVisible = false,
+                translationVisible = false
+            )
+        )
         assertFalse(shouldShowNarrator(null, arabicVisible = true, translationVisible = true))
         assertFalse(shouldShowNarrator("", arabicVisible = true, translationVisible = true))
         assertFalse(shouldShowNarrator("  ", arabicVisible = true, translationVisible = true))
@@ -417,13 +479,21 @@ class ReaderR6ATest {
     @Test
     fun `two page pills use neighbor pages volume titles and absolute ends`() {
         val volumes = listOf(
-            OutlineVolume(volumeId = "1", title = "Sahih al-Bukhari: Revelation", hadithCount = 1.0),
+            OutlineVolume(
+                volumeId = "1",
+                title = "Sahih al-Bukhari: Revelation",
+                hadithCount = 1.0
+            ),
             OutlineVolume(volumeId = "2", title = "Sahih al-Bukhari: Belief", hadithCount = 3.0),
-            OutlineVolume(volumeId = "3", title = "Sahih al-Bukhari: Knowledge", hadithCount = 1.0),
+            OutlineVolume(volumeId = "3", title = "Sahih al-Bukhari: Knowledge", hadithCount = 1.0)
         )
         val first = ReaderPagePills.state(
-            pageIndex = 0, hasPreviousPage = false, hasNextPage = true,
-            atLoadedPage = true, volumes = volumes, selectedVolumeId = "2",
+            pageIndex = 0,
+            hasPreviousPage = false,
+            hasNextPage = true,
+            atLoadedPage = true,
+            volumes = volumes,
+            selectedVolumeId = "2"
         )
         assertEquals("Sahih al-Bukhari: Revelation", first.previous?.label)
         assertEquals(ReaderPagePills.Target.VolumeLast("1"), first.previous?.target)
@@ -432,16 +502,24 @@ class ReaderR6ATest {
         assertEquals(ReaderPagePills.Target.Page(1), first.next?.target)
 
         val last = ReaderPagePills.state(
-            pageIndex = 1, hasPreviousPage = true, hasNextPage = false,
-            atLoadedPage = true, volumes = volumes, selectedVolumeId = "2",
+            pageIndex = 1,
+            hasPreviousPage = true,
+            hasNextPage = false,
+            atLoadedPage = true,
+            volumes = volumes,
+            selectedVolumeId = "2"
         )
         assertEquals("Page 1", last.previous?.label)
         assertEquals("Sahih al-Bukhari: Knowledge", last.next?.label)
         assertEquals(ReaderPagePills.Target.VolumeFirst("3"), last.next?.target)
 
         val absoluteStart = ReaderPagePills.state(
-            pageIndex = 0, hasPreviousPage = false, hasNextPage = false,
-            atLoadedPage = true, volumes = volumes, selectedVolumeId = "1",
+            pageIndex = 0,
+            hasPreviousPage = false,
+            hasNextPage = false,
+            atLoadedPage = true,
+            volumes = volumes,
+            selectedVolumeId = "1"
         )
         assertNull(absoluteStart.previous)
         assertEquals("Sahih al-Bukhari: Belief", absoluteStart.next?.label)
@@ -458,7 +536,7 @@ class ReaderR6ATest {
     fun `Arabic chapter name follows Arabic text visibility`() {
         assertEquals(
             "كتاب الإيمان",
-            visibleArabicChapterTitle(true, "Belief", "كتاب الإيمان"),
+            visibleArabicChapterTitle(true, "Belief", "كتاب الإيمان")
         )
         assertNull(visibleArabicChapterTitle(false, "Belief", "كتاب الإيمان"))
         assertNull(visibleArabicChapterTitle(true, "Belief", "Belief"))
@@ -480,11 +558,11 @@ class ReaderR6ATest {
         assertEquals(listOf(SavedMiniMarker.NOTE), savedMiniMarkers(false, false, true))
         assertEquals(
             listOf(SavedMiniMarker.BOOKMARK, SavedMiniMarker.FAVORITE),
-            savedMiniMarkers(true, true, false),
+            savedMiniMarkers(true, true, false)
         )
         assertEquals(
             listOf(SavedMiniMarker.BOOKMARK, SavedMiniMarker.FAVORITE, SavedMiniMarker.NOTE),
-            savedMiniMarkers(true, true, true),
+            savedMiniMarkers(true, true, true)
         )
         assertTrue(savedMiniMarkers(false, false, false).isEmpty())
         // Bookmark and favorite keep their order; the green note dot trails.

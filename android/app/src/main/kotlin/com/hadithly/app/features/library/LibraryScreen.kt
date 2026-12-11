@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,9 +54,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.R
@@ -66,6 +63,8 @@ import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.offline.OfflineStore.LayeredLibraryAvailability
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.features.main.RootTabHeading
@@ -218,7 +217,8 @@ internal fun LibraryContent(
                 val captionRoom = if (largeText) 84.dp else 64.dp
                 val dockReserve = (listPadding.calculateBottomPadding() - endPadding)
                     .coerceAtLeast(0.dp)
-                val titleHeight = with(density) { 41.sp.toDp() }.coerceAtLeast(44.dp)
+                val headingLineHeight = ChromeType.rootHeading.lineHeight
+                val titleHeight = with(density) { headingLineHeight.toDp() }.coerceAtLeast(44.dp)
                 val artRoom = maxHeight - dockReserve - captionRoom - titleHeight - Spacing.lg * 2
                 val coverWidth = if (wide) {
                     (artRoom * LIBRARY_COVER_ASPECT).coerceIn(48.dp, coverLimit)
@@ -320,7 +320,7 @@ internal fun LibraryContent(
         LibraryLayoutToggle(
             showsGrid = showsGrid,
             onClick = { onShowsGridChange(!showsGrid) },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp)
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
         )
     }
     if (selectedWork != null) {
@@ -387,7 +387,7 @@ private fun LibraryEditionChooser(
                             .testTag("library.edition.${edition.slug}")
                             .clickable { onOpen(edition) }
                             .padding(vertical = Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
                     ) {
                         val label = when (edition.source) {
                             LibraryEditionSource.STANDARD -> stringResource(
@@ -470,7 +470,7 @@ private fun GridCollection(
 ) {
     val origin = rememberReaderCardOrigin(5.dp)
     Column(
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = modifier.fillMaxWidth().clickable { onClick(origin.capture()) }.semantics { contentDescription = "$position. $name" },
     ) {
         CollectionCover(
@@ -501,15 +501,22 @@ private fun ListCollection(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
-    val origin = rememberReaderCardOrigin(14.dp)
+    val origin = rememberReaderCardOrigin(ChromeShapes.controlRadius)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().then(origin.modifier).background(colors.surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable { onClick(origin.capture()) }.padding(10.dp).semantics { contentDescription = "$position. $name" },
+        modifier = modifier.fillMaxWidth().then(
+            origin.modifier
+        ).background(colors.surface, ChromeShapes.control).clickable {
+            onClick(origin.capture())
+        }.padding(Spacing.md).semantics {
+            contentDescription =
+                "$position. $name"
+        }
     ) {
         CollectionCover(position, Modifier.width(56.dp).height(82.dp))
         Spacer(Modifier.size(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            CollectionTitle(position, name, fontSize = 16.sp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            CollectionTitle(position, name)
             CollectionAvailability(availability)
             CollectionProgressAndEditions(summary, loading, collectionTag, onChooseEdition)
         }
@@ -577,7 +584,9 @@ internal fun ProgressSlot(
     loading: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val number = java.text.NumberFormat.getIntegerInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+    val number = java.text.NumberFormat.getIntegerInstance(
+        androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    )
     if (summary == null && loading) {
         com.hadithly.app.core.theme.ContentSkeleton(
             com.hadithly.app.core.theme.SkeletonKind.Compact,
@@ -590,25 +599,44 @@ internal fun ProgressSlot(
     val label = when (summary?.state) {
         "unopened" -> nativeText("Not started")
         "in_progress" -> if (summary.readOrdinal != null && (summary.totalHadiths ?: 0.0) > 0.0) {
-            nativeText("Hadith %1$@ of %2$@", number.format(summary.readOrdinal.toInt()), number.format(summary.totalHadiths?.toInt()))
-        } else nativeText("Continue reading")
+            nativeText(
+                "Hadith %1$@ of %2$@",
+                number.format(summary.readOrdinal.toInt()),
+                number.format(summary.totalHadiths?.toInt())
+            )
+        } else {
+            nativeText("Continue reading")
+        }
         "completed" -> nativeText("Complete")
         "stale" -> nativeText("Position unavailable")
         else -> nativeText("Progress unavailable")
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(colors.surfaceElevated, androidx.compose.foundation.shape.RoundedCornerShape(99.dp))) {
-            val fraction = summary?.takeIf { it.state == "in_progress" && (it.totalHadiths ?: 0.0) > 0.0 }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Box(
+            Modifier.fillMaxWidth().height(
+                3.dp
+            ).background(colors.surfaceElevated, ChromeShapes.pill)
+        ) {
+            val fraction = summary?.takeIf {
+                it.state == "in_progress" &&
+                    (it.totalHadiths ?: 0.0) > 0.0
+            }
                 ?.let { (it.readOrdinal ?: 0.0) / (it.totalHadiths ?: 1.0) }?.coerceIn(0.0, 1.0)
-            if (fraction != null) Box(Modifier.fillMaxWidth(fraction.toFloat()).height(3.dp).background(colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(99.dp)))
+            if (fraction !=
+                null
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(
+                        fraction.toFloat()
+                    ).height(3.dp).background(colors.accent, ChromeShapes.pill)
+                )
+            }
         }
-        Text(label, fontSize = 11.sp, color = colors.textSecondary)
+        Text(label, style = ChromeType.caption, color = colors.textSecondary)
     }
 }
 
-private val CollectionTitleSize = 15.sp
-private val CollectionNumberSize = 12.sp
-private val CollectionNumberGap = 6.dp
+private val CollectionNumberGap = Spacing.sm
 
 private fun collectionTitleMaxLines(fontScale: Float) = if (fontScale >= 1.3f) Int.MAX_VALUE else 2
 
@@ -617,12 +645,8 @@ private fun collectionTitleMaxLines(fontScale: Float) = if (fontScale >= 1.3f) I
 internal fun collectionShelfTitleLines(names: List<String>, width: Dp): Int {
     val measureText = rememberTextMeasurer()
     val density = LocalDensity.current
-    val baseStyle = LocalTextStyle.current
-    val numberStyle = baseStyle.copy(fontSize = CollectionNumberSize)
-    val titleStyle = baseStyle.copy(
-        fontSize = CollectionTitleSize,
-        fontWeight = FontWeight.SemiBold
-    )
+    val numberStyle = ChromeType.caption
+    val titleStyle = ChromeType.body.copy(fontWeight = FontWeight.SemiBold)
     val labelRoom = with(density) { width.roundToPx() - CollectionNumberGap.roundToPx() }
     val maxLines = collectionTitleMaxLines(density.fontScale)
     return remember(names, labelRoom, titleStyle, numberStyle, maxLines, measureText) {
@@ -644,7 +668,6 @@ fun CollectionTitle(
     position: Int,
     name: String,
     modifier: Modifier = Modifier,
-    fontSize: TextUnit = CollectionTitleSize,
     minLines: Int = 1
 ) {
     val colors = LocalHadithlyColors.current
@@ -655,13 +678,13 @@ fun CollectionTitle(
     ) {
         Text(
             position.toString(),
-            fontSize = CollectionNumberSize,
+            style = ChromeType.caption,
             color = colors.textSecondary,
             modifier = Modifier.alignByBaseline().testTag("collection.number.$position")
         )
         Text(
             name,
-            fontSize = fontSize,
+            style = ChromeType.body,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             minLines = minLines.coerceAtMost(maxLines),

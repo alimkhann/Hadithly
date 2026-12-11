@@ -34,17 +34,13 @@ object ThemeColors {
     val TextSecondary = Color(0xFF98989E)
 
     val Accent = Color(0xFFFFFFFF)
-    val AccentSoft = Color(0xFFFFFFFF).copy(alpha = 0.15f)
+    val AccentSoft = Accent.copy(alpha = 0.15f)
 
     /** Semantic-only emerald: the brand mark. Never used for chrome. */
     val Brand = Color(0xFF10B981)
 
-    val Bookmark = Color(0xFFF59E0B)
-    val Favorite = Color(0xFFEC4899)
     val Destructive = Color(0xFFEF4444)
 
-    /** Semantic-only emerald: authenticity grade dots and success states. */
-    val GradeSahih = Color(0xFF34D399)
 }
 
 data class HadithlyColors(
@@ -66,12 +62,12 @@ data class HadithlyColors(
     val interactiveSoft: Color = ThemeColors.AccentSoft,
     /** Text/icons drawn on top of [interactive] fills. */
     val onInteractive: Color = Color(0xFF000000),
-    val bookmark: Color = ThemeColors.Bookmark,
-    val favorite: Color = ThemeColors.Favorite,
     val destructive: Color = ThemeColors.Destructive,
-    val gradeSahih: Color = ThemeColors.GradeSahih,
     val divider: Color = ThemeColors.SurfaceElevated,
-)
+) {
+    val bookmark: Color get() = SemanticInk.bookmark.on(background)
+    val favorite: Color get() = SemanticInk.favorite.on(background)
+}
 
 val LocalHadithlyColors = staticCompositionLocalOf { HadithlyColors() }
 

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,10 +22,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 
@@ -35,13 +36,13 @@ fun ContinueReadingRail(
     entries: List<ProgressEntry>,
     modifier: Modifier = Modifier,
     cardTagPrefix: String = "continue.card",
-    onOpen: (ReaderOpenTarget) -> Unit,
+    onOpen: (ReaderOpenTarget) -> Unit
 ) {
     if (entries.isEmpty()) return
     LazyRow(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
         itemsIndexed(entries, key = { _, entry -> entry.collectionSlug }) { _, entry ->
             val hadith = entry.hadith ?: return@itemsIndexed
@@ -51,20 +52,34 @@ fun ContinueReadingRail(
                 modifier = Modifier
                     .width(238.dp)
                     .then(origin.modifier)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(ChromeShapes.panel)
                     .background(LocalHadithlyColors.current.surface)
                     .clickable { ReaderOpenTarget.resume(entry, origin.capture())?.let(onOpen) }
-                    .padding(10.dp)
-                    .testTag("$cardTagPrefix.${entry.collectionSlug}"),
+                    .padding(Spacing.md)
+                    .testTag("$cardTagPrefix.${entry.collectionSlug}")
             ) {
                 CollectionCover(
                     Collections.all.indexOfFirst { it.first == entry.collectionSlug } + 1,
-                    Modifier.size(width = 52.dp, height = 76.dp),
+                    Modifier.size(width = 52.dp, height = 76.dp)
                 )
                 Spacer(Modifier.size(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(hadith.collectionName, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = LocalHadithlyColors.current.textPrimary, maxLines = 2)
-                    Text(hadith.referenceDisplay, fontSize = 11.sp, color = LocalHadithlyColors.current.textSecondary, maxLines = 1)
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    Text(
+                        hadith.collectionName,
+                        style = ChromeType.body,
+                        fontWeight = FontWeight.SemiBold,
+                        color = LocalHadithlyColors.current.textPrimary,
+                        maxLines = 2
+                    )
+                    Text(
+                        hadith.referenceDisplay,
+                        style = ChromeType.caption,
+                        color = LocalHadithlyColors.current.textSecondary,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -75,8 +90,7 @@ fun ContinueReadingRail(
 fun SectionTitleRow(title: String, modifier: Modifier = Modifier) =
     Text(
         title,
-        fontSize = 17.sp,
-        fontWeight = FontWeight.SemiBold,
+        style = ChromeType.section,
         color = LocalHadithlyColors.current.textPrimary,
         modifier = modifier,
     )

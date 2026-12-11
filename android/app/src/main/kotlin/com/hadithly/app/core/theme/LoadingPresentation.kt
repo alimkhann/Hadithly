@@ -113,10 +113,16 @@ private fun SkeletonLines(widths: List<Float>, height: Dp, gap: Dp, progress: Fl
     val colors = LocalHadithlyColors.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         widths.forEach { fraction ->
-            Box(Modifier.fillMaxWidth(fraction).height(height).clip(RoundedCornerShape(height / 2)).background(colors.surfaceElevated).drawWithContent {
-                drawContent()
-                if (progress != null) highlight(progress, colors.interactive.copy(alpha = .12f))
-            })
+            Box(
+                Modifier.fillMaxWidth(
+                    fraction
+                ).height(
+                    height
+                ).clip(ChromeShapes.pill).background(colors.surfaceElevated).drawWithContent {
+                    drawContent()
+                    if (progress != null) highlight(progress, colors.interactive.copy(alpha = .12f))
+                }
+            )
         }
     }
 }

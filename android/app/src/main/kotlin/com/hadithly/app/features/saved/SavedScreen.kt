@@ -74,6 +74,7 @@ import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
@@ -98,7 +99,7 @@ internal fun useSavedFilterAccessory(width: Dp, height: Dp, fontScale: Float): B
 @Composable
 internal fun SavedFilterAccessory(selected: SavedFilter, onSelect: (SavedFilter) -> Unit) {
     Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
         contentAlignment = Alignment.Center
     ) {
         SavedFilterBar(
@@ -187,7 +188,7 @@ internal fun SavedScreen(
             item(key = "saved-folders", contentType = "folders") {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
@@ -215,7 +216,7 @@ internal fun SavedScreen(
                                     )
                                     .semantics { selected = isSelected }
                                     .background(fill, RoundedCornerShape(50))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val tint = if (isSelected) colors.accent else colors.textSecondary
@@ -251,14 +252,14 @@ internal fun SavedScreen(
                     com.hadithly.app.core.theme.ContentSkeleton(
                         com.hadithly.app.core.theme.SkeletonKind.Rows,
                         label = "Loading saved items",
-                        modifier = Modifier.padding(top = 20.dp)
+                        modifier = Modifier.padding(top = Spacing.xl)
                     )
                 }
             }
             saved.isEmpty() &&
                 loadState == com.hadithly.app.core.data.UserLibraryModel.LoadState.Failed -> {
                 item(key = "saved-load-error") {
-                    Column(Modifier.padding(top = 32.dp)) {
+                    Column(Modifier.padding(top = Spacing.xxl)) {
                         Text(nativeText("Saved items could not load"), color = colors.textPrimary)
                         TextButton(onClick = app.library::refresh) {
                             Text(nativeText("Try again"), color = colors.interactive)
@@ -272,7 +273,7 @@ internal fun SavedScreen(
                         filter.ordinal,
                         folderId != null,
                         Icons.Filled.Bookmark,
-                        Modifier.padding(top = 16.dp)
+                        Modifier.padding(top = Spacing.lg)
                     )
                 }
             }
@@ -350,14 +351,14 @@ internal fun SavedScrollableContent(
             modifier = Modifier.fillMaxSize().background(
                 LocalHadithlyColors.current.background
             ).testTag("saved.list"),
-            contentPadding = mainTabContentPadding(PaddingValues(16.dp)),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = mainTabContentPadding(PaddingValues(Spacing.lg)),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "saved-toolbar", contentType = "heading") {
                 if (filterInDock) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
-                            .padding(end = 48.dp, bottom = 8.dp)
+                            .padding(end = 48.dp, bottom = Spacing.sm)
                             .heightIn(min = 48.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -372,7 +373,7 @@ internal fun SavedScrollableContent(
         if (filterInDock) {
             SavedFolderAction(
                 onCreateFolder,
-                Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp)
+                Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
             )
         }
     }
@@ -389,7 +390,7 @@ private fun SavedToolbar(
             val actionWidth = maxWidth * 0.65f
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 SavedHeading(Modifier.weight(1f))
                 SavedToolbarActions(
@@ -401,7 +402,7 @@ private fun SavedToolbar(
             }
         } else {
             val showHeaderAction = maxWidth >= 280.dp && LocalDensity.current.fontScale < 1.3f
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (showHeaderAction) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SavedHeading(Modifier.weight(1f))
@@ -452,7 +453,7 @@ private fun SavedToolbarActions(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalHadithlyColors.current
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         SavedFilterDropdown(filter, onFilterSelect)
         TextButton(
             onClick = onCreateFolder,
