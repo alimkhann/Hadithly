@@ -47,8 +47,8 @@ flowchart LR
 
 The platform themes own colors and control recipes. App appearance resolves app
 chrome; Reader appearance resolves Reader chrome, including Today and Saved
-previews. The Reader palette carries its resolved appearance alongside its
-surface and text roles so status marks choose an ink for their own background.
+previews. Status marks use the Reader palette's resolved appearance on iOS
+and the displayed surface's luminance on Android.
 Theme changes do not change persisted reading or translation preferences.
 
 SwiftUI and Compose keep their native typography and accessibility behavior.
