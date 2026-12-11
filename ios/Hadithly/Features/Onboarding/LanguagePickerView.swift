@@ -74,7 +74,7 @@ struct LanguagePickerView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .id(layoutDirection)
-            .padding(.top, 16)
+            .padding(.top, Theme.Spacing.lg)
 
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -85,7 +85,7 @@ struct LanguagePickerView: View {
         Button {
             selection = language.code
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.md) {
                 Text(language.flag).font(.title2).accessibilityHidden(true)
                 Text(language.name)
                     .font(.body)

@@ -2,7 +2,6 @@ package com.hadithly.app.core.theme
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,8 +10,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
 internal fun quietNavigationUsesTwoColumns(fontScale: Float): Boolean = fontScale > 1.5f
 
 data class QuietDestination(val title: String, val icon: ImageVector, val selectedIcon: ImageVector = icon, val tag: String)
@@ -22,7 +19,10 @@ data class QuietDestination(val title: String, val icon: ImageVector, val select
 fun QuietNavigationBar(destinations: List<QuietDestination>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     val largeText = quietNavigationUsesTwoColumns(LocalDensity.current.fontScale)
-    Surface(modifier, shape = RoundedCornerShape(28.dp), color = colors.surface.copy(alpha = .97f),
+    Surface(
+        modifier,
+        shape = ChromeShapes.panel,
+        color = colors.surface.copy(alpha = ChromeOpacity.GLASS),
         border = BorderStroke(.5.dp, colors.divider.copy(alpha = .55f))) {
         Column {
             destinations.withIndex().toList().chunked(if (largeText) 2 else destinations.size).forEach { row ->
@@ -33,7 +33,9 @@ fun QuietNavigationBar(destinations: List<QuietDestination>, selected: Int, onSe
                             modifier = Modifier.testTag(destination.tag),
                             iconPosition = if (largeText) NavigationItemIconPosition.Start else NavigationItemIconPosition.Top,
                             icon = { Icon(if (selected == index) destination.selectedIcon else destination.icon, null, Modifier.size(22.dp)) },
-                            label = { Text(destination.title, fontSize = 11.sp, maxLines = 2) },
+                            label = {
+                                Text(destination.title, style = ChromeType.caption, maxLines = 2)
+                            },
                             colors = ShortNavigationBarItemDefaults.colors(
                                 selectedIconColor = colors.textPrimary, selectedTextColor = colors.textPrimary,
                                 selectedIndicatorColor = colors.interactiveSoft,

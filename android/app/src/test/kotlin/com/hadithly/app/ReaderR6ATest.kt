@@ -1,10 +1,17 @@
 package com.hadithly.app
 
+import androidx.compose.ui.graphics.luminance
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderPageResult
 import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.preferences.ReaderAppearance
+import com.hadithly.app.core.preferences.ReaderPageTurn
+import com.hadithly.app.core.preferences.ReaderPreset
+import com.hadithly.app.core.preferences.ReaderStyle
+import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.ReaderPalettes
+import com.hadithly.app.core.theme.ReaderSurroundings
 import com.hadithly.app.features.reader.ReaderChapterBoundaries
 import com.hadithly.app.features.reader.ReaderGrade
 import com.hadithly.app.features.reader.ReaderPagePills
@@ -18,15 +25,13 @@ import com.hadithly.app.features.reader.savedMiniMarkers
 import com.hadithly.app.features.reader.shouldShowNarrator
 import com.hadithly.app.features.reader.visibleArabicChapterTitle
 import com.hadithly.app.features.reader.volumeCornerText
-import com.hadithly.app.core.preferences.ReaderPageTurn
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
-
 /**
  * R6A slice A (quiet page): grade-dot mapping across all four reader themes,
  * the corner-range rule, the volume-cache gate, short names, volume-title
@@ -57,25 +62,36 @@ class ReaderR6ATest {
     }
 
     @Test
-    fun `grade dots resolve from the palette in every reader theme`() {
-        val palettes = listOf(
-            ReaderPalettes.light,
-            ReaderPalettes.paper,
-            ReaderPalettes.dark,
-            ReaderPalettes.resolved(
-                com.hadithly.app.core.preferences.ReaderTheme.SYSTEM,
-                systemDark = true,
-            ),
-            ReaderPalettes.resolved(
-                com.hadithly.app.core.preferences.ReaderTheme.SYSTEM,
-                systemDark = false,
-            ),
-        )
-        for (palette in palettes) {
-            assertEquals(palette.gradeSahih, gradeDotColor(ReaderGrade.SAHIH, palette))
-            assertEquals(palette.bookmark, gradeDotColor(ReaderGrade.HASAN, palette))
-            assertEquals(palette.destructive, gradeDotColor(ReaderGrade.DAIF, palette))
-            assertEquals(palette.textSecondary, gradeDotColor(ReaderGrade.OTHER, palette))
+    fun `grade dots contrast on Reader and Today surfaces for every preset and appearance`() {
+        for (preset in ReaderPreset.entries) {
+            for (appearance in ReaderAppearance.entries) {
+                for (systemDark in listOf(false, true)) {
+                    for (ambientDark in listOf(null, false, true)) {
+                        val palette = ReaderPalettes.resolved(
+                            ReaderStyle(preset, appearance, ReaderTheme.SYSTEM),
+                            ReaderTheme.SYSTEM,
+                            systemDark,
+                            ReaderSurroundings(dark = ambientDark, available = ambientDark != null)
+                        )
+                        for (surface in listOf(
+                            palette.background,
+                            palette.surface,
+                            palette.surfaceElevated
+                        )) {
+                            val inks = ReaderGrade.entries.map { gradeDotColor(it, surface) }
+                            assertEquals(4, inks.toSet().size)
+                            inks.forEach { ink ->
+                                val limits = listOf(surface.luminance(), ink.luminance()).sorted()
+                                val contrast = (limits.last() + 0.05) / (limits.first() + 0.05)
+                                assertTrue(
+                                    "$preset / $appearance / $surface / $ink: $contrast",
+                                    contrast >= 3.0
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

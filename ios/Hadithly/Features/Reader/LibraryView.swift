@@ -163,7 +163,7 @@ struct LibraryView: View {
             presentation = presentation == .grid ? .list : .grid
         } label: {
             Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
-                .font(.system(size: 18, weight: .medium))
+                .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .readerControlSurface(in: Circle())
@@ -179,7 +179,7 @@ struct LibraryView: View {
         return Button {
             openGroup(group)
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 CollectionCover.catalog(slug: slug, position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
@@ -203,19 +203,19 @@ struct LibraryView: View {
         return Button {
             openGroup(group)
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Spacing.lg) {
                 CollectionCover.catalog(slug: slug, position: position)
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     CollectionTitle(number: position, name: name, font: .body)
                     collectionCaption(group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
+            .padding(Theme.Spacing.sm)
             .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(Theme.Shape.control)
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
@@ -271,7 +271,7 @@ struct LibraryView: View {
                         queuedEditionSlug = edition.slug
                         editionPicker = nil
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(edition.source)
                                 .font(.body.weight(.semibold))
                             Text(edition.name)
@@ -283,7 +283,7 @@ struct LibraryView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, Theme.Spacing.xs)
                     }
                     .accessibilityIdentifier("library.edition.\(edition.slug)")
                 }
@@ -337,7 +337,7 @@ struct LibraryView: View {
         case "stale": AppLocalization.string("Position unavailable", locale: locale)
         default: AppLocalization.string("Progress unavailable", locale: locale)
         }
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if summary == nil && model.isLoading {
                 ContentSkeleton(kind: .compact, label: "Loading reading progress")
             } else {
@@ -373,7 +373,7 @@ struct CollectionTitle: View {
     let name: String
     var font: Font = .subheadline
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
             Text("\(number)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
@@ -407,7 +407,7 @@ private struct PublishedCoverageCaption: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             Text(verbatim: language.uppercased())
             if let coverage, let count = coverage.translated {
                 Text("· \(count.formatted()) / \(coverage.total.formatted())")

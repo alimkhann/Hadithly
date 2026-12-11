@@ -32,7 +32,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -41,9 +40,9 @@ import com.hadithly.app.core.data.ProgressEntry
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.links.CanonicalHadithLink
+import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
-
 data class ReaderOpenTarget(
     val slug: String,
     val name: String,
@@ -114,8 +113,9 @@ internal class ReaderCardOrigin(private val cornerRadius: Dp) {
 }
 
 @Composable
-internal fun rememberReaderCardOrigin(cornerRadius: Dp = 16.dp): ReaderCardOrigin =
-    remember(cornerRadius) { ReaderCardOrigin(cornerRadius) }
+internal fun rememberReaderCardOrigin(
+    cornerRadius: Dp = ChromeShapes.panelRadius
+): ReaderCardOrigin = remember(cornerRadius) { ReaderCardOrigin(cornerRadius) }
 
 internal fun Modifier.readerEntryBackdrop(covered: Boolean): Modifier =
     if (covered) clearAndSetSemantics { hideFromAccessibility() } else this

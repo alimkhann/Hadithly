@@ -69,7 +69,7 @@ private struct SettingsLinkRow: View {
 
     var body: some View {
         Link(destination: destination) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: systemImage)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 26)
@@ -109,7 +109,7 @@ struct ProfileView: View {
     var body: some View {
         SettingsList("Profile") {
             Section {
-                HStack(spacing: 14) {
+                HStack(spacing: Theme.Spacing.lg) {
                     avatar
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)
@@ -139,7 +139,7 @@ struct ProfileView: View {
                         Task { await uploadPhoto(item) }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Theme.Spacing.xs)
             }
 
             Section("Name") {
@@ -618,9 +618,9 @@ struct OfflineCollectionRow: View {
         let store = environment.offline
         let layered = store.isLayeredCollection(slug)
         let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.md) {
             CollectionCover(position: position).frame(width: 40, height: 58)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text(name).foregroundStyle(Theme.textPrimary)
                 Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
                 if layered && status == .verifying {
@@ -1351,7 +1351,7 @@ struct HelpSupportView: View {
                     destination: URL(string: "mailto:\(SettingsLinks.supportEmail)?subject=Translation%20issue")!
                 )
                 ShareLink(item: URL(string: "https://hadithly.app")!) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "square.and.arrow.up")
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 26)

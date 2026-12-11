@@ -8,14 +8,14 @@ struct ContinueReadingRail: View {
     let onOpen: (ProgressEntry, HadithRef) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if showsTitle {
                 Text("Continue reading")
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Spacing.md) {
                     ForEach(recentEntries) { entry in
                         if let hadith = entry.hadith {
                             Button {
@@ -48,16 +48,16 @@ private struct ContinueReadingCard: View {
     let hadith: HadithRef
     let position: Int
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.md) {
             CollectionCover(position: position).frame(width: 52, height: 76)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(hadith.collectionName).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2)
                 Text(hadith.referenceDisplay).font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
         }
         .frame(width: 218, alignment: .leading)
-        .padding(10)
+        .padding(Theme.Spacing.sm)
         .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(Theme.Shape.panel)
     }
 }

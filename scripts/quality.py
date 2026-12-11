@@ -29,8 +29,11 @@ KTLINT_SHA256 = "5f3de4ee4014137b05c72ed68eb46fe686aeb11fbdef27faf77f55d51c1b253
 FULL_STYLE = {
     "backend/eslint.config.mjs",
     "ios/Hadithly/Features/Settings/ReaderBrightness.swift",
+    "scripts/check-design-tokens.py",
     "scripts/check-launch-site.sh",
+    "scripts/check-native-palette.py",
     "scripts/quality.py",
+    "scripts/test_design_tokens.py",
 }
 SOURCE_DIRS = ("android/", "backend/", "ios/", "scripts/", "site/", ".github/")
 EXCLUDED_DIRS = ("backend/convex/_generated/", "site/assets/")
@@ -495,7 +498,13 @@ def main() -> int:
         commit = comparison_commit(base)
         changes = changed_lines(commit)
         files = source_files()
-        passed = True
+        passed = checks(
+            [
+                (ROOT, [sys.executable, "scripts/check-native-palette.py"]),
+                (ROOT, [sys.executable, "scripts/test_design_tokens.py"]),
+                (ROOT, [sys.executable, "scripts/check-design-tokens.py", "--base", commit]),
+            ]
+        )
         if args.group in ("all", "shared"):
             passed &= shared_checks(files, changes)
         if args.group in ("all", "android"):

@@ -68,14 +68,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
 private val DockCornerRadius = 30.dp
 private val DockCellHeight = 62.dp
 private val DockSelectionInset = 3.dp
@@ -114,9 +113,7 @@ internal fun RootTabHeading(title: String, modifier: Modifier = Modifier) {
     ) {
         Text(
             title,
-            fontSize = 34.sp,
-            lineHeight = 41.sp,
-            fontWeight = FontWeight.Bold,
+            style = ChromeType.rootHeading,
             color = LocalHadithlyColors.current.textPrimary
         )
     }

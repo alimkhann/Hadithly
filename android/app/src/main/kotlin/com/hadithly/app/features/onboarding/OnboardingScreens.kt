@@ -1,11 +1,11 @@
 package com.hadithly.app.features.onboarding
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,28 +22,29 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
 import com.hadithly.app.core.analytics.AnalyticsMetric
-import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.FirstReadingDocument
+import com.hadithly.app.core.data.FirstReadingResult
 import com.hadithly.app.core.data.FirstReadingTextKind
 import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.HadithReadingText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.features.auth.SignInScreen
-import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.ReaderEntry
+import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.launch
-
 @Composable
 fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit, onComplete: () -> Unit) {
     val app = LocalContext.current.applicationContext as HadithlyApplication
@@ -95,8 +95,18 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
         if (step == 0 || step == 3) com.hadithly.app.core.theme.EntryArtworkBackdrop()
         else Box(Modifier.matchParentSize().background(colors.background))
         Column(Modifier.fillMaxSize().readerEntryBackdrop(openedFirstReading != null).statusBarsPadding().navigationBarsPadding()) {
-            if (step > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { advance(step - 1) }, modifier = Modifier.testTag("onboarding.back")) { Text(stringResource(R.string.la2_back)) }
+            if (step > 0) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { advance(step - 1) },
+                        modifier = Modifier.testTag("onboarding.back")
+                    ) {
+                        Text(stringResource(R.string.la2_back))
+                    }
+                }
             }
             val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
             val stepDistance = with(androidx.compose.ui.platform.LocalDensity.current) { com.hadithly.app.core.theme.InterfaceMotion.TRAVEL_DP.dp.roundToPx() } *
@@ -113,7 +123,10 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                 }
             }
             if (step == 3) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.xl),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     AccentButton(stringResource(R.string.la2_sign_in), {
                         completedCreation = null
                         app.analytics.record(AnalyticsMetric.onboardingStepAuthStarted)
@@ -125,7 +138,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                 }
             } else {
                 val label = if (step == 0) stringResource(R.string.la2_get_started) else stringResource(R.string.la2_continue)
-                Box(Modifier.padding(24.dp)) {
+                Box(Modifier.padding(Spacing.xl)) {
                     AccentButton(label, {
                         if (step == 0) app.analytics.startOnboarding()
                         advance(step + 1)
@@ -140,7 +153,10 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
 @Composable
 private fun AccountEntryScreen() {
     val colors = LocalHadithlyColors.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+    Column(
+        Modifier.fillMaxSize().verticalScroll(
+            rememberScrollState()
+        ).padding(horizontal = Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(stringResource(R.string.la2_account_title), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
@@ -155,7 +171,8 @@ fun WelcomeScreen(showsBackground: Boolean = true) {
         if (showsBackground) com.hadithly.app.core.theme.EntryArtworkBackdrop()
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+            ) {
                 Text("Hadithly", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(top = 36.dp))
                 Text(stringResource(R.string.la2_welcome), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary,
                     textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
@@ -167,15 +184,40 @@ fun WelcomeScreen(showsBackground: Boolean = true) {
 @Composable
 fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
     val colors = LocalHadithlyColors.current
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = Spacing.xl),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
         Text(stringResource(R.string.la2_language), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary)
         Text(stringResource(R.string.la2_suggested), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+        ) {
             items(SupportedLanguages.all, key = { it.first }) { (code, name) ->
-                Row(Modifier.fillMaxWidth().background(if (selection == code) colors.accentSoft else colors.surface, RoundedCornerShape(12.dp))
-                    .selectable(selected = selection == code, role = Role.RadioButton, onClick = { onSelect(code) }).heightIn(min = 56.dp).padding(16.dp),
+                Row(
+                    Modifier.fillMaxWidth().background(
+                        if (selection ==
+                            code
+                        ) {
+                            colors.accentSoft
+                        } else {
+                            colors.surface
+                        },
+                        ChromeShapes.control
+                    )
+                        .selectable(
+                            selected = selection == code,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(code) }
+                        ).heightIn(min = 56.dp).padding(Spacing.lg),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(SupportedLanguages.flag(code), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 12.dp).clearAndSetSemantics {})
+                    Text(
+                        SupportedLanguages.flag(code),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(end = Spacing.md).clearAndSetSemantics {
+                        }
+                    )
                     Text(name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
                     RadioButton(selected = selection == code, onClick = null)
                 }
@@ -239,7 +281,12 @@ internal fun FirstReadingSession(locale: String, source: (String) -> kotlinx.cor
 internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, onChooseLanguage: () -> Unit, onOpen: (FirstReadingDocument) -> Unit, onRendered: () -> Unit = {}, openModifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(
+            rememberScrollState()
+        ).padding(horizontal = Spacing.xl, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+    ) {
         Text(stringResource(R.string.la2_demo_title), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary)
         when (phase) {
             FirstReadingPhase.Loading -> com.hadithly.app.core.theme.ContentSkeleton(kind = com.hadithly.app.core.theme.SkeletonKind.Daily, label = nativeText("Loading…"), modifier = Modifier.fillMaxWidth().testTag("onboarding.dailyLoading"))
@@ -254,7 +301,7 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
                 }
                 is FirstReadingResult.Ready -> {
                     val item = result.reading
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         Text(nativeText(if (result.origin == com.hadithly.app.core.data.FirstReadingOrigin.DAILY) "Today's hadith" else "A first reading"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.testTag("onboarding.readingOrigin"))
                         TextButton(onClick = { onOpen(item) }, modifier = openModifier.heightIn(min = 48.dp).testTag("onboarding.openReading")) { Text(item.referenceDisplay, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary) }
                         Text(com.hadithly.app.core.preferences.authenticityText(item.authenticity.claimScope, item.authenticity.normalizedGrade, item.authenticity.sourceName), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
@@ -270,7 +317,10 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
                             translationLanguage = "ar", textColor = colors.textPrimary)
                     }
                     val sourceLabel = if (item.text.isAI) nativeText("AI translation") else item.text.sourceLabel
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("onboarding.translationSource")) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        modifier = Modifier.testTag("onboarding.translationSource")
+                    ) {
                         if (item.text.sourceUrl != null) TextButton(onClick = { uri.openUri(item.text.sourceUrl) }) { Text(sourceLabel, color = colors.textSecondary) }
                         else Text(sourceLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                         if (item.referenceUrl != null && item.referenceUrl != item.text.sourceUrl) TextButton(onClick = { uri.openUri(item.referenceUrl) }) { Text(nativeText("Original source"), color = colors.textSecondary) }
@@ -278,7 +328,7 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
                     var creditsExpanded by remember(item.canonicalId) { mutableStateOf(false) }
                     TextButton(onClick = { creditsExpanded = !creditsExpanded }, modifier = Modifier.testTag("onboarding.readingCredits")) { Text(nativeText("Sources")) }
                     if (creditsExpanded) for (credit in item.text.credits) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             Text(nativeText(if (credit.scope == "original") "Original source" else "Translation source"), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
                             Text(credit.attribution, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
                             if (credit.url != null) TextButton(onClick = { uri.openUri(credit.url) }) { Text(credit.licenseName, color = colors.textSecondary) }
@@ -300,7 +350,16 @@ fun AccentButton(text: String, onClick: () -> Unit, tag: String = "") {
     val scale by androidx.compose.animation.core.animateFloatAsState(
         if (pressed && com.hadithly.app.core.theme.rememberMotionAllowed()) .96f else 1f,
         animationSpec = tween(com.hadithly.app.core.theme.InterfaceMotion.QUICK), label = "button press")
-    Button(onClick = onClick, interactionSource = interactions, shape = RoundedCornerShape(16.dp),
+    Button(
+        onClick = onClick,
+        interactionSource = interactions,
+        shape = ChromeShapes.panel,
         colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer { scaleX = scale; scaleY = scale }.testTag(tag)) { Text(text, style = MaterialTheme.typography.titleMedium) }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }.testTag(tag)
+    ) {
+        Text(text, style = MaterialTheme.typography.titleMedium)
+    }
 }

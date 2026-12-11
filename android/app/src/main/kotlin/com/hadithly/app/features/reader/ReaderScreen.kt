@@ -191,8 +191,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -215,6 +215,7 @@ import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.SavedEntry
+import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.LayeredReaderSession
@@ -226,10 +227,17 @@ import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.SwipeDirection
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeElevation
+import com.hadithly.app.core.theme.ChromeOpacity
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.SemanticInk
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -556,7 +564,7 @@ fun ReaderScreen(
                     dragHandle = {
                         Box(
                             Modifier
-                                .padding(top = 8.dp, bottom = 6.dp)
+                                .padding(top = Spacing.sm, bottom = Spacing.sm)
                                 .width(36.dp)
                                 .height(4.dp)
                                 .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape)
@@ -598,30 +606,45 @@ private fun ReaderOpeningView(
     collectionName: String,
     failure: ReaderViewModel.OpeningFailure?,
     onRetry: () -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
-    val cover = com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
+    val cover =
+        com.hadithly.app.core.data.Collections.all.indexOfFirst { it.first == collectionSlug } + 1
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically),
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp, vertical = 16.dp),
+            .padding(horizontal = Spacing.xxl, vertical = Spacing.lg)
     ) {
         if (cover > 0) {
             com.hadithly.app.features.library.CollectionCover(cover, Modifier.size(62.dp, 94.dp))
         } else {
-            Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(44.dp), tint = colors.interactive)
+            Icon(
+                Icons.AutoMirrored.Filled.MenuBook,
+                contentDescription = null,
+                modifier = Modifier.size(44.dp),
+                tint = colors.interactive
+            )
         }
-        Text(collectionName, style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary, textAlign = TextAlign.Center)
+        Text(
+            collectionName,
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center
+        )
         if (failure == null) {
             Text(
-                nativeText("Loading…"), color = colors.textSecondary,
-                modifier = Modifier.testTag("reader.loading").semantics { liveRegion = LiveRegionMode.Polite },
+                nativeText("Loading…"),
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("reader.loading").semantics {
+                    liveRegion =
+                        LiveRegionMode.Polite
+                }
             )
         } else {
             val title = when (failure) {
@@ -631,26 +654,40 @@ private fun ReaderOpeningView(
                 ReaderViewModel.OpeningFailure.EmptyOutline -> R.string.reader_opening_empty_outline
                 ReaderViewModel.OpeningFailure.EmptyPage -> R.string.reader_opening_empty_page
             }
-            Text(stringResource(title), color = colors.textPrimary, textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("reader.opening.error").semantics { liveRegion = LiveRegionMode.Polite })
+            Text(
+                stringResource(title),
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("reader.opening.error").semantics {
+                    liveRegion =
+                        LiveRegionMode.Polite
+                }
+            )
             if (failure == ReaderViewModel.OpeningFailure.Connection) {
-                Text(nativeText("Check your connection and try again."), fontSize = 13.sp,
-                    color = colors.textSecondary, textAlign = TextAlign.Center)
+                Text(
+                    nativeText("Check your connection and try again."),
+                    style = ChromeType.label,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center
+                )
             }
         }
-        val buttonColors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive)
-        val padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        val buttonColors = ButtonDefaults.buttonColors(
+            containerColor = colors.interactive,
+            contentColor = colors.onInteractive
+        )
+        val padding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.sm)
         val buttonSize = Modifier.sizeIn(minWidth = 100.dp, minHeight = 48.dp)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             Button(
                 onClick = onClose,
                 modifier = buttonSize.testTag("reader.opening.close"),
                 shape = CircleShape,
                 colors = buttonColors,
-                contentPadding = padding,
+                contentPadding = padding
             ) { Text(nativeText("Close"), fontWeight = FontWeight.SemiBold) }
             if (failure != null) {
                 Button(
@@ -658,7 +695,7 @@ private fun ReaderOpeningView(
                     modifier = buttonSize.testTag("reader.opening.retry"),
                     shape = CircleShape,
                     colors = buttonColors,
-                    contentPadding = padding,
+                    contentPadding = padding
                 ) { Text(nativeText("Retry"), fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -703,7 +740,7 @@ private fun ReadingView(
     onOpenPageJump: () -> Unit,
     onShowPaywall: () -> Unit,
     onClose: () -> Unit,
-    onOpenSaved: () -> Unit,
+    onOpenSaved: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val experience = com.hadithly.app.HadithlyApplication.instance().readerExperience
@@ -714,7 +751,13 @@ private fun ReadingView(
     var showReaderSaved by remember { mutableStateOf(false) }
     val headerConfiguration = LocalConfiguration.current
     val headerDensity = LocalDensity.current
-    var progressHeaderHeight by remember(headerConfiguration.locales[0].toLanguageTag(), headerConfiguration.screenWidthDp, headerDensity.fontScale) { mutableStateOf(56.dp) }
+    var progressHeaderHeight by remember(
+        headerConfiguration.locales[0].toLanguageTag(),
+        headerConfiguration.screenWidthDp,
+        headerDensity.fontScale
+    ) {
+        mutableStateOf(56.dp)
+    }
     var showBookmarkPlacement by remember { mutableStateOf(false) }
     val menuVisible = readerMenuExpanded && state.chromeVisible
     val readerOverlayVisible = showBookmarkPlacement || showSearch || showReaderSaved || menuVisible
@@ -735,9 +778,16 @@ private fun ReadingView(
     val pagingPolicy = remember(preferences) { ReaderPagingPolicy(preferences) }
     val reduceMotion = !com.hadithly.app.core.theme.rememberMotionAllowed()
     val pageTransition by experience.pageTransition.collectAsStateWithLifecycle()
-    val curl = !reduceMotion && (pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.CURL ||
-        (com.hadithly.app.BuildConfig.DEBUG && ReaderCurlPrototype.enabled))
-    val fastFade = pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE && !reduceMotion && !curl
+    val curl =
+        !reduceMotion &&
+            (
+                pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.CURL ||
+                    (com.hadithly.app.BuildConfig.DEBUG && ReaderCurlPrototype.enabled)
+                )
+    val fastFade =
+        pageTransition == com.hadithly.app.core.preferences.ReaderPageTransition.FAST_FADE &&
+            !reduceMotion &&
+            !curl
     var activeListState by remember { mutableStateOf<LazyListState?>(null) }
     val fadeListState = rememberLazyListState()
     val curlPreviousState = rememberLazyListState()
@@ -759,13 +809,20 @@ private fun ReadingView(
     val freshSlots = listOf(previousPage, currentPage, nextPage)
     var frozenSlots by remember { mutableStateOf<List<ReaderViewModel.PreparedPage?>?>(null) }
     val frozenCurrent = frozenSlots?.getOrNull(1)
-    val frozenOriginIsCurrent = currentPage != null && frozenCurrent?.volume == currentPage.volume &&
-        frozenCurrent.index == currentPage.index && frozenCurrent.page == currentPage.page && frozenCurrent.epoch == currentPage.epoch
+    val frozenOriginIsCurrent =
+        currentPage != null && frozenCurrent?.volume == currentPage.volume &&
+            frozenCurrent.index == currentPage.index && frozenCurrent.page == currentPage.page &&
+            frozenCurrent.epoch == currentPage.epoch
     val slots = if (frozenOriginIsCurrent) frozenSlots ?: freshSlots else freshSlots
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     LaunchedEffect(curl, pagerState) {
-        if (curl) snapshotFlow { pagerState.currentPage - pagerState.settledPage + pagerState.currentPageOffsetFraction }
-            .collect { ReaderCurlPrototype.observedProgress = it }
+        if (curl) {
+            snapshotFlow {
+                pagerState.currentPage - pagerState.settledPage +
+                    pagerState.currentPageOffsetFraction
+            }
+                .collect { ReaderCurlPrototype.observedProgress = it }
+        }
     }
     val committedIdentity = currentPage?.let { listOf(it.volume, it.index, it.page, it.epoch) }
     val currentReaderState = rememberUpdatedState(state)
@@ -775,21 +832,35 @@ private fun ReadingView(
         if (fastFade) {
             val index = list.firstVisibleItemIndex
             val offset = list.firstVisibleItemScrollOffset
-            fadingPage = FrozenReaderPage(page, state, index, offset,
-                fadeListState.firstVisibleItemIndex == index && fadeListState.firstVisibleItemScrollOffset == offset)
+            fadingPage = FrozenReaderPage(
+                page,
+                state,
+                index,
+                offset,
+                fadeListState.firstVisibleItemIndex == index &&
+                    fadeListState.firstVisibleItemScrollOffset == offset
+            )
         }
     }
     LaunchedEffect(activeListState, curl) {
         val active = activeListState ?: return@LaunchedEffect
         if (!curl) return@LaunchedEffect
         snapshotFlow { active.firstVisibleItemIndex to active.firstVisibleItemScrollOffset }
-            .distinctUntilChanged().collect { (index, offset) -> curlCurrentState.scrollToItem(index, offset) }
+            .distinctUntilChanged().collect { (index, offset) ->
+                curlCurrentState.scrollToItem(index, offset)
+            }
     }
     LaunchedEffect(activeListState, fastFade) {
         val active = activeListState ?: return@LaunchedEffect
         if (!fastFade) return@LaunchedEffect
         snapshotFlow {
-            if (fadingPage == null) active.firstVisibleItemIndex to active.firstVisibleItemScrollOffset else null
+            if (fadingPage ==
+                null
+            ) {
+                active.firstVisibleItemIndex to active.firstVisibleItemScrollOffset
+            } else {
+                null
+            }
         }.filterNotNull().distinctUntilChanged().collect { (index, offset) ->
             fadeListState.scrollToItem(index, offset)
         }
@@ -812,8 +883,15 @@ private fun ReadingView(
     }
     LaunchedEffect(fadingPage, committedIdentity) {
         val frozen = fadingPage ?: return@LaunchedEffect
-        if (committedIdentity == listOf(frozen.page.volume, frozen.page.index, frozen.page.page, frozen.page.epoch)) return@LaunchedEffect
-        snapshotFlow { !pagerState.isScrollInProgress && pagerState.currentPage == 1 && pagerState.settledPage == 1 }
+        if (committedIdentity ==
+            listOf(frozen.page.volume, frozen.page.index, frozen.page.page, frozen.page.epoch)
+        ) {
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            !pagerState.isScrollInProgress && pagerState.currentPage == 1 &&
+                pagerState.settledPage == 1
+        }
             .first { it }
         withFrameNanos { }
         frozen.destinationAlpha.animateTo(1f, tween(180))
@@ -832,14 +910,24 @@ private fun ReadingView(
                     curlTouch.releasedProgress = null
                 }
                 if (!scrolling && slot != 1) {
-                    val committed = frozenSlots?.getOrNull(slot)?.let { viewModel.commitPreparedNeighbor(it) } == true
+                    val committed =
+                        frozenSlots?.getOrNull(slot)?.let {
+                            viewModel.commitPreparedNeighbor(it)
+                        } ==
+                            true
                     if (!committed) {
                         frozenSlots = null
                         pagerState.requestScrollToPage(1)
                     }
                 } else if (!scrolling && slot == 1) {
                     frozenSlots = null
-                    if (fadingPage?.page?.let { it.volume == currentReaderState.value.selectedVolumeId && it.index == currentReaderState.value.pageIndex } == true) {
+                    if (fadingPage?.page?.let {
+                            it.volume ==
+                                currentReaderState.value.selectedVolumeId &&
+                                it.index == currentReaderState.value.pageIndex
+                        } ==
+                        true
+                    ) {
                         fadingPage = null
                     }
                 }
@@ -867,8 +955,9 @@ private fun ReadingView(
     // Page content never moves or re-composes layout.
     val focused = !state.chromeVisible
     val accessibility = context.getSystemService(AccessibilityManager::class.java)
-    fun accessibilityInUse() =
-        accessibility.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).isNotEmpty()
+    fun accessibilityInUse() = accessibility.getEnabledAccessibilityServiceList(
+        AccessibilityServiceInfo.FEEDBACK_ALL_MASK
+    ).isNotEmpty()
     var accessibilityActive by remember(accessibility) { mutableStateOf(accessibilityInUse()) }
     var windowFocused by remember(androidView) { mutableStateOf(androidView.hasWindowFocus()) }
     DisposableEffect(androidView, accessibility) {
@@ -916,8 +1005,11 @@ private fun ReadingView(
             controller.isAppearanceLightStatusBars = colors.background.luminance() > 0.5f
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (focused) controller.hide(WindowInsetsCompat.Type.statusBars())
-            else controller.show(WindowInsetsCompat.Type.statusBars())
+            if (focused) {
+                controller.hide(WindowInsetsCompat.Type.statusBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.statusBars())
+            }
         }
     }
     val chromeAnim: FiniteAnimationSpec<Float> =
@@ -927,16 +1019,22 @@ private fun ReadingView(
     val chromeAlpha = animateFloatAsState(
         targetValue = if (state.chromeVisible) 1f else 0f,
         animationSpec = chromeAnim,
-        label = "readerChromeAlpha",
+        label = "readerChromeAlpha"
     )
     val chromeScale = animateFloatAsState(
         targetValue = if (state.chromeVisible) 1f else 0.96f,
         animationSpec = chromeAnim,
-        label = "readerChromeScale",
+        label = "readerChromeScale"
     )
 
     fun turnPage(turn: ReaderPageTurn): Boolean {
-        val pill = if (turn == ReaderPageTurn.PREVIOUS) viewModel.pagePills().previous else viewModel.pagePills().next
+        val pill = if (turn ==
+            ReaderPageTurn.PREVIOUS
+        ) {
+            viewModel.pagePills().previous
+        } else {
+            viewModel.pagePills().next
+        }
         if (pill == null) return false
         val slot = if (turn == ReaderPageTurn.PREVIOUS) 0 else 2
         if (slots[slot] == null) {
@@ -944,15 +1042,19 @@ private fun ReadingView(
         } else {
             if (frozenSlots == null) frozenSlots = slots
             beginFade()
-            if (reduceMotion) coroutine.launch { pagerState.scrollToPage(slot) }
-            else coroutine.launch { pagerState.animateScrollToPage(slot) }
+            if (reduceMotion) {
+                coroutine.launch { pagerState.scrollToPage(slot) }
+            } else {
+                coroutine.launch { pagerState.animateScrollToPage(slot) }
+            }
         }
         return true
     }
 
     val previousPageAction = nativeText("Previous page")
     val nextPageAction = nativeText("Next page")
-    val controlsAction = nativeText(if (state.chromeVisible) "Hide reader controls" else "Show reader controls")
+    val controlsAction =
+        nativeText(if (state.chromeVisible) "Hide reader controls" else "Show reader controls")
     val accessibilityActions = buildList {
         add(
             CustomAccessibilityAction(
@@ -960,8 +1062,8 @@ private fun ReadingView(
                 action = {
                     toggleChrome()
                     true
-                },
-            ),
+                }
+            )
         )
         if (viewModel.pagePills().previous != null) {
             add(CustomAccessibilityAction(previousPageAction) { turnPage(ReaderPageTurn.PREVIOUS) })
@@ -982,7 +1084,7 @@ private fun ReadingView(
     val totalPages = viewModel.totalPages()
     val volumeFraction = volumeProgressFraction(
         volumeCount = state.volumes.size,
-        selectedIndex = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId },
+        selectedIndex = state.volumes.indexOfFirst { it.volumeId == state.selectedVolumeId }
     )
     // Unfocused pills (Sajda `208 page` + `11 juz` style): the Page pill
     // fills with the intra-page scroll fraction; the Volume pill fills with
@@ -1000,10 +1102,14 @@ private fun ReadingView(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .onPreviewKeyEvent { lastInteraction++; false }
+            .onPreviewKeyEvent {
+                lastInteraction++
+                false
+            }
             .pointerInput(curl) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val down =
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (curl) {
                         ReaderCurlPrototype.observedTouch = true
                         curlTouch.start = down.position
@@ -1015,18 +1121,27 @@ private fun ReadingView(
                     try {
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Final)
-                            if (curl) event.changes.firstOrNull { it.id == down.id }?.let {
-                                curlTouch.current = it.position
-                                ReaderCurlPrototype.observedDragX = it.position.x - down.position.x
-                                ReaderCurlPrototype.observedDragY = it.position.y - down.position.y
+                            if (curl) {
+                                event.changes.firstOrNull { it.id == down.id }?.let {
+                                    curlTouch.current = it.position
+                                    ReaderCurlPrototype.observedDragX =
+                                        it.position.x - down.position.x
+                                    ReaderCurlPrototype.observedDragY =
+                                        it.position.y - down.position.y
+                                }
                             }
                         } while (event.changes.any { it.pressed })
                     } finally {
                         if (curl) {
-                            val progress = pagerState.currentPage - pagerState.settledPage + pagerState.currentPageOffsetFraction
-                            curlTouch.releasedProgress = progress.takeIf { kotlin.math.abs(it) > .0001f }
+                            val progress =
+                                pagerState.currentPage - pagerState.settledPage +
+                                    pagerState.currentPageOffsetFraction
+                            curlTouch.releasedProgress =
+                                progress.takeIf { kotlin.math.abs(it) > .0001f }
                             curlTouch.pressed = false
-                            if (curlTouch.releasedProgress == null && !pagerState.isScrollInProgress) {
+                            if (curlTouch.releasedProgress == null &&
+                                !pagerState.isScrollInProgress
+                            ) {
                                 curlTouch.start = null
                                 curlTouch.current = null
                             }
@@ -1036,13 +1151,19 @@ private fun ReadingView(
                     }
                 }
             }
-            .semantics { customActions = accessibilityActions },
+            .semantics { customActions = accessibilityActions }
     ) {
         val frozen = fadingPage
         val previewPage = frozen?.page ?: currentPage
         val previewState = frozen?.state ?: state
         if (fastFade && previewPage != null) {
-            val frozenPills = pagePillsForPage(previewPage.index, previewState.pages, previewState.volumes, previewPage.volume)
+            val frozenPills =
+                pagePillsForPage(
+                    previewPage.index,
+                    previewState.pages,
+                    previewState.volumes,
+                    previewPage.volume
+                )
             Box(Modifier.fillMaxSize().background(colors.background).clearAndSetSemantics {}) {
                 key(previewPage.volume, previewPage.index, previewPage.page) {
                     ReaderPage(
@@ -1050,9 +1171,10 @@ private fun ReadingView(
                         arabicFontSize = arabicFontSize, preferences = preferences, pagingPolicy = pagingPolicy,
                         pageIndex = previewPage.index, isActivePage = false, pillState = frozenPills,
                         verticalLanding = null, topContentPadding = progressHeaderHeight, isSentinel = false,
-                        chromeAlpha = chromeAlpha, chromeScale = chromeScale, onFollowPill = {}, onTap = {},
+                        chromeAlpha = chromeAlpha, chromeScale = chromeScale, onFollowPill = {
+                        }, onTap = {},
                         onUserScroll = {}, onPageScrollFraction = { _, _ -> }, onShowPaywall = {},
-                        listStateOverride = fadeListState, isVisualCopy = true,
+                        listStateOverride = fadeListState, isVisualCopy = true
                     )
                 }
             }
@@ -1061,20 +1183,53 @@ private fun ReadingView(
             val context = slots[slot]
             if (context == null) {
                 Box(Modifier.fillMaxSize()) {
-                    if (slot == 1) com.hadithly.app.core.theme.ArticleLoadingView(nativeText("Loading page"))
+                    if (slot ==
+                        1
+                    ) {
+                        com.hadithly.app.core.theme.ArticleLoadingView(
+                            nativeText("Loading page")
+                        )
+                    }
                 }
             } else {
-                val active = !visualCopy && state.selectedVolumeId == context.volume && state.pageIndex == context.index &&
-                    state.pages.getOrNull(state.pageIndex) == context.page
-                val pages = (if (state.selectedVolumeId == context.volume) state.pages else emptyList()).toMutableList().apply {
+                val active =
+                    !visualCopy && state.selectedVolumeId == context.volume &&
+                        state.pageIndex == context.index &&
+                        state.pages.getOrNull(state.pageIndex) == context.page
+                val pages = (
+                    if (state.selectedVolumeId ==
+                        context.volume
+                    ) {
+                        state.pages
+                    } else {
+                        emptyList()
+                    }
+                    ).toMutableList().apply {
                     while (size <= context.index) add(ReaderPageResult())
                     this[context.index] = context.page
                 }
-                val pageState = state.copy(selectedVolumeId = context.volume, pageIndex = context.index, pages = pages,
-                    translations = if (state.selectedVolumeId == context.volume) state.translations else emptyMap(),
-                    translationAllowances = if (state.selectedVolumeId == context.volume) state.translationAllowances else emptyMap(),
-                    verticalLanding = if (active) state.verticalLanding else context.landing)
-                val pagePillState = pagePillsForPage(context.index, pages, state.volumes, context.volume)
+                val pageState = state.copy(
+                    selectedVolumeId = context.volume,
+                    pageIndex = context.index,
+                    pages = pages,
+                    translations = if (state.selectedVolumeId ==
+                        context.volume
+                    ) {
+                        state.translations
+                    } else {
+                        emptyMap()
+                    },
+                    translationAllowances = if (state.selectedVolumeId ==
+                        context.volume
+                    ) {
+                        state.translationAllowances
+                    } else {
+                        emptyMap()
+                    },
+                    verticalLanding = if (active) state.verticalLanding else context.landing
+                )
+                val pagePillState =
+                    pagePillsForPage(context.index, pages, state.volumes, context.volume)
                 ReaderPage(
                     viewModel = viewModel,
                     state = pageState,
@@ -1091,7 +1246,13 @@ private fun ReadingView(
                     chromeAlpha = chromeAlpha,
                     chromeScale = chromeScale,
                     onFollowPill = { if (active) turnPage(it.turn) },
-                    onCurlEdgeTap = if (curl && active) { { if (!pagerState.isScrollInProgress) turnPage(it) } } else null,
+                    onCurlEdgeTap = if (curl &&
+                        active
+                    ) {
+                        { if (!pagerState.isScrollInProgress) turnPage(it) }
+                    } else {
+                        null
+                    },
                     onTap = {
                         if (active) {
                             ReaderHaptics.perform(androidView, ReaderHapticKind.TAP_TOGGLE)
@@ -1099,11 +1260,16 @@ private fun ReadingView(
                         }
                     },
                     onUserScroll = { if (active) viewModel.collapseToFocused() },
-                    onPageScrollFraction = { page, fraction -> if (active) pageScroll.value = page to fraction },
+                    onPageScrollFraction = { page, fraction ->
+                        if (active) {
+                            pageScroll.value =
+                                page to fraction
+                        }
+                    },
                     onShowPaywall = { if (active) onShowPaywall() },
                     onActiveListState = { if (fastFade || curl) activeListState = it },
                     listStateOverride = if (visualCopy) curlListStates[slot] else null,
-                    isVisualCopy = visualCopy,
+                    isVisualCopy = visualCopy
                 )
             }
         }
@@ -1112,8 +1278,18 @@ private fun ReadingView(
             val progress = pagerState.currentPage - origin + pagerState.currentPageOffsetFraction
             val underlay = if (progress > 0f) origin + 1 else origin
             for (slot in slots.indices) {
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (slot == underlay) 1f else 0f }
-                    .clearAndSetSemantics {}) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = if (slot ==
+                            underlay
+                        ) {
+                            1f
+                        } else {
+                            0f
+                        }
+                    }
+                        .clearAndSetSemantics {}
+                ) {
                     key(slots[slot]?.volume, slots[slot]?.index, slots[slot]?.page) {
                         CurlPage(slot, visualCopy = true)
                     }
@@ -1126,15 +1302,33 @@ private fun ReadingView(
             layeredSlide = !reduceMotion && !curl,
             curl = curl,
             curlTouch = curlTouch,
-            pageKey = { slot -> slots[slot]?.let { context ->
-                "${context.volume}:${context.index}:${context.page.pageKey}:${context.page.contentVersion}:${context.page.paginationVersion}:${context.page.items.joinToString("|") { it.internalId }}"
-            } ?: "empty-slot-$slot" },
+            pageKey = { slot ->
+                slots[slot]?.let { context ->
+                    val page = context.page
+                    val items = page.items.joinToString("|") { it.internalId }
+                    "${context.volume}:${context.index}:${page.pageKey}:" +
+                        "${page.contentVersion}:${page.paginationVersion}:$items"
+                } ?: "empty-slot-$slot"
+            },
             isMissingPage = { slot -> slots.getOrNull(slot) == null },
-            onMissingPage = { slot -> turnPage(if (slot == 0) ReaderPageTurn.PREVIOUS else ReaderPageTurn.NEXT) },
+            onMissingPage = { slot ->
+                turnPage(
+                    if (slot ==
+                        0
+                    ) {
+                        ReaderPageTurn.PREVIOUS
+                    } else {
+                        ReaderPageTurn.NEXT
+                    }
+                )
+            },
             captureGestureValidity = {
                 val origin = viewModel.preparedCurrent()
                 val pills = viewModel.pagePills()
-                val valid: () -> Boolean = { viewModel.isPreparedOriginCurrent(origin) && viewModel.pagePills() == pills }
+                val valid: () -> Boolean = {
+                    viewModel.isPreparedOriginCurrent(origin) &&
+                        viewModel.pagePills() == pills
+                }
                 valid
             },
             onUserDragStart = {
@@ -1143,22 +1337,50 @@ private fun ReadingView(
                 viewModel.cancelPendingTurn()
                 viewModel.collapseToFocused()
             },
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (fastFade) fadingPage?.takeIf { it.ready }?.destinationAlpha?.value ?: 1f else 1f },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha =
+                    if (fastFade) {
+                        fadingPage?.takeIf {
+                            it.ready
+                        }?.destinationAlpha?.value ?: 1f
+                    } else {
+                        1f
+                    }
+            }
         ) { slot -> CurlPage(slot, visualCopy = false) }
 
         state.pendingTurn?.let { pending ->
             Surface(
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp)
+                modifier = Modifier.align(
+                    Alignment.TopCenter
+                ).statusBarsPadding().padding(top = 56.dp)
                     .testTag("reader.pendingTurn")
                     .semantics { liveRegion = LiveRegionMode.Polite },
-                shape = RoundedCornerShape(16.dp), tonalElevation = 3.dp,
+                shape = ChromeShapes.panel
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text(nativeText(if (pending.status == ReaderViewModel.TurnStatus.LOADING) "Loading page" else "Could not load page"))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = Spacing.md)
+                ) {
+                    Text(
+                        nativeText(
+                            if (pending.status ==
+                                ReaderViewModel.TurnStatus.LOADING
+                            ) {
+                                "Loading page"
+                            } else {
+                                "Could not load page"
+                            }
+                        )
+                    )
                     if (pending.status == ReaderViewModel.TurnStatus.FAILED) {
-                        TextButton(onClick = viewModel::retryPendingTurn) { Text(nativeText("Retry")) }
+                        TextButton(onClick = viewModel::retryPendingTurn) {
+                            Text(nativeText("Retry"))
+                        }
                     }
-                    TextButton(onClick = viewModel::cancelPendingTurn) { Text(nativeText("Cancel")) }
+                    TextButton(onClick = viewModel::cancelPendingTurn) {
+                        Text(nativeText("Cancel"))
+                    }
                 }
             }
         }
@@ -1167,29 +1389,38 @@ private fun ReadingView(
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = Spacing.xl)
                     .padding(bottom = if (state.chromeVisible) 96.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (!state.chromeVisible || !readerMenuExpanded) ReaderActionHint(experience, Modifier.fillMaxWidth())
+                if (!state.chromeVisible ||
+                    !readerMenuExpanded
+                ) {
+                    ReaderActionHint(experience, Modifier.fillMaxWidth())
+                }
                 com.hadithly.app.features.saved.SavedUndoBanner(
                     testTag = "reader.undoBanner",
-                    controller = viewModel.library.undo,
+                    controller = viewModel.library.undo
                 )
             }
         }
 
-        ReaderProgressHUD(pageScroll, state.pageIndex, totalPages, unfocusedVolumeNumber, volumeFraction,
-            state.chromeVisible, reduceMotion, onHeaderHeight = { progressHeaderHeight = maxOf(progressHeaderHeight, it + 8.dp) },
-            onOpenJump = if (currentPage != null) onOpenPageJump else null)
+        ReaderProgressHUD(
+            pageScroll, state.pageIndex, totalPages, unfocusedVolumeNumber, volumeFraction,
+            state.chromeVisible, reduceMotion, onHeaderHeight = {
+                progressHeaderHeight =
+                    maxOf(progressHeaderHeight, it + 8.dp)
+            },
+            onOpenJump = if (currentPage != null) onOpenPageJump else null
+        )
 
         AnimatedVisibility(
             visible = orientation?.showCorner == true && windowFocused,
             enter = fadeIn(chromeAnim),
             exit = fadeOut(chromeAnim),
             modifier = Modifier.align(Alignment.TopEnd)
-                .padding(top = progressHeaderHeight, end = 16.dp),
+                .padding(top = progressHeaderHeight, end = Spacing.lg)
         ) {
             orientation?.let {
                 ReaderOrientationButton(it, Modifier.size(52.dp), "reader.orientation.corner")
@@ -1200,11 +1431,14 @@ private fun ReadingView(
             visible = state.chromeVisible,
             enter = fadeIn(chromeAnim) + scaleIn(chromeAnim, initialScale = 0.96f),
             exit = fadeOut(chromeAnim) + scaleOut(chromeAnim, targetScale = 0.96f),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Column(
                 horizontalAlignment = Alignment.End,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(
+                    horizontal = Spacing.xl,
+                    vertical = Spacing.lg
+                )
             ) {
                 if (readerMenuExpanded) {
                     val positioned = viewModel.positionedHadith()
@@ -1239,15 +1473,18 @@ private fun ReadingView(
                             viewModel.cancelPendingTurn()
                             readerMenuExpanded = false
                             showSearch = true
-                        },
+                        }
                     )
                     Spacer(Modifier.height(12.dp))
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     ReaderChromeCircle(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClose)
                     ReaderChromeCircle(
                         if (readerMenuExpanded) Icons.Filled.Close else Icons.AutoMirrored.Filled.List,
-                        if (readerMenuExpanded) "Close reader menu" else "Open reader menu",
+                        if (readerMenuExpanded) "Close reader menu" else "Open reader menu"
                     ) {
                         ReaderHaptics.perform(androidView, ReaderHapticKind.MENU_OPEN_CLOSE)
                         readerMenuExpanded = !readerMenuExpanded
@@ -1262,23 +1499,28 @@ private fun ReadingView(
             // and test tags are unchanged.
             val placementTargets = bookmarkPlacementTargets(
                 pageHadiths = viewModel.currentPageHadiths(),
-                positioned = viewModel.positionedHadith(),
+                positioned = viewModel.positionedHadith()
             )
             fun choosePlacement(hadith: ReaderHadith?) {
                 if (hadith != null) {
                     val adding = !viewModel.isBookmarked(hadith)
                     viewModel.toggleBookmark(hadith)
-                    if (adding) ReaderHaptics.perform(androidView, ReaderHapticKind.BOOKMARK_FAVORITE_ADD)
+                    if (adding) {
+                        ReaderHaptics.perform(
+                            androidView,
+                            ReaderHapticKind.BOOKMARK_FAVORITE_ADD
+                        )
+                    }
                 }
                 showBookmarkPlacement = false
                 readerMenuExpanded = false
             }
-                BookmarkPlacementSheet(
-                    targets = placementTargets,
-                    isBookmarked = viewModel::isBookmarked,
-                    onChoose = { choosePlacement(it) },
-                    onDismiss = { showBookmarkPlacement = false },
-                )
+            BookmarkPlacementSheet(
+                targets = placementTargets,
+                isBookmarked = viewModel::isBookmarked,
+                onChoose = { choosePlacement(it) },
+                onDismiss = { showBookmarkPlacement = false }
+            )
         }
 
         if (showSearch) {
@@ -1286,7 +1528,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showSearch = false },
-                containerColor = colors.surface,
+                containerColor = colors.surface
             ) {
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
@@ -1309,7 +1551,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showReaderSaved = false },
-                containerColor = colors.surface,
+                containerColor = colors.surface
             ) {
                 ReaderSavedSheet(
                     onDismiss = { showReaderSaved = false },
@@ -1323,62 +1565,101 @@ private fun ReadingView(
                     onEdit = {
                         showReaderSaved = false
                         onOpenSaved()
-                    },
+                    }
                 )
             }
         }
-
     }
 }
 
 @Composable
-internal fun ReaderActionHint(experience: com.hadithly.app.core.preferences.ReaderExperiencePreferences, modifier: Modifier = Modifier) {
+internal fun ReaderActionHint(
+    experience: com.hadithly.app.core.preferences.ReaderExperiencePreferences,
+    modifier: Modifier = Modifier
+) {
     val colors = LocalHadithlyColors.current
     val visible by experience.showsActionHint.collectAsStateWithLifecycle()
     LaunchedEffect(experience) {
         experience.offerActionHint()
         if (experience.showsActionHint.value) {
-            try { kotlinx.coroutines.delay(7000) }
-            finally { experience.dismissActionHint() }
+            try {
+                kotlinx.coroutines.delay(7000)
+            } finally {
+                experience.dismissActionHint()
+            }
         }
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(180)) { it / 3 },
-        exit = fadeOut(tween(150)) + androidx.compose.animation.slideOutVertically(tween(150)) { it / 3 },
+        enter =
+        fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(180)) {
+            it / 3
+        },
+        exit =
+        fadeOut(tween(150)) +
+            androidx.compose.animation.slideOutVertically(tween(150)) { it / 3 }
     ) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surface.copy(alpha = 0.92f),
+            shape = ChromeShapes.panel,
+            color = colors.surface.copy(alpha = ChromeOpacity.GLASS),
             contentColor = colors.textPrimary,
-            tonalElevation = 2.dp,
-            shadowElevation = 3.dp,
-            border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.65f)),
-            modifier = modifier.testTag("reader.actionHint"),
+            shadowElevation = ChromeElevation.floating,
+            border = androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+            ),
+            modifier = modifier.testTag("reader.actionHint")
         ) {
-            Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(nativeText("Touch and hold a hadith to bookmark, add a note or share."), color = colors.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = experience::dismissActionHint) { Icon(Icons.Filled.Close, nativeText("Dismiss hint"), tint = colors.textSecondary) }
+            Row(
+                Modifier.padding(
+                    start = Spacing.lg,
+                    end = Spacing.sm,
+                    top = Spacing.xs,
+                    bottom = Spacing.xs
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    nativeText("Touch and hold a hadith to bookmark, add a note or share."),
+                    color = colors.textPrimary,
+                    style = ChromeType.caption,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = experience::dismissActionHint) {
+                    Icon(
+                        Icons.Filled.Close,
+                        nativeText("Dismiss hint"),
+                        tint = colors.textSecondary
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun ReaderChromeCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+internal fun ReaderChromeCircle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
     val colors = LocalHadithlyColors.current
     val accessibleLabel = nativeText(label)
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = colors.surfaceElevated.copy(alpha = .96f),
+        color = colors.surfaceElevated.copy(alpha = ChromeOpacity.GLASS),
         contentColor = colors.textPrimary,
-        tonalElevation = 3.dp,
-        shadowElevation = 3.dp,
-        border = androidx.compose.foundation.BorderStroke(.5.dp, colors.divider.copy(alpha = .65f)),
-        modifier = Modifier.size(52.dp).semantics { contentDescription = accessibleLabel },
+        shadowElevation = ChromeElevation.floating,
+        border = androidx.compose.foundation.BorderStroke(
+            .5.dp,
+            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+        ),
+        modifier = Modifier.size(52.dp).semantics { contentDescription = accessibleLabel }
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, null, modifier = Modifier.size(24.dp)) }
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, null, modifier = Modifier.size(24.dp))
+        }
     }
 }
 
@@ -1394,7 +1675,7 @@ internal fun ReaderProgressHUD(
     chromeVisible: Boolean,
     reduceMotion: Boolean,
     onHeaderHeight: (androidx.compose.ui.unit.Dp) -> Unit = {},
-    onOpenJump: (() -> Unit)? = null,
+    onOpenJump: (() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val focused = !chromeVisible
@@ -1403,7 +1684,7 @@ internal fun ReaderProgressHUD(
     val dynamicPageFraction = focusedProgressFraction(
         pageIndex = pageIndex,
         totalPages = totalPages,
-        intraPageFraction = intraPageFraction,
+        intraPageFraction = intraPageFraction
     )
     val unfocusedPageFill = pagePillFillFraction(intraPageFraction)
     val unfocusedVolumeFill = (
@@ -1422,18 +1703,18 @@ internal fun ReaderProgressHUD(
             visible = focused,
             enter = fadeIn(chromeAnim) + scaleIn(chromeAnim, initialScale = 0.96f),
             exit = fadeOut(chromeAnim) + scaleOut(chromeAnim, targetScale = 0.96f),
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxWidth().windowInsetsPadding(topSafeInsets),
+                modifier = Modifier.fillMaxWidth().windowInsetsPadding(topSafeInsets)
             ) {
                 ReaderProgressCapsule(
                     fraction = dynamicPageFraction ?: 0.0,
                     thickness = 4.dp,
                     testTag = "reader.focusedPageBar",
                     reduceMotion = reduceMotion,
-                    modifier = Modifier.fillMaxWidth(0.25f).padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth(0.25f).padding(top = Spacing.sm)
                 )
             }
         }
@@ -1443,46 +1724,63 @@ internal fun ReaderProgressHUD(
         // Volume pill filled by the page fraction within the volume. The
         // status bar is visible here, so the row sits below it. Fades +
         // scales with the toggle; the page underneath never moves.
-        val pillAlpha by animateFloatAsState(if (chromeVisible) 1f else 0f, chromeAnim, label = "progressPillsVisibility")
-        Box(Modifier.align(Alignment.TopCenter).graphicsLayer {
-            alpha = pillAlpha
-            scaleX = 0.96f + 0.04f * pillAlpha
-            scaleY = 0.96f + 0.04f * pillAlpha
-        }.then(if (chromeVisible) Modifier else Modifier.clearAndSetSemantics {})) {
+        val pillAlpha by animateFloatAsState(
+            if (chromeVisible) 1f else 0f,
+            chromeAnim,
+            label = "progressPillsVisibility"
+        )
+        Box(
+            Modifier.align(Alignment.TopCenter).graphicsLayer {
+                alpha = pillAlpha
+                scaleX = 0.96f + 0.04f * pillAlpha
+                scaleY = 0.96f + 0.04f * pillAlpha
+            }.then(if (chromeVisible) Modifier else Modifier.clearAndSetSemantics {})
+        ) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(
+                    Spacing.sm,
+                    Alignment.CenterHorizontally
+                ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 maxItemsInEachRow = 2,
                 modifier = Modifier.fillMaxWidth()
                     .onSizeChanged { onHeaderHeight(with(density) { it.height.toDp() }) }
                     .windowInsetsPadding(topSafeInsets)
-                    .padding(start = 20.dp, end = 20.dp, top = 6.dp),
+                    .padding(start = Spacing.xl, end = Spacing.xl, top = Spacing.sm)
             ) {
                 ReaderProgressPill(
-                    number = java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(pageIndex + 1),
+                    number = java.text.NumberFormat.getIntegerInstance(
+                        LocalConfiguration.current.locales[0]
+                    ).format(pageIndex + 1),
                     suffix = nativeText("page"),
-                    accessibilityLabel = nativeText("Page %1$@", java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(pageIndex + 1)),
+                    accessibilityLabel = nativeText(
+                        "Page %1$@",
+                        java.text.NumberFormat.getIntegerInstance(
+                            LocalConfiguration.current.locales[0]
+                        ).format(pageIndex + 1)
+                    ),
                     fraction = unfocusedPageFill.toDouble(),
                     testTag = "reader.unfocusedPageBar",
                     reduceMotion = reduceMotion,
                     onClick = onOpenJump,
-                    interactive = chromeVisible,
+                    interactive = chromeVisible
                 )
                 if (unfocusedVolumeNumber != null) {
                     ReaderProgressPill(
-                        number = java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(unfocusedVolumeNumber),
+                        number = java.text.NumberFormat.getIntegerInstance(
+                            LocalConfiguration.current.locales[0]
+                        ).format(unfocusedVolumeNumber),
                         suffix = stringResource(R.string.reader_volume_pill_suffix),
                         accessibilityLabel = nativeText("Volume %lld", unfocusedVolumeNumber),
                         fraction = unfocusedVolumeFill,
                         testTag = "reader.unfocusedVolumeBar",
                         reduceMotion = reduceMotion,
                         onClick = onOpenJump,
-                        interactive = chromeVisible,
+                        interactive = chromeVisible
                     )
                 }
             }
         }
-
     }
 }
 
@@ -1496,7 +1794,7 @@ internal fun ReaderMenuStack(
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
-    orientation: ReaderOrientation? = null,
+    orientation: ReaderOrientation? = null
 ) {
     // Sajda `menu open` anchoring: inset from the leading edge, roughly the
     // trailing two-thirds, tighter rhythm than the old full-width cards.
@@ -1507,62 +1805,87 @@ internal fun ReaderMenuStack(
         item()
     }
     BoxWithConstraints(modifier) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surface.copy(alpha = 0.36f),
-        contentColor = colors.textPrimary,
-        tonalElevation = 2.dp,
-        shadowElevation = 4.dp,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.62f)),
-        modifier = Modifier.fillMaxWidth(0.66f).heightIn(max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)).testTag("reader.menu"),
-    ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ReaderMenuCard(
-                title = "Contents",
-                subtitle = "Volumes and chapters",
-                icon = Icons.AutoMirrored.Filled.List,
-                onClick = { tapped(onContents) },
-                testTag = "reader.menu.contents",
-            )
-            ReaderMenuCard(
-                title = "Bookmarks & Notes",
-                subtitle = "Your private saved reading",
-                icon = Icons.Filled.Bookmark,
-                onClick = { tapped(onSaved) },
-                testTag = "reader.menu.saved",
-            )
-            ReaderMenuCard(
-                title = "Settings",
-                subtitle = "Type, appearance, and text",
-                icon = Icons.Filled.FormatSize,
-                onClick = { tapped(onSettings) },
-                testTag = "reader.menu.settings",
-            )
-            // Bottom row: icon-only, equal size. Active bookmark colors only
-            // the icon, keeping the background neutral in every palette.
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ReaderMenuIconButton(
-                    icon = if (isPositionedBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                    contentDescription = if (isPositionedBookmarked) nativeText("Remove bookmark for positioned hadith") else if (positionedReference != null) nativeText("Bookmark %@", positionedReference) else nativeText("Bookmark current hadith"),
-                    iconTint = if (isPositionedBookmarked) colors.bookmark else null,
-                    onClick = { tapped(onBookmark) },
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    testTag = "reader.menu.bookmark",
+        Surface(
+            shape = ChromeShapes.panel,
+            color = colors.surface.copy(alpha = 0.36f),
+            contentColor = colors.textPrimary,
+            shadowElevation = ChromeElevation.floating,
+            border = androidx.compose.foundation.BorderStroke(
+                0.5.dp,
+                colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+            ),
+            modifier = Modifier.fillMaxWidth(
+                0.66f
+            ).heightIn(
+                max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)
+            ).testTag("reader.menu")
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
+                ReaderMenuCard(
+                    title = "Contents",
+                    subtitle = "Volumes and chapters",
+                    icon = Icons.AutoMirrored.Filled.List,
+                    onClick = { tapped(onContents) },
+                    testTag = "reader.menu.contents"
                 )
-                orientation?.let {
-                    ReaderOrientationButton(it, Modifier.weight(1f).height(56.dp), "reader.menu.orientation")
+                ReaderMenuCard(
+                    title = "Bookmarks & Notes",
+                    subtitle = "Your private saved reading",
+                    icon = Icons.Filled.Bookmark,
+                    onClick = { tapped(onSaved) },
+                    testTag = "reader.menu.saved"
+                )
+                ReaderMenuCard(
+                    title = "Settings",
+                    subtitle = "Type, appearance, and text",
+                    icon = Icons.Filled.FormatSize,
+                    onClick = { tapped(onSettings) },
+                    testTag = "reader.menu.settings"
+                )
+                // Bottom row: icon-only, equal size. Active bookmark colors only
+                // the icon, keeping the background neutral in every palette.
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    ReaderMenuIconButton(
+                        icon = if (isPositionedBookmarked) {
+                            Icons.Filled.Bookmark
+                        } else {
+                            Icons.Filled.BookmarkBorder
+                        },
+                        contentDescription = if (isPositionedBookmarked) {
+                            nativeText("Remove bookmark for positioned hadith")
+                        } else if (positionedReference !=
+                            null
+                        ) {
+                            nativeText("Bookmark %@", positionedReference)
+                        } else {
+                            nativeText("Bookmark current hadith")
+                        },
+                        iconTint = if (isPositionedBookmarked) colors.bookmark else null,
+                        onClick = { tapped(onBookmark) },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        testTag = "reader.menu.bookmark"
+                    )
+                    orientation?.let {
+                        ReaderOrientationButton(
+                            it,
+                            Modifier.weight(1f).height(56.dp),
+                            "reader.menu.orientation"
+                        )
+                    }
+                    ReaderMenuIconButton(
+                        icon = Icons.Filled.Search,
+                        contentDescription = nativeText("Search"),
+                        onClick = { tapped(onSearch) },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        testTag = "reader.menu.search"
+                    )
                 }
-                ReaderMenuIconButton(
-                    icon = Icons.Filled.Search,
-                    contentDescription = nativeText("Search"),
-                    onClick = { tapped(onSearch) },
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    testTag = "reader.menu.search",
-                )
             }
         }
     }
-}
 }
 
 @Composable
@@ -1584,22 +1907,29 @@ private fun ReaderMenuIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconTint: androidx.compose.ui.graphics.Color? = null,
-    testTag: String? = null,
+    testTag: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surface.copy(alpha = 0.88f),
+        shape = ChromeShapes.panel,
+        color = colors.surface.copy(alpha = ChromeOpacity.GLASS_CONTROL),
         contentColor = colors.textPrimary,
-        tonalElevation = 2.dp,
-        shadowElevation = 3.dp,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.6f)),
+        shadowElevation = ChromeElevation.floating,
+        border = androidx.compose.foundation.BorderStroke(
+            0.5.dp,
+            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+        ),
         modifier = modifier.semantics { this.contentDescription = contentDescription }
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = iconTint ?: colors.textSecondary, modifier = Modifier.size(22.dp))
+            Icon(
+                icon,
+                null,
+                tint = iconTint ?: colors.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -1612,27 +1942,41 @@ private fun ReaderMenuCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconTint: androidx.compose.ui.graphics.Color? = null,
-    testTag: String? = null,
+    testTag: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surface.copy(alpha = 0.88f),
+        shape = ChromeShapes.panel,
+        color = colors.surface.copy(alpha = ChromeOpacity.GLASS_CONTROL),
         contentColor = colors.textPrimary,
-        tonalElevation = 2.dp,
-        shadowElevation = 3.dp,
-        border = androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.6f)),
+        shadowElevation = ChromeElevation.floating,
+        border = androidx.compose.foundation.BorderStroke(
+            0.5.dp,
+            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+        ),
         modifier = modifier.fillMaxWidth()
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(nativeText(title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary)
-                Text(nativeText(subtitle), fontSize = 12.sp, color = colors.textSecondary)
+                Text(
+                    nativeText(title),
+                    style = ChromeType.body,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+                Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
             }
-            Icon(icon, null, tint = iconTint ?: colors.textSecondary, modifier = Modifier.size(22.dp))
+            Icon(
+                icon,
+                null,
+                tint = iconTint ?: colors.textSecondary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }
@@ -1927,7 +2271,7 @@ private fun ReaderPage(
     onShowPaywall: () -> Unit,
     listStateOverride: LazyListState? = null,
     onActiveListState: (LazyListState) -> Unit = {},
-    isVisualCopy: Boolean = false,
+    isVisualCopy: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     val resContext = androidx.compose.ui.platform.LocalResources.current
@@ -1935,9 +2279,17 @@ private fun ReaderPage(
     var noteTarget by remember { mutableStateOf<ReaderHadith?>(null) }
     var submissionTarget by remember { mutableStateOf<ReaderEvidenceSelection?>(null) }
     var reportTarget by remember { mutableStateOf<Pair<String, suspend (String) -> Unit>?>(null) }
-    var initialLanding by remember { mutableStateOf(
-        if (isActivePage && verticalLanding == null) viewModel.recentLandingForPage(pageIndex) else null
-    ) }
+    var initialLanding by remember {
+        mutableStateOf(
+            if (isActivePage &&
+                verticalLanding == null
+            ) {
+                viewModel.recentLandingForPage(pageIndex)
+            } else {
+                null
+            }
+        )
+    }
     val landing = (verticalLanding ?: initialLanding)?.takeIf {
         it.page == ReaderVerticalLandingPage(state.selectedVolumeId.orEmpty(), pageIndex)
     }
@@ -1951,8 +2303,12 @@ private fun ReaderPage(
     val selectedLayoutVolume = remember(state.volumes, state.selectedVolumeId) {
         state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
     }
-    val layoutTranslations = remember(hadiths, state.translations) { hadiths.map { state.translations[it.internalId] } }
-    val layoutAllowances = remember(hadiths, state.translationAllowances) { hadiths.map { state.translationAllowances[it.internalId] } }
+    val layoutTranslations =
+        remember(hadiths, state.translations) { hadiths.map { state.translations[it.internalId] } }
+    val layoutAllowances =
+        remember(hadiths, state.translationAllowances) {
+            hadiths.map { state.translationAllowances[it.internalId] }
+        }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val publishedLayout = state.publishedPassages.values.map { block ->
         listOf(
@@ -1966,8 +2322,15 @@ private fun ReaderPage(
     val layoutProjection =
         preferences.layoutProjection +
             "|${preferences.uiLocale}|${configuration.locales}|${state.language}|${density.density}|${density.fontScale}|$topContentPadding|$publishedLayout"
-    fun viewportLayout() = ReaderViewportLayout(layoutProjection, listState.layoutInfo.viewportSize.width,
-        listState.layoutInfo.viewportSize.height, hadiths, selectedLayoutVolume, layoutTranslations, layoutAllowances)
+    fun viewportLayout() = ReaderViewportLayout(
+        layoutProjection,
+        listState.layoutInfo.viewportSize.width,
+        listState.layoutInfo.viewportSize.height,
+        hadiths,
+        selectedLayoutVolume,
+        layoutTranslations,
+        layoutAllowances
+    )
     val chapterOpenings = remember(hadiths) { ReaderChapterBoundaries.openingIndices(hadiths) }
     val selectedVolume = remember(state.volumes, state.selectedVolumeId) {
         state.volumes.firstOrNull { it.volumeId == state.selectedVolumeId }
@@ -1980,7 +2343,9 @@ private fun ReaderPage(
     val context = androidx.compose.ui.platform.LocalContext.current
     val translationResources = remember(context, configuration, preferences.translationLocale) {
         val translationConfiguration = android.content.res.Configuration(configuration).apply {
-            setLocale(java.util.Locale.forLanguageTag(preferences.translationLocale.replace('_', '-')))
+            setLocale(
+                java.util.Locale.forLanguageTag(preferences.translationLocale.replace('_', '-'))
+            )
         }
         context.createConfigurationContext(translationConfiguration).resources
     }
@@ -1993,7 +2358,11 @@ private fun ReaderPage(
     val latchedRanges = remember { mutableMapOf<String, Pair<Int, Int>>() }
     val freshRange = remember(state.volumes, state.selectedVolumeId, state.pages) {
         val volumeId = state.selectedVolumeId ?: return@remember null
-        if (!viewModel.hasKnownVolumeRange(volumeId) && !ReaderViewModel.isVolumeFullyCached(state.pages)) return@remember null
+        if (!viewModel.hasKnownVolumeRange(volumeId) &&
+            !ReaderViewModel.isVolumeFullyCached(state.pages)
+        ) {
+            return@remember null
+        }
         ReaderViewModel.volumeHadithRange(state.volumes, volumeId)
     }
     if (freshRange != null && state.selectedVolumeId != null) {
@@ -2029,8 +2398,15 @@ private fun ReaderPage(
 
     // This is the only vertical-scroll writer. A command waits through a
     // sentinel/unloaded page, then applies once the matching list exists.
-    LaunchedEffect(landing?.token, hadiths.firstOrNull()?._id, pageIndex, isActivePage,
-        layoutProjection, hadiths, selectedLayoutVolume, layoutTranslations, layoutAllowances, viewportSize) {
+    LaunchedEffect(
+        landing?.token, hadiths.firstOrNull()?._id, pageIndex, isActivePage,
+        layoutProjection,
+        hadiths,
+        selectedLayoutVolume,
+        layoutTranslations,
+        layoutAllowances,
+        viewportSize
+    ) {
         val request = landing ?: return@LaunchedEffect
         if (!viewModel.isRecentLandingValid(request)) {
             if (initialLanding == request) initialLanding = null
@@ -2043,24 +2419,33 @@ private fun ReaderPage(
             return@LaunchedEffect
         }
         val snapshot = request.viewport
-        if (snapshot != null && (viewportSize.width == 0 || viewportSize.height == 0)) return@LaunchedEffect
+        if (snapshot != null &&
+            (viewportSize.width == 0 || viewportSize.height == 0)
+        ) {
+            return@LaunchedEffect
+        }
         if (snapshot != null && snapshot.layout == layout) {
             listState.scrollToItem(snapshot.firstItemIndex, snapshot.firstItemOffset)
-        } else when (val destination = request.landing) {
-            ReaderVerticalLanding.Header -> listState.scrollToItem(0, 0)
-            is ReaderVerticalLanding.Semantic -> {
-                val itemIndex = hadiths.indexOfFirst {
-                    it.providerHadithId == destination.providerHadithId
-                }.takeIf { it >= 0 }?.plus(1) ?: return@LaunchedEffect
-                listState.scrollToItem(itemIndex)
-                if (destination.normalizedOffset > 0.0) {
-                    withFrameNanos { }
-                    if (!viewModel.isRecentLandingValid(request)) return@LaunchedEffect
-                    val size = listState.layoutInfo.visibleItemsInfo
-                        .firstOrNull { it.index == itemIndex }
-                        ?.size
-                        ?: return@LaunchedEffect
-                    listState.scrollToItem(itemIndex, (size * destination.normalizedOffset).roundToInt())
+        } else {
+            when (val destination = request.landing) {
+                ReaderVerticalLanding.Header -> listState.scrollToItem(0, 0)
+                is ReaderVerticalLanding.Semantic -> {
+                    val itemIndex = hadiths.indexOfFirst {
+                        it.providerHadithId == destination.providerHadithId
+                    }.takeIf { it >= 0 }?.plus(1) ?: return@LaunchedEffect
+                    listState.scrollToItem(itemIndex)
+                    if (destination.normalizedOffset > 0.0) {
+                        withFrameNanos { }
+                        if (!viewModel.isRecentLandingValid(request)) return@LaunchedEffect
+                        val size = listState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.index == itemIndex }
+                            ?.size
+                            ?: return@LaunchedEffect
+                        listState.scrollToItem(
+                            itemIndex,
+                            (size * destination.normalizedOffset).roundToInt()
+                        )
+                    }
                 }
             }
         }
@@ -2082,16 +2467,30 @@ private fun ReaderPage(
         preferences.arabicVisible,
         preferences.translationVisible
     ) {
-        if (state.verticalLanding != null || !isActivePage || hadiths.isEmpty()) return@LaunchedEffect
+        if (state.verticalLanding != null || !isActivePage ||
+            hadiths.isEmpty()
+        ) {
+            return@LaunchedEffect
+        }
         withFrameNanos { }
         val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
             readerHadithIndex(item.index, hadiths.size)?.let { index ->
-                Triple(hadiths[index].providerHadithId, item.offset.toDouble(), item.size.toDouble())
+                Triple(
+                    hadiths[index].providerHadithId,
+                    item.offset.toDouble(),
+                    item.size.toDouble()
+                )
             }
         }
         viewModel.inspectInitialTarget(visible, listState.layoutInfo.viewportEndOffset.toDouble())
-        visible.forEach { anchor -> viewModel.observeVisibleEntry(anchor.first, anchor.second, anchor.third,
-            listState.layoutInfo.viewportEndOffset.toDouble()) }
+        visible.forEach { anchor ->
+            viewModel.observeVisibleEntry(
+                anchor.first,
+                anchor.second,
+                anchor.third,
+                listState.layoutInfo.viewportEndOffset.toDouble()
+            )
+        }
     }
 
     // Intra-page scroll fraction for the dynamic page bars: leading item
@@ -2112,7 +2511,16 @@ private fun ReaderPage(
             .collect { if (isActivePage) onPageScrollFraction(pageIndex, it) }
     }
 
-    LaunchedEffect(listState, hadiths, isActivePage, initialLanding, layoutProjection, selectedLayoutVolume, layoutTranslations, layoutAllowances) {
+    LaunchedEffect(
+        listState,
+        hadiths,
+        isActivePage,
+        initialLanding,
+        layoutProjection,
+        selectedLayoutVolume,
+        layoutTranslations,
+        layoutAllowances
+    ) {
         if (!isActivePage || hadiths.isEmpty() || initialLanding != null) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
@@ -2125,23 +2533,47 @@ private fun ReaderPage(
             .filterNotNull()
             .distinctUntilChanged()
             .onEach { (index, offset, size) ->
-                viewModel.captureStableScroll(hadiths, readerHadithIndex(index, hadiths.size) ?: return@onEach,
-                    (-offset).coerceAtLeast(0).toDouble(), (-offset).coerceAtLeast(0).toDouble() / size.coerceAtLeast(1), persist = false, atHeader = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0,
-                    viewport = ReaderViewportSnapshot(viewportLayout(), listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset))
+                viewModel.captureStableScroll(
+                    hadiths,
+                    readerHadithIndex(index, hadiths.size) ?: return@onEach,
+                    (-offset).coerceAtLeast(0).toDouble(),
+                    (-offset).coerceAtLeast(0).toDouble() / size.coerceAtLeast(1),
+                    persist = false,
+                    atHeader =
+                    listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0,
+                    viewport = ReaderViewportSnapshot(
+                        viewportLayout(),
+                        listState.firstVisibleItemIndex,
+                        listState.firstVisibleItemScrollOffset
+                    )
+                )
             }
             .debounce(500)
             .collect { (index, offset, size) ->
                 readerHadithIndex(index, hadiths.size)?.let { hadithIndex ->
-                    viewModel.observeVisibleEntry(hadiths[hadithIndex].providerHadithId, offset.toDouble(), size.toDouble(),
-                        listState.layoutInfo.viewportEndOffset.toDouble())
+                    viewModel.observeVisibleEntry(
+                        hadiths[hadithIndex].providerHadithId,
+                        offset.toDouble(),
+                        size.toDouble(),
+                        listState.layoutInfo.viewportEndOffset.toDouble()
+                    )
                 }
                 viewModel.captureStableScroll(
                     hadiths = hadiths,
                     leadingIndex = readerHadithIndex(index, hadiths.size) ?: return@collect,
                     rawPageOffset = (-offset).coerceAtLeast(0).toDouble(),
-                    normalizedOffset = (-offset).coerceAtLeast(0).toDouble() / size.coerceAtLeast(1),
-                    atHeader = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0,
-                    viewport = ReaderViewportSnapshot(viewportLayout(), listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset),
+                    normalizedOffset = (-offset).coerceAtLeast(
+                        0
+                    ).toDouble() / size.coerceAtLeast(1),
+                    atHeader =
+                    listState.firstVisibleItemIndex == 0 &&
+                        listState.firstVisibleItemScrollOffset == 0,
+                    viewport = ReaderViewportSnapshot(
+                        viewportLayout(),
+                        listState.firstVisibleItemIndex,
+                        listState.firstVisibleItemScrollOffset
+                    )
                 )
             }
     }
@@ -2149,23 +2581,57 @@ private fun ReaderPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (isVisualCopy) Modifier.clearAndSetSemantics { } else Modifier.testTag("reader.pageViewport"))
-            .then(if (isActivePage || isVisualCopy) Modifier else Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume()
-                    do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        event.changes.forEach { it.consume() }
-                    } while (event.changes.any { it.pressed })
+            .then(
+                if (isVisualCopy) {
+                    Modifier.clearAndSetSemantics {
+                    }
+                } else {
+                    Modifier.testTag("reader.pageViewport")
                 }
-            })
-            .then(if (onCurlEdgeTap != null) Modifier.curlEdgeTapGesture(pagingPolicy.pageDirection, onCurlEdgeTap) else Modifier)
-            .then(if (isVisualCopy) Modifier else Modifier.confirmedTapGesture { if (isActivePage) onTap() }),
+            )
+            .then(
+                if (isActivePage ||
+                    isVisualCopy
+                ) {
+                    Modifier
+                } else {
+                    Modifier.clearAndSetSemantics { }.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial
+                            ).consume()
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                }
+            )
+            .then(
+                if (onCurlEdgeTap !=
+                    null
+                ) {
+                    Modifier.curlEdgeTapGesture(pagingPolicy.pageDirection, onCurlEdgeTap)
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (isVisualCopy) {
+                    Modifier
+                } else {
+                    Modifier.confirmedTapGesture {
+                        if (isActivePage) onTap()
+                    }
+                }
+            )
     ) {
         if (isSentinel || hadiths.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().testTag("reader.pageLoading"),
-                contentAlignment = Alignment.TopCenter,
+                contentAlignment = Alignment.TopCenter
             ) {
                 com.hadithly.app.core.theme.ArticleLoadingView(nativeText("Loading page"))
             }
@@ -2181,10 +2647,11 @@ private fun ReaderPage(
                 // navigationBars padding.
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 22.dp, end = 22.dp,
+                    start = 22.dp,
+                    end = 22.dp,
                     top = topContentPadding,
-                    bottom = 80.dp,
-                ),
+                    bottom = 80.dp
+                )
             ) {
                 // Round 8, no top jerk (mirrors iOS headerSlot): the first
                 // page of a volume shows ONLY the volume-start header slot;
@@ -2203,7 +2670,7 @@ private fun ReaderPage(
                                 title = volumeTitle,
                                 eyebrow = volumeStartEyebrow,
                                 hadithCount = volume.hadithCount.toInt(),
-                                typeScale = preferences.headingTypeScale,
+                                typeScale = preferences.headingTypeScale
                             )
                         } else {
                             VolumeStartHeaderPlaceholder(preferences.headingTypeScale)
@@ -2220,7 +2687,7 @@ private fun ReaderPage(
                                 alpha = chromeAlpha.value
                                 scaleX = chromeScale.value
                                 scaleY = chromeScale.value
-                            },
+                            }
                         )
                     }
                 }
@@ -2233,10 +2700,14 @@ private fun ReaderPage(
                             // mixed/translation-only behavior is unchanged.
                             val arabicTitleFor = ReaderChapterBoundaries.arabicTitleFor(
                                 volumeChapters,
-                                chapterName,
+                                chapterName
                             )
                             ReaderChapterHeader(
-                                title = chapterTitleForDisplay(chapterName, arabicTitleFor, arabicOnly),
+                                title = chapterTitleForDisplay(
+                                    chapterName,
+                                    arabicTitleFor,
+                                    arabicOnly
+                                ),
                                 typeScale = preferences.headingTypeScale,
                                 arabicTypeScale = preferences.arabicTypeScale,
                                 arabicTitle = if (arabicOnly) {
@@ -2245,9 +2716,9 @@ private fun ReaderPage(
                                     visibleArabicChapterTitle(
                                         arabicVisible = preferences.arabicVisible,
                                         title = chapterName,
-                                        arabicTitle = arabicTitleFor,
+                                        arabicTitle = arabicTitleFor
                                     )
-                                },
+                                }
                             )
                         }
                         HadithBlock(
@@ -2281,8 +2752,10 @@ private fun ReaderPage(
                                         get() = viewModel.isFavorite(hadith)
                                     override val hasNote: Boolean
                                         get() = viewModel.noteContent(hadith) != null
-                                    override fun onToggleBookmark() = viewModel.toggleBookmark(hadith)
-                                    override fun onToggleFavorite() = viewModel.toggleFavorite(hadith)
+                                    override fun onToggleBookmark() =
+                                        viewModel.toggleBookmark(hadith)
+                                    override fun onToggleFavorite() =
+                                        viewModel.toggleFavorite(hadith)
                                 }
                             },
                             onTap = onTap,
@@ -2329,7 +2802,7 @@ private fun ReaderPage(
                             // R6A fix: whitespace separates hadiths — no dividers.
                             // Calm rhythm: modest inter-hadith padding with
                             // generous space kept above chapter lines.
-                            modifier = Modifier.padding(vertical = 24.dp),
+                            modifier = Modifier.padding(vertical = Spacing.xl)
                         )
                     }
                 }
@@ -2338,7 +2811,7 @@ private fun ReaderPage(
                         policy = pagingPolicy,
                         state = pillState,
                         onFollow = onFollowPill,
-                        arabicOnly = preferences.arabicVisible && !preferences.translationVisible,
+                        arabicOnly = preferences.arabicVisible && !preferences.translationVisible
                     )
                 }
             }
@@ -2349,17 +2822,20 @@ private fun ReaderPage(
         sourceHadith?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { sourceHadith = null },
-                containerColor = colors.surface,
+                containerColor = colors.surface
             ) {
                 val translation = (state.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
-                HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = { sourceHadith = null })
+                HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = {
+                    sourceHadith =
+                        null
+                })
             }
         }
 
         noteTarget?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { noteTarget = null },
-                containerColor = colors.surface,
+                containerColor = colors.surface
             ) {
                 NoteEditorSheet(
                     initialContent = viewModel.noteContent(hadith),
@@ -2370,7 +2846,7 @@ private fun ReaderPage(
                         if (saved) noteTarget = null
                         saved
                     },
-                    onCancel = { noteTarget = null },
+                    onCancel = { noteTarget = null }
                 )
             }
         }
@@ -2378,7 +2854,7 @@ private fun ReaderPage(
         submissionTarget?.let { selection ->
             ModalBottomSheet(
                 onDismissRequest = { submissionTarget = null },
-                containerColor = colors.background,
+                containerColor = colors.background
             ) {
                 TranslationSubmissionSheet(
                     viewModel = viewModel,
@@ -2386,7 +2862,7 @@ private fun ReaderPage(
                     existingTranslation = selection.legacyTranslation,
                     initialContent = selection.initialContent,
                     correction = selection.correction,
-                    onDone = { submissionTarget = null },
+                    onDone = { submissionTarget = null }
                 )
             }
         }
@@ -2394,12 +2870,12 @@ private fun ReaderPage(
         reportTarget?.let { (referenceDisplay, submit) ->
             ModalBottomSheet(
                 onDismissRequest = { reportTarget = null },
-                containerColor = colors.background,
+                containerColor = colors.background
             ) {
                 TranslationReportSheet(
                     referenceDisplay = referenceDisplay,
                     sendReport = submit,
-                    onDone = { reportTarget = null },
+                    onDone = { reportTarget = null }
                 )
             }
         }
@@ -2477,11 +2953,11 @@ internal fun ReaderVolumePills(
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides if (policy.pageDirection == PageDirection.RTL) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp)
+                .padding(top = Spacing.md)
                 .testTag("reader.pagePills"),
         ) {
             state.previous?.let { PagePill(it, policy, onFollow, Modifier.weight(1f), arabicOnly) } ?: Spacer(Modifier.weight(1f))
@@ -2515,9 +2991,9 @@ private fun PagePill(
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .background(colors.surface.copy(alpha = 0.96f), RoundedCornerShape(50))
+            .background(colors.surface.copy(alpha = ChromeOpacity.GLASS), ChromeShapes.pill)
             .clickable { onFollow(pill) }
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
             .testTag(if (pill.turn == ReaderPageTurn.PREVIOUS) "reader.previousPage" else "reader.nextPage")
             .semantics { contentDescription = accessibleLabel },
     ) {
@@ -2527,7 +3003,7 @@ private fun PagePill(
         Text(
             text = label,
             color = colors.textSecondary,
-            fontSize = 14.sp,
+            style = ChromeType.label,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
@@ -2563,19 +3039,28 @@ internal fun ReaderEndNavigation(
     policy: ReaderPagingPolicy,
     currentPageIndex: Int,
     pageCount: Int,
-    onTurn: (ReaderPageTurn) -> Unit,
+    onTurn: (ReaderPageTurn) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val numbers = java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-    CompositionLocalProvider(LocalLayoutDirection provides if (policy.pageDirection == PageDirection.RTL) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides
+            if (policy.pageDirection ==
+                PageDirection.RTL
+            ) {
+                LayoutDirection.Rtl
+            } else {
+                LayoutDirection.Ltr
+            }
+    ) {
         Row(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp)
+                .padding(top = Spacing.md)
                 .testTag("reader.pageCluster")
-                .semantics(mergeDescendants = true) {},
+                .semantics(mergeDescendants = true) {}
         ) {
             val previous = policy.destination(currentPageIndex, pageCount, ReaderPageTurn.PREVIOUS)
             val next = policy.destination(currentPageIndex, pageCount, ReaderPageTurn.NEXT)
@@ -2584,8 +3069,8 @@ internal fun ReaderEndNavigation(
             // volume pill stays text-only; no volume chevrons yet.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.background(colors.surface, RoundedCornerShape(50)),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                modifier = Modifier.background(colors.surface, ChromeShapes.pill)
             ) {
                 if (previous != null) {
                     PageChevron(
@@ -2595,21 +3080,25 @@ internal fun ReaderEndNavigation(
                             com.hadithly.app.core.preferences.PageDirection.LTR -> true
                             com.hadithly.app.core.preferences.PageDirection.RTL -> false
                         },
-                        onTurn = onTurn,
+                        onTurn = onTurn
                     )
                 }
                 Text(
                     text = if (pageCount > 0) {
-                        nativeText("Page %1$@ of %2$@", numbers.format(currentPageIndex + 1), numbers.format(pageCount))
+                        nativeText(
+                            "Page %1$@ of %2$@",
+                            numbers.format(currentPageIndex + 1),
+                            numbers.format(pageCount)
+                        )
                     } else {
                         nativeText("Page %1$@", numbers.format(currentPageIndex + 1))
                     },
                     color = colors.textSecondary,
-                    fontSize = 14.sp,
+                    style = ChromeType.label,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                        .testTag("reader.pagePill"),
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.md)
+                        .testTag("reader.pagePill")
                 )
                 if (next != null) {
                     PageChevron(
@@ -2619,7 +3108,7 @@ internal fun ReaderEndNavigation(
                             com.hadithly.app.core.preferences.PageDirection.LTR -> false
                             com.hadithly.app.core.preferences.PageDirection.RTL -> true
                         },
-                        onTurn = onTurn,
+                        onTurn = onTurn
                     )
                 }
             }
@@ -2690,7 +3179,7 @@ private fun ReaderProgressPill(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
     onClick: (() -> Unit)? = null,
-    interactive: Boolean = true,
+    interactive: Boolean = true
 ) {
     val colors = LocalHadithlyColors.current
     // Round 7: the fill animates to its new fraction on page switch
@@ -2698,22 +3187,33 @@ private fun ReaderProgressPill(
     val animatedFraction by animateFloatAsState(
         targetValue = fraction.toFloat().coerceIn(0.02f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(250),
-        label = "readerPillFill",
+        label = "readerPillFill"
     )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .width(IntrinsicSize.Max)
             .heightIn(min = if (onClick != null) 44.dp else 32.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(ChromeShapes.pill)
             .background(colors.surface.copy(alpha = 0.84f))
             .border(
-                androidx.compose.foundation.BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.62f)),
-                RoundedCornerShape(50),
+                androidx.compose.foundation.BorderStroke(
+                    0.5.dp,
+                    colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
+                ),
+                ChromeShapes.pill
             )
-            .then(if (onClick != null && interactive) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null &&
+                    interactive
+                ) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
             .testTag(testTag)
-            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel },
+            .semantics(mergeDescendants = true) { contentDescription = accessibilityLabel }
     ) {
         // Round 8: the fill occupies the FULL pill height — no top/bottom
         // inset, only a small horizontal inset — clipped to the pill
@@ -2722,29 +3222,29 @@ private fun ReaderProgressPill(
         Box(Modifier.matchParentSize()) {
             Box(
                 modifier = Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxHeight()
-                .padding(horizontal = 3.dp)
-                .fillMaxWidth(animatedFraction)
-                .clip(RoundedCornerShape(50))
-                .background(colors.textSecondary.copy(alpha = 0.22f)),
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .padding(horizontal = 3.dp)
+                    .fillMaxWidth(animatedFraction)
+                    .clip(ChromeShapes.pill)
+                    .background(colors.textSecondary.copy(alpha = 0.22f))
             )
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm)
         ) {
             Text(
                 text = number,
-                fontSize = 14.sp,
+                style = ChromeType.tabular,
                 fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
+                color = colors.textPrimary
             )
             Text(
                 text = suffix,
-                fontSize = 12.sp,
-                color = colors.textSecondary,
+                style = ChromeType.caption,
+                color = colors.textSecondary
             )
         }
     }
@@ -2762,7 +3262,7 @@ private fun ReaderProgressCapsule(
     thickness: androidx.compose.ui.unit.Dp,
     testTag: String,
     modifier: Modifier = Modifier,
-    reduceMotion: Boolean = false,
+    reduceMotion: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     // Round 7: the fill animates to its new fraction on page switch
@@ -2770,20 +3270,20 @@ private fun ReaderProgressCapsule(
     val animatedFraction by animateFloatAsState(
         targetValue = fraction.toFloat().coerceIn(0.02f, 1f),
         animationSpec = if (reduceMotion) snap() else tween(250),
-        label = "readerCapsuleFill",
+        label = "readerCapsuleFill"
     )
     Box(
         modifier = modifier
             .height(thickness)
-            .clip(RoundedCornerShape(50))
+            .clip(ChromeShapes.pill)
             .background(colors.surfaceElevated.copy(alpha = 0.76f))
-            .testTag(testTag),
+            .testTag(testTag)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(animatedFraction)
                 .height(thickness)
-                .background(colors.textSecondary.copy(alpha = 0.8f), RoundedCornerShape(50)),
+                .background(colors.textSecondary.copy(alpha = 0.8f), ChromeShapes.pill)
         )
     }
 }
@@ -2841,7 +3341,7 @@ internal fun VolumeCornerLabel(
         Text(
             text = " ",
             fontSize = (12 * typeScale).sp,
-            color = colors.textSecondary.copy(alpha = 0f),
+            color = Color.Transparent,
             textAlign = TextAlign.Start,
             minLines = 1,
             maxLines = 1,
@@ -2876,14 +3376,19 @@ internal fun VolumeCornerLabel(
  * tags; invisible slots carry none.
  */
 @Composable
-internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCount: Int, typeScale: Float = 1f) {
+internal fun VolumeStartHeader(
+    title: String,
+    eyebrow: String? = null,
+    hadithCount: Int,
+    typeScale: Float = 1f
+) {
     val colors = LocalHadithlyColors.current
-    val invisible = colors.textSecondary.copy(alpha = 0f)
+    val invisible = Color.Transparent
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 16.dp),
+            .padding(top = Spacing.sm, bottom = Spacing.lg)
     ) {
         Text(
             text = eyebrow ?: " ",
@@ -2893,14 +3398,14 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = if (eyebrow != null) Modifier.testTag("reader.volumeEyebrow") else Modifier,
+            modifier = if (eyebrow != null) Modifier.testTag("reader.volumeEyebrow") else Modifier
         )
         Text(
             text = title,
             fontSize = (20 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Center
         )
         Text(
             text = if (hadithCount > 0) {
@@ -2913,7 +3418,7 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = Spacing.xs)
         )
     }
 }
@@ -2927,13 +3432,13 @@ internal fun VolumeStartHeader(title: String, eyebrow: String? = null, hadithCou
 @Composable
 internal fun VolumeStartHeaderPlaceholder(typeScale: Float = 1f) {
     val colors = LocalHadithlyColors.current
-    val invisible = colors.textSecondary.copy(alpha = 0f)
+    val invisible = Color.Transparent
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 16.dp)
-            .clearAndSetSemantics {},
+            .padding(top = Spacing.sm, bottom = Spacing.lg)
+            .clearAndSetSemantics {}
     ) {
         Text(
             text = " ",
@@ -2942,14 +3447,14 @@ internal fun VolumeStartHeaderPlaceholder(typeScale: Float = 1f) {
             color = invisible,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
         Text(
             text = " ",
             fontSize = (20 * typeScale).sp,
             fontWeight = FontWeight.SemiBold,
             color = invisible,
-            textAlign = TextAlign.Center,
+            textAlign = TextAlign.Center
         )
         Text(
             text = " ",
@@ -2958,7 +3463,7 @@ internal fun VolumeStartHeaderPlaceholder(typeScale: Float = 1f) {
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
+            modifier = Modifier.padding(top = Spacing.xs)
         )
     }
 }
@@ -2976,7 +3481,7 @@ internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null, typ
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp, bottom = 8.dp)
+            .padding(top = 28.dp, bottom = Spacing.sm)
             .semantics(mergeDescendants = true) {}
             .testTag("reader.chapterHeader"),
     ) {
@@ -3043,21 +3548,12 @@ internal enum class ReaderGrade {
         }
 }
 
-/**
- * R6A grade-dot color, resolved from the reader palette so it stays
- * theme-aware across System, Light, Paper, and Dark: sahih emerald
- * (semantic-only, deliberately not the monochrome accent), hasan amber
- * (bookmark), daif red (destructive), anything else gray (secondary text).
- */
-internal fun gradeDotColor(
-    grade: ReaderGrade,
-    colors: com.hadithly.app.core.theme.HadithlyColors,
-): androidx.compose.ui.graphics.Color = when (grade) {
-    ReaderGrade.SAHIH -> colors.gradeSahih
-    ReaderGrade.HASAN -> colors.bookmark
-    ReaderGrade.DAIF -> colors.destructive
-    ReaderGrade.OTHER -> colors.textSecondary
-}
+internal fun gradeDotColor(grade: ReaderGrade, surface: Color): Color = when (grade) {
+    ReaderGrade.SAHIH -> SemanticInk.sahih
+    ReaderGrade.HASAN -> SemanticInk.hasan
+    ReaderGrade.DAIF -> SemanticInk.daif
+    ReaderGrade.OTHER -> SemanticInk.unverified
+}.on(surface)
 
 /**
  * The saved-state reads and toggles a hadith block needs. ReaderPage
@@ -3271,7 +3767,7 @@ internal fun HadithBlock(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         modifier = modifier
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -3444,7 +3940,7 @@ internal fun HadithHeader(
     isBookmarked: Boolean,
     isFavorite: Boolean,
     onShowSource: () -> Unit,
-    hasNote: Boolean = false,
+    hasNote: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     val claim = hadith.authenticity
@@ -3472,7 +3968,7 @@ internal fun HadithHeader(
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -3485,18 +3981,18 @@ internal fun HadithHeader(
                 .testTag("reader.hadithLabel")
                 .semantics {
                     contentDescription = "$heading, $gradeLabel"
-                },
+                }
         ) {
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .background(gradeDotColor(grade, colors), CircleShape),
+                    .background(gradeDotColor(grade, colors.background), CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
                     text = heading,
-                    fontSize = 12.sp,
+                    style = ChromeType.caption,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
                     modifier = Modifier.testTag("reader.exactPassage.${hadith.canonicalId}")
@@ -3519,11 +4015,13 @@ internal fun HadithHeader(
                     SavedMiniMarker.FAVORITE -> Icons.Filled.Favorite
                     SavedMiniMarker.NOTE -> Icons.Filled.Note
                 },
-                contentDescription = nativeText(when (marker) {
-                    SavedMiniMarker.BOOKMARK -> "Bookmarked"
-                    SavedMiniMarker.FAVORITE -> "Favorited"
-                    SavedMiniMarker.NOTE -> "Has note"
-                }),
+                contentDescription = nativeText(
+                    when (marker) {
+                        SavedMiniMarker.BOOKMARK -> "Bookmarked"
+                        SavedMiniMarker.FAVORITE -> "Favorited"
+                        SavedMiniMarker.NOTE -> "Has note"
+                    }
+                ),
                 tint = when (marker) {
                     SavedMiniMarker.BOOKMARK -> colors.bookmark
                     SavedMiniMarker.FAVORITE -> colors.favorite
@@ -3536,8 +4034,8 @@ internal fun HadithHeader(
                             SavedMiniMarker.BOOKMARK -> "reader.savedBookmark"
                             SavedMiniMarker.FAVORITE -> "reader.savedFavorite"
                             SavedMiniMarker.NOTE -> "reader.savedNote"
-                        },
-                    ),
+                        }
+                    )
             )
         }
     }
@@ -3548,14 +4046,18 @@ internal fun HadithHeader(
  * source URL when present.
  */
 @Composable
-internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslation? = null, onDismiss: (() -> Unit)? = null) {
+internal fun HadithSourceSheet(
+    hadith: ReaderHadith,
+    translation: ReaderTranslation? = null,
+    onDismiss: (() -> Unit)? = null
+) {
     val colors = LocalHadithlyColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(20.dp)
-            .testTag("reader.sourceSheet"),
+            .padding(Spacing.xl)
+            .testTag("reader.sourceSheet")
     ) {
         if (onDismiss != null) {
             val heading = if (hadith.provider == "layered") {
@@ -3572,8 +4074,7 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
         hadith.layeredArabicEdition?.let { edition ->
             Text(
                 "${edition.publisher} ${edition.editionId} · ${edition.revision}",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = ChromeType.section,
                 color = colors.textPrimary,
                 modifier = Modifier.testTag("reader.arabicEdition")
             )
@@ -3583,7 +4084,7 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
         if (hadith.layeredGrades != null && grades.isEmpty()) {
             Text(
                 nativeText("No assessment supplied"),
-                fontSize = 13.sp,
+                style = ChromeType.label,
                 color = colors.textSecondary,
                 modifier = Modifier.testTag("reader.sourceSheet.noAssessment")
             )
@@ -3591,8 +4092,7 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
             val claim = hadith.authenticity
             Text(
                 text = claim.sourceName,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = ChromeType.section,
                 color = colors.textPrimary
             )
             Text(
@@ -3601,25 +4101,24 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
                     claim.normalizedGrade,
                     claim.sourceName
                 ),
-                fontSize = 13.sp,
+                style = ChromeType.label,
                 color = colors.textSecondary
             )
             if (claim.sourceUrl.isNotBlank()) {
-                Text(claim.sourceUrl, fontSize = 12.sp, color = colors.interactive)
+                Text(claim.sourceUrl, style = ChromeType.caption, color = colors.interactive)
             }
         } else {
             grades.forEachIndexed { index, grade ->
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                     modifier = Modifier.testTag("reader.sourceSheet.grade.$index")
                 ) {
                     Text(
                         grade.authority,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = ChromeType.section,
                         color = colors.textPrimary
                     )
-                    Text(grade.label, fontSize = 13.sp, color = colors.textSecondary)
+                    Text(grade.label, style = ChromeType.label, color = colors.textSecondary)
                     if (grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl) {
                         LayeredSourceCitation(grade.sourceUrl)
                     }
@@ -3628,8 +4127,15 @@ internal fun HadithSourceSheet(hadith: ReaderHadith, translation: ReaderTranslat
         }
         hadith.layeredPublisherDetails?.let { LayeredPublisherSourceDetails(it) }
         translation?.let {
-            HorizontalDivider(color = colors.divider, modifier = Modifier.padding(vertical = 12.dp))
-            Text(nativeText("Translation sources"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            HorizontalDivider(
+                color = colors.divider,
+                modifier = Modifier.padding(vertical = Spacing.md)
+            )
+            Text(
+                nativeText("Translation sources"),
+                style = ChromeType.section,
+                color = colors.textPrimary
+            )
             TranslationSourceDetails(it, showsTranslation = false)
             it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
         }
@@ -3643,12 +4149,12 @@ private fun LayeredSourceCitation(sourceUrl: String) {
         val uriHandler = LocalUriHandler.current
         Text(
             text = sourceUrl,
-            fontSize = 12.sp,
+            style = ChromeType.caption,
             color = colors.interactive,
             modifier = Modifier.clickable { runCatching { uriHandler.openUri(sourceUrl) } }
         )
     } else {
-        Text(sourceUrl, fontSize = 12.sp, color = colors.textSecondary)
+        Text(sourceUrl, style = ChromeType.caption, color = colors.textSecondary)
     }
 }
 
@@ -3658,19 +4164,18 @@ private fun LayeredPublisherSourceDetails(
 ) {
     val colors = LocalHadithlyColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier.testTag("reader.publisherDetails")
     ) {
         if (details.title.isNotBlank()) {
             Text(
                 details.title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = ChromeType.section,
                 color = colors.textPrimary
             )
         }
         details.sourceLines.forEach { line ->
-            Text(line, fontSize = 14.sp, color = colors.textPrimary)
+            Text(line, style = ChromeType.label, color = colors.textPrimary)
         }
     }
 }
@@ -3788,42 +4293,44 @@ internal fun HadithContextMenu(
     referenceDisplay: String,
     actions: List<HadithMenuAction>,
     expanded: Boolean,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
+        containerColor = colors.surface
     ) {
         Text(
             text = referenceDisplay,
-            fontSize = 12.sp,
+            style = ChromeType.caption,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
         )
         val (primary, secondary) = actions.partition { !it.secondary }
         for (action in primary) {
             DropdownMenuItem(
-                text = { Text(action.label, fontSize = 15.sp, color = colors.textPrimary) },
+                text = { Text(action.label, style = ChromeType.body, color = colors.textPrimary) },
                 onClick = {
                     onDismiss()
                     action.onInvoke()
                 },
-                modifier = Modifier.testTag(action.testTag),
+                modifier = Modifier.testTag(action.testTag)
             )
         }
         if (secondary.isNotEmpty()) {
             HorizontalDivider(color = colors.divider)
             for (action in secondary) {
                 DropdownMenuItem(
-                    text = { Text(action.label, fontSize = 15.sp, color = colors.textPrimary) },
+                    text = {
+                        Text(action.label, style = ChromeType.body, color = colors.textPrimary)
+                    },
                     onClick = {
                         onDismiss()
                         action.onInvoke()
                     },
-                    modifier = Modifier.testTag(action.testTag),
+                    modifier = Modifier.testTag(action.testTag)
                 )
             }
         }
@@ -3916,7 +4423,7 @@ internal fun TranslationSection(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             if (publishedPassage?.selectedBySearch == true) {
                 Text(
                     nativeText("Matched in search"),
@@ -4071,10 +4578,20 @@ internal fun TranslationSection(
 
     val loading = translationState == TranslationUiState.Loading
     var observedLoading by remember(hadith.internalId, language) { mutableStateOf(false) }
-    val revealInk = remember(stored?.translationId, stored?.translation, hadith.internalId, language) { observedLoading && stored?.cached == false }
+    val revealInk =
+        remember(stored?.translationId, stored?.translation, hadith.internalId, language) {
+            observedLoading &&
+                stored?.cached == false
+        }
     SideEffect { observedLoading = loading }
     val failure = (translationState as? TranslationUiState.Failed)?.failure
-    val retryAt = if (failure == TranslationFailure.QuotaExceeded) allowance?.retryAt else failure?.retryAt
+    val retryAt = if (failure ==
+        TranslationFailure.QuotaExceeded
+    ) {
+        allowance?.retryAt
+    } else {
+        failure?.retryAt
+    }
     var now by remember(retryAt) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(retryAt) {
         if (retryAt != null && retryAt > now) {
@@ -4091,27 +4608,49 @@ internal fun TranslationSection(
     val temporaryLabel = nativeText("Translation temporarily unavailable")
     val failedLabel = nativeText("Translation couldn’t finish")
     val motionAllowed = rememberMotionAllowed()
-    val uiDirection = if (LocalConfiguration.current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val uiDirection = if (LocalConfiguration.current.layoutDirection ==
+        android.view.View.LAYOUT_DIRECTION_RTL
+    ) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
     AnimatedContent(
         targetState = Triple(translationState, allowance, waiting),
-        contentKey = { feedback -> if (feedback.first is TranslationUiState.Loaded) "ready" else feedback },
+        contentKey = { feedback ->
+            if (feedback.first is TranslationUiState.Loaded) "ready" else feedback
+        },
         transitionSpec = {
-            (fadeIn(tween(if (motionAllowed) 220 else 0)) togetherWith
-                fadeOut(tween(if (motionAllowed) 180 else 0)))
-                .using(SizeTransform(clip = false) { _, _ ->
-                    if (!motionAllowed || targetState.first is TranslationUiState.Loaded) snap() else tween(220)
-                })
+            (
+                fadeIn(tween(if (motionAllowed) 220 else 0)) togetherWith
+                    fadeOut(tween(if (motionAllowed) 180 else 0))
+                )
+                .using(
+                    SizeTransform(clip = false) { _, _ ->
+                        if (!motionAllowed ||
+                            targetState.first is TranslationUiState.Loaded
+                        ) {
+                            snap()
+                        } else {
+                            tween(220)
+                        }
+                    }
+                )
         },
         contentAlignment = Alignment.TopStart,
-        label = "translation feedback",
+        label = "translation feedback"
     ) { (displayedState, allowance, waiting) ->
         val displayed = (displayedState as? TranslationUiState.Loaded)?.translation
         if (displayed != null) {
             Column {
-                Box(Modifier.fillMaxWidth().height(1.dp).testTag("reader.translationAnnouncement").semantics {
-                    liveRegion = LiveRegionMode.Polite
-                    contentDescription = readyLabel
-                })
+                Box(
+                    Modifier.fillMaxWidth().height(
+                        1.dp
+                    ).testTag("reader.translationAnnouncement").semantics {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = readyLabel
+                    }
+                )
                 TranslationText(text = displayed.translation, fontSize = fontSize, inkReveal = revealInk, font = font, bold = bold, spacing = spacing, margin = margin, tracking = tracking, wordSpacing = wordSpacing, justified = justified)
                 if (displayed.glossaryNotes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -4120,11 +4659,20 @@ internal fun TranslationSection(
             }
         } else {
             val failure = (displayedState as? TranslationUiState.Failed)?.failure
-            val retryAt = if (failure == TranslationFailure.QuotaExceeded) allowance?.retryAt else failure?.retryAt
+            val retryAt = if (failure ==
+                TranslationFailure.QuotaExceeded
+            ) {
+                allowance?.retryAt
+            } else {
+                failure?.retryAt
+            }
             val loading = displayedState == TranslationUiState.Loading
-            val temporary = waiting || failure?.retryAt == null && (failure as? TranslationFailure.Failed)?.message?.let {
-                it.contains("AI_RATE_LIMITED") || it.contains("AI_GENERATION_BUSY")
-            } == true
+            val temporary =
+                waiting ||
+                    failure?.retryAt == null &&
+                    (failure as? TranslationFailure.Failed)?.message?.let {
+                        it.contains("AI_RATE_LIMITED") || it.contains("AI_GENERATION_BUSY")
+                    } == true
             val title = when {
                 loading -> translatingLabel
                 failure == TranslationFailure.QuotaExceeded -> quotaLabel
@@ -4134,39 +4682,102 @@ internal fun TranslationSection(
             }
             CompositionLocalProvider(LocalLayoutDirection provides uiDirection) {
                 Column(
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("reader.translationStatus"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    Modifier.fillMaxWidth().padding(
+                        vertical = Spacing.lg
+                    ).testTag("reader.translationStatus"),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    TranslationStatusHeading(title = title, loading = loading, failure = failure, temporary = temporary)
+                    TranslationStatusHeading(
+                        title = title,
+                        loading = loading,
+                        failure = failure,
+                        temporary = temporary
+                    )
                     when (failure) {
                         TranslationFailure.RequiresSignIn ->
-                            Text(nativeText("Sign in from Settings to translate this hadith."), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                            Text(
+                                nativeText("Sign in from Settings to translate this hadith."),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
                         TranslationFailure.QuotaExceeded ->
-                            Text(nativeText("Existing translations are still available."), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                            Text(
+                                nativeText("Existing translations are still available."),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
                         else -> Unit
                     }
                     allowance?.let {
                         val numbers = java.text.NumberFormat.getIntegerInstance(uiLocale)
                         Text(
-                            nativeText("%1$@ of %2$@ translations left", numbers.format(it.remaining.toInt()), numbers.format(it.limit.toInt())),
-                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall,
+                            nativeText(
+                                "%1$@ of %2$@ translations left",
+                                numbers.format(it.remaining.toInt()),
+                                numbers.format(it.limit.toInt())
+                            ),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary,
-                            modifier = Modifier.testTag("reader.translationAllowance"),
+                            modifier = Modifier.testTag("reader.translationAllowance")
                         )
                     }
                     if (waiting && retryAt != null) {
-                        val date = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT, uiLocale).format(java.util.Date(retryAt.toLong()))
-                        Text(nativeText("Try again %@", date), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = colors.textSecondary, modifier = Modifier.testTag("reader.translationRetryAt"))
+                        val date = java.text.DateFormat.getDateTimeInstance(
+                            java.text.DateFormat.SHORT,
+                            java.text.DateFormat.SHORT,
+                            uiLocale
+                        ).format(java.util.Date(retryAt.toLong()))
+                        Text(
+                            nativeText("Try again %@", date),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary,
+                            modifier = Modifier.testTag("reader.translationRetryAt")
+                        )
                     }
                     when {
-                        displayedState == null -> TranslationAction("Translate", "reader.generateTranslation", onClick = onRetry)
+                        displayedState == null -> TranslationAction(
+                            "Translate",
+                            "reader.generateTranslation",
+                            onClick = onRetry
+                        )
                         failure == TranslationFailure.QuotaExceeded -> {
-                            if (!waiting && retryAt != null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
-                            else if (allowance == null || allowance.limit == 5.0) TranslationAction("See plans", "reader.quotaPaywall", onClick = onShowPaywall)
-                            else if (retryAt == null) TranslationAction("Try again", "reader.retryTranslation", onClick = onRetry)
+                            if (!waiting &&
+                                retryAt != null
+                            ) {
+                                TranslationAction(
+                                    "Try again",
+                                    "reader.retryTranslation",
+                                    onClick = onRetry
+                                )
+                            } else if (allowance == null ||
+                                allowance.limit == 5.0
+                            ) {
+                                TranslationAction(
+                                    "See plans",
+                                    "reader.quotaPaywall",
+                                    onClick = onShowPaywall
+                                )
+                            } else if (retryAt ==
+                                null
+                            ) {
+                                TranslationAction(
+                                    "Try again",
+                                    "reader.retryTranslation",
+                                    onClick = onRetry
+                                )
+                            }
                         }
-                        failure is TranslationFailure.Failed -> TranslationAction("Try again", "reader.retryTranslation", enabled = !waiting, onClick = onRetry)
+                        failure is TranslationFailure.Failed -> TranslationAction(
+                            "Try again",
+                            "reader.retryTranslation",
+                            enabled = !waiting,
+                            onClick = onRetry
+                        )
                     }
                 }
             }
@@ -4181,7 +4792,7 @@ private fun TranslationStatusHeading(title: String, loading: Boolean, failure: c
         Modifier.fillMaxWidth().testTag("reader.translationAnnouncement").semantics(mergeDescendants = true) {
             liveRegion = LiveRegionMode.Polite
         },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val symbol = when {
@@ -4274,14 +4885,23 @@ internal fun TranslationText(
     margin: Int = 0,
     tracking: Int = 0,
     wordSpacing: Int = 0,
-    justified: Boolean = false,
+    justified: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     val inherited = androidx.compose.material3.LocalTextStyle.current.letterSpacing
     val spacedText = remember(text, inherited, fontSize, tracking, wordSpacing) {
-        com.hadithly.app.core.theme.readerWordSpacedText(text, inherited, fontSize, tracking, wordSpacing)
+        com.hadithly.app.core.theme.readerWordSpacedText(
+            text,
+            inherited,
+            fontSize,
+            tracking,
+            wordSpacing
+        )
     }
-    Column(modifier = Modifier.padding(horizontal = margin.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(
+        modifier = Modifier.padding(horizontal = margin.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
         val ink = if (inkReveal) rememberTranslationInk(text) else null
         Text(
             text = spacedText,
@@ -4290,10 +4910,14 @@ internal fun TranslationText(
             fontFamily = com.hadithly.app.core.theme.TranslationTypefaces.forFont(font),
             fontWeight = if (bold) FontWeight.Bold else null,
             lineHeight = (fontSize + 7f * (1f + spacing / 100f)).sp,
-            letterSpacing = com.hadithly.app.core.theme.translationLetterSpacing(androidx.compose.material3.LocalTextStyle.current.letterSpacing, fontSize, tracking),
+            letterSpacing = com.hadithly.app.core.theme.translationLetterSpacing(
+                androidx.compose.material3.LocalTextStyle.current.letterSpacing,
+                fontSize,
+                tracking
+            ),
             textAlign = if (justified) TextAlign.Justify else TextAlign.Start,
             color = colors.textPrimary.copy(alpha = 0.92f),
-            onTextLayout = { ink?.onTextLayout?.invoke(it) },
+            onTextLayout = { ink?.onTextLayout?.invoke(it) }
         )
     }
 }
@@ -4301,9 +4925,9 @@ internal fun TranslationText(
 @Composable
 private fun GlossaryNotes(notes: List<String>) {
     val colors = LocalHadithlyColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         for (note in notes) {
-            Text("· $note", fontSize = 11.sp, color = colors.textSecondary)
+            Text("· $note", style = ChromeType.caption, color = colors.textSecondary)
         }
     }
 }
@@ -4325,7 +4949,7 @@ internal fun SajdaCardRow(
     trailingCount: String? = null,
     showChevron: Boolean = true,
     selected: Boolean = false,
-    testTag: String? = null,
+    testTag: String? = null
 ) {
     val colors = LocalHadithlyColors.current
     Row(
@@ -4334,33 +4958,33 @@ internal fun SajdaCardRow(
             .fillMaxWidth()
             .background(
                 if (selected) colors.interactiveSoft else colors.surface,
-                RoundedCornerShape(16.dp),
+                ChromeShapes.panel
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+            .padding(horizontal = 18.dp, vertical = Spacing.lg)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 16.sp,
+                style = ChromeType.body,
                 fontWeight = FontWeight.Medium,
-                color = colors.textPrimary,
+                color = colors.textPrimary
             )
             if (!subtitle.isNullOrEmpty()) {
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
+                    style = ChromeType.caption,
                     color = colors.textSecondary,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
         if (trailingCount != null) {
             Text(
                 text = trailingCount,
-                fontSize = 14.sp,
-                color = colors.textSecondary,
+                style = ChromeType.label,
+                color = colors.textSecondary
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
@@ -4369,24 +4993,50 @@ internal fun SajdaCardRow(
                 imageVector = Icons.AutoMirrored.Filled.NavigateNext,
                 contentDescription = null,
                 tint = colors.textSecondary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
 @Composable
-internal fun ReaderSheetHeader(title: String, onDismiss: (() -> Unit)? = null, closeTag: String = "reader.sheet.close",
-    subtitle: String? = null, onEdit: (() -> Unit)? = null) {
+internal fun ReaderSheetHeader(
+    title: String,
+    onDismiss: (() -> Unit)? = null,
+    closeTag: String = "reader.sheet.close",
+    subtitle: String? = null,
+    onEdit: (() -> Unit)? = null
+) {
     val colors = LocalHadithlyColors.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+    ) {
         Column(Modifier.weight(1f)) {
-            Text(nativeText(title), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, color = colors.textSecondary)
+            Text(nativeText(title), style = ChromeType.title, color = colors.textPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+            }
         }
-        if (onEdit != null) TextButton(onClick = onEdit, modifier = Modifier.testTag("reader.saved.edit")) { Text(nativeText("EDIT"), color = colors.textPrimary) }
-        if (onDismiss != null) TextButton(onClick = onDismiss, modifier = Modifier.testTag(closeTag)) { Text(nativeText("Done"), color = colors.textPrimary) }
+        if (onEdit !=
+            null
+        ) {
+            TextButton(onClick = onEdit, modifier = Modifier.testTag("reader.saved.edit")) {
+                Text(nativeText("EDIT"), color = colors.textPrimary)
+            }
+        }
+        if (onDismiss !=
+            null
+        ) {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag(closeTag)) {
+                Text(nativeText("Done"), color = colors.textPrimary)
+            }
+        }
     }
 }
 
@@ -4434,21 +5084,26 @@ internal fun ContentsSheet(
 
     LazyColumn(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp,
+            start = 20.dp,
+            end = 20.dp,
+            top = 8.dp,
+            bottom = 24.dp
         ),
-        modifier = Modifier.testTag("reader.contents.sheet"),
+        modifier = Modifier.testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
         item(key = "contents-jump") {
-            val shape = RoundedCornerShape(24.dp)
+            val shape = ChromeShapes.panel
             val jumpFieldLabel = nativeText("Jump to hadith number")
-            Column(modifier = Modifier.padding(top = 4.dp)) {
+            Column(modifier = Modifier.padding(top = Spacing.xs)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clip(shape)
-                        .background(Brush.verticalGradient(listOf(colors.surfaceElevated, colors.surface)))
+                        .background(
+                            Brush.verticalGradient(listOf(colors.surfaceElevated, colors.surface))
+                        )
                         .border(1.dp, colors.divider, shape)
-                        .padding(end = 6.dp),
+                        .padding(end = Spacing.sm)
                 ) {
                     androidx.compose.material3.TextField(
                         value = jumpInput,
@@ -4456,8 +5111,16 @@ internal fun ContentsSheet(
                             jumpInput = it
                             jumpError = null
                         },
-                        placeholder = { Text(nativeText("Hadith number"), color = colors.textSecondary) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary) },
+                        placeholder = {
+                            Text(nativeText("Hadith number"), color = colors.textSecondary)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = colors.textSecondary
+                            )
+                        },
                         shape = shape,
                         singleLine = true,
                         isError = jumpError != null,
@@ -4472,41 +5135,48 @@ internal fun ContentsSheet(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
                             errorContainerColor = Color.Transparent,
-                            errorIndicatorColor = Color.Transparent,
+                            errorIndicatorColor = Color.Transparent
                         ),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("reader.contents.jump")
-                            .semantics { contentDescription = jumpFieldLabel },
+                            .semantics { contentDescription = jumpFieldLabel }
                     )
                     TextButton(
                         onClick = { submitJump() },
                         enabled = jumpInput.isNotBlank(),
-                        modifier = Modifier.testTag("reader.contents.go"),
+                        modifier = Modifier.testTag("reader.contents.go")
                     ) {
                         Text(
                             nativeText("Go"),
-                            fontSize = 16.sp,
+                            style = ChromeType.body,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (jumpInput.isNotBlank()) colors.interactive else colors.textSecondary,
+                            color = if (jumpInput.isNotBlank()) {
+                                colors.interactive
+                            } else {
+                                colors.textSecondary
+                            }
                         )
                     }
                 }
                 Text(
                     text = nativeText(jumpError ?: "Jump to a hadith number, e.g. 57."),
-                    fontSize = 12.sp,
+                    style = ChromeType.caption,
                     color = if (jumpError == null) colors.textSecondary else colors.destructive,
-                    modifier = Modifier.padding(start = 12.dp, top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.padding(start = Spacing.md, top = Spacing.sm).semantics {
+                        liveRegion =
+                            LiveRegionMode.Polite
+                    }
                 )
             }
         }
         item(key = "contents-volumes-label") {
             Text(
                 nativeText("VOLUMES"),
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textSecondary,
-                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+                modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.xs)
             )
         }
         volumes.forEach { volume ->
@@ -4546,7 +5216,7 @@ internal fun ContentsSheet(
                             trailingContent = {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                                 ) {
                                     Text(
                                         numbers.format(volume.hadithCount.toInt()),
@@ -4573,7 +5243,7 @@ internal fun ContentsSheet(
                                     this.selected = selected
                                     if (hasChapters) stateDescription = expansionState
                                 }
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(ChromeShapes.control)
                                 .clickable(role = Role.Button) {
                                     if (hasChapters) {
                                         expandedVolumeId =
@@ -4604,7 +5274,7 @@ internal fun ContentsSheet(
                                     containerColor = Color.Transparent
                                 ),
                                 modifier = Modifier.fillMaxWidth()
-                                    .padding(start = 16.dp)
+                                    .padding(start = Spacing.lg)
                                     .testTag("reader.contents.volumeStart.${volume.volumeId}")
                                     .clickable(role = Role.Button) { onSelect(volume.volumeId) }
                             )
@@ -4635,7 +5305,7 @@ internal fun ContentsSheet(
                                 ?: chapter.firstProviderHadithId
                         HorizontalDivider(
                             color = colors.divider.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(start = 16.dp)
+                            modifier = Modifier.padding(start = Spacing.lg)
                         )
                         val arabic = visibleArabicChapterTitle(
                             arabicVisible = arabicVisible,
@@ -4767,7 +5437,7 @@ internal fun SettingsSheet(
 
 @Composable
 internal fun CitationsSheet(translation: ReaderTranslation) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xl)) {
         TranslationSourceDetails(translation)
     }
 }
@@ -4780,15 +5450,15 @@ internal fun TranslationSourceDetails(
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = Spacing.sm)
     ) {
         if (showsTranslation) {
             Text(
                 text = translation.translation,
-                fontSize = 15.sp,
+                style = ChromeType.body,
                 color = colors.textPrimary
             )
         }
@@ -4796,7 +5466,7 @@ internal fun TranslationSourceDetails(
             TextButton(onClick = { uriHandler.openUri(url) }, enabled = isPublicSourceUrl(url)) {
                 Text(
                     nativeText("Reference: %1\$s", url),
-                    fontSize = 12.sp,
+                    style = ChromeType.caption,
                     color = colors.interactive
                 )
             }
@@ -4804,7 +5474,7 @@ internal fun TranslationSourceDetails(
         if (translation.citations.isEmpty() && translation.source != "official") {
             Text(
                 nativeText("No external sources were cited for this translation."),
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 color = colors.textSecondary
             )
         } else {
@@ -4815,11 +5485,11 @@ internal fun TranslationSourceDetails(
                     Column(Modifier.fillMaxWidth()) {
                         Text(
                             citation.title ?: citation.url,
-                            fontSize = 13.sp,
+                            style = ChromeType.label,
                             color = colors.textPrimary
                         )
                         citation.domain?.let {
-                            Text(it, fontSize = 11.sp, color = colors.textSecondary)
+                            Text(it, style = ChromeType.caption, color = colors.textSecondary)
                         }
                     }
                 }
@@ -4836,7 +5506,7 @@ internal fun TranslationSourceDetails(
         }
         Text(
             description,
-            fontSize = 11.sp,
+            style = ChromeType.caption,
             color = colors.textSecondary,
             modifier = Modifier.testTag(tag)
         )
@@ -4857,7 +5527,7 @@ private fun NoteEditorSheet(
     initialScope: String,
     isScopeCurrent: (String?) -> Boolean,
     onSave: suspend (String) -> Boolean,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     var content by remember { mutableStateOf(initialContent ?: "") }
@@ -4868,16 +5538,23 @@ private fun NoteEditorSheet(
     LaunchedEffect(initialScope) { if (initialScope != editingScope) onCancel() }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(20.dp),
+            .padding(Spacing.xl)
     ) {
-        Text(nativeText("Note"), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Text(
+            nativeText("Note"),
+            style = ChromeType.title,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary
+        )
         androidx.compose.material3.OutlinedTextField(
             value = content,
             onValueChange = { content = it },
-            placeholder = { Text(nativeText("Write a private note…"), color = colors.textSecondary) },
+            placeholder = {
+                Text(nativeText("Write a private note…"), color = colors.textSecondary)
+            },
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colors.interactive,
                 unfocusedBorderColor = colors.surfaceElevated,
@@ -4885,25 +5562,36 @@ private fun NoteEditorSheet(
                 unfocusedTextColor = colors.textPrimary,
                 cursorColor = colors.interactive,
                 focusedContainerColor = colors.surfaceElevated,
-                unfocusedContainerColor = colors.surfaceElevated,
+                unfocusedContainerColor = colors.surfaceElevated
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .height(160.dp)
         )
         if (failed) Text(nativeText("Try again"), color = colors.destructive)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(enabled = !saving, onClick = onCancel) { Text(nativeText("Cancel"), color = colors.textSecondary) }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            TextButton(enabled = !saving, onClick = onCancel) {
+                Text(nativeText("Cancel"), color = colors.textSecondary)
+            }
             TextButton(
                 onClick = {
                     val trimmed = content.trim()
-                    if (!isScopeCurrent(editingScope)) { onCancel(); return@TextButton }
-                    if (trimmed.isNotEmpty() && !saving) saveScope.launch {
-                        saving = true
-                        try { failed = !onSave(trimmed) } finally { saving = false }
+                    if (!isScopeCurrent(editingScope)) {
+                        onCancel()
+                        return@TextButton
+                    }
+                    if (trimmed.isNotEmpty() && !saving) {
+                        saveScope.launch {
+                            saving = true
+                            try {
+                                failed = !onSave(trimmed)
+                            } finally {
+                                saving = false
+                            }
+                        }
                     }
                 },
-                enabled = !saving && content.isNotBlank(),
+                enabled = !saving && content.isNotBlank()
             ) { Text(nativeText("Save"), color = colors.interactive, fontWeight = FontWeight.Bold) }
         }
     }
@@ -4967,19 +5655,19 @@ private fun PlacementRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp)
+            .padding(vertical = Spacing.md)
             .testTag(testTag),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = nativeText(title),
-                fontSize = 16.sp,
+                style = ChromeType.body,
                 fontWeight = FontWeight.Medium,
                 color = if (enabled) colors.textPrimary else colors.textSecondary,
             )
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 color = colors.textSecondary,
                 modifier = Modifier.padding(top = 2.dp),
             )
@@ -5072,7 +5760,7 @@ internal fun ReaderSearchSheet(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth()
             // Round 6: the sheet uses the default half/full behavior (no
@@ -5080,7 +5768,7 @@ internal fun ReaderSearchSheet(
             // every state — initial, loading, unavailable, empty, results —
             // owns the full remaining space.
             .fillMaxHeight()
-            .padding(20.dp)
+            .padding(Spacing.xl)
             .testTag("reader.search.sheet")
     ) {
         ReaderSheetHeader("Search", onDismiss, "reader.search.close")
@@ -5100,7 +5788,7 @@ internal fun ReaderSearchSheet(
                     color = colors.textSecondary
                 )
             },
-            shape = RoundedCornerShape(28.dp),
+            shape = ChromeShapes.panel,
             leadingIcon = {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = colors.textSecondary)
             },
@@ -5128,7 +5816,11 @@ internal fun ReaderSearchSheet(
                 val languages = locales.joinToString(" · ") {
                     java.util.Locale.forLanguageTag(it).getDisplayName(displayLocale)
                 }
-                Text("$title · $languages", color = colors.textSecondary, fontSize = 12.sp)
+                Text(
+                    "$title · $languages",
+                    color = colors.textSecondary,
+                    style = ChromeType.caption
+                )
             }
         }
         when {
@@ -5162,7 +5854,7 @@ internal fun ReaderSearchSheet(
                             "Search is unavailable offline."
                         }
                     ),
-                    fontSize = 13.sp,
+                    style = ChromeType.label,
                     color = colors.textSecondary
                 )
                 if (searchesLayered) {
@@ -5199,7 +5891,7 @@ internal fun ReaderSearchSheet(
                 Text(
                     if (searchesLayered) count else nativeText("Sunnah.now English (%@)", count),
                     color = colors.textSecondary,
-                    fontSize = 12.sp,
+                    style = ChromeType.caption,
                     modifier = Modifier.testTag("reader.search.section")
                 )
                 for ((resultIndex, result) in results.rows.withIndex()) {
@@ -5211,43 +5903,48 @@ internal fun ReaderSearchSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { scope.launch { onNavigate(result) } }
-                            .padding(vertical = 12.dp)
-                            .testTag("reader.search.result.${result.canonicalId}"),
+                            .padding(vertical = Spacing.md)
+                            .testTag("reader.search.result.${result.canonicalId}")
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = result.referenceDisplay.ifEmpty { result.providerHadithId },
-                                fontSize = 15.sp,
+                                style = ChromeType.body,
                                 fontWeight = FontWeight.Medium,
-                                color = colors.textPrimary,
+                                color = colors.textPrimary
                             )
                             if (result.snippet.isNotEmpty()) {
                                 Text(
-                                    text = highlightedEnglishSnippet(result.snippet, results.query, SpanStyle(
-                                        color = colors.textPrimary, background = colors.interactiveSoft,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )),
-                                    fontSize = 13.sp,
+                                    text = highlightedEnglishSnippet(
+                                        result.snippet,
+                                        results.query,
+                                        SpanStyle(
+                                            color = colors.textPrimary,
+                                            background = colors.interactiveSoft,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    ),
+                                    style = ChromeType.label,
                                     color = colors.textSecondary,
                                     maxLines = 3,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
                                 )
                             }
                             Text(
                                 text = result.searchSource ?: nativeText("Sunnah.now English text"),
-                                fontSize = 11.sp,
+                                style = ChromeType.caption,
                                 color = colors.textSecondary,
                                 modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .testTag("reader.search.sourceLabel"),
+                                    .padding(top = Spacing.xs)
+                                    .testTag("reader.search.sourceLabel")
                             )
                         }
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.NavigateNext,
                             contentDescription = null,
                             tint = colors.textSecondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -5267,12 +5964,12 @@ internal enum class ReaderSavedTab(val title: String, val tag: String) {
 
 @Composable
 internal fun ReaderSavedSheet(
-    items: List<com.hadithly.app.core.data.SavedItemEntry>,
+    items: List<SavedItemEntry>,
     folders: List<com.hadithly.app.core.data.SavedFolder>,
     library: com.hadithly.app.core.data.UserLibraryModel,
     onOpen: (HadithRef) -> Unit,
     onEdit: () -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val app = com.hadithly.app.HadithlyApplication.instance()
@@ -5286,12 +5983,22 @@ internal fun ReaderSavedSheet(
     var folderId by remember { mutableStateOf<String?>(null) }
     var folderMenuOpen by remember { mutableStateOf(false) }
     val loadState by library.loadState.collectAsStateWithLifecycle()
-    var removal by remember { mutableStateOf<Triple<com.hadithly.app.features.saved.SavedFacet, com.hadithly.app.core.data.SavedItemEntry, HadithRef>?>(null) }
+    var removal by remember {
+        mutableStateOf<Triple<SavedFacet, SavedItemEntry, HadithRef>?>(
+            null
+        )
+    }
     val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed)
     val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
     val noteDeletedLabel = stringResource(R.string.saved_note_deleted)
     val folderDeletedTemplate = stringResource(R.string.saved_folder_deleted, "%1\$s")
-    LaunchedEffect(actionScope) { removal = null; removalScope = null; folderId = null; folderMenuOpen = false }
+    LaunchedEffect(actionScope) {
+        removal = null
+        removalScope = null
+        folderId = null
+        folderMenuOpen =
+            false
+    }
     val visible = items.filter { item ->
         val matches = when (tab) {
             ReaderSavedTab.ALL -> true
@@ -5301,47 +6008,205 @@ internal fun ReaderSavedSheet(
         }
         matches && (folderId == null || item.folderId == folderId)
     }.sortedByDescending { it.sortDate }
-    fun remove(value: Triple<com.hadithly.app.features.saved.SavedFacet, com.hadithly.app.core.data.SavedItemEntry, HadithRef>) {
+    fun remove(value: Triple<SavedFacet, SavedItemEntry, HadithRef>) {
         if (!library.isActionCurrent(removalScope ?: actionScope)) return
         val (facet, item, ref) = value
         scope.launch {
-        when (facet) {
-            com.hadithly.app.features.saved.SavedFacet.BOOKMARK -> item.bookmarkCreatedAt?.let { at -> if (library.removeBookmark(ref, removalScope ?: actionScope).await()) library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(ref, at) } }
-            com.hadithly.app.features.saved.SavedFacet.FAVORITE -> item.favoriteCreatedAt?.let { at -> if (library.removeFavorite(ref, removalScope ?: actionScope).await()) library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(ref, at) } }
-            com.hadithly.app.features.saved.SavedFacet.NOTE -> item.noteContent?.let { note -> if (library.deleteNote(ref, removalScope ?: actionScope).await()) library.undo.show(noteDeletedLabel) { library.restoreNote(ref, note, item.createdAt, item.updatedAt) } }
-        }
-        }
-    }
-    Column(Modifier.fillMaxWidth().fillMaxHeight().padding(20.dp).testTag("reader.saved.sheet")) {
-        ReaderSheetHeader("Bookmarks & Notes", onDismiss, "reader.saved.close", onEdit = onEdit)
-        if (folders.isNotEmpty()) Box {
-            TextButton(onClick = { folderMenuOpen = true }) { Text(folders.firstOrNull { it.id == folderId }?.name ?: stringResource(R.string.saved_all_folders), color = colors.textSecondary) }
-            DropdownMenu(expanded = folderMenuOpen, onDismissRequest = { folderMenuOpen = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.saved_all_folders)) }, onClick = { folderId = null; folderMenuOpen = false })
-                folders.forEach { folder ->
-                    DropdownMenuItem(text = { Text(folder.name) }, onClick = { folderId = folder.id; folderMenuOpen = false })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.saved_delete_folder) + ": " + folder.name, color = colors.destructive) }, onClick = {
-                        if (folderId == folder.id) folderId = null
-                        library.deleteFolder(folder, folderDeletedTemplate.format(folder.name), actionScope); folderMenuOpen = false
-                    })
+            when (facet) {
+                SavedFacet.BOOKMARK -> item.bookmarkCreatedAt?.let { at ->
+                    if (library.removeBookmark(
+                            ref,
+                            removalScope ?: actionScope
+                        ).await()
+                    ) {
+                        library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(ref, at) }
+                    }
+                }
+                SavedFacet.FAVORITE -> item.favoriteCreatedAt?.let { at ->
+                    if (library.removeFavorite(
+                            ref,
+                            removalScope ?: actionScope
+                        ).await()
+                    ) {
+                        library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(ref, at) }
+                    }
+                }
+                SavedFacet.NOTE -> item.noteContent?.let { note ->
+                    if (library.deleteNote(
+                            ref,
+                            removalScope ?: actionScope
+                        ).await()
+                    ) {
+                        library.undo.show(noteDeletedLabel) {
+                            library.restoreNote(ref, note, item.createdAt, item.updatedAt)
+                        }
+                    }
                 }
             }
         }
-        if (items.isEmpty() && loadState == UserLibraryModel.LoadState.Loading) Box(Modifier.weight(1f).padding(top = 16.dp)) {
-            com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Rows, label = "Loading saved items")
-        }
-        else if (items.isEmpty() && loadState == UserLibraryModel.LoadState.Failed) Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(nativeText("Saved items could not load"), color = colors.textSecondary)
-            TextButton(onClick = library::refresh) { Text(nativeText("Retry")) }
-        }
-        else if (visible.isEmpty()) com.hadithly.app.features.saved.SavedEmptyState(tab.ordinal, folderId != null, Icons.Filled.BookmarkBorder, Modifier.weight(1f).testTag("reader.saved.empty"))
-        else LazyColumn(Modifier.weight(1f).testTag("reader.saved.rows"), verticalArrangement = Arrangement.spacedBy(10.dp)) { items(visible, key = { it.hadithId }) { item -> com.hadithly.app.features.saved.SharedSavedItemRow(item, folders, folderId == null, onOpen, { facet, saved, ref -> val request = Triple(facet, saved, ref); removalScope = actionScope; if (app.savedSafety.confirmsRemoval) removal = request else remove(request) }, { library.assignFolder(item.hadithId, it, actionScope) }, { ref -> scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(ref.referenceDisplay, listOfNotNull(ref.arabicText, ref.englishText, ref.referenceDisplay).joinToString("\n\n")))) } }, { ref -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}"), null)) }, onOpen,
-            loadPreview = app.repository::loadSavedPreview,
-            preferences = preferences,
-            loadTranslation = app.repository::savedPreviewTranslation,
-        ) } }
-        com.hadithly.app.features.saved.SavedUndoBanner(testTag = "reader.saved.undoBanner", controller = library.undo)
-        com.hadithly.app.features.saved.SavedFilterBar(tab.ordinal, { tab = ReaderSavedTab.entries[it] }, "reader.saved.tab", Modifier.padding(top = 8.dp))
     }
-    removal?.let { request -> AlertDialog(onDismissRequest = { removal = null }, title = { Text(nativeText("Remove saved item?")) }, text = { Text(stringResource(R.string.saved_removal_undo_message)) }, confirmButton = { TextButton(onClick = { remove(request); removal = null }) { Text(nativeText("Remove")) } }, dismissButton = { Column { TextButton(onClick = { app.savedSafety.confirmsRemoval = false; remove(request); removal = null }) { Text(nativeText("Remove and don't ask again")) }; TextButton(onClick = { removal = null }) { Text(nativeText("Cancel")) } } }) }
+    Column(
+        Modifier.fillMaxWidth().fillMaxHeight().padding(Spacing.xl).testTag("reader.saved.sheet")
+    ) {
+        ReaderSheetHeader("Bookmarks & Notes", onDismiss, "reader.saved.close", onEdit = onEdit)
+        if (folders.isNotEmpty()) {
+            Box {
+                TextButton(onClick = { folderMenuOpen = true }) {
+                    Text(
+                        folders.firstOrNull { it.id == folderId }?.name
+                            ?: stringResource(R.string.saved_all_folders),
+                        color = colors.textSecondary
+                    )
+                }
+                DropdownMenu(expanded = folderMenuOpen, onDismissRequest = {
+                    folderMenuOpen = false
+                }) {
+                    DropdownMenuItem(text = {
+                        Text(stringResource(R.string.saved_all_folders))
+                    }, onClick = {
+                        folderId =
+                            null
+                        folderMenuOpen = false
+                    })
+                    folders.forEach { folder ->
+                        DropdownMenuItem(text = { Text(folder.name) }, onClick = {
+                            folderId = folder.id
+                            folderMenuOpen =
+                                false
+                        })
+                        DropdownMenuItem(text = {
+                            Text(
+                                stringResource(R.string.saved_delete_folder) + ": " + folder.name,
+                                color = colors.destructive
+                            )
+                        }, onClick = {
+                            if (folderId == folder.id) folderId = null
+                            library.deleteFolder(
+                                folder,
+                                folderDeletedTemplate.format(folder.name),
+                                actionScope
+                            )
+                            folderMenuOpen =
+                                false
+                        })
+                    }
+                }
+            }
+        }
+        if (items.isEmpty() &&
+            loadState == UserLibraryModel.LoadState.Loading
+        ) {
+            Box(Modifier.weight(1f).padding(top = Spacing.lg)) {
+                com.hadithly.app.core.theme.ContentSkeleton(
+                    com.hadithly.app.core.theme.SkeletonKind.Rows,
+                    label = "Loading saved items"
+                )
+            }
+        } else if (items.isEmpty() &&
+            loadState == UserLibraryModel.LoadState.Failed
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(nativeText("Saved items could not load"), color = colors.textSecondary)
+                TextButton(onClick = library::refresh) { Text(nativeText("Retry")) }
+            }
+        } else if (visible.isEmpty()) {
+            com.hadithly.app.features.saved.SavedEmptyState(
+                tab.ordinal,
+                folderId != null,
+                Icons.Filled.BookmarkBorder,
+                Modifier.weight(1f).testTag("reader.saved.empty")
+            )
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).testTag("reader.saved.rows"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                items(visible, key = { it.hadithId }) { item ->
+                    com.hadithly.app.features.saved.SharedSavedItemRow(
+                        item, folders,
+                        folderId == null, onOpen, { facet, saved, ref ->
+                            val request = Triple(facet, saved, ref)
+                            removalScope =
+                                actionScope
+                            if (app.savedSafety.confirmsRemoval) {
+                                removal = request
+                            } else {
+                                remove(
+                                    request
+                                )
+                            }
+                        }, {
+                            library.assignFolder(item.hadithId, it, actionScope)
+                        }, { ref ->
+                            scope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(
+                                        ClipData.newPlainText(
+                                            ref.referenceDisplay,
+                                            listOfNotNull(
+                                                ref.arabicText,
+                                                ref.englishText,
+                                                ref.referenceDisplay
+                                            ).joinToString("\n\n")
+                                        )
+                                    )
+                                )
+                            }
+                        }, { ref ->
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(
+                                        Intent.ACTION_SEND
+                                    ).setType(
+                                        "text/plain"
+                                    ).putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "https://hadithly.app/hadith/${ref.collectionSlug}/${ref.hadithNumber}"
+                                    ),
+                                    null
+                                )
+                            )
+                        }, onOpen,
+                        loadPreview = app.repository::loadSavedPreview,
+                        preferences = preferences,
+                        loadTranslation = app.repository::savedPreviewTranslation
+                    )
+                }
+            }
+        }
+        com.hadithly.app.features.saved.SavedUndoBanner(
+            testTag = "reader.saved.undoBanner",
+            controller = library.undo
+        )
+        com.hadithly.app.features.saved.SavedFilterBar(tab.ordinal, {
+            tab =
+                ReaderSavedTab.entries[it]
+        }, "reader.saved.tab", Modifier.padding(top = Spacing.sm))
+    }
+    removal?.let { request ->
+        AlertDialog(onDismissRequest = {
+            removal = null
+        }, title = {
+            Text(nativeText("Remove saved item?"))
+        }, text = { Text(stringResource(R.string.saved_removal_undo_message)) }, confirmButton = {
+            TextButton(onClick = {
+                remove(request)
+                removal =
+                    null
+            }) { Text(nativeText("Remove")) }
+        }, dismissButton = {
+            Column {
+                TextButton(onClick = {
+                    app.savedSafety.confirmsRemoval =
+                        false
+                    remove(request)
+                    removal = null
+                }) { Text(nativeText("Remove and don't ask again")) }
+                TextButton(onClick = {
+                    removal =
+                        null
+                }) { Text(nativeText("Cancel")) }
+            }
+        })
+    }
 }

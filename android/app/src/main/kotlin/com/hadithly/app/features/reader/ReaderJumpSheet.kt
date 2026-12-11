@@ -14,8 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -30,17 +30,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -49,9 +49,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.theme.LocalHadithlyColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import java.text.NumberFormat
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -61,7 +63,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
 private data class ReaderJumpPosition(val volumeId: String, val pageIndex: Int)
 
 @Composable
@@ -137,11 +138,11 @@ internal fun ReaderJumpSheet(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth()
             .background(colors.background)
-            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .padding(horizontal = Spacing.xl, vertical = Spacing.sm)
             .testTag("reader.jump.sheet"),
     ) {
         Box(Modifier.fillMaxWidth().height(36.dp)) {
@@ -159,14 +160,14 @@ internal fun ReaderJumpSheet(
                 nativeText("volume").uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 nativeText("page").uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -174,7 +175,7 @@ internal fun ReaderJumpSheet(
             Row(
                 Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = Spacing.xl)
                     .fillMaxWidth()
                     .height(wheelRowHeight)
                     .background(colors.surface, CircleShape),
@@ -244,7 +245,12 @@ internal fun ReaderJumpSheet(
             colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
             modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("reader.jump.go"),
         ) {
-            Text(nativeText("Go"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                nativeText("Go"),
+                style = ChromeType.body,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = Spacing.sm)
+            )
         }
     }
 }
@@ -402,7 +408,7 @@ private fun MagnifiedWheelRow(
     ) {
         Text(
             text,
-            fontSize = 19.sp,
+            style = ChromeType.title,
             color = colors.textPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.graphicsLayer {

@@ -4,6 +4,7 @@ import SwiftUI
 /// preference: System follows the OS appearance, Light, Paper, and Dark are
 /// explicit. Accent, bookmark, favorite, and destructive stay shared tokens.
 struct ReaderPalette: Equatable {
+    let isDark: Bool
     let background: Color
     let surface: Color
     let surfaceElevated: Color
@@ -17,7 +18,12 @@ struct ReaderPalette: Equatable {
     /// Text/icons drawn on top of `interactive` fills.
     let onInteractive: Color
 
+    var bookmark: Color { Color(hex: isDark ? "F59E0B" : "B45309") }
+    var favorite: Color { Color(hex: isDark ? "F472B6" : "BE185D") }
+    var destructive: Color { Color(hex: isDark ? "FCA5A5" : "991B1B") }
+
     static let dark = ReaderPalette(
+        isDark: true,
         background: Color(hex: "0D0D0D"),
         surface: Color(hex: "1A1A1A"),
         surfaceElevated: Color(hex: "2A2A2C"),
@@ -30,6 +36,7 @@ struct ReaderPalette: Equatable {
     )
 
     static let light = ReaderPalette(
+        isDark: false,
         background: Color(hex: "FFFFFF"),
         surface: Color(hex: "F0F1F4"),
         surfaceElevated: Color(hex: "E1E3E9"),
@@ -42,6 +49,7 @@ struct ReaderPalette: Equatable {
     )
 
     static let paper = ReaderPalette(
+        isDark: false,
         background: Color(hex: "F6EFDF"),
         surface: Color(hex: "EFE6D0"),
         surfaceElevated: Color(hex: "E5DABE"),
@@ -57,7 +65,8 @@ struct ReaderPalette: Equatable {
                                       _ text: String, _ secondary: String, _ divider: String,
                                       dark: Bool) -> ReaderPalette {
         let ink = Color(hex: text)
-        return ReaderPalette(background: Color(hex: background), surface: Color(hex: surface),
+        return ReaderPalette(
+            isDark: dark, background: Color(hex: background), surface: Color(hex: surface),
                              surfaceElevated: Color(hex: elevated), textPrimary: ink,
                              textSecondary: Color(hex: secondary), divider: Color(hex: divider),
                              interactive: ink, interactiveSoft: ink.opacity(dark ? 0.15 : 0.10),
@@ -70,13 +79,13 @@ struct ReaderPalette: Equatable {
         case (.original, true): .dark
         case (.paper, false): .paper
         case (.paper, true): presetPalette("211D17", "302A21", "40372A", "F1E7D2", "B8AA90", "504638", dark: true)
-        case (.quiet, false): presetPalette("EEF3F1", "E1EBE6", "D1DED6", "20352B", "536A5D", "BCCDC3", dark: false)
+        case (.quiet, false): presetPalette("EEF3F1", "E1EBE6", "D1DED6", "20352B", "4D6457", "BCCDC3", dark: false)
         case (.quiet, true): presetPalette("17211E", "24322D", "35453D", "E2F1E8", "A8BBB0", "43584C", dark: true)
-        case (.classic, false): presetPalette("F6F1E8", "EEE5D8", "E2D6C4", "36291D", "6E5E4E", "D1C1AA", dark: false)
+        case (.classic, false): presetPalette("F6F1E8", "EEE5D8", "E2D6C4", "36291D", "6A5A4A", "D1C1AA", dark: false)
         case (.classic, true): presetPalette("241F1C", "332A24", "44382E", "F4E8D8", "BDAA98", "56483C", dark: true)
-        case (.bold, false): presetPalette("F4F3F5", "E9E7EB", "DAD6DE", "28252E", "66616C", "CAC4CF", dark: false)
+        case (.bold, false): presetPalette("F4F3F5", "E9E7EB", "DAD6DE", "28252E", "605B66", "CAC4CF", dark: false)
         case (.bold, true): presetPalette("1B1A22", "292733", "3A3745", "F0EDF8", "B4AEBD", "4B4758", dark: true)
-        case (.serene, false): presetPalette("EDF0F7", "E1E7F3", "D3DAE9", "273247", "5A6880", "B9C4D6", dark: false)
+        case (.serene, false): presetPalette("EDF0F7", "E1E7F3", "D3DAE9", "273247", "515F77", "B9C4D6", dark: false)
         case (.serene, true): presetPalette("1B2030", "282F42", "384158", "E7EDFA", "A9B5CD", "48546A", dark: true)
         }
     }

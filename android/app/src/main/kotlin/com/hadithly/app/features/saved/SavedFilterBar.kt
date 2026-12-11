@@ -46,13 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
-
 internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
     "Hold a hadith while reading to bookmark it, favorite it, or add a note.",
     "Hold a hadith and choose Bookmark to keep your place here.",
@@ -153,7 +153,7 @@ internal fun SavedFilterBar(
             selected = selected,
             onSelect = onSelect,
             modifier = modifier
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = Spacing.sm)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
                 .then(scrub)
@@ -176,7 +176,7 @@ private fun SavedDockSegments(
         border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.65f))
     ) {
         Row(
-            modifier = Modifier.selectableGroup().padding(4.dp),
+            modifier = Modifier.selectableGroup().padding(Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             destinations.forEachIndexed { index, destination ->
@@ -196,7 +196,10 @@ private fun SavedDockSegments(
                     .testTag(destination.tag)
                 Column(
                     modifier = if (isSelected) cell.background(colors.interactiveSoft) else cell,
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(
+                        Spacing.xs,
+                        Alignment.CenterVertically
+                    ),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val icon = if (isSelected) destination.selectedIcon else destination.icon
@@ -209,8 +212,7 @@ private fun SavedDockSegments(
                     Text(
                         destination.title,
                         color = tint,
-                        fontSize = 11.sp,
-                        lineHeight = 12.sp,
+                        style = ChromeType.caption,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 2,
                         textAlign = TextAlign.Center

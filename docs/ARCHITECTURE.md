@@ -43,6 +43,20 @@ flowchart LR
     Native --> Installed["Atomic installed edition and selected locales"]
 ```
 
+## Presentation tokens
+
+The platform themes own colors and control recipes. App appearance resolves app
+chrome; Reader appearance resolves Reader chrome, including Today and Saved
+previews. Status marks use the Reader palette's resolved appearance on iOS
+and the displayed surface's luminance on Android.
+Theme changes do not change persisted reading or translation preferences.
+
+SwiftUI and Compose keep their native typography and accessibility behavior.
+The public site consumes its own CSS custom properties from one shared
+stylesheet. The [design contract](../DESIGN.md#token-ownership) describes which
+values to share and which remain scoped to a component, artwork, or user
+preference.
+
 ## Reader search
 
 The Reader search sheet uses cached Sunnah.now English for legacy collections.

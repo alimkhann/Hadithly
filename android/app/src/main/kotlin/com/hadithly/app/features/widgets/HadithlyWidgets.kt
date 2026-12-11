@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -31,6 +30,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.ThemeColors
 import com.hadithly.app.core.widgets.ContinueWidgetPresentation
 import com.hadithly.app.core.widgets.DailyWidgetSnapshot
 import com.hadithly.app.core.widgets.WidgetCopy
@@ -40,10 +41,9 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-
-private val background = ColorProvider(Color(0xFF1A1A1A))
-private val foreground = ColorProvider(Color(0xFFF2F2F2))
-private val secondary = ColorProvider(Color(0xFF98989E))
+private val background = ColorProvider(ThemeColors.Surface)
+private val foreground = ColorProvider(ThemeColors.TextPrimary)
+private val secondary = ColorProvider(ThemeColors.TextSecondary)
 private fun isLocked(context: Context): Boolean =
     context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
@@ -72,7 +72,10 @@ class DailyHadithWidget : GlanceAppWidget() {
             val locale = snapshot?.locale ?: fallbackLocale
             val alignment = if (com.hadithly.app.core.preferences.LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
             val size = dailyWidgetSize(LocalSize.current)
-            Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp), verticalAlignment = Alignment.Top) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
+                verticalAlignment = Alignment.Top
+            ) {
                 Text(WidgetCopy.text(WidgetCopy.Key.dailyTitle, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))
                 if (snapshot == null) {
                     Text(WidgetCopy.text(if (locked) WidgetCopy.Key.dailyLocked else WidgetCopy.Key.dailyEmpty, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = foreground, textAlign = alignment))
@@ -140,7 +143,7 @@ class ContinueReadingWidget : GlanceAppWidget() {
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
             val size = continueWidgetSize(LocalSize.current)
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp),
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(copy.title, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))
