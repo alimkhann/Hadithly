@@ -19,6 +19,12 @@ These defaults describe custom layouts. Keep native control insets where the
 platform supplies them. Give a gap one owner so container padding and stack
 spacing do not both add to it.
 
+The public site uses the same six steps in rem in
+[`site/styles.css`](../site/styles.css). Use its fluid section gap for major
+web sections, not a new number per page. Give fixed artwork geometry, minimum
+touch targets, and Reader text controls their own names rather than folding
+them into spacing.
+
 ## iPhone root tabs
 
 - Start the heading row 16 points below the top safe area. Measure from the
