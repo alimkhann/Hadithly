@@ -21,6 +21,9 @@ class SemanticInkTest {
                     systemDark = false,
                     surroundings = ReaderSurroundings()
                 )
+                val material = nativeColorScheme(palette, appearance == ReaderAppearance.DARK)
+                assertContrast(material.onError, material.error, 4.5)
+                assertContrast(material.onErrorContainer, material.errorContainer, 4.5)
                 for (surface in listOf(
                     palette.background,
                     palette.surface,
@@ -29,6 +32,7 @@ class SemanticInkTest {
                     val error = SemanticInk.error.on(surface)
                     val banner = error.copy(alpha = ChromeOpacity.ERROR_FILL).compositeOver(surface)
                     assertContrast(error, banner, 4.5)
+                    assertContrast(palette.destructive, surface, 4.5)
                     assertContrast(palette.bookmark, surface, 3.0)
                     assertContrast(palette.favorite, surface, 3.0)
                 }

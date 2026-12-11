@@ -105,7 +105,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-
 /** Legacy character heuristic, retained for compatibility. DailyCard uses its rendered text layout. */
 object TodayContentPolicy {
     const val COLLAPSED_CHARACTER_LIMIT = 680
@@ -292,8 +291,10 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
     }
 }
 
-@Composable private fun SectionTitle(title: String, colors: HadithlyColors, modifier: Modifier = Modifier) =
+@Composable
+private fun SectionTitle(title: String, colors: HadithlyColors, modifier: Modifier = Modifier) {
     Text(title, style = ChromeType.section, color = colors.textPrimary, modifier = modifier)
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -305,8 +306,7 @@ internal fun DailyCard(
     library: UserLibraryModel,
     onOpenTarget: (ReaderOpenTarget) -> Unit
 ) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboard.current
+    val context = LocalContext.current; val clipboard = LocalClipboard.current
     val clipboardScope = androidx.compose.runtime.rememberCoroutineScope()
     val visibleArabic = hadith.arabicText.takeIf { preferences.arabicVisible }
     val visibleTranslation = hadith.translation?.text.takeIf { preferences.translationVisible }
@@ -332,151 +332,29 @@ internal fun DailyCard(
     var note by remember { mutableStateOf(false) }
     var sourceSheet by remember { mutableStateOf(false) }
     var noteText by remember { mutableStateOf(library.noteContentFor(hadith._id) ?: "") }
-    val app = com.hadithly.app.HadithlyApplication.instance()
-    var pendingRemoval by remember { mutableStateOf<String?>(null) }
-    val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed)
-    val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
-    val reference =
-        HadithRef(
-            hadith._id,
-            hadith.collectionSlug,
-            hadith.collectionName,
-            hadith.volumeId,
-            hadith.providerHadithId,
-            hadith.arabicText,
-            hadith.englishText,
-            hadith.referenceDisplay
-        )
+    val app = com.hadithly.app.HadithlyApplication.instance(); var pendingRemoval by remember { mutableStateOf<String?>(null) }
+    val bookmarkRemovedLabel = stringResource(R.string.saved_bookmark_removed); val favoriteRemovedLabel = stringResource(R.string.saved_favorite_removed)
+    val reference = HadithRef(hadith._id, hadith.collectionSlug, hadith.collectionName, hadith.volumeId, hadith.providerHadithId, hadith.arabicText, hadith.englishText, hadith.referenceDisplay)
     val origin = rememberReaderCardOrigin(ChromeShapes.panelRadius)
-    fun open() = onOpenTarget(
-        ReaderOpenTarget(
-            hadith.collectionSlug,
-            hadith.collectionName,
-            hadith.volumeId,
-            hadith.providerHadithId,
-            ReaderTargetSource.TODAY,
-            entryOrigin = origin.capture()
-        )
-    )
+    fun open() = onOpenTarget(ReaderOpenTarget(hadith.collectionSlug, hadith.collectionName, hadith.volumeId,
+        hadith.providerHadithId, ReaderTargetSource.TODAY, entryOrigin = origin.capture()))
     val copyHadithLabel = nativeText("Hadith")
     val copyAiLabel = nativeText("AI translation")
     fun copy() {
         clipboardScope.launch {
-            clipboard.setClipEntry(
-                ClipEntry(
-                    ClipData.newPlainText(
-                        hadith.referenceDisplay,
-                        ReaderShare.formatCopyText(
-                            if (preferences.arabicVisible) hadith.arabicText else null,
-                            if (preferences.translationVisible) hadith.translation?.text else null,
-                            preferences.translationVisible && hadith.translation?.isAI == true,
-                            hadith.collectionName,
-                            hadith.providerHadithId,
-                            hadith.authenticity.sourceName,
-                            copyHadithLabel,
-                            copyAiLabel
-                        )
-                    )
-                )
-            )
+            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(
+                hadith.referenceDisplay,
+                ReaderShare.formatCopyText(if (preferences.arabicVisible) hadith.arabicText else null, if (preferences.translationVisible) hadith.translation?.text else null, preferences.translationVisible && hadith.translation?.isAI == true, hadith.collectionName, hadith.providerHadithId, hadith.authenticity.sourceName, copyHadithLabel, copyAiLabel),
+            )))
         }
     }
-    fun share() {
-        runCatching {
-            CanonicalHadithUrl.build(hadith.collectionSlug, hadith.providerHadithId)
-        }.getOrNull()?.let { url ->
-            context.startActivity(
-                Intent.createChooser(
-                    Intent(
-                        Intent.ACTION_SEND
-                    ).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url),
-                    null
-                )
-            )
-        }
-    }
-    fun toggleBookmark() {
-        val date = library.savedItems.value.firstOrNull {
-            it.hadithId ==
-                hadith._id
-        }?.bookmarkCreatedAt
-        val removing = library.isBookmarked(hadith._id)
-        library.toggleBookmark(reference)
-        if (removing &&
-            date != null
-        ) {
-            library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(reference, date) }
-        }
-    }
-    fun toggleFavorite() {
-        val date = library.savedItems.value.firstOrNull {
-            it.hadithId ==
-                hadith._id
-        }?.favoriteCreatedAt
-        val removing = library.isFavorite(hadith._id)
-        library.toggleFavorite(reference)
-        if (removing &&
-            date != null
-        ) {
-            library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(reference, date) }
-        }
-    }
-    fun requestBookmark() {
-        if (library.isBookmarked(hadith._id) &&
-            app.savedSafety.confirmsRemoval
-        ) {
-            pendingRemoval = "bookmark"
-        } else {
-            toggleBookmark()
-        }
-    }
-    fun requestFavorite() {
-        if (library.isFavorite(hadith._id) &&
-            app.savedSafety.confirmsRemoval
-        ) {
-            pendingRemoval = "favorite"
-        } else {
-            toggleFavorite()
-        }
-    }
-    val actionLabels =
-        todayAccessibilityActionLabels(
-            library.isBookmarked(hadith._id),
-            library.isFavorite(hadith._id),
-            library.noteContentFor(hadith._id) != null
-        )
-    val actions =
-        listOf(
-            CustomAccessibilityAction(actionLabels[0]) {
-                open()
-                true
-            },
-            CustomAccessibilityAction(actionLabels[1]) {
-                requestBookmark()
-                true
-            },
-            CustomAccessibilityAction(actionLabels[2]) {
-                requestFavorite()
-                true
-            },
-            CustomAccessibilityAction(actionLabels[3]) {
-                note =
-                    true
-                true
-            },
-            CustomAccessibilityAction(actionLabels[4]) {
-                copy()
-                true
-            },
-            CustomAccessibilityAction(actionLabels[5]) {
-                share()
-                true
-            },
-            CustomAccessibilityAction(actionLabels[6]) {
-                open()
-                true
-            }
-        )
+    fun share() { runCatching { CanonicalHadithUrl.build(hadith.collectionSlug, hadith.providerHadithId) }.getOrNull()?.let { url -> context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)) } }
+    fun toggleBookmark() { val date = library.savedItems.value.firstOrNull { it.hadithId == hadith._id }?.bookmarkCreatedAt; val removing = library.isBookmarked(hadith._id); library.toggleBookmark(reference); if (removing && date != null) library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(reference, date) } }
+    fun toggleFavorite() { val date = library.savedItems.value.firstOrNull { it.hadithId == hadith._id }?.favoriteCreatedAt; val removing = library.isFavorite(hadith._id); library.toggleFavorite(reference); if (removing && date != null) library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(reference, date) } }
+    fun requestBookmark() { if (library.isBookmarked(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "bookmark" else toggleBookmark() }
+    fun requestFavorite() { if (library.isFavorite(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "favorite" else toggleFavorite() }
+    val actionLabels = todayAccessibilityActionLabels(library.isBookmarked(hadith._id), library.isFavorite(hadith._id), library.noteContentFor(hadith._id) != null)
+    val actions = listOf(CustomAccessibilityAction(actionLabels[0]) { open(); true }, CustomAccessibilityAction(actionLabels[1]) { requestBookmark(); true }, CustomAccessibilityAction(actionLabels[2]) { requestFavorite(); true }, CustomAccessibilityAction(actionLabels[3]) { note = true; true }, CustomAccessibilityAction(actionLabels[4]) { copy(); true }, CustomAccessibilityAction(actionLabels[5]) { share(); true }, CustomAccessibilityAction(actionLabels[6]) { open(); true })
 
     Box {
         val inner: @Composable () -> Unit = {
@@ -526,9 +404,7 @@ internal fun DailyCard(
                     arabicVisible = preferences.arabicVisible,
                     translationVisible = preferences.translationVisible,
                     arabicFontSize = preferences.arabicFontSize.sp,
-                    arabicFontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(
-                        preferences.arabicFont
-                    ),
+                    arabicFontFamily = com.hadithly.app.core.theme.ArabicTypefaces.forFont(preferences.arabicFont),
                     arabicLineHeight = (preferences.arabicFontSize * 1.75f).sp,
                     translationLineLimit = if (expanded) {
                         Int.MAX_VALUE
@@ -564,22 +440,21 @@ internal fun DailyCard(
         }
         val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
         Box(
-            modifier = Modifier.fillMaxWidth().then(
-                origin.modifier
-            ).clip(ChromeShapes.panel).background(colors.surface)
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(origin.modifier)
+                .clip(ChromeShapes.panel)
+                .background(colors.surface)
                 .animateContentSize(
                     if (motionAllowed) {
-                        tween(
-                            com.hadithly.app.core.theme.InterfaceMotion.STEP
-                        )
+                        tween(com.hadithly.app.core.theme.InterfaceMotion.STEP)
                     } else {
                         snap()
                     }
                 )
-                .combinedClickable(onClick = { open() }, onLongClick = { menu = true }).semantics {
-                    customActions =
-                        actions
-                }.testTag("today.dailyCard")
+                .combinedClickable(onClick = { open() }, onLongClick = { menu = true })
+                .semantics { customActions = actions }
+                .testTag("today.dailyCard")
         ) {
             if (expanded) {
                 Box(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
@@ -590,111 +465,17 @@ internal fun DailyCard(
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = {
-                Text(
-                    nativeText(
-                        if (library.isBookmarked(hadith._id)) "Remove bookmark" else "Add bookmark"
-                    )
-                )
-            }, onClick = {
-                requestBookmark()
-                menu =
-                    false
-            })
-            DropdownMenuItem(text = {
-                Text(
-                    nativeText(
-                        if (library.isFavorite(
-                                hadith._id
-                            )
-                        ) {
-                            "Remove favorite"
-                        } else {
-                            "Add to favorites"
-                        }
-                    )
-                )
-            }, onClick = {
-                requestFavorite()
-                menu =
-                    false
-            })
-            DropdownMenuItem(text = {
-                Text(
-                    nativeText(
-                        if (library.noteContentFor(hadith._id) ==
-                            null
-                        ) {
-                            "Add note"
-                        } else {
-                            "Edit note"
-                        }
-                    )
-                )
-            }, onClick = {
-                note = true
-                menu = false
-            })
-            DropdownMenuItem(text = { Text(nativeText("Copy")) }, onClick = {
-                copy()
-                menu = false
-            })
-            DropdownMenuItem(text = { Text(nativeText("Share")) }, onClick = {
-                share()
-                menu = false
-            })
-            DropdownMenuItem(text = { Text(nativeText("Suggest a translation")) }, onClick = {
-                open()
-                menu =
-                    false
-            })
+            DropdownMenuItem(text = { Text(nativeText(if (library.isBookmarked(hadith._id)) "Remove bookmark" else "Add bookmark")) }, onClick = { requestBookmark(); menu = false })
+            DropdownMenuItem(text = { Text(nativeText(if (library.isFavorite(hadith._id)) "Remove favorite" else "Add to favorites")) }, onClick = { requestFavorite(); menu = false })
+            DropdownMenuItem(text = { Text(nativeText(if (library.noteContentFor(hadith._id) == null) "Add note" else "Edit note")) }, onClick = { note = true; menu = false })
+            DropdownMenuItem(text = { Text(nativeText("Copy")) }, onClick = { copy(); menu = false })
+            DropdownMenuItem(text = { Text(nativeText("Share")) }, onClick = { share(); menu = false })
+            DropdownMenuItem(text = { Text(nativeText("Suggest a translation")) }, onClick = { open(); menu = false })
         }
     }
-    if (pendingRemoval !=
-        null
-    ) {
-        AlertDialog(onDismissRequest = {
-            pendingRemoval = null
-        }, title = {
-            Text(nativeText("Remove saved item?"))
-        }, text = {
-            Text(nativeText("You can undo this action from the message at the top."))
-        }, confirmButton = {
-            TextButton(onClick = {
-                if (pendingRemoval ==
-                    "bookmark"
-                ) {
-                    toggleBookmark()
-                } else {
-                    toggleFavorite()
-                }
-                pendingRemoval = null
-            }) { Text(nativeText("Remove")) }
-        }, dismissButton = {
-            Column {
-                TextButton(onClick = {
-                    app.savedSafety.confirmsRemoval =
-                        false
-                    if (pendingRemoval ==
-                        "bookmark"
-                    ) {
-                        toggleBookmark()
-                    } else {
-                        toggleFavorite()
-                    }
-                    pendingRemoval = null
-                }) { Text(nativeText("Remove and don't ask again")) }
-                TextButton(onClick = {
-                    pendingRemoval =
-                        null
-                }) { Text(nativeText("Cancel")) }
-            }
-        })
-    }
+    if (pendingRemoval != null) AlertDialog(onDismissRequest = { pendingRemoval = null }, title = { Text(nativeText("Remove saved item?")) }, text = { Text(nativeText("You can undo this action from the message at the top.")) }, confirmButton = { TextButton(onClick = { if (pendingRemoval == "bookmark") toggleBookmark() else toggleFavorite(); pendingRemoval = null }) { Text(nativeText("Remove")) } }, dismissButton = { Column { TextButton(onClick = { app.savedSafety.confirmsRemoval = false; if (pendingRemoval == "bookmark") toggleBookmark() else toggleFavorite(); pendingRemoval = null }) { Text(nativeText("Remove and don't ask again")) }; TextButton(onClick = { pendingRemoval = null }) { Text(nativeText("Cancel")) } } })
     if (sourceSheet) {
-        ModalBottomSheet(onDismissRequest = {
-            sourceSheet = false
-        }, containerColor = colors.surface) {
+        ModalBottomSheet(onDismissRequest = { sourceSheet = false }, containerColor = colors.surface) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 modifier = Modifier.fillMaxWidth().padding(Spacing.xl).testTag("today.sourceSheet")
@@ -723,27 +504,7 @@ internal fun DailyCard(
             }
         }
     }
-    if (note) {
-        AlertDialog(onDismissRequest = {
-            note = false
-        }, title = { Text(nativeText("Note")) }, text = {
-            OutlinedTextField(noteText, {
-                noteText =
-                    it
-            })
-        }, confirmButton = {
-            TextButton(onClick = {
-                library.saveNote(reference, noteText)
-                note =
-                    false
-            }) { Text(nativeText("Save")) }
-        }, dismissButton = {
-            TextButton(onClick = {
-                note =
-                    false
-            }) { Text(nativeText("Cancel")) }
-        })
-    }
+    if (note) AlertDialog(onDismissRequest = { note = false }, title = { Text(nativeText("Note")) }, text = { OutlinedTextField(noteText, { noteText = it }) }, confirmButton = { TextButton(onClick = { library.saveNote(reference, noteText); note = false }) { Text(nativeText("Save")) } }, dismissButton = { TextButton(onClick = { note = false }) { Text(nativeText("Cancel")) } })
 }
 
 @Composable private fun CardShell(colors: HadithlyColors, content: @Composable () -> Unit) = Box(

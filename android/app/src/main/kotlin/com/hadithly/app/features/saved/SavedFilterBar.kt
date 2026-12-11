@@ -53,7 +53,6 @@ import com.hadithly.app.core.theme.QuietDestination
 import com.hadithly.app.core.theme.QuietNavigationBar
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.quietNavigationUsesTwoColumns
-
 internal fun savedEmptyMessage(filterIndex: Int): String = listOf(
     "Hold a hadith while reading to bookmark it, favorite it, or add a note.",
     "Hold a hadith and choose Bookmark to keep your place here.",

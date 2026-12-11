@@ -215,6 +215,7 @@ import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.SavedEntry
+import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.LayeredReaderSession
@@ -236,6 +237,7 @@ import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1302,11 +1304,10 @@ private fun ReadingView(
             curlTouch = curlTouch,
             pageKey = { slot ->
                 slots[slot]?.let { context ->
-                    "${context.volume}:${context.index}:${context.page.pageKey}:${context.page.contentVersion}:${context.page.paginationVersion}:${context.page.items.joinToString(
-                        "|"
-                    ) {
-                        it.internalId
-                    }}"
+                    val page = context.page
+                    val items = page.items.joinToString("|") { it.internalId }
+                    "${context.volume}:${context.index}:${page.pageKey}:" +
+                        "${page.contentVersion}:${page.paginationVersion}:$items"
                 } ?: "empty-slot-$slot"
             },
             isMissingPage = { slot -> slots.getOrNull(slot) == null },
@@ -1848,7 +1849,11 @@ internal fun ReaderMenuStack(
                 // the icon, keeping the background neutral in every palette.
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     ReaderMenuIconButton(
-                        icon = if (isPositionedBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                        icon = if (isPositionedBookmarked) {
+                            Icons.Filled.Bookmark
+                        } else {
+                            Icons.Filled.BookmarkBorder
+                        },
                         contentDescription = if (isPositionedBookmarked) {
                             nativeText("Remove bookmark for positioned hadith")
                         } else if (positionedReference !=
@@ -2395,7 +2400,12 @@ private fun ReaderPage(
     // sentinel/unloaded page, then applies once the matching list exists.
     LaunchedEffect(
         landing?.token, hadiths.firstOrNull()?._id, pageIndex, isActivePage,
-        layoutProjection, hadiths, selectedLayoutVolume, layoutTranslations, layoutAllowances, viewportSize
+        layoutProjection,
+        hadiths,
+        selectedLayoutVolume,
+        layoutTranslations,
+        layoutAllowances,
+        viewportSize
     ) {
         val request = landing ?: return@LaunchedEffect
         if (!viewModel.isRecentLandingValid(request)) {
@@ -5141,7 +5151,11 @@ internal fun ContentsSheet(
                             nativeText("Go"),
                             style = ChromeType.body,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (jumpInput.isNotBlank()) colors.interactive else colors.textSecondary
+                            color = if (jumpInput.isNotBlank()) {
+                                colors.interactive
+                            } else {
+                                colors.textSecondary
+                            }
                         )
                     }
                 }
@@ -5950,7 +5964,7 @@ internal enum class ReaderSavedTab(val title: String, val tag: String) {
 
 @Composable
 internal fun ReaderSavedSheet(
-    items: List<com.hadithly.app.core.data.SavedItemEntry>,
+    items: List<SavedItemEntry>,
     folders: List<com.hadithly.app.core.data.SavedFolder>,
     library: com.hadithly.app.core.data.UserLibraryModel,
     onOpen: (HadithRef) -> Unit,
@@ -5970,7 +5984,7 @@ internal fun ReaderSavedSheet(
     var folderMenuOpen by remember { mutableStateOf(false) }
     val loadState by library.loadState.collectAsStateWithLifecycle()
     var removal by remember {
-        mutableStateOf<Triple<com.hadithly.app.features.saved.SavedFacet, com.hadithly.app.core.data.SavedItemEntry, HadithRef>?>(
+        mutableStateOf<Triple<SavedFacet, SavedItemEntry, HadithRef>?>(
             null
         )
     }
@@ -5994,17 +6008,12 @@ internal fun ReaderSavedSheet(
         }
         matches && (folderId == null || item.folderId == folderId)
     }.sortedByDescending { it.sortDate }
-    fun remove(
-        value:
-        Triple<com.hadithly.app.features.saved.SavedFacet, com.hadithly.app.core.data.SavedItemEntry, HadithRef>
-    ) {
+    fun remove(value: Triple<SavedFacet, SavedItemEntry, HadithRef>) {
         if (!library.isActionCurrent(removalScope ?: actionScope)) return
         val (facet, item, ref) = value
         scope.launch {
             when (facet) {
-                com.hadithly.app.features.saved.SavedFacet.BOOKMARK -> item.bookmarkCreatedAt?.let {
-                        at
-                    ->
+                SavedFacet.BOOKMARK -> item.bookmarkCreatedAt?.let { at ->
                     if (library.removeBookmark(
                             ref,
                             removalScope ?: actionScope
@@ -6013,9 +6022,7 @@ internal fun ReaderSavedSheet(
                         library.undo.show(bookmarkRemovedLabel) { library.restoreBookmark(ref, at) }
                     }
                 }
-                com.hadithly.app.features.saved.SavedFacet.FAVORITE -> item.favoriteCreatedAt?.let {
-                        at
-                    ->
+                SavedFacet.FAVORITE -> item.favoriteCreatedAt?.let { at ->
                     if (library.removeFavorite(
                             ref,
                             removalScope ?: actionScope
@@ -6024,7 +6031,7 @@ internal fun ReaderSavedSheet(
                         library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(ref, at) }
                     }
                 }
-                com.hadithly.app.features.saved.SavedFacet.NOTE -> item.noteContent?.let { note ->
+                SavedFacet.NOTE -> item.noteContent?.let { note ->
                     if (library.deleteNote(
                             ref,
                             removalScope ?: actionScope

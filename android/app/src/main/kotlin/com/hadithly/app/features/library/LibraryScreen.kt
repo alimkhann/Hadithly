@@ -74,7 +74,6 @@ import com.hadithly.app.features.reader.ReaderEntryOrigin
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
 /** Collection browsing only. H2 owns authoritative progress summaries. */
 @Composable
 fun LibraryScreen(
@@ -584,9 +583,7 @@ internal fun ProgressSlot(
     loading: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val number = java.text.NumberFormat.getIntegerInstance(
-        androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    )
+    val number = java.text.NumberFormat.getIntegerInstance(androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
     if (summary == null && loading) {
         com.hadithly.app.core.theme.ContentSkeleton(
             com.hadithly.app.core.theme.SkeletonKind.Compact,
@@ -599,14 +596,8 @@ internal fun ProgressSlot(
     val label = when (summary?.state) {
         "unopened" -> nativeText("Not started")
         "in_progress" -> if (summary.readOrdinal != null && (summary.totalHadiths ?: 0.0) > 0.0) {
-            nativeText(
-                "Hadith %1$@ of %2$@",
-                number.format(summary.readOrdinal.toInt()),
-                number.format(summary.totalHadiths?.toInt())
-            )
-        } else {
-            nativeText("Continue reading")
-        }
+            nativeText("Hadith %1$@ of %2$@", number.format(summary.readOrdinal.toInt()), number.format(summary.totalHadiths?.toInt()))
+        } else nativeText("Continue reading")
         "completed" -> nativeText("Complete")
         "stale" -> nativeText("Position unavailable")
         else -> nativeText("Progress unavailable")
@@ -617,10 +608,7 @@ internal fun ProgressSlot(
                 3.dp
             ).background(colors.surfaceElevated, ChromeShapes.pill)
         ) {
-            val fraction = summary?.takeIf {
-                it.state == "in_progress" &&
-                    (it.totalHadiths ?: 0.0) > 0.0
-            }
+            val fraction = summary?.takeIf { it.state == "in_progress" && (it.totalHadiths ?: 0.0) > 0.0 }
                 ?.let { (it.readOrdinal ?: 0.0) / (it.totalHadiths ?: 1.0) }?.coerceIn(0.0, 1.0)
             if (fraction !=
                 null

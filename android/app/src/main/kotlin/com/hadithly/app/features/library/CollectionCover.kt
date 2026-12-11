@@ -18,7 +18,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.ThemeColors
-
 /** Wordless, code-native collection cover shared by Home and Library. */
 @androidx.compose.runtime.Composable
 fun CollectionCover(
@@ -29,12 +28,7 @@ fun CollectionCover(
     val shape = RoundedCornerShape(5.dp)
     Box(
         modifier = modifier
-            .shadow(
-                10.dp,
-                shape,
-                ambientColor = Color.Black.copy(alpha = 0.32f),
-                spotColor = Color.Black.copy(alpha = 0.46f)
-            )
+            .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.32f), spotColor = Color.Black.copy(alpha = 0.46f))
             .clip(shape)
             .background(ThemeColors.Surface)
     ) {
@@ -42,19 +36,14 @@ fun CollectionCover(
             painter = painterResource(collectionCoverResource(position)),
             contentDescription = null,
             contentScale = contentScale,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .fillMaxSize()
                 .width(6.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent)
-                    ),
-                    RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp)
-                )
+                .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.34f), Color.Transparent)), RoundedCornerShape(topStart = 5.dp, bottomStart = 5.dp)),
         )
         Box(Modifier.fillMaxSize().padding(1.dp).clip(shape).background(Color.Transparent))
     }

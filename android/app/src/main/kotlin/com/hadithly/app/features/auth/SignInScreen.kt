@@ -67,7 +67,6 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
-
 /**
  * Custom sign-in flow (no Clerk hosted UI): Google via the system browser,
  * email + password for standard accounts, and email-code fallback. Sign-up
@@ -219,23 +218,19 @@ private fun MethodsScreen(
     modifier: Modifier = Modifier,
     onGoogle: () -> Unit,
     onPasswordSignIn: () -> Unit,
-    onSignUp: () -> Unit
+    onSignUp: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(modifier = Modifier.height(Spacing.xl))
         AuthHeader(
-            title = androidx.compose.ui.res.stringResource(
-                com.hadithly.app.R.string.la2_account_title
-            ),
-            subtitle = androidx.compose.ui.res.stringResource(
-                com.hadithly.app.R.string.la2_account_body
-            )
+            title = androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.la2_account_title),
+            subtitle = androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.la2_account_body),
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -248,19 +243,16 @@ private fun MethodsScreen(
                 content = colors.textPrimary,
                 busy = state.isBusy,
                 googleMark = true,
-                onClick = onGoogle
+                onClick = onGoogle,
             )
-            Text(
-                nativeText("Google sign-in opens in your browser and returns here."),
+            Text(nativeText("Google sign-in opens in your browser and returns here."),
                 style = ChromeType.caption,
                 color = colors.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                modifier = Modifier.padding(vertical = Spacing.xs)
+                modifier = Modifier.padding(vertical = Spacing.xs),
             ) {
                 Box(modifier = Modifier.weight(1f).height(1.dp).background(colors.surfaceElevated))
                 Text(nativeText("or"), style = ChromeType.label, color = colors.textSecondary)
@@ -269,13 +261,9 @@ private fun MethodsScreen(
             AccentButton(
                 text = "Continue with email",
                 onClick = onPasswordSignIn,
-                enabled = !state.isBusy
-            )
-            TextButton(
-                onClick = onSignUp,
                 enabled = !state.isBusy,
-                modifier = Modifier.testTag("signin.createAccount")
-            ) {
+            )
+            TextButton(onClick = onSignUp, enabled = !state.isBusy, modifier = Modifier.testTag("signin.createAccount")) {
                 Text(
                     nativeText("Create account"),
                     color = colors.textSecondary,
@@ -302,14 +290,14 @@ private fun PasswordSignInScreen(
     onPasswordChanged: (String) -> Unit,
     onSignIn: () -> Unit,
     onForgotPassword: () -> Unit,
-    onUseCode: () -> Unit
+    onUseCode: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(modifier = Modifier.height(Spacing.xl))
         AuthHeader(title = "Welcome back", subtitle = "Sign in with your email or username.")
@@ -322,7 +310,7 @@ private fun PasswordSignInScreen(
             onValueChange = onIdentifierChanged,
             placeholder = "Email or username",
             keyboardType = KeyboardType.Email,
-            colors = colors
+            colors = colors,
         )
 
         Spacer(modifier = Modifier.height(Spacing.md))
@@ -334,7 +322,7 @@ private fun PasswordSignInScreen(
             placeholder = "Password",
             keyboardType = KeyboardType.Password,
             isPassword = true,
-            colors = colors
+            colors = colors,
         )
 
         Spacer(modifier = Modifier.height(Spacing.lg))
@@ -343,25 +331,17 @@ private fun PasswordSignInScreen(
             text = "Sign in",
             onClick = onSignIn,
             enabled = !state.isBusy && state.identifier.isNotBlank() && state.password.isNotEmpty(),
-            busy = state.isBusy
+            busy = state.isBusy,
         )
 
-        TextButton(
-            onClick = onForgotPassword,
-            enabled = !state.isBusy,
-            modifier = Modifier.testTag("signin.forgot")
-        ) {
+        TextButton(onClick = onForgotPassword, enabled = !state.isBusy, modifier = Modifier.testTag("signin.forgot")) {
             Text(
                 nativeText("Forgot password?"),
                 color = colors.textSecondary,
                 style = ChromeType.body
             )
         }
-        TextButton(
-            onClick = onUseCode,
-            enabled = !state.isBusy,
-            modifier = Modifier.testTag("signin.useCode")
-        ) {
+        TextButton(onClick = onUseCode, enabled = !state.isBusy, modifier = Modifier.testTag("signin.useCode")) {
             Text(
                 nativeText("Sign in with a code instead"),
                 color = colors.accent,
@@ -516,14 +496,14 @@ private fun CodeEntryScreen(
     onCodeChanged: (String) -> Unit,
     onVerify: () -> Unit,
     onResend: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(modifier = Modifier.height(Spacing.xl))
         AuthHeader(title = "Check your email", subtitle = authEmailCodePrompt(state.email))
@@ -537,7 +517,7 @@ private fun CodeEntryScreen(
             placeholder = "000000",
             label = "Verification code",
             keyboardType = KeyboardType.NumberPassword,
-            colors = colors
+            colors = colors,
         )
 
         Spacer(modifier = Modifier.height(Spacing.lg))
@@ -546,7 +526,7 @@ private fun CodeEntryScreen(
             text = "Verify",
             onClick = onVerify,
             enabled = !state.isBusy && state.code.length >= 6,
-            busy = state.isBusy
+            busy = state.isBusy,
         )
 
         TextButton(onClick = onResend, enabled = !state.isBusy) {
@@ -751,7 +731,7 @@ private fun ProviderButton(
     content: Color,
     busy: Boolean,
     googleMark: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     Button(
         onClick = onClick,
@@ -785,7 +765,7 @@ private fun AccentButton(
     text: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
-    busy: Boolean = false
+    busy: Boolean = false,
 ) {
     val colors = LocalHadithlyColors.current
     Button(

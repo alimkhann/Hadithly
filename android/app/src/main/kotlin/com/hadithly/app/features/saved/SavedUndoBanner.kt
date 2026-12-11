@@ -41,13 +41,8 @@ import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.features.main.rememberApp
-
 @Composable
-fun SavedUndoBanner(
-    modifier: Modifier = Modifier,
-    testTag: String = "saved.undoBanner",
-    controller: com.hadithly.app.core.data.SavedUndoController? = null
-) {
+fun SavedUndoBanner(modifier: Modifier = Modifier, testTag: String = "saved.undoBanner", controller: com.hadithly.app.core.data.SavedUndoController? = null) {
     val app = rememberApp()
     val undo = controller ?: app.library.undo
     val colors = LocalHadithlyColors.current
@@ -60,7 +55,7 @@ fun SavedUndoBanner(
     AnimatedVisibility(
         visible = notice != null,
         enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 2 },
-        exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 2 }
+        exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 2 },
     ) {
         val current = notice ?: displayedNotice ?: return@AnimatedVisibility
         val countdown = remember(current) {
@@ -75,11 +70,9 @@ fun SavedUndoBanner(
                 countdown.animateTo(
                     targetValue = 0f,
                     animationSpec = tween(
-                        durationMillis = remainingMillis.coerceAtMost(
-                            Int.MAX_VALUE.toLong()
-                        ).toInt(),
-                        easing = LinearEasing
-                    )
+                        durationMillis = remainingMillis.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                        easing = LinearEasing,
+                    ),
                 )
             }
         }
@@ -89,7 +82,7 @@ fun SavedUndoBanner(
                 .background(colors.surfaceElevated.copy(alpha = 0.94f), ChromeShapes.control)
                 .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
                 .testTag(testTag),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.AutoMirrored.Filled.Undo, null, tint = colors.accent)
             Spacer(Modifier.size(10.dp))

@@ -63,7 +63,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
 private data class ReaderJumpPosition(val volumeId: String, val pageIndex: Int)
 
 @Composable
@@ -71,17 +70,14 @@ internal fun ReaderJumpSheet(
     viewModel: ReaderViewModel,
     initialVolumeId: String,
     initialPageIndex: Int,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val wheelRowHeight =
-        with(androidx.compose.ui.platform.LocalDensity.current) { maxOf(40.dp, 31.sp.toDp()) }
+    val wheelRowHeight = with(androidx.compose.ui.platform.LocalDensity.current) { maxOf(40.dp, 31.sp.toDp()) }
     var counts by remember { mutableStateOf(mapOf<String, ReaderViewModel.JumpPageCount>()) }
-    var selection by remember {
-        mutableStateOf(ReaderJumpPosition(initialVolumeId, initialPageIndex))
-    }
+    var selection by remember { mutableStateOf(ReaderJumpPosition(initialVolumeId, initialPageIndex)) }
     var pending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var retryTarget by remember { mutableStateOf(initialVolumeId to initialPageIndex) }
@@ -103,7 +99,7 @@ internal fun ReaderJumpSheet(
             counts = counts + (volumeId to known)
             selection = ReaderJumpPosition(
                 volumeId,
-                desiredPage.coerceIn(0, known.count - 1)
+                desiredPage.coerceIn(0, known.count - 1),
             )
             wheelGeneration++
             pending = false
@@ -117,7 +113,7 @@ internal fun ReaderJumpSheet(
                 counts = counts + (volumeId to count)
                 selection = ReaderJumpPosition(
                     volumeId,
-                    desiredPage.coerceIn(0, count.count - 1)
+                    desiredPage.coerceIn(0, count.count - 1),
                 )
                 wheelGeneration++
                 pending = false
@@ -147,25 +143,15 @@ internal fun ReaderJumpSheet(
             .fillMaxWidth()
             .background(colors.background)
             .padding(horizontal = Spacing.xl, vertical = Spacing.sm)
-            .testTag("reader.jump.sheet")
+            .testTag("reader.jump.sheet"),
     ) {
         Box(Modifier.fillMaxWidth().height(36.dp)) {
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(
-                    Alignment.CenterEnd
-                ).size(48.dp).testTag("reader.jump.close")
-            ) {
+            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp).testTag("reader.jump.close")) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(28.dp).background(colors.surface, CircleShape)
+                    modifier = Modifier.size(28.dp).background(colors.surface, CircleShape),
                 ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = nativeText("Close"),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(Icons.Filled.Close, contentDescription = nativeText("Close"), tint = colors.textPrimary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -175,14 +161,14 @@ internal fun ReaderJumpSheet(
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
                 style = ChromeType.caption,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
             Text(
                 nativeText("page").uppercase(locale),
                 textAlign = TextAlign.Center,
                 color = colors.textSecondary,
                 style = ChromeType.caption,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
         }
         Box(Modifier.fillMaxWidth().height(192.dp)) {
@@ -192,7 +178,7 @@ internal fun ReaderJumpSheet(
                     .padding(horizontal = Spacing.xl)
                     .fillMaxWidth()
                     .height(wheelRowHeight)
-                    .background(colors.surface, CircleShape)
+                    .background(colors.surface, CircleShape),
             ) {}
             Row(Modifier.fillMaxWidth().height(192.dp)) {
                 ReaderJumpWheel(
@@ -207,7 +193,7 @@ internal fun ReaderJumpSheet(
                     enabled = true,
                     testTag = "reader.jump.volume",
                     accessibilityLabel = nativeText("volume"),
-                    itemHeight = wheelRowHeight
+                    itemHeight = wheelRowHeight,
                 )
                 if (pageCount > 0) {
                     key(selection.volumeId, pageCount) {
@@ -220,7 +206,7 @@ internal fun ReaderJumpSheet(
                             label = { format.format(it) },
                             testTag = "reader.jump.page",
                             accessibilityLabel = nativeText("page"),
-                            itemHeight = wheelRowHeight
+                            itemHeight = wheelRowHeight,
                         )
                     }
                 }
@@ -228,18 +214,18 @@ internal fun ReaderJumpSheet(
         }
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxWidth().height(36.dp).testTag("reader.jump.status")
+            modifier = Modifier.fillMaxWidth().height(36.dp).testTag("reader.jump.status"),
         ) {
             if (pending) {
                 CircularProgressIndicator(
                     color = colors.interactive,
-                    modifier = Modifier.size(24.dp).testTag("reader.jump.loading")
+                    modifier = Modifier.size(24.dp).testTag("reader.jump.loading"),
                 )
             } else if (failed) {
                 TextButton(
                     onClick = { chooseVolume(retryTarget.first, retryTarget.second) },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.interactive),
-                    modifier = Modifier.testTag("reader.jump.retry")
+                    modifier = Modifier.testTag("reader.jump.retry"),
                 ) {
                     Text(nativeText("Retry"))
                 }
@@ -251,16 +237,13 @@ internal fun ReaderJumpSheet(
                 if (selection.pageIndex !in 0 until count.count) return@Button
                 onDismiss()
                 viewModel.jumpToPage(
-                    ReaderViewModel.JumpDestination(selection.volumeId, selection.pageIndex, count)
+                    ReaderViewModel.JumpDestination(selection.volumeId, selection.pageIndex, count),
                 )
             },
             enabled = !pending && !failed && pageCount > 0,
             shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.interactive,
-                contentColor = colors.onInteractive
-            ),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("reader.jump.go")
+            colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 22.dp).testTag("reader.jump.go"),
         ) {
             Text(
                 nativeText("Go"),

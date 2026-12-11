@@ -118,7 +118,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
 /**
  * S1 Settings root. Every row opens a finished destination or performs a
  * real action — no dead placeholders. Reading controls reuse the F2
@@ -147,7 +146,7 @@ fun SettingsScreen(onShowSignIn: () -> Unit) {
 private fun SettingsDestinationScreen(
     destination: SettingsDestination,
     onBack: () -> Unit,
-    onShowSignIn: () -> Unit
+    onShowSignIn: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     Column(Modifier.fillMaxSize().background(colors.background)) {
@@ -159,11 +158,7 @@ private fun SettingsDestinationScreen(
             )
         ) {
             IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = nativeText("Back"),
-                    tint = colors.textPrimary
-                )
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
             }
             Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
         }
@@ -199,13 +194,7 @@ private fun SettingsRoot(
     var subscriptionTier by remember(signedIn) { mutableStateOf<String?>(null) }
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
-    val notificationsStatus = if (!signedIn) {
-        null
-    } else if (notificationsOn) {
-        notificationTime
-    } else {
-        nativeText("Off")
-    }
+    val notificationsStatus = if (!signedIn) null else if (notificationsOn) notificationTime else nativeText("Off")
     LaunchedEffect(signedIn) {
         subscriptionTier = if (signedIn) {
             runCatching { app.repository.getSubscriptionStatus()?.subscriptionTier }.getOrNull()
@@ -237,10 +226,7 @@ private fun SettingsRoot(
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = Clerk.user?.emailAddresses?.firstOrNull {
-                        it.id ==
-                            Clerk.user?.primaryEmailAddressId
-                    }?.emailAddress
+                    val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
                     Text(
                         email ?: nativeText("View profile, picture, and name"),
                         style = ChromeType.caption,
@@ -259,12 +245,7 @@ private fun SettingsRoot(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
-                    Icon(
-                        Icons.Filled.Person,
-                        null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(32.dp)
-                    )
+                    Icon(Icons.Filled.Person, null, tint = colors.textSecondary, modifier = Modifier.size(32.dp))
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs)
@@ -290,36 +271,34 @@ private fun SettingsRoot(
             rows = listOf(
                 SettingsDestination.APPEARANCE to null,
                 SettingsDestination.APP_LANGUAGE to languageName(preferences.uiLocale),
-                SettingsDestination.HADITH_TRANSLATION to
-                    languageName(preferences.translationLocale),
-                SettingsDestination.READING_AND_TYPE to null
+                SettingsDestination.HADITH_TRANSLATION to languageName(preferences.translationLocale),
+                SettingsDestination.READING_AND_TYPE to null,
             ),
-            onOpen
+            onOpen,
         )
         SettingsGroup(
             header = "Library",
             rows = listOf(
                 SettingsDestination.OFFLINE_STORAGE to null,
                 SettingsDestination.NOTIFICATIONS to notificationsStatus,
-                SettingsDestination.SUBSCRIPTION to
-                    nativeText(SettingsSubscription.displayName(subscriptionTier))
+                SettingsDestination.SUBSCRIPTION to nativeText(SettingsSubscription.displayName(subscriptionTier)),
             ),
-            onOpen
+            onOpen,
         )
         SettingsGroup(
             header = "Support",
             rows = listOf(
                 SettingsDestination.PRIVACY_AND_DATA to null,
                 SettingsDestination.HELP_AND_SUPPORT to null,
-                SettingsDestination.ABOUT_AND_LEGAL to null
+                SettingsDestination.ABOUT_AND_LEGAL to null,
             ),
-            onOpen
+            onOpen,
         )
 
         if (signedIn) {
             TextButton(
                 onClick = { scope.launch { Clerk.auth.signOut() } },
-                modifier = Modifier.testTag("settings.signout")
+                modifier = Modifier.testTag("settings.signout"),
             ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
         }
         Spacer(Modifier.size(16.dp))
@@ -338,11 +317,7 @@ private fun languageName(code: String): String? =
     SupportedLanguages.all.firstOrNull { it.first == code }?.second
 
 @Composable
-private fun SettingsGroup(
-    header: String,
-    rows: List<Pair<SettingsDestination, String?>>,
-    onOpen: (SettingsDestination) -> Unit
-) {
+private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, String?>>, onOpen: (SettingsDestination) -> Unit) {
     val colors = LocalHadithlyColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupHeader(header)
@@ -366,19 +341,10 @@ private fun SettingsGroup(
                         modifier = Modifier.weight(1f)
                     )
                     detail?.let { Text(it, style = ChromeType.label, color = colors.textSecondary) }
-                    Icon(
-                        Icons.AutoMirrored.Filled.NavigateNext,
-                        null,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                 }
                 if (index < rows.lastIndex) {
-                    HorizontalDivider(
-                        color = colors.surfaceElevated,
-                        thickness = 0.75.dp,
-                        modifier = Modifier.padding(start = 52.dp)
-                    )
+                    HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp, modifier = Modifier.padding(start = 52.dp))
                 }
             }
         }
@@ -434,10 +400,7 @@ private fun ProfileDestination() {
                 ProfileBadge(Modifier.size(56.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = Clerk.user?.emailAddresses?.firstOrNull {
-                        it.id ==
-                            Clerk.user?.primaryEmailAddressId
-                    }?.emailAddress
+                    val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
                     email?.let {
                         Text(it, style = ChromeType.caption, color = colors.textSecondary)
                     }
@@ -453,29 +416,19 @@ private fun ProfileDestination() {
         }
         CardColumn {
             Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(value = firstName, onValueChange = {
-                firstName = it
-            }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !saving)
-            OutlinedTextField(value = lastName, onValueChange = {
-                lastName = it
-            }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !saving)
+            OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !saving)
+            OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !saving)
             Button(
                 enabled = !saving,
                 onClick = {
                     saving = true
                     scope.launch {
-                        val result = Clerk.user?.update(
-                            User.UpdateParams(
-                                firstName = firstName.trim(),
-                                lastName = lastName.trim()
-                            )
-                        )
+                        val result = Clerk.user?.update(User.UpdateParams(firstName = firstName.trim(), lastName = lastName.trim()))
                         saving = false
-                        notice =
-                            if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
+                        notice = if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
                     }
                 },
-                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveName")
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveName"),
             ) { Text(nativeText("Save name")) }
         }
         CardColumn {
@@ -487,29 +440,18 @@ private fun ProfileDestination() {
                 style = ChromeType.label,
                 color = colors.textSecondary
             )
-            OutlinedTextField(value = username, onValueChange = {
-                username = it
-            }, label = { Text(nativeText("Username")) }, singleLine = true, enabled = !saving)
+            OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(nativeText("Username")) }, singleLine = true, enabled = !saving)
             Button(
                 enabled = !saving && username.trim().length >= 3,
                 onClick = {
                     saving = true
                     scope.launch {
-                        val result = Clerk.user?.update(
-                            User.UpdateParams(username = username.trim())
-                        )
+                        val result = Clerk.user?.update(User.UpdateParams(username = username.trim()))
                         saving = false
-                        notice =
-                            if (result is ClerkResult.Success<*>) {
-                                ProfileNotice.USERNAME_SAVED.source
-                            } else {
-                                profileUsernameFailure(
-                                    result as? ClerkResult.Failure<ClerkErrorResponse>
-                                ).source
-                            }
+                        notice = if (result is ClerkResult.Success<*>) ProfileNotice.USERNAME_SAVED.source else profileUsernameFailure(result as? ClerkResult.Failure<ClerkErrorResponse>).source
                     }
                 },
-                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveUsername")
+                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveUsername"),
             ) { Text(nativeText("Save username")) }
         }
         notice?.let { ProfileStatusNotice(it) }
@@ -536,7 +478,7 @@ internal fun AppearanceOptions(
     preferences: com.hadithly.app.core.preferences.ReaderPreferences,
     onAppTheme: (ReaderTheme) -> Unit,
     onSeparateReaderTheme: (Boolean) -> Unit,
-    onReaderTheme: (ReaderTheme) -> Unit
+    onReaderTheme: (ReaderTheme) -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     ScrollColumn {
@@ -556,7 +498,7 @@ internal fun AppearanceOptions(
                     label = nativeText(themeLabel(theme)),
                     selected = theme == preferences.appTheme,
                     onClick = { onAppTheme(theme) },
-                    modifier = Modifier.testTag("settings.appearance.${theme.wire}")
+                    modifier = Modifier.testTag("settings.appearance.${theme.wire}"),
                 )
             }
         }
@@ -567,9 +509,9 @@ internal fun AppearanceOptions(
                     .toggleable(
                         value = preferences.usesSeparateReaderTheme,
                         role = androidx.compose.ui.semantics.Role.Switch,
-                        onValueChange = onSeparateReaderTheme
+                        onValueChange = onSeparateReaderTheme,
                     )
-                    .testTag("settings.appearance.separateReader")
+                    .testTag("settings.appearance.separateReader"),
             ) {
                 Column(Modifier.weight(1f).padding(end = Spacing.md)) {
                     Text(nativeText("Use a separate reader appearance"), color = colors.textPrimary)
@@ -582,7 +524,7 @@ internal fun AppearanceOptions(
                 Switch(
                     checked = preferences.usesSeparateReaderTheme,
                     onCheckedChange = null,
-                    colors = paletteSwitchColors()
+                    colors = paletteSwitchColors(),
                 )
             }
         }
@@ -598,7 +540,7 @@ internal fun AppearanceOptions(
                         label = nativeText(themeLabel(theme)),
                         selected = theme == preferences.readerTheme,
                         onClick = { onReaderTheme(theme) },
-                        modifier = Modifier.testTag("settings.appearance.reader.${theme.wire}")
+                        modifier = Modifier.testTag("settings.appearance.reader.${theme.wire}"),
                     )
                 }
             }
@@ -665,14 +607,9 @@ private fun ReadingTypeDestination() {
         onTranslationFont = store::setTranslationFont,
         onArabicType = store::setArabicType,
         onTranslationType = store::setTranslationType,
-        onTheme = {
-            store.setSeparateReaderTheme(true)
-            store.setReaderTheme(it)
-        },
+        onTheme = { store.setSeparateReaderTheme(true); store.setReaderTheme(it) },
         onArabicFont = store::setArabicFont,
-        onVisibility = { arabic, translation ->
-            store.setVisibility(arabic = arabic, translation = translation)
-        }
+        onVisibility = { arabic, translation -> store.setVisibility(arabic = arabic, translation = translation) },
     ) {
         PreferenceSection("Reading direction") {
             ReadingDirection.entries.forEach { direction ->
@@ -687,14 +624,7 @@ private fun ReadingTypeDestination() {
             }
         }
         PreferenceSection("Saved") {
-            PreferenceSwitch(
-                stringResource(R.string.saved_confirm_removal),
-                app.savedSafety.confirmsRemoval,
-                "settings.confirmSavedRemoval"
-            ) {
-                app.savedSafety.confirmsRemoval =
-                    it
-            }
+            PreferenceSwitch(stringResource(R.string.saved_confirm_removal), app.savedSafety.confirmsRemoval, "settings.confirmSavedRemoval") { app.savedSafety.confirmsRemoval = it }
         }
     }
 }
@@ -754,52 +684,46 @@ private fun OfflineStorageDestination() {
     }
     key(revision) {
         ScrollColumn(scrollState) {
-            CardColumn {
+        CardColumn {
                 Text(
                     nativeText("Offline collections"),
                     style = ChromeType.section,
                     color = colors.textPrimary
                 )
-                Text(
-                    nativeText(
-                        "Downloads: %1\$s · Free: %2\$s",
-                        OfflineModels.formatBytes(store.offlineBytes()),
-                        OfflineModels.formatBytes(store.freeBytes())
-                    ),
+            Text(
+                nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
                     style = ChromeType.label,
-                    color = colors.textSecondary
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                color = colors.textSecondary,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nativeText("Wi-Fi only"),
                         style = ChromeType.label,
                         color = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
-                    Switch(
-                        checked = store.isWifiOnly(),
-                        onCheckedChange = { store.setWifiOnly(it) },
-                        modifier = Modifier.testTag("settings.offline.wifiOnly"),
-                        colors = paletteSwitchColors()
-                    )
-                }
-                TextButton(
-                    onClick = { showLearnMore = true },
-                    modifier = Modifier.testTag("settings.offline.learnMore")
-                ) { Text(nativeText("How offline works"), color = colors.accent) }
+                Switch(
+                    checked = store.isWifiOnly(),
+                    onCheckedChange = { store.setWifiOnly(it) },
+                    modifier = Modifier.testTag("settings.offline.wifiOnly"),
+                    colors = paletteSwitchColors(),
+                )
+            }
+            TextButton(
+                onClick = { showLearnMore = true },
+                modifier = Modifier.testTag("settings.offline.learnMore"),
+            ) { Text(nativeText("How offline works"), color = colors.accent) }
                 actionNotice?.let {
                     Text(it, style = ChromeType.caption, color = colors.textSecondary)
                 }
-                store.lastError?.let { OfflineStatusNotice(it) }
-                Text(
-                    nativeText(
-                        "Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out."
-                    ),
+            store.lastError?.let { OfflineStatusNotice(it) }
+            Text(
+                nativeText("Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out."),
                     style = ChromeType.caption,
-                    color = colors.textSecondary
-                )
-            }
-            CardColumn {
+                color = colors.textSecondary,
+            )
+        }
+        CardColumn {
                 Text(
                     nativeText("Collections"),
                     style = ChromeType.label,
@@ -826,9 +750,9 @@ private fun OfflineStorageDestination() {
                         HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp)
                     }
                 }
-            }
-            CardColumn {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        }
+        CardColumn {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nativeText("Temporary cache"),
                         style = ChromeType.label,
@@ -837,23 +761,17 @@ private fun OfflineStorageDestination() {
                     )
                     Text(cacheSize, style = ChromeType.label, color = colors.textSecondary)
                 }
-                TextButton(
-                    onClick = {
-                        runCatching {
-                            context.cacheDir.listFiles()?.forEach {
-                                if (it.name !=
-                                    "clerk"
-                                ) {
-                                    it.deleteRecursively()
-                                }
-                            }
-                        }
-                        notice = "Temporary cache cleared."
-                        refreshSize()
-                    },
-                    modifier = Modifier.testTag("settings.offline.clearCache")
-                ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
-                notice?.let { OfflineStatusNotice(it) }
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.cacheDir.listFiles()?.forEach { if (it.name != "clerk") it.deleteRecursively() }
+                    }
+                    notice = "Temporary cache cleared."
+                    refreshSize()
+                },
+                modifier = Modifier.testTag("settings.offline.clearCache"),
+            ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
+            notice?.let { OfflineStatusNotice(it) }
                 Text(
                     nativeText(
                         "Clearing never deletes bookmarks, favorites, notes, reading progress, or downloaded collections."
@@ -862,26 +780,20 @@ private fun OfflineStorageDestination() {
                     color = colors.textSecondary
                 )
             }
-            CardColumn {
-                TextButton(
-                    onClick = {
+        CardColumn {
+            TextButton(
+                onClick = {
+                    runCatching {
+                        val intent = Intent(SystemSettings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }.onFailure {
                         runCatching {
-                            val intent = Intent(
-                                SystemSettings.ACTION_INTERNAL_STORAGE_SETTINGS
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(intent)
-                        }.onFailure {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(
-                                        SystemSettings.ACTION_SETTINGS
-                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
+                            context.startActivity(Intent(SystemSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         }
-                    },
-                    modifier = Modifier.testTag("settings.offline.systemSettings")
-                ) { Text(nativeText("Open device storage"), color = colors.textPrimary) }
+                    }
+                },
+                modifier = Modifier.testTag("settings.offline.systemSettings"),
+            ) { Text(nativeText("Open device storage"), color = colors.textPrimary) }
                 Text(
                     nativeText(
                         "See Hadithly's total device storage from the system settings page."
@@ -898,16 +810,10 @@ private fun OfflineStorageDestination() {
             onDismissRequest = { showLearnMore = false },
             title = { Text(nativeText("How offline works")) },
             text = {
-                Text(
-                    nativeText(
-                        "Hadithly ships versioned offline collections: a base Arabic dump plus translation packs, each checksummed and licensed. Downloads validate before activating and keep your Saved items and reading positions intact. Deleting a download removes files only — your bookmarks, notes, and positions stay."
-                    )
-                )
+                Text(nativeText("Hadithly ships versioned offline collections: a base Arabic dump plus translation packs, each checksummed and licensed. Downloads validate before activating and keep your Saved items and reading positions intact. Deleting a download removes files only — your bookmarks, notes, and positions stay."))
             },
-            confirmButton = {
-                TextButton(onClick = { showLearnMore = false }) { Text(nativeText("Done")) }
-            },
-            containerColor = colors.surface
+            confirmButton = { TextButton(onClick = { showLearnMore = false }) { Text(nativeText("Done")) } },
+            containerColor = colors.surface,
         )
     }
 }
@@ -949,7 +855,7 @@ private fun OfflineCollectionRow(
         Text(
             offlineStatusLine(status, store, slug, locale),
             style = ChromeType.label,
-            color = colors.textSecondary
+            color = colors.textSecondary,
         )
         val fraction = when (status) {
             is OfflineCollectionStatus.Downloading -> status.progress
@@ -963,7 +869,7 @@ private fun OfflineCollectionRow(
         } else if (fraction != null) {
             LinearProgressIndicator(
                 progress = { fraction.toFloat() },
-                modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress")
+                modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress"),
             )
         }
         if (layered && status is OfflineCollectionStatus.Active) {
@@ -1059,27 +965,27 @@ private fun OfflineCollectionRow(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("settings.offline.$slug.download")
+                        modifier = Modifier.testTag("settings.offline.$slug.download"),
                     ) { Text(nativeText("Download"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Queued, is OfflineCollectionStatus.Downloading -> {
                     TextButton(
                         onClick = { store.pause(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.pause")
+                        modifier = Modifier.testTag("settings.offline.$slug.pause"),
                     ) { Text(nativeText("Pause"), color = colors.accent) }
                     TextButton(
                         onClick = { store.cancel(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.cancel")
+                        modifier = Modifier.testTag("settings.offline.$slug.cancel"),
                     ) { Text(nativeText("Cancel"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Paused -> {
                     TextButton(
                         onClick = { store.retry(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.resume")
+                        modifier = Modifier.testTag("settings.offline.$slug.resume"),
                     ) { Text(nativeText("Resume"), color = colors.accent) }
                     TextButton(
                         onClick = { store.cancel(slug) },
-                        modifier = Modifier.testTag("settings.offline.$slug.cancel")
+                        modifier = Modifier.testTag("settings.offline.$slug.cancel"),
                     ) { Text(nativeText("Cancel"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Verifying -> {
@@ -1157,32 +1063,20 @@ private fun OfflineCollectionRow(
                         TextButton(
                             onClick = {
                                 when (val result = store.enqueue(slug, "pack", locale)) {
-                                    is OfflineEnqueueResult.Blocked -> onNotice(
-                                        resources.offlineNoticeText(result.reason)
-                                    )
+                                    is OfflineEnqueueResult.Blocked -> onNotice(resources.offlineNoticeText(result.reason))
                                     else -> Unit
                                 }
                             },
-                            modifier = Modifier.testTag("settings.offline.$slug.downloadPack")
+                            modifier = Modifier.testTag("settings.offline.$slug.downloadPack"),
                         ) { Text(nativeText("Download translation"), color = colors.accent) }
                     }
                     TextButton(
                         onClick = {
                             store.delete(slug)
-                            onNotice(
-                                resources.nativeText(
-                                    "Deleted the %@ files. Your saved items and positions stay.",
-                                    name
-                                )
-                            )
+                            onNotice(resources.nativeText("Deleted the %@ files. Your saved items and positions stay.", name))
                         },
-                        modifier = Modifier.testTag("settings.offline.$slug.delete")
-                    ) {
-                        Text(
-                            nativeText(if (status.updateAvailable) "Delete" else "Delete download"),
-                            color = colors.accent
-                        )
-                    }
+                        modifier = Modifier.testTag("settings.offline.$slug.delete"),
+                    ) { Text(nativeText(if (status.updateAvailable) "Delete" else "Delete download"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.AppUpdateRequired -> Unit
             }
@@ -1228,10 +1122,7 @@ private fun NotificationDestination() {
     val colors = LocalHadithlyColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val signedIn = (
-        Clerk.sessionFlow.collectAsStateWithLifecycle().value?.status ==
-            com.clerk.api.session.Session.SessionStatus.ACTIVE
-        )
+    val signedIn = (Clerk.sessionFlow.collectAsStateWithLifecycle().value?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE)
     val enabled by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val time by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
     val pushState by app.push.state.collectAsStateWithLifecycle()
@@ -1250,8 +1141,8 @@ private fun NotificationDestination() {
                     DevicePushProfile(
                         timezoneId = PushNotificationManager.timezoneId(),
                         uiLocale = current.uiLocale,
-                        translationLocale = current.translationLocale
-                    )
+                        translationLocale = current.translationLocale,
+                    ),
                 )
             }.onSuccess {
                 app.settings.setDailyNotificationEnabled(nextEnabled)
@@ -1266,15 +1157,12 @@ private fun NotificationDestination() {
         status = "Registering this device…"
     }
 
-    val permissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                enableNotifications()
-            } else {
-                app.settings.setDailyNotificationEnabled(false)
-                status = "Notifications are not allowed in system settings."
-            }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) enableNotifications() else {
+            app.settings.setDailyNotificationEnabled(false)
+            status = "Notifications are not allowed in system settings."
         }
+    }
 
     ScrollColumn {
         CardColumn {
@@ -1297,13 +1185,8 @@ private fun NotificationDestination() {
                 )
             } else {
                 if (notificationSyncFailed) {
-                    Text(
-                        nativeText("Could not save notification settings. Please try again."),
-                        color = colors.textSecondary
-                    )
-                    TextButton(onClick = {
-                        app.session.retryOnboardingNotificationGrant()
-                    }) { Text(nativeText("Retry")) }
+                    Text(nativeText("Could not save notification settings. Please try again."), color = colors.textSecondary)
+                    TextButton(onClick = { app.session.retryOnboardingNotificationGrant() }) { Text(nativeText("Retry")) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1336,20 +1219,14 @@ private fun NotificationDestination() {
                             if (!checked) {
                                 status = null
                                 persist(false)
-                            } else if (Build.VERSION.SDK_INT >= 33 &&
-                                ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) !=
-                                PackageManager.PERMISSION_GRANTED
-                            ) {
+                            } else if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 enableNotifications()
                             }
                         },
                         colors = paletteSwitchColors(),
-                        modifier = Modifier.testTag("settings.notificationsToggle")
+                        modifier = Modifier.testTag("settings.notificationsToggle"),
                     )
                 }
                 if (enabled) {
@@ -1378,14 +1255,7 @@ private fun NotificationDestination() {
 
     if (showTimePicker) {
         val parts = time.split(":").mapNotNull(String::toIntOrNull)
-        val picker =
-            rememberTimePickerState(
-                initialHour = parts.getOrElse(0) {
-                    8
-                },
-                initialMinute = parts.getOrElse(1) { 0 },
-                is24Hour = true
-            )
+        val picker = rememberTimePickerState(initialHour = parts.getOrElse(0) { 8 }, initialMinute = parts.getOrElse(1) { 0 }, is24Hour = true)
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
             confirmButton = {
@@ -1395,13 +1265,9 @@ private fun NotificationDestination() {
                     showTimePicker = false
                 }) { Text(nativeText("Done"), color = colors.accent) }
             },
-            dismissButton = {
-                TextButton(onClick = {
-                    showTimePicker = false
-                }) { Text(nativeText("Cancel"), color = colors.textSecondary) }
-            },
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text(nativeText("Cancel"), color = colors.textSecondary) } },
             text = { TimePicker(state = picker) },
-            containerColor = colors.surface
+            containerColor = colors.surface,
         )
     }
 }
@@ -1426,24 +1292,10 @@ private fun SubscriptionDestination() {
         loading = true
         loadFailed = false
         if (signedIn) {
-            try {
-                app.repository.observeSubscriptionStatus().collect { value ->
-                    if (Clerk.user?.id ==
-                        accountId
-                    ) {
-                        status = value
-                        loading = false
-                        loadFailed = false
-                    }
-                }
-            } catch (
-                error: kotlinx.coroutines.CancellationException
-            ) {
-                throw error
-            } catch (_: Exception) {
-                loading = false
-                loadFailed = true
-            }
+            try { app.repository.observeSubscriptionStatus().collect { value ->
+                if (Clerk.user?.id == accountId) { status = value; loading = false; loadFailed = false }
+            } } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+            catch (_: Exception) { loading = false; loadFailed = true }
         }
     }
 
@@ -1459,34 +1311,19 @@ private fun SubscriptionDestination() {
                 )
             } else {
                 if (loading && status == null) {
-                    com.hadithly.app.core.theme.ContentSkeleton(
-                        com.hadithly.app.core.theme.SkeletonKind.Compact,
-                        label = "Loading subscription"
-                    )
+                    com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading subscription")
                 } else if (loadFailed && status == null) {
-                    Text(
-                        nativeText("Subscription details could not load"),
-                        color = colors.textSecondary
-                    )
-                    TextButton(onClick = {
-                        scope.launch {
-                            loading = true
-                            status =
-                                runCatching { app.repository.getSubscriptionStatus() }.getOrNull()
-                            loading =
-                                false
-                            loadFailed = status == null
-                        }
-                    }) { Text(nativeText("Try again"), color = colors.interactive) }
+                    Text(nativeText("Subscription details could not load"), color = colors.textSecondary)
+                    TextButton(onClick = { scope.launch { loading = true; status = runCatching { app.repository.getSubscriptionStatus() }.getOrNull(); loading = false; loadFailed = status == null } }) { Text(nativeText("Try again"), color = colors.interactive) }
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             nativeText(SettingsSubscription.displayName(status?.subscriptionTier)),
                             style = ChromeType.section,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        if (status?.subscriptionTier == "pro") {
+                    if (status?.subscriptionTier == "pro") {
                             Text(
                                 nativeText("Active"),
                                 style = ChromeType.caption,
@@ -1507,35 +1344,14 @@ private fun SubscriptionDestination() {
                         restoring = true
                         app.purchases.restore { _ ->
                             restoring = false
-                            scope.launch {
-                                runCatching { app.repository.getSubscriptionStatus() }.onSuccess {
-                                    status =
-                                        it
-                                    loadFailed = false
-                                }.onFailure { loadFailed = true }
-                            }
+                            scope.launch { runCatching { app.repository.getSubscriptionStatus() }.onSuccess { status = it; loadFailed = false }.onFailure { loadFailed = true } }
                         }
                         // restore() early-returns when unconfigured; never strand the spinner.
                         if (!purchaseState.configured) restoring = false
                     },
-                    modifier = Modifier.testTag("settings.subscription.restore")
-                ) {
-                    Text(
-                        nativeText(if (restoring) "Restoring…" else "la2.restore"),
-                        color = colors.textPrimary
-                    )
-                }
-                TextButton(onClick = {
-                    uriHandler.openUri(
-                        if (status?.store ==
-                            "app_store"
-                        ) {
-                            "https://apps.apple.com/account/subscriptions"
-                        } else {
-                            SettingsLinks.PLAY_SUBSCRIPTIONS
-                        }
-                    )
-                }) {
+                    modifier = Modifier.testTag("settings.subscription.restore"),
+                ) { Text(nativeText(if (restoring) "Restoring…" else "la2.restore"), color = colors.textPrimary) }
+                TextButton(onClick = { uriHandler.openUri(if (status?.store == "app_store") "https://apps.apple.com/account/subscriptions" else SettingsLinks.PLAY_SUBSCRIPTIONS) }) {
                     Text(nativeText("Manage subscription"), color = colors.textSecondary)
                 }
                 Text(
@@ -1571,146 +1387,77 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
     var exporting by remember { mutableStateOf(false) }
     var exportNotice by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
-    var deletionSession by remember {
-        mutableStateOf<com.hadithly.app.core.data.LibrarySyncSession?>(null)
-    }
+    var deletionSession by remember { mutableStateOf<com.hadithly.app.core.data.LibrarySyncSession?>(null) }
     var deletingAccount by remember { mutableStateOf(false) }
     var deletionError by remember { mutableStateOf<String?>(null) }
-    var crashConsent by remember {
-        mutableStateOf(com.hadithly.app.core.diagnostics.CrashReporting.hasConsent)
-    }
+    var crashConsent by remember { mutableStateOf(com.hadithly.app.core.diagnostics.CrashReporting.hasConsent) }
     val usageSharing by app.analytics.sharing.collectAsStateWithLifecycle()
 
     LaunchedEffect(activeSession?.id, activeSession?.user?.id) {
-        exportScope = null
-        exportNotice = null
-        showExportConfirm = false
-        deletionSession = null
-        showDeleteConfirmation = false
-        deletionError = null
+        exportScope = null; exportNotice = null; showExportConfirm = false
+        deletionSession = null; showDeleteConfirmation = false; deletionError = null
     }
 
-    val saveDocument =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument("application/json")
-        ) { uri ->
-            val captured = exportScope
-            exportScope = null
-            if (uri == null || captured == null) {
-                if (uri !=
-                    null
-                ) {
-                    app.appScope.launch {
-                        SettingsExport.removeFailedDocument(context.contentResolver, uri)
-                    }
+    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val captured = exportScope
+        exportScope = null
+        if (uri == null || captured == null) {
+            if (uri != null) app.appScope.launch { SettingsExport.removeFailedDocument(context.contentResolver, uri) }
+            exporting = false
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            var completed = false
+            try {
+                val capability = app.librarySync.capability(captured)
+                val payload = app.repository.exportUserData(capability)
+                if (payload == null) {
+                    exportNotice = "Export is unavailable right now."
+                    return@launch
                 }
-                exporting = false
-                return@rememberLauncherForActivityResult
-            }
-            scope.launch {
-                var completed = false
+                app.librarySync.capability(captured)
+                val prepared = app.librarySync.preparePortableExport(payload, captured, SettingsExport.fileName())
                 try {
-                    val capability = app.librarySync.capability(captured)
-                    val payload = app.repository.exportUserData(capability)
-                    if (payload == null) {
-                        exportNotice = "Export is unavailable right now."
-                        return@launch
-                    }
-                    app.librarySync.capability(captured)
-                    val prepared = app.librarySync.preparePortableExport(
-                        payload,
-                        captured,
-                        SettingsExport.fileName()
-                    )
-                    try {
-                        val output =
-                            context.contentResolver.openOutputStream(uri)
-                                ?: error("Export is unavailable right now.")
-                        output.use { app.librarySync.copyPreparedExport(prepared, it) }
-                    } finally {
-                        app.librarySync.discardPreparedExport(prepared)
-                    }
-                    val savedCount =
-                        (payload["savedItems"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
-                    val progressCount =
-                        (payload["readingProgress"] as? kotlinx.serialization.json.JsonArray)?.size
-                            ?: 0
-                    completed = true
-                    exportNotice =
-                        "Export saved: $savedCount saved items, $progressCount reading positions."
-                } catch (
-                    cancelled: kotlinx.coroutines.CancellationException
-                ) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    exportNotice = "Export failed. Please try again."
-                } finally {
-                    if (!completed) {
-                        SettingsExport.removeFailedDocument(
-                            context.contentResolver,
-                            uri
-                        )
-                    }
-                    exporting = false
-                }
+                    val output = context.contentResolver.openOutputStream(uri) ?: error("Export is unavailable right now.")
+                    output.use { app.librarySync.copyPreparedExport(prepared, it) }
+                } finally { app.librarySync.discardPreparedExport(prepared) }
+                val savedCount = (payload["savedItems"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+                val progressCount = (payload["readingProgress"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+                completed = true
+                exportNotice = "Export saved: $savedCount saved items, $progressCount reading positions."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                exportNotice = "Export failed. Please try again."
+            } finally {
+                if (!completed) SettingsExport.removeFailedDocument(context.contentResolver, uri)
+                exporting = false
             }
         }
+    }
 
     ScrollColumn {
         CardColumn {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(
-                        value = usageSharing,
-                        role = androidx.compose.ui.semantics.Role.Switch,
-                        onValueChange = {
-                            app.analytics.setSharing(it)
-                        }
-                    ).testTag("settings.usageStatistics")
-            ) {
-                Text(
-                    stringResource(R.string.la2_usage),
-                    modifier = Modifier.weight(1f),
-                    color = colors.textPrimary
-                )
-                Switch(
-                    checked = usageSharing,
-                    onCheckedChange = null,
-                    colors = paletteSwitchColors()
-                )
+                    .toggleable(value = usageSharing, role = androidx.compose.ui.semantics.Role.Switch,
+                        onValueChange = { app.analytics.setSharing(it) }).testTag("settings.usageStatistics")) {
+                Text(stringResource(R.string.la2_usage), modifier = Modifier.weight(1f), color = colors.textPrimary)
+                Switch(checked = usageSharing, onCheckedChange = null,
+                    colors = paletteSwitchColors())
             }
-            Text(
-                nativeText(
-                    "Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics."
-                ),
-                color = colors.textSecondary
-            )
+            Text(nativeText("Share basic app statistics to help improve Hadithly. Your reading text, notes and account details are never included. Turning this off clears pending statistics."), color = colors.textSecondary)
         }
         CardColumn {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Row(verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .toggleable(
-                        value = crashConsent,
-                        role = androidx.compose.ui.semantics.Role.Switch,
+                    .toggleable(value = crashConsent, role = androidx.compose.ui.semantics.Role.Switch,
                         onValueChange = { enabled ->
                             com.hadithly.app.core.diagnostics.CrashReporting.setConsent(enabled)
-                            crashConsent =
-                                com.hadithly.app.core.diagnostics.CrashReporting.hasConsent
-                        }
-                    ).testTag("settings.crashReports")
-            ) {
-                Text(
-                    stringResource(R.string.diagnostics_consent),
-                    modifier = Modifier.weight(1f),
-                    color = colors.textPrimary
-                )
-                Switch(
-                    checked = crashConsent,
-                    onCheckedChange = null,
-                    colors = paletteSwitchColors()
-                )
+                            crashConsent = com.hadithly.app.core.diagnostics.CrashReporting.hasConsent
+                        }).testTag("settings.crashReports")) {
+                Text(stringResource(R.string.diagnostics_consent), modifier = Modifier.weight(1f), color = colors.textPrimary)
+                Switch(checked = crashConsent, onCheckedChange = null,
+                    colors = paletteSwitchColors())
             }
             Text(
                 nativeText(
@@ -1736,22 +1483,12 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                         try {
                             exportScope = app.librarySync.captureWriteContext()
                             showExportConfirm = true
-                        } catch (_: Exception) {
-                            exportNotice = "Export failed. Please try again."
-                        }
+                        } catch (_: Exception) { exportNotice = "Export failed. Please try again." }
                     },
                     shape = ChromeShapes.control,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.surfaceElevated,
-                        contentColor = colors.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("settings.export")
-                ) {
-                    Text(
-                        nativeText(if (exporting) "Preparing…" else "Export my data"),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.textPrimary),
+                    modifier = Modifier.fillMaxWidth().testTag("settings.export"),
+                ) { Text(nativeText(if (exporting) "Preparing…" else "Export my data"), fontWeight = FontWeight.SemiBold) }
                 exportNotice?.let {
                     Text(
                         runtimeNoticeText(it),
@@ -1770,23 +1507,18 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 Button(
                     onClick = onShowSignIn,
                     shape = ChromeShapes.control,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.interactive,
-                        contentColor = colors.onInteractive
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("settings.signin")
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
+                    modifier = Modifier.fillMaxWidth().testTag("settings.signin"),
                 ) { Text(nativeText("Sign in"), fontWeight = FontWeight.SemiBold) }
             }
         }
         CardColumn {
-            PolicyRow(title = "Privacy Policy", onClick = {
-                uriHandler.openUri(SettingsLinks.PRIVACY)
-            })
+            PolicyRow(title = "Privacy Policy", onClick = { uriHandler.openUri(SettingsLinks.PRIVACY) })
             PolicyRow(title = "Terms of Use", onClick = { uriHandler.openUri(SettingsLinks.TERMS) })
             PolicyRow(
                 title = "How deletion works",
                 onClick = { uriHandler.openUri(SettingsLinks.DELETE_ACCOUNT_INFO) },
-                modifier = Modifier.testTag("settings.deletionInfo")
+                modifier = Modifier.testTag("settings.deletionInfo"),
             )
         }
         if (signedIn) {
@@ -1798,7 +1530,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                         deletionSession = com.hadithly.app.core.session.currentLibrarySession()
                         showDeleteConfirmation = deletionSession != null
                     },
-                    modifier = Modifier.testTag("settings.deleteAccount")
+                    modifier = Modifier.testTag("settings.deleteAccount"),
                 ) {
                     Text(
                         nativeText(if (deletingAccount) "Deleting…" else "Delete account"),
@@ -1813,36 +1545,26 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
         AlertDialog(
             onDismissRequest = { if (!exporting) showExportConfirm = false },
             title = { Text(nativeText("Export your data?")) },
-            text = {
-                Text(
-                    nativeText(
-                        "The file contains only your portable data. You must be signed in; an expired session signs you in again first."
-                    )
-                )
-            },
+            text = { Text(nativeText("The file contains only your portable data. You must be signed in; an expired session signs you in again first.")) },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showExportConfirm = false
                         try {
-                            val captured =
-                                exportScope
-                                    ?: throw com.hadithly.app.core.data.LibrarySyncFailure.SessionChanged
+                            val captured = exportScope ?: throw com.hadithly.app.core.data.LibrarySyncFailure.SessionChanged
                             app.librarySync.capability(captured)
                             exporting = true
                             saveDocument.launch(SettingsExport.fileName())
                         } catch (_: Exception) {
                             exportNotice = "Export failed. Please try again."
                         }
-                    }
+                    },
                 ) { Text(nativeText("Choose location")) }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    showExportConfirm = false
-                }) { Text(nativeText("Cancel"), color = colors.textSecondary) }
+                TextButton(onClick = { showExportConfirm = false }) { Text(nativeText("Cancel"), color = colors.textSecondary) }
             },
-            containerColor = colors.surface
+            containerColor = colors.surface,
         )
     }
     if (showDeleteConfirmation) {
@@ -1862,7 +1584,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                         }
                     deletingAccount = false
                 }
-            }
+            },
         )
     }
     deletionError?.let { message ->
@@ -1870,10 +1592,8 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
             onDismissRequest = { deletionError = null },
             title = { Text(nativeText("Account deletion failed")) },
             text = { Text(runtimeNoticeText(message)) },
-            confirmButton = {
-                TextButton(onClick = { deletionError = null }) { Text(nativeText("OK")) }
-            },
-            containerColor = colors.surface
+            confirmButton = { TextButton(onClick = { deletionError = null }) { Text(nativeText("OK")) } },
+            containerColor = colors.surface,
         )
     }
 }
@@ -1881,7 +1601,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
 @Composable
 internal fun AccountDeletionWarning(
     style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
-    color: Color = Color.Unspecified
+    color: Color = Color.Unspecified,
 ) {
     Text(
         nativeText(SettingsDeletionCopy.SUBSCRIPTION_WARNING),
@@ -1892,20 +1612,11 @@ internal fun AccountDeletionWarning(
 }
 
 @Composable
-internal fun AccountDeletionConfirmation(
-    deleting: Boolean,
-    onDismiss: () -> Unit,
-    onDelete: () -> Unit
-) {
+internal fun AccountDeletionConfirmation(deleting: Boolean, onDismiss: () -> Unit, onDelete: () -> Unit) {
     val colors = LocalHadithlyColors.current
     AlertDialog(
         onDismissRequest = { if (!deleting) onDismiss() },
-        title = {
-            Text(
-                nativeText(SettingsDeletionCopy.TITLE),
-                modifier = Modifier.testTag("settings.deletionTitle")
-            )
-        },
+        title = { Text(nativeText(SettingsDeletionCopy.TITLE), modifier = Modifier.testTag("settings.deletionTitle")) },
         text = {
             Column(
                 Modifier.testTag(
@@ -1913,19 +1624,12 @@ internal fun AccountDeletionConfirmation(
                 ).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
-                Text(
-                    nativeText(SettingsDeletionCopy.MESSAGE),
-                    modifier = Modifier.testTag("settings.deletionMessage")
-                )
+                Text(nativeText(SettingsDeletionCopy.MESSAGE), modifier = Modifier.testTag("settings.deletionMessage"))
                 AccountDeletionWarning()
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !deleting,
-                onClick = onDelete,
-                modifier = Modifier.testTag("settings.confirmDeletion")
-            ) {
+            TextButton(enabled = !deleting, onClick = onDelete, modifier = Modifier.testTag("settings.confirmDeletion")) {
                 Text(
                     nativeText("Delete account and data"),
                     color = SemanticInk.error.on(colors.surface)
@@ -1933,15 +1637,11 @@ internal fun AccountDeletionConfirmation(
             }
         },
         dismissButton = {
-            TextButton(
-                enabled = !deleting,
-                onClick = onDismiss,
-                modifier = Modifier.testTag("settings.cancelDeletion")
-            ) {
+            TextButton(enabled = !deleting, onClick = onDismiss, modifier = Modifier.testTag("settings.cancelDeletion")) {
                 Text(nativeText("Cancel"), color = colors.textSecondary)
             }
         },
-        containerColor = colors.surface
+        containerColor = colors.surface,
     )
 }
 
@@ -1960,12 +1660,7 @@ private fun PolicyRow(title: String, onClick: () -> Unit, modifier: Modifier = M
             color = colors.textPrimary,
             modifier = Modifier.weight(1f)
         )
-        Icon(
-            Icons.AutoMirrored.Filled.OpenInNew,
-            null,
-            tint = colors.textSecondary,
-            modifier = Modifier.size(16.dp)
-        )
+        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -1978,25 +1673,18 @@ internal fun HelpSupportDestination() {
     val context = LocalContext.current
     ScrollColumn {
         CardColumn {
-            PolicyRow(title = "FAQ & guides", onClick = {
-                uriHandler.openUri(SettingsLinks.SUPPORT)
-            })
+            PolicyRow(title = "FAQ & guides", onClick = { uriHandler.openUri(SettingsLinks.SUPPORT) })
             PolicyRow(
                 title = "Contact support",
                 onClick = {
                     runCatching {
                         context.startActivity(
-                            Intent(
-                                Intent.ACTION_SENDTO,
-                                android.net.Uri.parse(
-                                    "mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Hadithly%20support"
-                                )
-                            )
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Hadithly%20support"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     }
                 },
-                modifier = Modifier.testTag("settings.help.contact")
+                modifier = Modifier.testTag("settings.help.contact"),
             )
             Text(
                 SettingsLinks.SUPPORT_EMAIL,
@@ -2008,16 +1696,11 @@ internal fun HelpSupportDestination() {
                 onClick = {
                     runCatching {
                         context.startActivity(
-                            Intent(
-                                Intent.ACTION_SENDTO,
-                                android.net.Uri.parse(
-                                    "mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Translation%20issue"
-                                )
-                            )
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:${SettingsLinks.SUPPORT_EMAIL}?subject=Translation%20issue"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                         )
                     }
-                }
+                },
             )
             Text(
                 nativeText("Include the collection and hadith number."),
@@ -2032,15 +1715,10 @@ internal fun HelpSupportDestination() {
                         putExtra(Intent.EXTRA_TEXT, SettingsLinks.SHARE_URL)
                     }
                     runCatching {
-                        context.startActivity(
-                            Intent.createChooser(
-                                send,
-                                "Share Hadithly"
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                        context.startActivity(Intent.createChooser(send, "Share Hadithly").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 },
-                modifier = Modifier.testTag("settings.help.share")
+                modifier = Modifier.testTag("settings.help.share"),
             )
         }
     }
@@ -2066,17 +1744,13 @@ private fun AboutLegalDestination() {
                 )
             }
             Text(
-                nativeText(
-                    "A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled."
-                ),
+                nativeText("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled."),
                 style = ChromeType.label,
-                color = colors.textSecondary
+                color = colors.textSecondary,
             )
         }
         CardColumn {
-            PolicyRow(title = "Privacy Policy", onClick = {
-                uriHandler.openUri(SettingsLinks.PRIVACY)
-            })
+            PolicyRow(title = "Privacy Policy", onClick = { uriHandler.openUri(SettingsLinks.PRIVACY) })
             PolicyRow(title = "Terms of Use", onClick = { uriHandler.openUri(SettingsLinks.TERMS) })
         }
     }
@@ -2101,9 +1775,7 @@ private fun ScrollColumn(
 }
 
 @Composable
-private fun CardColumn(
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
-) {
+private fun CardColumn(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -2111,7 +1783,7 @@ private fun CardColumn(
             colors.surface,
             ChromeShapes.panel
         ).padding(Spacing.lg),
-        content = content
+        content = content,
     )
 }
 
@@ -2121,7 +1793,7 @@ internal fun SettingsSingleChoiceRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    flag: String? = null
+    flag: String? = null,
 ) {
     val colors = LocalHadithlyColors.current
     Row(
@@ -2129,11 +1801,7 @@ internal fun SettingsSingleChoiceRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = androidx.compose.ui.semantics.Role.RadioButton
-            )
+            .selectable(selected = selected, onClick = onClick, role = androidx.compose.ui.semantics.Role.RadioButton)
             .padding(horizontal = Spacing.xs)
     ) {
         androidx.compose.material3.RadioButton(
@@ -2141,8 +1809,8 @@ internal fun SettingsSingleChoiceRow(
             onClick = null,
             colors = androidx.compose.material3.RadioButtonDefaults.colors(
                 selectedColor = colors.interactive,
-                unselectedColor = colors.textSecondary
-            )
+                unselectedColor = colors.textSecondary,
+            ),
         )
         if (flag != null) {
             Text(
@@ -2182,8 +1850,7 @@ internal fun ProfileStatusNotice(source: String) {
         nativeText(source),
         style = ChromeType.caption,
         color = LocalHadithlyColors.current.textSecondary,
-        modifier = Modifier.testTag("settings.profile.notice")
-    )
+        modifier = Modifier.testTag("settings.profile.notice"))
 }
 
 internal enum class ProfileNotice(val source: String) {
@@ -2252,8 +1919,7 @@ internal fun OfflineStatusNotice(source: String) {
         androidx.compose.ui.platform.LocalResources.current.offlineNoticeText(source),
         style = ChromeType.caption,
         color = LocalHadithlyColors.current.textSecondary,
-        modifier = Modifier.testTag("settings.offline.notice")
-    )
+        modifier = Modifier.testTag("settings.offline.notice"))
 }
 
 @Composable

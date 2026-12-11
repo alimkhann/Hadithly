@@ -51,12 +51,11 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 import kotlinx.coroutines.launch
-
 @Composable
 fun TranslationReportSheet(
     referenceDisplay: String,
     sendReport: suspend (String) -> Unit,
-    onDone: () -> Unit
+    onDone: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     val scope = rememberCoroutineScope()
@@ -80,9 +79,7 @@ fun TranslationReportSheet(
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onDone) {
-                Text(nativeText(if (submitted) "Done" else "Cancel"), color = colors.interactive)
-            }
+            TextButton(onClick = onDone) { Text(nativeText(if (submitted) "Done" else "Cancel"), color = colors.interactive) }
         }
         if (submitted) {
             Column(
@@ -118,7 +115,7 @@ fun TranslationReportSheet(
                 onValueChange = { reason = it },
                 placeholder = { Text(nativeText("Private reason"), color = colors.textSecondary) },
                 colors = editorColors(),
-                modifier = Modifier.fillMaxWidth().height(130.dp).testTag("report.editor")
+                modifier = Modifier.fillMaxWidth().height(130.dp).testTag("report.editor"),
             )
             error?.let {
                 if (it.contains("V2_TRANSLATION_REPORT_SIGN_IN")) {
@@ -157,16 +154,11 @@ fun TranslationReportSheet(
                     containerColor = colors.interactive,
                     contentColor = Color.Black,
                     disabledContainerColor = colors.surfaceElevated,
-                    disabledContentColor = colors.textSecondary
+                    disabledContentColor = colors.textSecondary,
                 ),
                 shape = ChromeShapes.control,
-                modifier = Modifier.fillMaxWidth().testTag("report.submit")
-            ) {
-                Text(
-                    nativeText(if (submitting) "Sending…" else "Send private report"),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                modifier = Modifier.fillMaxWidth().testTag("report.submit"),
+            ) { Text(nativeText(if (submitting) "Sending…" else "Send private report"), fontWeight = FontWeight.SemiBold) }
         }
     }
 }

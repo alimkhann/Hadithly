@@ -216,7 +216,7 @@ internal fun nativeColorScheme(colors: HadithlyColors, dark: Boolean): androidx.
         outline = colors.divider, outlineVariant = colors.divider,
         error = colors.destructive, onError = colors.background,
         errorContainer = colors.surfaceElevated,
-        onErrorContainer = SemanticInk.error.on(colors.surfaceElevated),
+        onErrorContainer = SemanticInk.error.on(colors.surfaceElevated)
     )
 }
 

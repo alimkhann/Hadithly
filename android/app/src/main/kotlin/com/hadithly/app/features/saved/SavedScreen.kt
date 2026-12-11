@@ -83,7 +83,6 @@ import com.hadithly.app.features.reader.rememberReaderCardOrigin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
 internal enum class SavedFilter(val titleRes: Int, val key: String) {
     All(R.string.saved_all, "all"),
     Bookmarks(R.string.saved_bookmarks, "bookmarks"),

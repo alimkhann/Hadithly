@@ -12,7 +12,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +56,6 @@ import com.hadithly.app.core.theme.rememberReaderSurroundings
 import com.hadithly.app.features.reader.ReaderArabicText
 import com.hadithly.app.features.reader.TranslationText
 import kotlinx.coroutines.CancellationException
-
 enum class SavedFacet { BOOKMARK, FAVORITE, NOTE }
 
 @Composable
@@ -66,14 +71,14 @@ fun SharedSavedItemRow(
     onSuggestTranslation: (HadithRef) -> Unit,
     loadPreview: suspend (HadithRef) -> HadithRef = { it },
     preferences: ReaderPreferences = ReaderPreferences(),
-    loadTranslation: suspend (HadithRef, String) -> ReaderTranslation? = { _, _ -> null }
+    loadTranslation: suspend (HadithRef, String) -> ReaderTranslation? = { _, _ -> null },
 ) {
     val ref = item.hadith ?: return
     val colors = LocalHadithlyColors.current
     val savedStates = listOfNotNull(
         if (item.bookmarkCreatedAt != null) nativeText("Bookmarked") else null,
         if (item.favoriteCreatedAt != null) nativeText("Favorited") else null,
-        if (item.noteContent != null) nativeText("Has note") else null
+        if (item.noteContent != null) nativeText("Has note") else null,
     ).joinToString(", ")
     val actionsLabel = nativeText("Saved item actions")
     val motionAllowed = rememberMotionAllowed()
@@ -85,9 +90,7 @@ fun SharedSavedItemRow(
     var menuOpen by remember(item.hadithId) { mutableStateOf(false) }
     var folderMenuOpen by remember(item.hadithId) { mutableStateOf(false) }
     val language = preferences.translationLocale
-    var translationResult by remember(ref, language) {
-        mutableStateOf<Result<ReaderTranslation?>?>(null)
-    }
+    var translationResult by remember(ref, language) { mutableStateOf<Result<ReaderTranslation?>?>(null) }
     LaunchedEffect(expanded, ref, language, preferences.translationVisible, retry) {
         if (!expanded || !preferences.translationVisible) return@LaunchedEffect
         translationResult = null
@@ -100,15 +103,10 @@ fun SharedSavedItemRow(
         }
     }
     val needsArabic = preferences.arabicVisible && ref.arabicText.isBlank()
-    val needsEnglish =
-        preferences.translationVisible && language == "en" && ref.englishText.isNullOrBlank()
+    val needsEnglish = preferences.translationVisible && language == "en" && ref.englishText.isNullOrBlank()
     LaunchedEffect(expanded, ref, needsArabic, needsEnglish, retry) {
         if (!expanded || (!needsArabic && !needsEnglish)) return@LaunchedEffect
-        if ((!needsArabic || preview.arabicText.isNotBlank()) &&
-            (!needsEnglish || !preview.englishText.isNullOrBlank())
-        ) {
-            return@LaunchedEffect
-        }
+        if ((!needsArabic || preview.arabicText.isNotBlank()) && (!needsEnglish || !preview.englishText.isNullOrBlank())) return@LaunchedEffect
         loading = true
         failed = false
         try {
@@ -124,7 +122,7 @@ fun SharedSavedItemRow(
     }
     Column(
         Modifier.fillMaxWidth().clip(ChromeShapes.panel).background(colors.surface)
-            .animateContentSize(if (motionAllowed) tween(InterfaceMotion.STEP) else snap())
+        .animateContentSize(if (motionAllowed) tween(InterfaceMotion.STEP) else snap())
             .padding(Spacing.md).testTag("saved.row.${item.hadithId}")
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,49 +138,14 @@ fun SharedSavedItemRow(
                     stateDescription = savedStates
                 }.testTag("saved.open.${item.hadithId}").padding(vertical = Spacing.sm)
             ) {
-                Text(
-                    ref.referenceDisplay.ifBlank {
-                        ref.collectionName
-                    },
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(ref.referenceDisplay.ifBlank { ref.collectionName }, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (item.bookmarkCreatedAt !=
-                        null
-                    ) {
-                        Icon(
-                            Icons.Filled.Bookmark,
-                            null,
-                            Modifier.size(12.dp),
-                            tint = colors.bookmark
-                        )
-                    }
-                    if (item.favoriteCreatedAt !=
-                        null
-                    ) {
-                        Icon(
-                            Icons.Filled.Favorite,
-                            null,
-                            Modifier.size(12.dp),
-                            tint = colors.favorite
-                        )
-                    }
-                    if (item.noteContent !=
-                        null
-                    ) {
-                        Icon(
-                            Icons.Filled.EditNote,
-                            null,
-                            Modifier.size(12.dp),
-                            tint = colors.interactive
-                        )
-                    }
+                    if (item.bookmarkCreatedAt != null) Icon(Icons.Filled.Bookmark, null, Modifier.size(12.dp), tint = colors.bookmark)
+                    if (item.favoriteCreatedAt != null) Icon(Icons.Filled.Favorite, null, Modifier.size(12.dp), tint = colors.favorite)
+                    if (item.noteContent != null) Icon(Icons.Filled.EditNote, null, Modifier.size(12.dp), tint = colors.interactive)
                     Text(
                         relativeSavedTime(
                             item.sortDate,
@@ -194,26 +157,8 @@ fun SharedSavedItemRow(
                     )
                 }
             }
-            IconButton(onClick = {
-                menuOpen = true
-            }, modifier = Modifier.testTag("saved.actions.${item.hadithId}")) {
-                Icon(
-                    Icons.Filled.MoreHoriz,
-                    nativeText("Saved item actions"),
-                    tint = colors.textSecondary
-                )
-            }
-            IconButton(onClick = {
-                expanded = !expanded
-            }, modifier = Modifier.testTag("saved.preview.${item.hadithId}")) {
-                Icon(
-                    if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    stringResource(
-                        if (expanded) R.string.saved_hide_preview else R.string.saved_show_preview
-                    ),
-                    tint = colors.textSecondary
-                )
-            }
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("saved.actions.${item.hadithId}")) { Icon(Icons.Filled.MoreHoriz, nativeText("Saved item actions"), tint = colors.textSecondary) }
+            IconButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("saved.preview.${item.hadithId}")) { Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, stringResource(if (expanded) R.string.saved_hide_preview else R.string.saved_show_preview), tint = colors.textSecondary) }
         }
         if (showFolder) {
             folders.firstOrNull {
@@ -233,82 +178,38 @@ fun SharedSavedItemRow(
         if (expanded) {
             val inheritedSurroundings = LocalReaderSurroundings.current
             val measuredSurroundings = rememberReaderSurroundings(
-                !inheritedSurroundings.managed &&
-                    preferences.readerStyle?.appearance == ReaderAppearance.SURROUNDINGS
+                !inheritedSurroundings.managed && preferences.readerStyle?.appearance == ReaderAppearance.SURROUNDINGS,
             )
             val surroundings = if (inheritedSurroundings.managed) inheritedSurroundings else measuredSurroundings
             val legacy = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-            val previewColors = if (preferences.readerStyle ==
-                null
-            ) {
-                colors
-            } else {
-                ReaderPalettes.resolved(
-                    preferences.readerStyle,
-                    legacy,
-                    isSystemInDarkTheme(),
-                    surroundings
-                )
-            }
+            val previewColors = if (preferences.readerStyle == null) colors else ReaderPalettes.resolved(preferences.readerStyle, legacy, isSystemInDarkTheme(), surroundings)
             val previewModifier = if (preferences.readerStyle == null) {
                 Modifier
             } else {
                 Modifier
-                    .fillMaxWidth().padding(
-                        top = Spacing.sm
-                    ).background(previewColors.background, ChromeShapes.control).padding(Spacing.md)
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm)
+                    .background(previewColors.background, ChromeShapes.control)
+                    .padding(Spacing.md)
             }
             CompositionLocalProvider(LocalHadithlyColors provides previewColors) {
                 Column(previewModifier) {
                     if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {
-                        ReaderArabicText(
-                            preview.arabicText,
-                            preferences.arabicFontSize,
-                            preferences.arabicFont,
-                            preferences.typography.arabicSpacing,
-                            preferences.typography.arabicMargin,
-                            preferences.typography.arabicJustified,
-                            preferences.typography.arabicWordSpacing
-                        )
+                        ReaderArabicText(preview.arabicText, preferences.arabicFontSize, preferences.arabicFont, preferences.typography.arabicSpacing, preferences.typography.arabicMargin, preferences.typography.arabicJustified, preferences.typography.arabicWordSpacing)
                     }
                     val translationText = translationResult?.getOrNull()?.translation
                         ?: preview.englishText?.takeIf { language == "en" && it.isNotBlank() }
                     if (preferences.translationVisible && translationText != null) {
-                        val direction = if (LocaleFallback.isRTL(
-                                language
-                            )
-                        ) {
-                            LayoutDirection.Rtl
-                        } else {
-                            LayoutDirection.Ltr
-                        }
+                        val direction = if (LocaleFallback.isRTL(language)) LayoutDirection.Rtl else LayoutDirection.Ltr
                         CompositionLocalProvider(LocalLayoutDirection provides direction) {
                             TranslationText(translationText, preferences.translationFontSize, font = preferences.translationFont, bold = preferences.typography.translationBold, spacing = preferences.typography.translationSpacing, margin = preferences.typography.translationMargin, tracking = preferences.typography.translationTracking, wordSpacing = preferences.typography.translationWordSpacing, justified = preferences.typography.translationJustified)
                         }
                     }
-                    if (loading ||
-                        (
-                            preferences.translationVisible && translationResult == null &&
-                                translationText == null
-                            )
-                    ) {
-                        CircularProgressIndicator(
-                            Modifier.size(20.dp).testTag("saved.preview.loading"),
-                            color = previewColors.textSecondary
-                        )
-                    } else if (((needsArabic || needsEnglish) && failed) ||
-                        (
-                            preferences.translationVisible && translationResult?.isFailure == true &&
-                                translationText == null
-                            )
-                    ) {
-                        TextButton(onClick = {
-                            retry++
-                        }, modifier = Modifier.testTag("saved.preview.retry")) {
-                            Text(
-                                stringResource(R.string.saved_preview_retry),
-                                color = previewColors.textSecondary
-                            )
+                    if (loading || (preferences.translationVisible && translationResult == null && translationText == null)) {
+                        CircularProgressIndicator(Modifier.size(20.dp).testTag("saved.preview.loading"), color = previewColors.textSecondary)
+                    } else if (((needsArabic || needsEnglish) && failed) || (preferences.translationVisible && translationResult?.isFailure == true && translationText == null)) {
+                        TextButton(onClick = { retry++ }, modifier = Modifier.testTag("saved.preview.retry")) {
+                            Text(stringResource(R.string.saved_preview_retry), color = previewColors.textSecondary)
                         }
                     } else if (preferences.translationVisible && translationText == null) {
                         Text(nativeText("No translation yet"), color = previewColors.textSecondary)
@@ -317,99 +218,19 @@ fun SharedSavedItemRow(
             }
         }
         DropdownMenu(expanded = folderMenuOpen, onDismissRequest = { folderMenuOpen = false }) {
-            DropdownMenuItem(text = {
-                Text(
-                    stringResource(R.string.saved_no_folder),
-                    color = if (item.folderId ==
-                        null
-                    ) {
-                        colors.accent
-                    } else {
-                        colors.textSecondary
-                    }
-                )
-            }, onClick = {
-                onMove(null)
-                folderMenuOpen =
-                    false
-            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.saved_no_folder), color = if (item.folderId == null) colors.accent else colors.textSecondary) }, onClick = { onMove(null); folderMenuOpen = false })
             folders.forEach { folder ->
-                DropdownMenuItem(text = {
-                    Text(
-                        folder.name,
-                        color = if (item.folderId ==
-                            folder.id
-                        ) {
-                            colors.accent
-                        } else {
-                            colors.textSecondary
-                        }
-                    )
-                }, onClick = {
-                    onMove(folder.id)
-                    folderMenuOpen =
-                        false
-                })
+                DropdownMenuItem(text = { Text(folder.name, color = if (item.folderId == folder.id) colors.accent else colors.textSecondary) }, onClick = { onMove(folder.id); folderMenuOpen = false })
             }
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(text = {
-                Text(stringResource(R.string.saved_move_folder))
-            }, onClick = {
-                menuOpen =
-                    false
-                folderMenuOpen = true
-            })
-            if (item.bookmarkCreatedAt !=
-                null
-            ) {
-                DropdownMenuItem(text = {
-                    Text(stringResource(R.string.saved_remove_bookmark))
-                }, onClick = {
-                    onRemove(SavedFacet.BOOKMARK, item, ref)
-                    menuOpen =
-                        false
-                })
-            }
-            if (item.favoriteCreatedAt !=
-                null
-            ) {
-                DropdownMenuItem(text = {
-                    Text(stringResource(R.string.saved_remove_favorite))
-                }, onClick = {
-                    onRemove(SavedFacet.FAVORITE, item, ref)
-                    menuOpen =
-                        false
-                })
-            }
-            if (item.noteContent !=
-                null
-            ) {
-                DropdownMenuItem(text = {
-                    Text(stringResource(R.string.saved_delete_note))
-                }, onClick = {
-                    onRemove(SavedFacet.NOTE, item, ref)
-                    menuOpen =
-                        false
-                })
-            }
-            DropdownMenuItem(text = { Text(stringResource(R.string.saved_copy)) }, onClick = {
-                onCopy(ref)
-                menuOpen =
-                    false
-            })
-            DropdownMenuItem(text = { Text(stringResource(R.string.saved_share)) }, onClick = {
-                onShare(ref)
-                menuOpen =
-                    false
-            })
-            DropdownMenuItem(text = {
-                Text(stringResource(R.string.saved_suggest_translation))
-            }, onClick = {
-                onSuggestTranslation(ref)
-                menuOpen =
-                    false
-            })
+            DropdownMenuItem(text = { Text(stringResource(R.string.saved_move_folder)) }, onClick = { menuOpen = false; folderMenuOpen = true })
+            if (item.bookmarkCreatedAt != null) DropdownMenuItem(text = { Text(stringResource(R.string.saved_remove_bookmark)) }, onClick = { onRemove(SavedFacet.BOOKMARK, item, ref); menuOpen = false })
+            if (item.favoriteCreatedAt != null) DropdownMenuItem(text = { Text(stringResource(R.string.saved_remove_favorite)) }, onClick = { onRemove(SavedFacet.FAVORITE, item, ref); menuOpen = false })
+            if (item.noteContent != null) DropdownMenuItem(text = { Text(stringResource(R.string.saved_delete_note)) }, onClick = { onRemove(SavedFacet.NOTE, item, ref); menuOpen = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.saved_copy)) }, onClick = { onCopy(ref); menuOpen = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.saved_share)) }, onClick = { onShare(ref); menuOpen = false })
+            DropdownMenuItem(text = { Text(stringResource(R.string.saved_suggest_translation)) }, onClick = { onSuggestTranslation(ref); menuOpen = false })
         }
     }
 }

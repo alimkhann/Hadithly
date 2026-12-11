@@ -43,7 +43,6 @@ import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.rememberMotionAllowed
-
 data class ReaderOpenTarget(
     val slug: String,
     val name: String,

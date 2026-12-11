@@ -75,7 +75,6 @@ import com.hadithly.app.core.theme.rememberMotionAllowed
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
 private val DockCornerRadius = 30.dp
 private val DockCellHeight = 62.dp
 private val DockSelectionInset = 3.dp
