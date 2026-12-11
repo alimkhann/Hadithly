@@ -805,10 +805,11 @@ test("an empty filtered catalog page preserves its raw continuation and leaves s
   for (let i = 1; i <= 19; i++) {
     const collectionId = `page-${String(i).padStart(2, "0")}`;
     const release = await f.stage({ ...f.base, collectionId }, {
-      account: i <= 16 ? owner.tokenIdentifier : undefined, skipUpload: i > 1,
+      expiresAt: fixtureTime + (i <= 16 ? 100 : 10_000), skipUpload: i > 1,
     });
     await f.publish(release.id);
   }
+  vi.setSystemTime(fixtureTime + 100);
   expect(await t.query(reader.listLayeredCatalog, wire)).toEqual({ items: [], next: "page-16" });
   const next = await t.query(reader.listLayeredCatalog, { ...wire, after: "page-16" });
   expect(next.items.map(item => item.collectionId)).toEqual(["page-17", "page-18", "page-19"]);
@@ -816,6 +817,39 @@ test("an empty filtered catalog page preserves its raw continuation and leaves s
   vi.stubEnv("HADITHLY_CONTENT_DELIVERY_ENABLED", "true");
   vi.stubEnv("HADITHLY_PUBLISHED_CONTENT_ORIGIN", "https://fixture.example");
   expect(await t.query(api.contentReleases.listPublishedCatalog, {})).toEqual({ items: [], next: null });
+});
+
+test("pages local editions across public and account indexes without scanning other accounts", async () => {
+  const t = deployment();
+  const f = await fixture(t, 2);
+  for (let i = 0; i < 36; i++) {
+    const collectionId = `layer-${String(i).padStart(2, "0")}`;
+    const account = i < 17 ? other.tokenIdentifier : i % 2 === 0 ? owner.tokenIdentifier : undefined;
+    const next = await f.stage({ ...f.base, collectionId }, { account, skipUpload: i > 0 });
+    await f.publish(next.id);
+  }
+  await t.run(async ctx => {
+    const pointer = await ctx.db.query("contentReleasePointers")
+      .withIndex("by_collection", q => q.eq("collectionSlug", "layer-00")).unique();
+    if (!pointer) throw new Error("Missing fixture pointer");
+    await ctx.db.patch(pointer._id, { layeredVisibleTo: undefined });
+  });
+  const account = t.withIdentity(owner);
+  const first = await account.query(reader.listLayeredCatalog, wire);
+  expect(first.items.map(item => item.collectionId)).toEqual(
+    Array.from({ length: 15 }, (_, i) => `layer-${17 + i}`),
+  );
+  expect(first.next).toBe("layer-31");
+  const last = await account.query(reader.listLayeredCatalog, { ...wire, after: first.next ?? undefined });
+  expect(last.items.map(item => item.collectionId)).toEqual(["layer-32", "layer-33", "layer-34", "layer-35"]);
+  expect(last.next).toBeNull();
+  const guest = await t.query(reader.listLayeredCatalog, wire);
+  expect(guest.items.map(item => item.collectionId)).toEqual(
+    Array.from({ length: 10 }, (_, i) => `layer-${17 + i * 2}`),
+  );
+  expect(guest.next).toBeNull();
+  const otherAccount = await t.withIdentity(other).query(reader.listLayeredCatalog, wire);
+  expect(otherAccount.items[0]).toMatchObject({ collectionId: "layer-00", protectedAccountSubject: other.subject });
 });
 
 test("schema 2 and schema 3 can coexist on the same catalog row through schema 3 withdrawal", async () => {
