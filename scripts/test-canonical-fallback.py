@@ -11,10 +11,9 @@ Run:  python3 scripts/test-canonical-fallback.py
 
 import json
 import threading
-from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
