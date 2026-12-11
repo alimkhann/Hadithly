@@ -109,7 +109,7 @@ struct ProfileView: View {
     var body: some View {
         SettingsList("Profile") {
             Section {
-                HStack(spacing: 14) {
+                HStack(spacing: Theme.Spacing.lg) {
                     avatar
                     VStack(alignment: .leading, spacing: 2) {
                         Text(displayName)
@@ -620,7 +620,7 @@ struct OfflineCollectionRow: View {
         let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
         HStack(spacing: Theme.Spacing.md) {
             CollectionCover(position: position).frame(width: 40, height: 58)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text(name).foregroundStyle(Theme.textPrimary)
                 Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
                 if layered && status == .verifying {

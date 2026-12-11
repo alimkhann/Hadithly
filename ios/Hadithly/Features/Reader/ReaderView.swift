@@ -1222,7 +1222,7 @@ environment.readerExperience.pageTransition == .fastFade
                         showSearch = true
                     }
                 )
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.bottom, Theme.Spacing.md)
             }
             HStack {
@@ -1635,7 +1635,7 @@ private struct ReaderUnfocusedProgressPills: View {
             HStack(spacing: Theme.Spacing.sm) { pills }.fixedSize(horizontal: true, vertical: false)
             VStack(spacing: Theme.Spacing.sm) { pills }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .center)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.unfocusedProgress")
@@ -3714,7 +3714,7 @@ struct HadithSourceSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .padding(Theme.Spacing.lg)
             }
             .background(palette.background)
             .navigationTitle("Sources")

@@ -35,14 +35,14 @@ struct QuotaPaywallView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: Theme.Spacing.lg) {
                     PaywallHeading()
                     Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
                     if environment.purchases.isLoading { ProgressView() }
                     else if environment.purchases.hasProEntitlement {
                         Text("Hadithly Pro is active").font(.headline)
                     } else {
-                        VStack(spacing: 10) {
+                        VStack(spacing: Theme.Spacing.sm) {
                             ForEach(orderedPackages, id: \.identifier) { option in
                                 offerRow(option)
                             }
@@ -170,7 +170,7 @@ struct QuotaPaywallView: View {
 struct PaywallHeading: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.sm) {
             Text("la2.more_translations").font(.title.bold()).foregroundStyle(palette.textPrimary)
             Text("q1.quota_exhausted").font(.subheadline).foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("paywall.quotaReason")
@@ -183,7 +183,7 @@ struct PaywallRenewalNotice: View {
     @Environment(\.readerPalette) private var palette
     var body: some View {
         Text("la2.renewal").font(.footnote).foregroundStyle(palette.textSecondary)
-            .multilineTextAlignment(.center).padding(10).frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center).padding(Theme.Spacing.sm).frame(maxWidth: .infinity)
             .background(palette.background.opacity(0.94))
     }
 }
@@ -203,26 +203,27 @@ struct PaywallPlanOption: View {
             VStack(alignment: .trailing, spacing: 0) {
                 if annual {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) { badges }.fixedSize()
+                        HStack(spacing: Theme.Spacing.sm) { badges }.fixedSize()
                         VStack(alignment: .trailing, spacing: Theme.Spacing.xs) { badges }
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 10).offset(y: 10).zIndex(1)
                     .allowsHitTesting(false)
                 }
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: isSelected ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
                         Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).font(.headline)
                         Spacer()
                     }
                     if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(price).font(.title3.weight(.semibold)).monospacedDigit()
                             Text("q2.per_month").font(.caption).foregroundStyle(palette.textSecondary)
                             if annual { Text("q2.billed_yearly").font(.caption).foregroundStyle(palette.textSecondary) }
                         }
-                    } else { HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                         Text(price).font(.title3.weight(.semibold)).monospacedDigit()
                         Text("q2.per_month").font(.caption).foregroundStyle(palette.textSecondary)
                         if annual {
@@ -232,7 +233,7 @@ struct PaywallPlanOption: View {
                     }
                     .padding(.leading, 28) }
                 }
-                .padding(14)
+                .padding(Theme.Spacing.lg)
                 .padding(.top, annual ? 12 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(isSelected ? palette.surfaceElevated : palette.surface, in: Theme.Shape.control)

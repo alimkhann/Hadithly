@@ -312,7 +312,7 @@ struct FirstReadingContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                Text("la2.demo_title").font(.largeTitle.bold()).padding(.top, 28)
+                Text("la2.demo_title").font(.largeTitle.bold()).padding(.top, Theme.Spacing.xl)
                 switch phase {
                 case .loading:
                     ContentSkeleton(kind: .daily, label: "Loading…").accessibilityIdentifier("onboarding.dailyLoading")
@@ -350,7 +350,7 @@ struct FirstReadingContent: View {
                                 .accessibilityElement(children: .contain)
                         }.font(.caption).accessibilityIdentifier("onboarding.readingArabic")
                     }
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Spacing.sm) {
                         if item.text.isAI { Text("AI translation") } else { Text(item.text.sourceLabel) }
                         if let raw = item.text.sourceUrl, let url = URL(string: raw) {
                             Link(destination: url) { Image(systemName: "arrow.up.right") }.accessibilityLabel("Translation source")

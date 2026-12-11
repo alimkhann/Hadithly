@@ -92,7 +92,7 @@ struct ReaderJumpSheet: View {
                 .disabled(pending || failed || counts[selection.volumeId] == nil)
                 .accessibilityIdentifier("reader.jump.go")
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.Spacing.lg)
         .padding(.top, 0)
         .padding(.bottom, Theme.Spacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -297,7 +297,7 @@ struct ReaderSheetChrome<Content: View>: View {
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.vertical, Theme.Spacing.sm)
+                        .padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.sm)
                 }
                 content().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -379,7 +379,7 @@ struct CollectionOutlineSheet: View {
             Group {
                 if model.volumes.isEmpty {
                     ContentSkeleton(kind: .rows, label: "Building the index…")
-                        .padding(20)
+                        .padding(Theme.Spacing.lg)
                 } else {
                     List {
                         Section {
@@ -553,7 +553,7 @@ struct CollectionOutlineSheet: View {
             model.selectChapter(volumeId: volume.volumeId, chapter: chapter); dismiss()
         } label: {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(display).fontWeight(chapter.isBookHeading ? .semibold : .regular).foregroundStyle(
                         palette.textPrimary)
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
@@ -687,7 +687,7 @@ struct TranslationCitationsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView { TranslationSourceDetails(translation: translation).padding(20) }
+            ScrollView { TranslationSourceDetails(translation: translation).padding(Theme.Spacing.lg) }
                 .background(palette.background)
                 .navigationTitle("Sources")
                 .navigationBarTitleDisplayMode(.inline)
@@ -924,7 +924,7 @@ struct TranslationReportSheet: View {
                         .disabled(!canSubmit)
                         .accessibilityIdentifier("report.submit")
                     }
-                    .padding(20)
+                    .padding(Theme.Spacing.lg)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1023,7 +1023,7 @@ struct ReaderSearchSheet: View {
                     resultsList
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.lg)
             // The content fills all allocated vertical space so the initial
             // and empty states center within the full detent height — no
@@ -1057,7 +1057,7 @@ struct ReaderSearchSheet: View {
     }
 
     private func coverageLine(_ title: LocalizedStringKey, locales: [String]) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Theme.Spacing.xs) {
             Text(title)
             Text(locales.map { locale.localizedString(forIdentifier: $0) ?? $0 }.joined(separator: " · "))
         }
@@ -1072,7 +1072,7 @@ struct ReaderSearchSheet: View {
                     Button {
                         Task { await onOpen(result) }
                     } label: {
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
                                 palette.textPrimary)
                             if !result.snippet.isEmpty {
@@ -1284,7 +1284,7 @@ struct ReaderSavedShortcutSheet: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.bottom, Theme.Spacing.lg)
             // The content fills all allocated vertical space so the empty
             // state centers within the full detent height — no dead blank
@@ -1293,7 +1293,7 @@ struct ReaderSavedShortcutSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             SavedFilterBar(selection: $tab, identifier: "reader.savedShortcut.filter")
-                .frame(maxWidth: 340).padding(.horizontal, 20).padding(.vertical, Theme.Spacing.sm)
+                .frame(maxWidth: 340).padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.sm)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = undoNotice {

@@ -179,7 +179,7 @@ struct LibraryView: View {
         return Button {
             openGroup(group)
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 CollectionCover.catalog(slug: slug, position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
@@ -203,17 +203,17 @@ struct LibraryView: View {
         return Button {
             openGroup(group)
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Spacing.lg) {
                 CollectionCover.catalog(slug: slug, position: position)
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     CollectionTitle(number: position, name: name, font: .body)
                     collectionCaption(group)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(10)
+            .padding(Theme.Spacing.sm)
             .background(Theme.surface)
             .clipShape(Theme.Shape.control)
         }
@@ -283,7 +283,7 @@ struct LibraryView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, Theme.Spacing.xs)
                     }
                     .accessibilityIdentifier("library.edition.\(edition.slug)")
                 }
@@ -373,7 +373,7 @@ struct CollectionTitle: View {
     let name: String
     var font: Font = .subheadline
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
             Text("\(number)")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)

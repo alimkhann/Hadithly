@@ -84,7 +84,11 @@ struct ReaderQuickSettings: View {
                     .tint(palette.interactive)
                     .padding(.horizontal, Theme.Spacing.xs)
                 }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 10) {
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: Theme.Spacing.sm),
+                        count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: Theme.Spacing.sm
+                ) {
                     ForEach(ReaderPreset.allCases, id: \.self) { preset in
                         let systemDark = readerSystemDark ?? (colorScheme == .dark)
                         let dark = ReaderPalette.isDark(currentAppearance, systemDark: systemDark)
@@ -93,8 +97,8 @@ struct ReaderQuickSettings: View {
                         Button {
                             store.selectReaderPreset(preset)
                         } label: {
-                            VStack(spacing: 3) {
-                                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            VStack(spacing: Theme.Spacing.xs) {
+                                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                                     Text("Aa").font(Theme.translation(21, preset.fonts.translation))
                                     Text("ع").font(Theme.arabic(21, preset.fonts.arabic))
                                 }
@@ -118,7 +122,7 @@ struct ReaderQuickSettings: View {
                 }
                 ReaderPreferenceSections(prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.sm)
             .padding(.bottom, Theme.Spacing.xl)
         }
@@ -152,7 +156,7 @@ struct ReaderQuickSettings: View {
         let steps = preferences.arabicVisible ? ArabicTypeSize.steps : [14.0, 16, 18, 20, 22]
         let size = preferences.arabicVisible ? preferences.arabicFontSize : preferences.translationFontSize
         let selected = steps.indices.min(by: { abs(steps[$0] - size) < abs(steps[$1] - size) }) ?? 0
-        return HStack(spacing: 3) {
+        return HStack(spacing: Theme.Spacing.xs) {
             ForEach(steps.indices, id: \.self) { index in
                 Circle().fill(palette.interactive.opacity(index <= selected ? 0.8 : 0.2)).frame(width: 4, height: 4)
             }
@@ -442,7 +446,7 @@ struct ReaderPreferenceDetail: View {
     private func pickerHeader(_ title: LocalizedStringKey, value: String, expanded: Binding<Bool>, identifier: String) -> some View {
         Button { expanded.wrappedValue.toggle() } label: {
             HStack(spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(title).font(.body.weight(.medium)).foregroundStyle(palette.textPrimary)
                     Text(LocalizedStringKey(value)).font(.subheadline).foregroundStyle(palette.textSecondary)
                 }

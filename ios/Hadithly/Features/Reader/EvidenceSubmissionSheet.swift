@@ -467,7 +467,7 @@ struct TranslationSubmissionSheet: View {
                 if !isSubmissionFixture && (!model.canContribute || Clerk.shared.user == nil) {
                     Text("Sign in from Settings to suggest a translation with evidence.")
                         .foregroundStyle(palette.textSecondary)
-                        .padding(28)
+                        .padding(Theme.Spacing.xl)
                         .accessibilityIdentifier("submission.signInRequired")
                 } else if draft?.status == "expired" {
                     VStack(spacing: Theme.Spacing.md) {
@@ -661,7 +661,7 @@ struct TranslationSubmissionSheet: View {
         }
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
-        .padding(20)
+        .padding(Theme.Spacing.lg)
     }
 
     private func processingStatus(_ draft: EvidenceDraftView) -> some View {

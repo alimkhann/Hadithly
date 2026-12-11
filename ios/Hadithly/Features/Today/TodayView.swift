@@ -115,7 +115,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Today")
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header
                     if library.continueReading != nil { continueReadingSection }
                     dailySection
