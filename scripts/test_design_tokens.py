@@ -86,6 +86,16 @@ class PaletteLintTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Android quiet/false resolves the opposite appearance"):
             palette["kotlin_palettes"](kotlin)
 
+    def test_android_block_cannot_return_an_unchecked_palette(self):
+        kotlin, count = re.subn(
+            r"(ReaderPreset\.SERENE[\s\S]+?0xFFB9C4D6\s*,\s*false\s*,?\s*\))",
+            r"\1\n            palette(0xFFEDF0F7, 0xFFEDF0F7, 0xFFD3DAE9, 0xFF273247, 0xFF515F77, 0xFFB9C4D6, false)",
+            self.kotlin,
+        )
+        self.assertEqual(count, 1)
+        with self.assertRaisesRegex(ValueError, "Android serene must resolve a single palette"):
+            palette["kotlin_palettes"](kotlin)
+
     def test_equal_but_insufficient_text_contrast_fails(self):
         swift_roles = {appearance: dict(roles) for appearance, roles in self.swift_roles.items()}
         kotlin_roles = palette["kotlin_palettes"](self.kotlin)

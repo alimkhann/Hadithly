@@ -73,13 +73,17 @@ def kotlin_palettes(source):
         theme, r"val (\w+) = Color\(0xFF([a-fA-F0-9]{6})\)", (validate_default[role] for role in ROLES),
     )
     required_match(r"\bval dark\s*=\s*HadithlyColors\(\s*\)", source, "Android dark defaults binding")
-    then_or_else = r"(palette\([^()]*\)|(?:this\.)?(?:light|dark|paper))"
-    branch = rf"(?:\{{\s*)?{then_or_else}(?:\s*\}})?"
+    expression = r"palette\([^()]*\)|(?:this\.)?(?:light|dark|paper)"
+    branch = rf"(\{{[^{{}}]*\}}|{expression})"
+    case_end = r"(?=\s*(?:\}|(?:\w+\.)*ReaderPreset\.\w+\s*->))"
     rows = {}
     for preset, condition, first, second in re.findall(
-        rf"ReaderPreset\.(\w+)\s*->\s*if\s*\(\s*(!?dark)\s*\)\s*{branch}\s*else\s*{branch}", source,
+        rf"ReaderPreset\.(\w+)\s*->\s*if\s*\(\s*(!?dark)\s*\)\s*{branch}\s*else\s*{branch}{case_end}", source,
     ):
         for dark, expr in ((condition == "dark", first), (condition != "dark", second)):
+            expr = expr.removeprefix("{").removesuffix("}").strip()
+            if not re.fullmatch(expression, expr, re.S):
+                raise ValueError(f"Android {preset.lower()} must resolve a single palette per appearance")
             if expr.startswith("palette"):
                 actual_dark = required_match(r"\b(true|false)\s*,?\s*\)$", expr, f"Android {preset} appearance")[1] == "true"
                 roles = colors(re.findall(r"0xFF([a-fA-F0-9]{6})", expr))
