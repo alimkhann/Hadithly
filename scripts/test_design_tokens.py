@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Exercise the incremental token lint's policy on each surface."""
+import re
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from runpy import run_path
 
 lint = run_path(str(Path(__file__).with_name("check-design-tokens.py")))
 additions = lint["additions"]
 scan = lint["scan"]
+palette = run_path(str(Path(__file__).with_name("check-native-palette.py")))
 
 
 class TokenLintTests(unittest.TestCase):
@@ -49,6 +53,38 @@ class TokenLintTests(unittest.TestCase):
                 self.assertFalse(scan(feature, "// " + source))
                 self.assertEqual(len(scan(feature, source)), 1)
                 self.assertFalse(scan(feature, "palette.bookmark"))
+
+
+class PaletteLintTests(unittest.TestCase):
+    def setUp(self):
+        self.swift = palette["SWIFT"].read_text()
+        self.kotlin = palette["KOTLIN"].read_text()
+        self.swift_roles = palette["swift_palettes"](self.swift)
+
+    def test_reader_presets_pass(self):
+        with redirect_stdout(StringIO()):
+            palette["check"](self.swift_roles, palette["kotlin_palettes"](self.kotlin))
+
+    def test_android_dark_default_drift_fails(self):
+        kotlin = self.kotlin.replace("val background: Color = ThemeColors.Background", "val background: Color = ThemeColors.Surface", 1)
+        self.assertNotEqual(kotlin, self.kotlin)
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "original/dark.background"):
+            palette["check"](self.swift_roles, palette["kotlin_palettes"](kotlin))
+
+    def test_android_branch_inversion_fails(self):
+        kotlin, count = re.subn(r"(ReaderPreset\.QUIET\s*->\s*if\s*\()\s*dark\s*(\))", r"\1!dark\2", self.kotlin)
+        self.assertEqual(count, 1)
+        with self.assertRaisesRegex(ValueError, "Android quiet/false resolves the opposite appearance"):
+            palette["kotlin_palettes"](kotlin)
+
+    def test_equal_but_insufficient_text_contrast_fails(self):
+        swift_roles = {appearance: dict(roles) for appearance, roles in self.swift_roles.items()}
+        kotlin_roles = palette["kotlin_palettes"](self.kotlin)
+        for roles in (swift_roles, kotlin_roles):
+            roles["quiet", False]["textSecondary"] = "536A5D"
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "quiet/light.textSecondary/surfaceElevated"):
+            palette["check"](swift_roles, kotlin_roles)
+
 
 
 if __name__ == "__main__":

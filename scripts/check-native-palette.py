@@ -32,29 +32,62 @@ def literals(block, pattern, names=ROLES):
     return colors(values[name] for name in names)
 
 
+def required_match(pattern, source, name):
+    match = re.search(pattern, source, re.S)
+    if not match:
+        raise ValueError(f"Cannot read {name}; update the source check with the palette structure")
+    return match
+
+
 def swift_palettes(source):
+    base = {}
+    for name in ("light", "dark", "paper"):
+        block = required_match(rf"static let {name} = ReaderPalette\((.*?)\n    \)", source, f"iOS {name}")[1]
+        appearance = required_match(r"\bisDark:\s*(true|false)\b", block, f"iOS {name} appearance")[1]
+        base[name] = (appearance == "true", literals(block, r'(\w+): Color\(hex: "([a-fA-F0-9]{6})"\)'))
     rows = {}
-    for name, preset, dark in (("light", "original", False), ("dark", "original", True), ("paper", "paper", False)):
-        block = re.search(rf"static let {name} = ReaderPalette\((.*?)\n    \)", source, re.S)[1]
-        rows[preset, dark] = literals(block, r'(\w+): Color\(hex: "([a-fA-F0-9]{6})"\)')
-    for preset, appearance, arguments in re.findall(
-        r"case \(\.(\w+), (true|false)\): presetPalette\(([^\n]+)\)", source,
+    for preset, appearance, expression in re.findall(
+        r"case\s+\(\.(\w+),\s*(true|false)\):\s*(\.\w+|presetPalette\([^()]*\))", source,
     ):
-        rows[preset, appearance == "true"] = colors(re.findall(r'"([a-fA-F0-9]{6})"', arguments))
+        dark = appearance == "true"
+        if expression.startswith("."):
+            actual_dark, roles = base[expression[1:]]
+        else:
+            actual_dark = required_match(r"\bdark:\s*(true|false)\b", expression, f"iOS {preset} appearance")[1] == "true"
+            roles = colors(re.findall(r'"([a-fA-F0-9]{6})"', expression))
+        if dark != actual_dark:
+            raise ValueError(f"iOS {preset}/{appearance} resolves the opposite appearance")
+        rows[preset, dark] = roles
     return rows
 
 
 def kotlin_palettes(source):
+    base = {}
+    for name in ("light", "paper"):
+        block = required_match(rf"val {name} = HadithlyColors\((.*?)\n    \)", source, f"Android {name}")[1]
+        base[name] = literals(block, r"(\w+) = Color\(0xFF([a-fA-F0-9]{6})\)")
+    theme = required_match(r"object ThemeColors\s*\{(.*?)\n\}", source, "Android ThemeColors")[1]
+    defaults = required_match(r"data class HadithlyColors\((.*?)\n\)", source, "Android color defaults")[1]
+    validate_default = dict(re.findall(r"val (\w+): Color = ThemeColors\.(\w+)", defaults))
+    base["dark"] = literals(
+        theme, r"val (\w+) = Color\(0xFF([a-fA-F0-9]{6})\)", (validate_default[role] for role in ROLES),
+    )
+    required_match(r"\bval dark\s*=\s*HadithlyColors\(\s*\)", source, "Android dark defaults binding")
+    then_or_else = r"(palette\([^()]*\)|(?:this\.)?(?:light|dark|paper))"
     rows = {}
-    for name, preset in (("light", "original"), ("paper", "paper")):
-        block = re.search(rf"val {name} = HadithlyColors\((.*?)\n    \)", source, re.S)[1]
-        rows[preset, False] = literals(block, r"(\w+) = Color\(0xFF([a-fA-F0-9]{6})\)")
-    theme = re.search(r"object ThemeColors \{(.*?)\n\}", source, re.S)[1]
-    names = ("Background", "Surface", "SurfaceElevated", "TextPrimary", "TextSecondary", "SurfaceElevated")
-    rows["original", True] = literals(theme, r"val (\w+) = Color\(0xFF([a-fA-F0-9]{6})\)", names)
-    for preset, choices in re.findall(r"ReaderPreset\.(\w+)\s*->\s*([^\n]+)", source):
-        for arguments, dark in re.findall(r"\bpalette\(([^\n()]*)\b(true|false)\s*\)", choices):
-            rows[preset.lower(), dark == "true"] = colors(re.findall(r"0xFF([a-fA-F0-9]{6})", arguments))
+    for preset, condition, first, second in re.findall(
+        rf"ReaderPreset\.(\w+)\s*->\s*if\s*\(\s*(!?dark)\s*\)\s*{then_or_else}\s*else\s*{then_or_else}", source,
+    ):
+        for dark, expr in ((condition == "dark", first), (condition != "dark", second)):
+            if expr.startswith("palette"):
+                actual_dark = required_match(r"\b(true|false)\s*,?\s*\)$", expr, f"Android {preset} appearance")[1] == "true"
+                roles = colors(re.findall(r"0xFF([a-fA-F0-9]{6})", expr))
+            else:
+                name = expr.removeprefix("this.")
+                actual_dark, roles = name == "dark", base[name]
+            if dark != actual_dark:
+                raise ValueError(f"Android {preset.lower()}/{str(dark).lower()} resolves the opposite appearance")
+            rows[preset.lower(), dark] = roles
     return rows
 
 
