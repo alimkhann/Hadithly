@@ -1073,8 +1073,13 @@ struct ReaderSearchSheet: View {
                         Task { await onOpen(result) }
                     } label: {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(result.referenceDisplay).font(.subheadline.weight(.semibold)).foregroundStyle(
-                                palette.textPrimary)
+                            HStack(spacing: Theme.Spacing.sm) {
+                                Text(result.referenceDisplay).font(.body.weight(.semibold))
+                                Spacer(minLength: Theme.Spacing.xs)
+                                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                                    .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+                            }
+                            .foregroundStyle(palette.textPrimary)
                             if !result.snippet.isEmpty {
                                 Text(Self.highlightedSnippet(result.snippet, query: results.query, palette: palette))
                                     .font(.subheadline)
@@ -1083,9 +1088,9 @@ struct ReaderSearchSheet: View {
                             if let source = result.searchSource {
                                 Text(source).font(.caption).foregroundStyle(palette.textSecondary)
                             }
-                        }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(
-                            Rectangle())
+                        }.padding(.vertical, Theme.Spacing.sm)
+                            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
@@ -1151,7 +1156,7 @@ struct ReaderSearchSheet: View {
                 ? "Find a word, phrase, or printed number."
                 : searchesFawazNumbers
                     ? "Enter a Fawaz passage number." : "Find a word or phrase in the available English text.",
-            symbol: "magnifyingglass"
+            symbol: "magnifyingglass", artwork: .search
         )
         .accessibilityIdentifier("reader.search.hint")
     }

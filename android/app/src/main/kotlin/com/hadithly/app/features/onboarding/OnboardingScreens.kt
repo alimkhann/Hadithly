@@ -1,6 +1,7 @@
 package com.hadithly.app.features.onboarding
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,20 +12,31 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
@@ -36,15 +48,20 @@ import com.hadithly.app.core.data.ReaderTargetSource
 import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.OpeningBook
 import com.hadithly.app.core.theme.HadithReadingText
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.features.auth.SignInScreen
+import com.hadithly.app.features.library.CollectionCover
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import kotlin.math.abs
 import kotlinx.coroutines.launch
+
 @Composable
 fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit, onComplete: () -> Unit) {
     val app = LocalContext.current.applicationContext as HadithlyApplication
@@ -92,7 +109,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
         return
     }
     Box(Modifier.fillMaxSize()) {
-        if (step == 0 || step == 3) com.hadithly.app.core.theme.EntryArtworkBackdrop()
+        if (step == 3) com.hadithly.app.core.theme.EntryArtworkBackdrop()
         else Box(Modifier.matchParentSize().background(colors.background))
         Column(Modifier.fillMaxSize().readerEntryBackdrop(openedFirstReading != null).statusBarsPadding().navigationBarsPadding()) {
             if (step > 0) {
@@ -106,6 +123,13 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                     ) {
                         Text(stringResource(R.string.la2_back))
                     }
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        repeat(4) { index ->
+                            val active = index <= step
+                            Box(Modifier.size(20.dp, 4.dp).background(if (active) colors.interactive else colors.divider, ChromeShapes.pill))
+                        }
+                    }
                 }
             }
             val motionAllowed = com.hadithly.app.core.theme.rememberMotionAllowed()
@@ -116,7 +140,7 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                 (fadeIn(tween(if (motionAllowed) com.hadithly.app.core.theme.InterfaceMotion.STEP else 0)) + slideInHorizontally(tween(if (motionAllowed) com.hadithly.app.core.theme.InterfaceMotion.STEP else 0)) { distance }) togetherWith fadeOut(tween(if (motionAllowed) com.hadithly.app.core.theme.InterfaceMotion.QUICK else 0))
             }) { currentStep ->
                 when (currentStep) {
-                    0 -> WelcomeScreen(showsBackground = false)
+                    0 -> WelcomeScreen()
                     1 -> LanguagePickerScreen(selectedLanguage, onSelectLanguage)
                     2 -> TranslationDemonstration(readingPreferences.translationLocale, onChooseLanguage = { advance(1) }, onOpen = { openedFirstReading = it })
                     3 -> AccountEntryScreen()
@@ -127,13 +151,20 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.xl, vertical = Spacing.xl),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AccentButton(stringResource(R.string.la2_sign_in), {
-                        completedCreation = null
-                        app.analytics.record(AnalyticsMetric.onboardingStepAuthStarted)
-                        auth = true
-                    }, "onboarding.signIn")
-                    TextButton(onClick = { finish(AnalyticsMetric.onboardingCompletedGuest) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding.guest")) {
-                        Text(stringResource(R.string.la2_guest), color = colors.textSecondary)
+                    AccentButton(
+                        stringResource(R.string.la2_guest),
+                        { finish(AnalyticsMetric.onboardingCompletedGuest) },
+                        "onboarding.guest"
+                    )
+                    TextButton(
+                        onClick = {
+                            completedCreation = null
+                            app.analytics.record(AnalyticsMetric.onboardingStepAuthStarted)
+                            auth = true
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding.signIn")
+                    ) {
+                        Text(stringResource(R.string.la2_sign_in), color = colors.textPrimary)
                     }
                 }
             } else {
@@ -151,32 +182,110 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
 }
 
 @Composable
-private fun AccountEntryScreen() {
+internal fun AccountEntryScreen() {
     val colors = LocalHadithlyColors.current
     Column(
         Modifier.fillMaxSize().verticalScroll(
             rememberScrollState()
         ).padding(horizontal = Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(stringResource(R.string.la2_account_title), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary, textAlign = TextAlign.Center)
+        OpeningBook(Modifier.widthIn(max = 440.dp).fillMaxWidth())
+        Spacer(Modifier.height(Spacing.xxl))
+        Text(
+            stringResource(R.string.la2_account_title),
+            style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center
+        )
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.la2_account_body), style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun WelcomeScreen(showsBackground: Boolean = true) {
+fun WelcomeScreen() {
     val colors = LocalHadithlyColors.current
-    Box(Modifier.fillMaxSize()) {
-        if (showsBackground) com.hadithly.app.core.theme.EntryArtworkBackdrop()
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background)) {
+        val available = maxHeight
+        val large = LocalDensity.current.fontScale > 1.5f
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        ) {
+            Row(
+                Modifier.padding(top = Spacing.xl),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
-                Text("Hadithly", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.padding(top = 36.dp))
-                Text(stringResource(R.string.la2_welcome), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp))
+                Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = colors.textPrimary)
+                Text("Hadithly", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
             }
+            Spacer(Modifier.weight(1f))
+            WelcomeShelf(Modifier.fillMaxWidth().height((available * if (large) 0.30f else 0.55f).coerceIn(192.dp, 420.dp)))
+            Spacer(Modifier.weight(1f))
+            Text(
+                stringResource(R.string.la2_welcome),
+                style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = Spacing.xl).widthIn(max = 280.dp)
+            )
+            Text(
+                stringResource(R.string.la2_reading_free),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = Spacing.xl).padding(bottom = Spacing.lg)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomeShelf(modifier: Modifier) {
+    val volumes = remember { listOf(6, 5, 2, 1, 3, 4, 7) }
+    val pager = rememberPagerState(initialPage = volumes.indexOf(1)) { volumes.size }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val motion = rememberMotionAllowed()
+    val entrance = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(motion) {
+        if (motion) entrance.animateTo(1f, tween(480)) else entrance.snapTo(1f)
+    }
+    BoxWithConstraints(modifier.clearAndSetSemantics {}) {
+        val width = minOf(maxWidth * 0.47f, maxHeight * 0.49f)
+        val light = LocalHadithlyColors.current.textPrimary
+        val radius = with(LocalDensity.current) { width.toPx() }
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
+            pageSpacing = Spacing.sm,
+            modifier = Modifier.fillMaxSize()
+                .background(Brush.radialGradient(listOf(light.copy(alpha = 0.16f), Color.Transparent), radius = radius))
+                .graphicsLayer {
+                    alpha = entrance.value
+                    scaleX = 0.91f + 0.09f * entrance.value
+                    scaleY = scaleX
+                }
+        ) { page ->
+            CollectionCover(
+                volumes[page],
+                Modifier.size(width, width / 0.66f).graphicsLayer {
+                    val delta = (page - pager.currentPage - pager.currentPageOffsetFraction)
+                        .coerceIn(-1f, 1f) * if (rtl) -1 else 1
+                    val distance = abs(delta)
+                    scaleX = 1f - distance * 0.17f
+                    scaleY = scaleX
+                    cameraDistance = size.width * 3
+                    rotationY = -delta * 32f
+                    rotationZ = delta * 7f
+                    translationX = -delta * size.width * 0.095f
+                    translationY = distance * size.width * 0.08f
+                    alpha = 1f - distance * 0.43f
+                }
+            )
         }
     }
 }
@@ -188,22 +297,24 @@ fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
         Modifier.fillMaxSize().padding(horizontal = Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg)
     ) {
-        Text(stringResource(R.string.la2_language), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary)
-        Text(stringResource(R.string.la2_suggested), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+        Text(
+            stringResource(R.string.la2_language),
+            style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(stringResource(R.string.la2_suggested), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xl)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             items(SupportedLanguages.all, key = { it.first }) { (code, name) ->
                 Row(
                     Modifier.fillMaxWidth().background(
-                        if (selection ==
-                            code
-                        ) {
-                            colors.accentSoft
-                        } else {
-                            colors.surface
-                        },
+                        if (selection == code) colors.interactiveSoft else Color.Transparent,
                         ChromeShapes.control
                     )
                         .selectable(

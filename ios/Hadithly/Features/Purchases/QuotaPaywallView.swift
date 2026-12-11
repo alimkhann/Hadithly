@@ -37,7 +37,6 @@ struct QuotaPaywallView: View {
             ScrollView {
                 VStack(spacing: Theme.Spacing.lg) {
                     PaywallHeading()
-                    Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
                     if environment.purchases.isLoading { ProgressView() }
                     else if environment.purchases.hasProEntitlement {
                         Text("Hadithly Pro is active").font(.headline)
@@ -75,6 +74,7 @@ struct QuotaPaywallView: View {
                     Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
                         .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
                     PaywallRenewalNotice()
+                    Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
                 }.padding(Theme.Spacing.xl).foregroundStyle(palette.textPrimary)
             }.background { EntryArtworkBackdrop() }
                 .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
@@ -151,7 +151,7 @@ struct QuotaPaywallView: View {
         let annual = option.packageType == .annual
         if let price = annual ? localizedMonthlyEquivalent(for: option) : option.storeProduct.localizedPriceString {
             PaywallPlanOption(annual: annual, isSelected: selected == option.identifier,
-                price: price, savingsPercent: annualSavingsPercent, enabled: !environment.purchases.isPurchasing) {
+                price: price, savingsPercent: annualSavingsPercent, annualTotal: annual ? option.storeProduct.localizedPriceString : nil, enabled: !environment.purchases.isPurchasing) {
                 selected = option.identifier
                 environment.analytics.record(annual ? .paywallResultSelectedAnnual : .paywallResultSelectedMonthly)
             }
@@ -166,16 +166,60 @@ struct QuotaPaywallView: View {
     }
 }
 
-/// The production pricing choice, also rendered by the native prototype fixture.
 struct PaywallHeading: View {
     @Environment(\.readerPalette) private var palette
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var size
+
     var body: some View {
-        VStack(spacing: Theme.Spacing.sm) {
-            Text("la2.more_translations").font(.title.bold()).foregroundStyle(palette.textPrimary)
-            Text("q1.quota_exhausted").font(.subheadline).foregroundStyle(palette.textSecondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(verbatim: "Hadithly Pro")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(palette.textSecondary)
+            Text("la2.more_translations")
+                .font(.largeTitle.bold())
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("q1.quota_exhausted")
+                .font(.body)
+                .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("paywall.quotaReason")
+            VStack(spacing: Theme.Spacing.md) {
+                allowance(Text("Free"), count: 5)
+                allowance(Text(verbatim: "Pro"), count: 100)
+            }
+            .padding(.vertical, Theme.Spacing.sm)
+            .accessibilityHidden(true)
             Text("la2.allowance").font(.subheadline).foregroundStyle(palette.textSecondary)
-        }.multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func allowance(_ title: Text, count: Int) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            title.font(.subheadline.weight(.medium))
+                .frame(minWidth: 44, alignment: .leading)
+            if !size.isAccessibilitySize {
+                Canvas { context, bounds in
+                    let step = bounds.width / 50
+                    for index in 0..<50 {
+                        let fraction = min(1, max(0, CGFloat(count - index * 2) / 2))
+                        let rect = CGRect(x: CGFloat(index) * step, y: 0, width: step * 0.58, height: bounds.height)
+                        let path = Path(roundedRect: rect, cornerRadius: step / 3)
+                        context.fill(path, with: .color(palette.divider))
+                        if fraction > 0 {
+                            context.fill(path, with: .color(palette.interactive.opacity(fraction)))
+                        }
+                    }
+                }
+                .frame(height: 20)
+                .flipsForRightToLeftLayoutDirection(true)
+            } else { Spacer(minLength: 0) }
+            Text(count.formatted(.number.locale(locale)))
+                .font(.headline.monospacedDigit())
+                .frame(minWidth: 40, alignment: .trailing)
+        }
+        .foregroundStyle(palette.textPrimary)
     }
 }
 
@@ -193,71 +237,75 @@ struct PaywallPlanOption: View {
     let isSelected: Bool
     let price: String
     let savingsPercent: Int?
+    var annualTotal: String?
     var enabled = true
     let onSelect: () -> Void
     @Environment(\.readerPalette) private var palette
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private var foreground: Color { palette.textPrimary }
+    private var background: Color { isSelected ? palette.surfaceElevated : palette.surface }
+
     var body: some View {
         Button(action: onSelect) {
-            VStack(alignment: .trailing, spacing: 0) {
-                if annual {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: Theme.Spacing.sm) { badges }.fixedSize()
-                        VStack(alignment: .trailing, spacing: Theme.Spacing.xs) { badges }
+                        HStack(spacing: Theme.Spacing.sm) { planTitle }.fixedSize()
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) { planTitle }
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 10).offset(y: 10).zIndex(1)
-                    .allowsHitTesting(false)
-                }
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: isSelected ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
-                        Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).font(.headline)
-                        Spacer()
-                    }
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            Text(price).font(.title3.weight(.semibold)).monospacedDigit()
-                            Text("q2.per_month").font(.caption).foregroundStyle(palette.textSecondary)
-                            if annual { Text("q2.billed_yearly").font(.caption).foregroundStyle(palette.textSecondary) }
+                    if annual {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: Theme.Spacing.xs) { billing }.fixedSize()
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) { billing }
                         }
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-                        Text(price).font(.title3.weight(.semibold)).monospacedDigit()
-                        Text("q2.per_month").font(.caption).foregroundStyle(palette.textSecondary)
-                        if annual {
-                            Spacer()
-                            Text("q2.billed_yearly").font(.caption).foregroundStyle(palette.textSecondary)
-                        }
+                        .font(.subheadline)
                     }
-                    .padding(.leading, 28) }
+                    if typeSize.isAccessibilitySize { rate }
                 }
-                .padding(Theme.Spacing.lg)
-                .padding(.top, annual ? 12 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(isSelected ? palette.surfaceElevated : palette.surface, in: Theme.Shape.control)
-                .overlay(
-                    Theme.Shape.control.stroke(
-                        isSelected ? palette.interactive : palette.divider, lineWidth: isSelected ? 1.5 : 1))
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { rate }
             }
+            .monospacedDigit()
+            .foregroundStyle(foreground)
+            .padding(Theme.Spacing.lg)
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
+            .background(background, in: Theme.Shape.panel)
+            .overlay(Theme.Shape.panel.strokeBorder(isSelected ? palette.interactive : palette.divider, lineWidth: isSelected ? 1.5 : 1))
+            .contentShape(Theme.Shape.panel)
         }
-        .buttonStyle(.plain).disabled(!enabled)
+        .buttonStyle(QuietPressStyle())
+        .disabled(!enabled)
+        .animation(reduced ? nil : .easeOut(duration: 0.15), value: isSelected)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(annual ? "paywall.annual" : "paywall.monthly")
     }
 
-    @ViewBuilder private var badges: some View {
-        badge(Text("q2.recommended"))
-        if let savings = savingsPercent {
-            badge(Text(String(format: AppLocalization.string("q2.savings_percent", locale: locale), locale: locale, savings)))
+    @ViewBuilder private var planTitle: some View {
+        Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).font(.headline)
+        if annual, let savings = savingsPercent {
+            Text(String(format: AppLocalization.string("q2.savings_percent", locale: locale), locale: locale, savings))
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, Theme.Spacing.sm)
+                .padding(.vertical, Theme.Spacing.xs)
+                .background(foreground.opacity(0.11), in: Capsule())
         }
     }
 
-    private func badge(_ text: Text) -> some View {
-        text.font(.caption2.weight(.semibold)).monospacedDigit()
-            .foregroundStyle(palette.onInteractive)
-            .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, Theme.Spacing.xs)
-            .background(palette.interactive, in: Capsule())
+    @ViewBuilder private var billing: some View {
+        if annualTotal != nil { Text(price).monospacedDigit() }
+        Text(LocalizedStringKey(annualTotal == nil ? "q2.billed_yearly" : "q2.per_month"))
+    }
+
+    private var rate: some View {
+        VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: Theme.Spacing.xs) {
+            Text(annualTotal ?? price).font(.title3.weight(.semibold))
+            Text(LocalizedStringKey(annualTotal == nil ? "q2.per_month" : "q2.billed_yearly")).font(.caption)
+        }
     }
 }

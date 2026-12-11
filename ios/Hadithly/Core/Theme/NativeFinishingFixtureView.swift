@@ -25,7 +25,7 @@ struct NativeFinishingFixtureView: View {
                     case "fresh-install", "install", "welcome", "language", "demo", "account":
                         if finished { Text("Reading is ready").accessibilityIdentifier("finishing.complete") }
                         else { OnboardingFlowView { finished = true } }
-                    case "paywall": FinishingPaywallOptions()
+                    case "paywall", "paywall-total": FinishingPaywallOptions(showTotal: screen == "paywall-total")
                     case "settings-auth": MainTabsView(showSignIn: $showingSignIn)
                     case "contents":
                         FinishingSheet { ReaderContentsSheetFixture() }
@@ -200,12 +200,13 @@ private struct FinishingSavedTabs: View {
     }
 }
 private struct FinishingPaywallOptions: View {
+    let showTotal: Bool
     @State private var annual = true
     @Environment(\.readerPalette) private var palette
     var body: some View {
         ScrollView { VStack(spacing: 20) {
             PaywallHeading()
-            PaywallPlanOption(annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30) { annual = true }
+            PaywallPlanOption(annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30, annualTotal: showTotal ? "$24.99" : nil) { annual = true }
             PaywallPlanOption(annual: false, isSelected: !annual, price: "$2.99", savingsPercent: nil) { annual = false }
             OnboardingPrimaryButton(annual ? "la2.subscribe_annual" : "la2.subscribe_monthly") {}.disabled(true)
             PaywallRenewalNotice()

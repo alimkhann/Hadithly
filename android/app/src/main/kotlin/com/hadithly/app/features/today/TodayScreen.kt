@@ -26,13 +26,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -353,7 +357,9 @@ internal fun DailyCard(
     fun toggleFavorite() { val date = library.savedItems.value.firstOrNull { it.hadithId == hadith._id }?.favoriteCreatedAt; val removing = library.isFavorite(hadith._id); library.toggleFavorite(reference); if (removing && date != null) library.undo.show(favoriteRemovedLabel) { library.restoreFavorite(reference, date) } }
     fun requestBookmark() { if (library.isBookmarked(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "bookmark" else toggleBookmark() }
     fun requestFavorite() { if (library.isFavorite(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "favorite" else toggleFavorite() }
-    val actionLabels = todayAccessibilityActionLabels(library.isBookmarked(hadith._id), library.isFavorite(hadith._id), library.noteContentFor(hadith._id) != null)
+    val bookmarks by library.bookmarks.collectAsStateWithLifecycle()
+    val bookmarked = bookmarks.any { it.hadith?.hadithId == hadith._id }
+    val actionLabels = todayAccessibilityActionLabels(bookmarked, library.isFavorite(hadith._id), library.noteContentFor(hadith._id) != null)
     val actions = listOf(CustomAccessibilityAction(actionLabels[0]) { open(); true }, CustomAccessibilityAction(actionLabels[1]) { requestBookmark(); true }, CustomAccessibilityAction(actionLabels[2]) { requestFavorite(); true }, CustomAccessibilityAction(actionLabels[3]) { note = true; true }, CustomAccessibilityAction(actionLabels[4]) { copy(); true }, CustomAccessibilityAction(actionLabels[5]) { share(); true }, CustomAccessibilityAction(actionLabels[6]) { open(); true })
 
     Box {
@@ -362,40 +368,41 @@ internal fun DailyCard(
                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 modifier = Modifier.fillMaxWidth().padding(Spacing.lg)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    modifier = Modifier.combinedClickable(onClick = {
-                        sourceSheet =
-                            true
-                    }).testTag("today.authenticity")
-                ) {
-                    Box(
-                        Modifier.size(
-                            8.dp
-                        ).background(
-                            gradeDotColor(
-                                ReaderGrade.from(hadith.authenticity.normalizedGrade),
-                                colors.surface
-                            ),
-                            CircleShape
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .combinedClickable(onClick = { sourceSheet = true })
+                            .testTag("today.authenticity")
+                    ) {
+                        Box(
+                            Modifier.size(8.dp).background(
+                                gradeDotColor(ReaderGrade.from(hadith.authenticity.normalizedGrade), colors.surface),
+                                CircleShape
+                            )
                         )
-                    )
-                    Text(
-                        hadith.referenceDisplay,
-                        style = ChromeType.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textPrimary
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (offline) {
                         Text(
-                            nativeText("Offline"),
+                            hadith.referenceDisplay,
                             style = ChromeType.caption,
-                            color = colors.textSecondary
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, Modifier.size(16.dp), tint = colors.textSecondary)
+                        if (offline) {
+                            Text(nativeText("Offline"), style = ChromeType.caption, color = colors.textSecondary)
+                        }
+                    }
+                    IconButton(onClick = ::requestBookmark, modifier = Modifier.testTag("today.bookmark")) {
+                        Icon(
+                            if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            contentDescription = actionLabels[1],
+                            tint = if (bookmarked) colors.bookmark else colors.textPrimary
                         )
                     }
                 }
+                HorizontalDivider(color = colors.divider)
                 com.hadithly.app.core.theme.HadithReadingText(
                     arabicText = hadith.arabicText,
                     translation = hadith.translation?.text,

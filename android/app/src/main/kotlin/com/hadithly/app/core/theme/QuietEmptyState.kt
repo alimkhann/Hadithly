@@ -11,12 +11,23 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.preferences.nativeText
 
 @Composable
-fun QuietEmptyState(title: String, message: String, icon: ImageVector, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+fun QuietEmptyState(
+    title: String,
+    message: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    @androidx.annotation.DrawableRes artwork: Int? = null,
+    action: (@Composable () -> Unit)? = null
+) {
     val colors = LocalHadithlyColors.current
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 340.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, null, Modifier.size(30.dp), tint = colors.textSecondary)
+            if (artwork != null && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) {
+                EntryObject(artwork, 108.dp)
+            } else {
+                Icon(icon, null, Modifier.size(30.dp), tint = colors.textSecondary)
+            }
             Text(nativeText(title), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, color = colors.textPrimary)
             Text(nativeText(message), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = colors.textSecondary)
             action?.invoke()

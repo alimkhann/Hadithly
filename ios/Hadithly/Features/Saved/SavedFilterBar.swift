@@ -89,6 +89,6 @@ struct SavedEmptyState: View {
     private var content: some View {
         QuietEmptyState(title: isFolder ? "This folder is empty" : filter.emptyTitle,
             message: isFolder ? "Move saved hadiths into this folder from their menu." : filter.emptyMessage,
-            symbol: isFolder ? "folder" : filter.symbol)
+            symbol: isFolder ? "folder" : filter.symbol, artwork: !isFolder && filter == .all ? .saved : nil)
     }
 }

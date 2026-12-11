@@ -57,18 +57,22 @@ struct LanguagePickerView: View {
     var body: some View {
         VStack(spacing: 0) {
             Text("la2.language")
-                .font(.title2.bold())
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
                 .foregroundStyle(palette.textPrimary)
                 .padding(.top, Theme.Spacing.xl)
 
             Text("la2.suggested")
                 .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, Theme.Spacing.xl)
                 .foregroundStyle(palette.textSecondary)
                 .padding(.top, Theme.Spacing.xs)
 
             List(SupportedLanguages.all) { language in
                 languageRow(language)
                     .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 24))
+                    .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
@@ -95,10 +99,13 @@ struct LanguagePickerView: View {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(palette.interactive)
+                        .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
+            .padding(.horizontal, Theme.Spacing.lg)
+            .frame(minHeight: 56)
+            .background(selection == language.code ? palette.interactiveSoft : Color.clear, in: Theme.Shape.control)
+            .contentShape(Theme.Shape.control)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selection == language.code ? .isSelected : [])

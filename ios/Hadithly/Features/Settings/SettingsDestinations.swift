@@ -461,10 +461,21 @@ struct OfflineStorageView: View {
         let collections = offlineCollections
         SettingsList("Offline storage") {
             Section {
-                LabeledContent("Downloads", value: OfflineModels.format(bytes: environment.offline.offlineBytes()))
-                if let free = environment.offline.freeBytes() {
-                    LabeledContent("Free", value: OfflineModels.format(bytes: free))
+                HStack(spacing: Theme.Spacing.md) {
+                    Image("EntryDownloads")
+                        .resizable().scaledToFill().frame(width: 64, height: 72)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text("Downloads").font(.subheadline)
+                        Text(OfflineModels.format(bytes: environment.offline.offlineBytes()))
+                            .font(.title2.weight(.semibold)).monospacedDigit()
+                        if let free = environment.offline.freeBytes() {
+                            LabeledContent("Free", value: OfflineModels.format(bytes: free))
+                                .font(.subheadline).foregroundStyle(Theme.textSecondary)
+                        }
+                    }
                 }
+                .padding(.vertical, Theme.Spacing.sm)
                 Toggle("Wi-Fi only", isOn: Binding(
                     get: { environment.offline.registry.wifiOnly },
                     set: { environment.offline.setWifiOnly($0) }

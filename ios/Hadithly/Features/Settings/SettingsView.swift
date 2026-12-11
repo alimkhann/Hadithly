@@ -52,14 +52,14 @@ struct SettingsView: View {
                 Section {
                     Button { showSignIn = true } label: {
                             HStack(spacing: Theme.Spacing.md) {
-                            Image(systemName: "person.crop.circle").font(.system(size: 32, weight: .light))
-                                .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+                            Image(systemName: "person.crop.circle")
+                                .font(.largeTitle).foregroundStyle(palette.textSecondary).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
                                 Text("Sync bookmarks and notes across devices.").font(.subheadline).foregroundStyle(palette.textSecondary)
                             }
                             Spacer(minLength: 4)
-                                Image(systemName: "chevron.right").font(Theme.Typography.captionLabel).foregroundStyle(
+                                Image(systemName: "chevron.forward").font(Theme.Typography.captionLabel).foregroundStyle(
                                     palette.textSecondary
                                 ).accessibilityHidden(true)
                             }.padding(.vertical, Theme.Spacing.sm).contentShape(Rectangle())

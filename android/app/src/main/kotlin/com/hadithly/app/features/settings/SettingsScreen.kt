@@ -685,16 +685,22 @@ private fun OfflineStorageDestination() {
     key(revision) {
         ScrollColumn(scrollState) {
         CardColumn {
-                Text(
-                    nativeText("Offline collections"),
-                    style = ChromeType.section,
-                    color = colors.textPrimary
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.hadithly.app.R.drawable.entry_downloads),
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(68.dp)
                 )
-            Text(
-                nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
-                    style = ChromeType.label,
-                color = colors.textSecondary,
-            )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(nativeText("Offline collections"), style = ChromeType.section, color = colors.textPrimary)
+                    Text(
+                        nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
+                        style = ChromeType.label,
+                        color = colors.textSecondary
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nativeText("Wi-Fi only"),

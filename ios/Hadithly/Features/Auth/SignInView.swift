@@ -131,13 +131,14 @@ struct SignInView: View {
                         case .resetPassword: resetPasswordScreen
                         }
                     }
-                    .frame(minHeight: geometry.size.height, alignment: .top)
+                    .frame(maxWidth: 540, minHeight: geometry.size.height, alignment: .top)
+                    .frame(maxWidth: .infinity)
                     .id(mode).transition(.opacity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .background { palette.background.ignoresSafeArea() }
+            .background { EntryArtworkBackdrop() }
             .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: mode)
             .navigationTitle(mode == .signUp ? Text("Create account") : mode == .forgotPasswordEntry || mode == .resetPassword ? Text("Reset password") : Text("Sign in"))
             .navigationBarTitleDisplayMode(.inline)
@@ -185,75 +186,32 @@ struct SignInView: View {
     }
 #endif
 
-    // MARK: - Method selection
-
     private var methodsScreen: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: Theme.Spacing.sm) {
-                Text("la2.account_title")
-                    .font(.title2.bold())
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text("Welcome back")
+                    .font(.largeTitle.bold())
                     .foregroundStyle(palette.textPrimary)
-                Text("la2.account_body")
-                    .font(.subheadline)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Sync bookmarks and notes across devices.")
+                    .font(.body)
                     .foregroundStyle(palette.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Theme.Spacing.xl)
             }
-            .padding(.top, Theme.Spacing.xl)
+            .padding(.top, Theme.Spacing.xxl)
 
-            Spacer()
-
-            VStack(spacing: Theme.Spacing.md) {
-                providerButton(
-                    title: "Continue with Apple",
-                    icon: "apple.logo",
-                    background: .white,
-                    foreground: .black
-                ) {
-                    try await Clerk.shared.auth.signInWithApple()
-                }
-                .overlay {
-                    Theme.Shape.control
-                        .stroke(appleOutline, lineWidth: 1)
-                }
-                .accessibilityIdentifier("signin.apple")
-
-                hostedAuthButton(
-                    title: "Continue with Google",
-                    background: palette.surfaceElevated,
-                    foreground: palette.textPrimary,
-                    showsGoogleMark: true
-                )
-                .accessibilityIdentifier("signin.google")
-
-                Text("Google sign-in opens in your browser and returns here.")
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-                    .multilineTextAlignment(.center)
-
-                HStack(spacing: Theme.Spacing.md) {
-                    Rectangle().fill(palette.surfaceElevated).frame(height: 1)
-                    Text("or")
-                        .font(.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                    Rectangle().fill(palette.surfaceElevated).frame(height: 1)
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-
+            VStack(spacing: Theme.Spacing.sm) {
                 Button {
                     resetFields()
                     errorMessage = nil
                     mode = .passwordSignIn
                 } label: {
-                    Text("Continue with email")
+                    Label("Continue with email", systemImage: "envelope.fill")
                         .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.lg)
-                        .background(palette.interactive)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(palette.interactive, in: Theme.Shape.control)
                         .foregroundStyle(palette.onInteractive)
-                        .clipShape(Theme.Shape.control)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(QuietPressStyle())
                 .disabled(isBusy)
                 .accessibilityIdentifier("signin.email")
 
@@ -262,44 +220,58 @@ struct SignInView: View {
                     errorMessage = nil
                     mode = .signUp
                 }
-                .font(.subheadline)
-                .foregroundStyle(palette.textSecondary)
+                .font(.body.weight(.medium))
+                .foregroundStyle(palette.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .disabled(isBusy)
                 .accessibilityIdentifier("signin.createAccount")
+            }
 
-                LegalText(
-                    termsURL: environment.config.termsOfUseURL,
-                    privacyURL: environment.config.privacyPolicyURL
+            HStack(spacing: Theme.Spacing.md) {
+                Rectangle().fill(palette.divider).frame(height: 1)
+                Text("or").font(.footnote).foregroundStyle(palette.textSecondary)
+                Rectangle().fill(palette.divider).frame(height: 1)
+            }
+
+            VStack(spacing: Theme.Spacing.md) {
+                providerButton(title: "Continue with Apple", icon: "apple.logo", background: .white, foreground: .black) {
+                    try await Clerk.shared.auth.signInWithApple()
+                }
+                .overlay { Theme.Shape.control.stroke(appleOutline, lineWidth: 1) }
+                .accessibilityIdentifier("signin.apple")
+                hostedAuthButton(
+                    title: "Continue with Google",
+                    background: palette.surfaceElevated,
+                    foreground: palette.textPrimary,
+                    showsGoogleMark: true
                 )
+                .accessibilityIdentifier("signin.google")
+                Text("Google sign-in opens in your browser and returns here.")
+                    .font(.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-
-            if let errorMessage {
-                AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .padding(.top, Theme.Spacing.lg)
+            if let errorMessage { AuthErrorBanner(message: errorMessage) }
+            Spacer(minLength: 0)
+            VStack(spacing: Theme.Spacing.sm) {
+                LegalText(termsURL: environment.config.termsOfUseURL, privacyURL: environment.config.privacyPolicyURL)
+                Button("Keep reading as a guest", action: onDismiss)
+                    .font(.subheadline)
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
-
-            Spacer()
-
-            Button("Keep reading as a guest") {
-                onDismiss()
-            }
-            .font(.subheadline)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.bottom, Theme.Spacing.xl)
         }
+        .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.bottom, Theme.Spacing.lg)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.clear)
     }
-
-    // MARK: - Password sign-in
 
     private var passwordSignInScreen: some View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
-                Text("Welcome back")
-                    .font(.title2.bold())
+                Text("Continue with email")
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Sign in with your email or username.")
                     .font(.subheadline)
@@ -347,16 +319,16 @@ struct SignInView: View {
             }
             .font(.subheadline)
             .foregroundStyle(palette.textSecondary)
-            .padding(.top, Theme.Spacing.md)
+            .frame(minHeight: 44)
             .disabled(isBusy)
 
             Button("Sign in with a code instead") {
                 errorMessage = nil
                 mode = .emailEntry
             }
-            .font(.footnote)
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(palette.interactive)
-            .padding(.top, Theme.Spacing.sm)
+            .frame(minHeight: 44)
             .disabled(isBusy)
 
             if let errorMessage {
@@ -377,7 +349,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Create your account")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Carry your bookmarks and notes across devices.")
                     .font(.subheadline)
@@ -463,7 +436,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("What's your email?")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a six-digit sign-in code.")
                     .font(.subheadline)
@@ -515,7 +489,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Check your email")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code we sent to \(email).")
                     .font(.subheadline)
@@ -530,6 +505,7 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
+                .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -579,7 +555,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Reset your password")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a code to your email address.")
                     .font(.subheadline)
@@ -628,7 +605,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Choose a new password")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code sent to \(email) and your new password.")
                     .font(.subheadline)
@@ -644,6 +622,7 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
+                .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -1036,12 +1015,18 @@ struct AuthFailureCopyAuditFixture: View {
 
 private struct AuthFieldSurface: ViewModifier {
     let palette: ReaderPalette
+    @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
         content
+            .focused($focused)
             .padding(Theme.Spacing.lg)
-            .background(palette.surface)
-            .clipShape(Theme.Shape.control)
+            .frame(minHeight: 56)
+            .background(palette.surface, in: Theme.Shape.control)
+            .overlay {
+                Theme.Shape.control.strokeBorder(focused ? palette.interactive : palette.divider, lineWidth: focused ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 

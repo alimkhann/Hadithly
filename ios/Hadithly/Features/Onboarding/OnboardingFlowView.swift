@@ -25,7 +25,15 @@ struct OnboardingFlowView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("onboarding.back")
-                        Spacer()
+                        Spacer(minLength: Theme.Spacing.lg)
+                        HStack(spacing: Theme.Spacing.xs) {
+                            ForEach(OnboardingStep.allCases, id: \.self) { item in
+                                Capsule()
+                                    .fill(item.rawValue <= step.rawValue ? palette.interactive : palette.divider)
+                                    .frame(width: 20, height: 4)
+                            }
+                        }
+                        .accessibilityHidden(true)
                     }
                     .font(.subheadline)
                     .padding(.horizontal, Theme.Spacing.xl)
@@ -35,7 +43,7 @@ struct OnboardingFlowView: View {
                 Group {
                     switch step {
                     case .welcome:
-                        WelcomeView(showsBackground: false)
+                        WelcomeView()
                     case .language:
                         LanguagePickerView(selection: Binding(
                             get: { environment.preferences.preferences.uiLocale },
@@ -44,19 +52,26 @@ struct OnboardingFlowView: View {
                     case .demonstration:
                         OnboardingTranslationView(locale: environment.preferences.preferences.translationLocale, onChooseLanguage: { storedStep = OnboardingStep.language.rawValue })
                     case .account:
-                        VStack(spacing: Theme.Spacing.lg) {
-                            Spacer(minLength: 24)
-                            Text("la2.account_title")
-                                .font(.largeTitle.bold())
-                                .multilineTextAlignment(.center)
-                            Text("la2.account_body")
-                                .font(.body)
-                                .foregroundStyle(palette.textSecondary)
-                                .multilineTextAlignment(.center)
-                            Spacer(minLength: 24)
+                        GeometryReader { bounds in
+                            ScrollView {
+                                VStack(spacing: Theme.Spacing.lg) {
+                                    OpeningBook()
+                                        .frame(maxHeight: min(300, bounds.size.height * 0.5))
+                                        .padding(.bottom, Theme.Spacing.sm)
+                                    Text("la2.account_title")
+                                        .font(.largeTitle.bold())
+                                        .multilineTextAlignment(.center)
+                                    Text("la2.account_body")
+                                        .frame(maxWidth: 320)
+                                        .font(.body)
+                                        .foregroundStyle(palette.textSecondary)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .padding(.horizontal, Theme.Spacing.xl)
+                                .frame(maxWidth: .infinity, minHeight: bounds.size.height)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
                         }
-                        .padding(.horizontal, Theme.Spacing.xl)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -67,7 +82,7 @@ struct OnboardingFlowView: View {
             }
             .animation(reducedMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.step), value: storedStep)
             .background {
-                if step == .welcome || step == .account { EntryArtworkBackdrop() }
+                if step == .account { EntryArtworkBackdrop() }
                 else { palette.background.ignoresSafeArea() }
             }
             .foregroundStyle(palette.textPrimary)
@@ -95,18 +110,21 @@ struct OnboardingFlowView: View {
     @ViewBuilder private var footer: some View {
         if step == .account {
             VStack(spacing: Theme.Spacing.md) {
-                OnboardingPrimaryButton("la2.sign_in") {
+                OnboardingPrimaryButton("la2.guest") { finish(.onboardingCompletedGuest) }
+                    .accessibilityIdentifier("onboarding.guest")
+                Button {
                     completedCreation = nil
                     environment.analytics.record(.onboardingStepAuthStarted)
                     showingSignIn = true
-                }
-                .accessibilityIdentifier("onboarding.signIn")
-                Button { finish(.onboardingCompletedGuest) } label: {
-                    Text("la2.guest").frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
+                } label: {
+                    Text("la2.sign_in")
+                        .font(.body.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(palette.textSecondary)
-                .accessibilityIdentifier("onboarding.guest")
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityIdentifier("onboarding.signIn")
             }
             .padding(Theme.Spacing.xl)
         } else {

@@ -117,6 +117,36 @@ final class NativeFinishingUITests: XCTestCase {
         }
     }
 
+    func testWelcomeShelfReturnsToLanguageSelection() {
+        let app = launch("welcome")
+        let start = app.buttons["onboarding.getStarted"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        let origin = start.frame
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.4))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.4))
+        right.press(forDuration: 0.12, thenDragTo: left)
+        left.press(forDuration: 0.12, thenDragTo: right)
+        XCTAssertEqual(start.frame, origin)
+        start.tap()
+        let back = app.buttons["onboarding.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboarding.language.en"].exists)
+        back.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+    }
+
+    func testAnnualTotalRemainsVisibleWhenSwitchingPlans() {
+        let app = launch("paywall-total")
+        let annual = app.buttons["paywall.annual"]
+        XCTAssertTrue(annual.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["$24.99"].exists)
+        app.buttons["paywall.monthly"].tap()
+        XCTAssertTrue(app.buttons["paywall.monthly"].isSelected)
+        XCTAssertTrue(app.staticTexts["$24.99"].exists)
+        annual.tap()
+        XCTAssertTrue(annual.isSelected)
+    }
+
     func testWelcomeDetectsSystemLanguageBeforeAnySelection() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture", "-AppleLanguages", "(ru-RU)", "-AppleLocale", "ru_RU"]

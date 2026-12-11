@@ -434,17 +434,39 @@ private struct DailyHadithCard: View {
     }
     private var readingUnit: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Button(action: onSource) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Circle().fill(ReaderGradeDot.color(for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade), palette: palette)).frame(width: 8, height: 8)
-                    Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel).foregroundStyle(
-                        palette.textPrimary)
-                    Spacer()
-                    if offline { Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary) }
+            HStack(spacing: Theme.Spacing.sm) {
+                Button(action: onSource) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Circle()
+                            .fill(ReaderGradeDot.color(for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade), palette: palette))
+                            .frame(width: 8, height: 8)
+                        Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.textSecondary)
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        if offline { Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary) }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityIdentifier("today.authenticity")
+                Button(action: requestBookmark) {
+                    Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(isBookmarked ? palette.bookmark : palette.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(QuietPressStyle())
+                .accessibilityLabel(Text(LocalizedStringKey(isBookmarked ? "Remove bookmark" : "Add bookmark")))
+                .accessibilityIdentifier("today.bookmark")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("today.authenticity")
+            .padding(.vertical, -Theme.Spacing.sm)
+            Divider()
             HadithReadingText(
                 arabicText: hadith.arabicText,
                 translation: hadith.translation?.text,

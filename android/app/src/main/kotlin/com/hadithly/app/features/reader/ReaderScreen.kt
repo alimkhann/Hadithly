@@ -5870,7 +5870,8 @@ internal fun ReaderSearchSheet(
                     "Find a word or phrase in the available English text."
                 },
                 Icons.Filled.Search,
-                Modifier.weight(1f).testTag("reader.search.hint")
+                Modifier.weight(1f).testTag("reader.search.hint"),
+                artwork = com.hadithly.app.R.drawable.entry_search
             )
             results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState(
                 "No results",
