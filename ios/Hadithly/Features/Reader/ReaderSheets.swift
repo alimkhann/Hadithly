@@ -696,12 +696,64 @@ struct TranslationCitationsSheet: View {
     }
 }
 
+struct ReaderSourceWebsiteLink: View {
+    enum Purpose {
+        case edition
+        case grade(authority: String, assessment: String)
+        case translation
+        case legacy
+    }
+
+    @Environment(\.locale) private var locale
+    @Environment(\.readerPalette) private var palette
+    let url: URL
+    let purpose: Purpose
+
+    var body: some View {
+        Link(destination: url) {
+            Group {
+                if let host = url.host {
+                    Text(verbatim: host)
+                } else {
+                    Text("Sources")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(palette.interactive)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(verbatim: accessibilityName))
+    }
+
+    private var accessibilityName: String {
+        let role: String
+        switch purpose {
+        case .edition:
+            role = AppLocalization.string("la2.source", locale: locale)
+        case .grade(let authority, let assessment):
+            let sources = AppLocalization.string("Sources", locale: locale)
+            let assessmentCredit = [authority, assessment].filter { !$0.isEmpty }.joined(separator: ", ")
+            role = AppLocalization.format("%@: %@", locale: locale, sources, assessmentCredit)
+        case .translation:
+            role = AppLocalization.string("Translation source", locale: locale)
+        case .legacy:
+            role = AppLocalization.string("Original source", locale: locale)
+        }
+        guard let host = url.host else { return role }
+        return AppLocalization.format("%@: %@", locale: locale, role, host)
+    }
+}
+
 struct TranslationSourceDetails: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
     @Environment(\.openURL) private var openURL
     let translation: ReaderTranslation
     var showsTranslation = true
+    var showsReferenceHost = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -710,19 +762,24 @@ struct TranslationSourceDetails: View {
             }
 
             if let reference = translation.sourceReferenceUrl, let url = URL(string: reference) {
-                Button {
-                    openURL(url)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "book")
-                        Text(verbatim: reference)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                if showsReferenceHost {
+                    ReaderSourceWebsiteLink(url: url, purpose: .translation)
+                        .accessibilityIdentifier("reader.sourceSheet.translationURL")
+                } else {
+                    Button {
+                        openURL(url)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "book")
+                            Text(verbatim: reference)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(palette.interactive)
                     }
-                    .font(.footnote)
-                    .foregroundStyle(palette.interactive)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             if translation.source != "official" || !translation.citations.isEmpty {

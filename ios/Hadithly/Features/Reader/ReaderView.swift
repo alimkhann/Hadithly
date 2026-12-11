@@ -2710,6 +2710,7 @@ struct HadithBlock: View {
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
+    @AccessibilityFocusState(for: .voiceOver) private var isSourceButtonFocused: Bool
     @State private var showingPrivateTranslation = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.locale) private var locale
@@ -2832,11 +2833,10 @@ struct HadithBlock: View {
             )
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showingSource) {
+        .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
             HadithSourceSheet(hadith: hadith, translation: activeTranslation)
                 .environment(\.readerPalette, palette)
                 .environment(\.readerTheme, preferences.theme)
-                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $isEditingNote) {
             NoteEditorSheet(
@@ -2925,6 +2925,7 @@ struct HadithBlock: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
+            .accessibilityFocused($isSourceButtonFocused)
             .accessibilityLabel(
                 "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
             )
@@ -3619,12 +3620,12 @@ private struct HadithReportAction: ViewModifier {
 /// name left the page but stays one tap away; copy/share keep the full
 /// source line unchanged.
 struct HadithSourceSheet: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
     @Environment(\.readerTheme) private var readerTheme
     @Environment(\.readerLocalAppearance) private var readerLocalAppearance
     @Environment(\.readerSystemDark) private var readerSystemDark
-    @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
 
     let hadith: ReaderHadith
@@ -3634,11 +3635,18 @@ struct HadithSourceSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: ReaderSourceLabel.text(for: hadith))
+                        .font(.headline)
+                        .foregroundStyle(palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("reader.sourceSheet.reference")
                     if let edition = hadith.layeredArabicEdition {
                         Text(verbatim: "\(edition.publisher) \(edition.editionId) · \(edition.revision)")
                             .font(.headline).foregroundStyle(palette.textPrimary)
                             .accessibilityIdentifier("reader.arabicEdition")
-                        layeredSourceCitation(edition.sourceUrl)
+                        layeredSourceCitation(edition.sourceUrl, purpose: .edition)
+                            .accessibilityIdentifier("reader.sourceSheet.editionURL")
                     }
                     if let grades = hadith.layeredGrades, !grades.isEmpty {
                         ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
@@ -3649,7 +3657,11 @@ struct HadithSourceSheet: View {
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("reader.sourceSheet.grade.\(index)")
                             if grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl {
-                                layeredSourceCitation(grade.sourceUrl)
+                                layeredSourceCitation(
+                                    grade.sourceUrl,
+                                    purpose: .grade(authority: grade.authority, assessment: grade.label)
+                                )
+                                .accessibilityIdentifier("reader.sourceSheet.gradeURL.\(index)")
                             }
                         }
                     } else if hadith.layeredGrades != nil {
@@ -3676,21 +3688,8 @@ struct HadithSourceSheet: View {
                             .font(.footnote).foregroundStyle(palette.textSecondary)
                     }
                     if hadith.layeredGrades?.isEmpty != false, let url = sourceURL {
-                        Button {
-                            openURL(url)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "link")
-                                    .font(.caption)
-                                Text(url.host ?? hadith.authenticity.sourceUrl)
-                                    .font(.footnote)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .foregroundStyle(palette.interactive)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("reader.sourceSheet.url")
+                        ReaderSourceWebsiteLink(url: url, purpose: .legacy)
+                            .accessibilityIdentifier("reader.sourceSheet.url")
                     }
                     if let details = hadith.layeredPublisherDetails {
                         publisherDetails(details)
@@ -3701,7 +3700,8 @@ struct HadithSourceSheet: View {
                         if translation.source == "fawaz_private" {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
                         } else {
-                            TranslationSourceDetails(translation: translation, showsTranslation: false)
+                            TranslationSourceDetails(
+                                translation: translation, showsTranslation: false, showsReferenceHost: true)
                         }
                         if let license = translation.layeredLicenseLabel, !license.isEmpty {
                             Text(verbatim: license).font(.footnote)
@@ -3715,7 +3715,7 @@ struct HadithSourceSheet: View {
                 .padding(20)
             }
             .background(palette.background)
-            .navigationTitle(ReaderSourceLabel.text(for: hadith))
+            .navigationTitle("Sources")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -3728,13 +3728,14 @@ struct HadithSourceSheet: View {
             ReaderPalette.preferredColorScheme(
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .accessibilityIdentifier("reader.sourceSheet")
     }
 
     @ViewBuilder
-    private func layeredSourceCitation(_ source: String) -> some View {
+    private func layeredSourceCitation(_ source: String, purpose: ReaderSourceWebsiteLink.Purpose) -> some View {
         if LayeredContent.isSourceURL(source), let url = URL(string: source) {
-            Link(destination: url) { Text(verbatim: source).font(.footnote) }
+            ReaderSourceWebsiteLink(url: url, purpose: purpose)
         } else {
             Text(verbatim: source).font(.footnote)
         }
