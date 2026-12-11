@@ -98,7 +98,9 @@ export const run = internalAction({
         outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
         thinkingTokens: response.usageMetadata?.thoughtsTokenCount ?? 0, tokenUsageKnown: response.usageMetadata !== undefined };
       failureReason = "invalid_response";
-      const payload = parseTranslationPayload(response.text ?? "");
+      const payload = response.candidates?.length === 1 && response.candidates[0]?.finishReason === "STOP"
+        ? parseTranslationPayload(response.text ?? "", { requireComplete: true })
+        : null;
       const translated = payload?.translation.normalize().trim();
       if (payload && translated && translated !== arabicText.normalize().trim() &&
         translated !== comparison?.content.normalize().trim() && payload.riskFlags.length === 0) {
