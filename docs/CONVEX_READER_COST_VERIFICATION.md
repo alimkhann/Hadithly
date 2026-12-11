@@ -160,9 +160,9 @@ counter missing from any counted completion stays null; a reported zero is
 not treated as missing. Layered artifact routes are grouped without storing
 their individual object identities. Only fixed Reader, Library, and delivery
 function names are retained; every other name is counted under `other`.
-Malformed or truncated entries mark the report partial and increment a
-counter without retaining the raw input. No rejected records does not
-establish that the sample captured every completion.
+Malformed metrics and truncated entries mark the report partial. The capture
+skips those records, preserves complete records, and reports how many it rejected. A
+sample with zero rejected records may still omit completions.
 
 For iOS, select a separate fresh simulator and keep normal simulator signing:
 

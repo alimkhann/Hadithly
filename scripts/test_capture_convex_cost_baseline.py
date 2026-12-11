@@ -86,9 +86,10 @@ class CaptureCostBaselineTest(unittest.TestCase):
             script.parent.mkdir()
             shutil.copyfile(SOURCE, script)
             source = root / "events.jsonl"
-            source.write_text(
-                "\n".join(event if isinstance(event, str) else json.dumps(event) for event in logs), encoding="utf-8",
-            )
+            source.write_bytes(b"\n".join(
+                event if isinstance(event, bytes) else (event if isinstance(event, str) else json.dumps(event)).encode()
+                for event in logs
+            ))
             output = root / "capture.json"
             command = [
                 sys.executable, str(script), "--local-log", str(source), "--output", str(output),
@@ -163,6 +164,48 @@ class CaptureCostBaselineTest(unittest.TestCase):
         self.assertEqual(sample["functions"]["collections:getOutline"]["completionEvents"], 1)
         self.assertNotIn("truncated_private_value", json.dumps(output))
         self.assertNotIn("private_timestamp", json.dumps(output))
+
+    def test_truncated_utf8_tail_keeps_the_previous_completion(self):
+        result, report = self.capture_retained_local_log([
+            {"kind": "Completion", "timestamp": 130, "identifier": "collections:getOutline",
+             "usageStats": {"storageReadBytes": 17}},
+            b'{"kind":"Completion","identifier":"\xe2\x82',
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sample = report["sampledExecutionLogs"]
+        self.assertEqual(sample["quality"], {"partial": True, "rejectedOrTruncatedRecords": 1})
+        self.assertEqual(sample["functions"]["collections:getOutline"]["storageReadBytes"], 17)
+
+    def test_rejects_unbounded_or_fractional_counters_and_unbounded_action_memory(self):
+        def completed(count, memory=64, duration=1):
+            return {"kind": "Completion", "timestamp": 130, "identifier": "actions/hadithData:getReaderPage",
+                    "udfType": "Action", "executionTime": duration,
+                    "usageStats": {"storageReadBytes": count, "memoryUsedMb": memory}}
+        result, report = self.capture_retained_local_log([
+            completed(8), completed(10**309), completed(0.5), completed(10, 1e308, 1e308),
+        ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        sample = report["sampledExecutionLogs"]
+        self.assertEqual(sample["quality"], {"partial": True, "rejectedOrTruncatedRecords": 3})
+        row = sample["functions"]["actions/hadithData:getReaderPage"]
+        self.assertEqual(row["completionEvents"], 1)
+        self.assertEqual(row["storageReadBytes"], 8)
+        self.assertAlmostEqual(row["actionMemoryGbHours"], 64 / (1024 * 3600))
+
+    def test_output_hard_link_cannot_overwrite_the_retained_log(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / "events.jsonl"
+            previous = b'{}\n'
+            source.write_bytes(previous)
+            output = root / "capture.json"
+            output.hardlink_to(source)
+            result = subprocess.run([
+                sys.executable, str(SOURCE), "--local-log", str(source), "--output", str(output),
+                "--since", WINDOW[0], "--until", WINDOW[1],
+            ], capture_output=True, text=True, timeout=5, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(source.read_bytes(), previous)
 
 
 if __name__ == "__main__":
