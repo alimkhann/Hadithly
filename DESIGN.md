@@ -70,6 +70,11 @@ targets, typography controls, and deliberate artwork measurements out of the
 chrome scale. On the public site, shared color, text, spacing, corner and shadow
 roles belong in [the site stylesheet](site/styles.css).
 
+Prefer a named color, text, spacing, radius or shadow role over a new CSS
+literal. Put intentional art values in a named recipe beside the art. New
+native color values belong in the platform theme, not a screen. Run the
+[design checks](docs/CODE_GUIDE.md#run-the-quality-checks) before review.
+
 ## Prototype and verify
 
 - Capture or mock one flow with synthetic content. Save decisions and approved

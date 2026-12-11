@@ -55,9 +55,27 @@ generated code, vendored assets, and historical evidence out of lint scope.
 The style comparison defaults to the merge base with `origin/main`. Use
 `--base HEAD` for just local changes or pass the branch's review base. Older
 ancestors of the first cleanup checkpoint use that checkpoint as the earliest
-style comparison. The launch site's source check validates the Android link
+style comparison.
+
+The launch site's source check validates the Android link
 template while the Play signing fingerprint is pending. Run
 `bash scripts/check-launch-site.sh` to require the release association file.
+
+Run the dependency-free design checks before a UI review:
+
+```sh
+python3 scripts/check-design-tokens.py --base origin/main
+python3 scripts/check-native-palette.py
+```
+
+The token lint rejects new inline web styles, new literal values in monitored
+CSS properties, and new hard-coded native colors outside the shared theme
+owners. Existing occurrences can be removed without resolving unrelated
+legacy values. The native palette check compares all twelve appearances and
+measures text contrast against each preset's three surfaces. These checks run
+in every quality group. They catch repeatable mistakes, not whether a layout
+reads well. Record rendered light, dark, large-text and RTL checks as relevant
+on the issue before merging a visual change.
 
 See the [architecture map](ARCHITECTURE.md) for the current owners.
 
