@@ -314,7 +314,7 @@ internal fun ReaderPreferenceContent(
                             Modifier.fillMaxWidth().padding(top = Spacing.sm),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                         ) {
-                        Box(Modifier.weight(1f)) {
+                            Box(Modifier.weight(1f)) {
                                 Surface(color = colors.surface, shape = ChromeShapes.pill) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                     listOf(false, true).forEach { larger ->
@@ -347,7 +347,7 @@ internal fun ReaderPreferenceContent(
                                 }
                             }
                         }
-                        val pageTurnValue = nativeText(pageTransition.title)
+                            val pageTurnValue = nativeText(pageTransition.title)
                             Surface(color = colors.surface, shape = ChromeShapes.pill) {
                             Box(contentAlignment = Alignment.Center) {
                                 IconButton(
