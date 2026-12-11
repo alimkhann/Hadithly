@@ -30,6 +30,7 @@ FULL_STYLE = {
     "backend/eslint.config.mjs",
     "ios/Hadithly/Features/Settings/ReaderBrightness.swift",
     "scripts/check-launch-site.sh",
+    "scripts/check-native-palette.py",
     "scripts/quality.py",
 }
 SOURCE_DIRS = ("android/", "backend/", "ios/", "scripts/", "site/", ".github/")
@@ -350,6 +351,7 @@ def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -
             (ROOT, ["actionlint"]),
             (ROOT, ["bash", "scripts/check-app-store-metadata.sh"]),
             (ROOT, ["bash", "scripts/check-launch-site.sh", "--source"]),
+            (ROOT, [sys.executable, "scripts/check-native-palette.py"]),
             (ROOT, [sys.executable, "scripts/localization_audit.py", "--allow-drafts"]),
             (ROOT, [sys.executable, "scripts/generate-analytics-catalog.py", "--check"]),
             (ROOT, ["node", "scripts/generate-convex-api-local.mjs", "--bootstrap"]),

@@ -70,13 +70,13 @@ struct ReaderPalette: Equatable {
         case (.original, true): .dark
         case (.paper, false): .paper
         case (.paper, true): presetPalette("211D17", "302A21", "40372A", "F1E7D2", "B8AA90", "504638", dark: true)
-        case (.quiet, false): presetPalette("EEF3F1", "E1EBE6", "D1DED6", "20352B", "536A5D", "BCCDC3", dark: false)
+        case (.quiet, false): presetPalette("EEF3F1", "E1EBE6", "D1DED6", "20352B", "4D6457", "BCCDC3", dark: false)
         case (.quiet, true): presetPalette("17211E", "24322D", "35453D", "E2F1E8", "A8BBB0", "43584C", dark: true)
-        case (.classic, false): presetPalette("F6F1E8", "EEE5D8", "E2D6C4", "36291D", "6E5E4E", "D1C1AA", dark: false)
+        case (.classic, false): presetPalette("F6F1E8", "EEE5D8", "E2D6C4", "36291D", "6A5A4A", "D1C1AA", dark: false)
         case (.classic, true): presetPalette("241F1C", "332A24", "44382E", "F4E8D8", "BDAA98", "56483C", dark: true)
-        case (.bold, false): presetPalette("F4F3F5", "E9E7EB", "DAD6DE", "28252E", "66616C", "CAC4CF", dark: false)
+        case (.bold, false): presetPalette("F4F3F5", "E9E7EB", "DAD6DE", "28252E", "605B66", "CAC4CF", dark: false)
         case (.bold, true): presetPalette("1B1A22", "292733", "3A3745", "F0EDF8", "B4AEBD", "4B4758", dark: true)
-        case (.serene, false): presetPalette("EDF0F7", "E1E7F3", "D3DAE9", "273247", "5A6880", "B9C4D6", dark: false)
+        case (.serene, false): presetPalette("EDF0F7", "E1E7F3", "D3DAE9", "273247", "515F77", "B9C4D6", dark: false)
         case (.serene, true): presetPalette("1B2030", "282F42", "384158", "E7EDFA", "A9B5CD", "48546A", dark: true)
         }
     }

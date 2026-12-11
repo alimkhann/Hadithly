@@ -158,10 +158,10 @@ object ReaderPalettes {
         return when (preset) {
             com.hadithly.app.core.preferences.ReaderPreset.ORIGINAL -> if (dark) this.dark else light
             com.hadithly.app.core.preferences.ReaderPreset.PAPER -> if (!dark) paper else palette(0xFF211D17, 0xFF302A21, 0xFF40372A, 0xFFF1E7D2, 0xFFB8AA90, 0xFF504638, true)
-            com.hadithly.app.core.preferences.ReaderPreset.QUIET -> if (dark) palette(0xFF17211E, 0xFF24322D, 0xFF35453D, 0xFFE2F1E8, 0xFFA8BBB0, 0xFF43584C, true) else palette(0xFFEEF3F1, 0xFFE1EBE6, 0xFFD1DED6, 0xFF20352B, 0xFF536A5D, 0xFFBCCDC3, false)
-            com.hadithly.app.core.preferences.ReaderPreset.CLASSIC -> if (dark) palette(0xFF241F1C, 0xFF332A24, 0xFF44382E, 0xFFF4E8D8, 0xFFBDAA98, 0xFF56483C, true) else palette(0xFFF6F1E8, 0xFFEEE5D8, 0xFFE2D6C4, 0xFF36291D, 0xFF6E5E4E, 0xFFD1C1AA, false)
-            com.hadithly.app.core.preferences.ReaderPreset.BOLD -> if (dark) palette(0xFF1B1A22, 0xFF292733, 0xFF3A3745, 0xFFF0EDF8, 0xFFB4AEBD, 0xFF4B4758, true) else palette(0xFFF4F3F5, 0xFFE9E7EB, 0xFFDAD6DE, 0xFF28252E, 0xFF66616C, 0xFFCAC4CF, false)
-            com.hadithly.app.core.preferences.ReaderPreset.SERENE -> if (dark) palette(0xFF1B2030, 0xFF282F42, 0xFF384158, 0xFFE7EDFA, 0xFFA9B5CD, 0xFF48546A, true) else palette(0xFFEDF0F7, 0xFFE1E7F3, 0xFFD3DAE9, 0xFF273247, 0xFF5A6880, 0xFFB9C4D6, false)
+            com.hadithly.app.core.preferences.ReaderPreset.QUIET -> if (dark) palette(0xFF17211E, 0xFF24322D, 0xFF35453D, 0xFFE2F1E8, 0xFFA8BBB0, 0xFF43584C, true) else palette(0xFFEEF3F1, 0xFFE1EBE6, 0xFFD1DED6, 0xFF20352B, 0xFF4D6457, 0xFFBCCDC3, false)
+            com.hadithly.app.core.preferences.ReaderPreset.CLASSIC -> if (dark) palette(0xFF241F1C, 0xFF332A24, 0xFF44382E, 0xFFF4E8D8, 0xFFBDAA98, 0xFF56483C, true) else palette(0xFFF6F1E8, 0xFFEEE5D8, 0xFFE2D6C4, 0xFF36291D, 0xFF6A5A4A, 0xFFD1C1AA, false)
+            com.hadithly.app.core.preferences.ReaderPreset.BOLD -> if (dark) palette(0xFF1B1A22, 0xFF292733, 0xFF3A3745, 0xFFF0EDF8, 0xFFB4AEBD, 0xFF4B4758, true) else palette(0xFFF4F3F5, 0xFFE9E7EB, 0xFFDAD6DE, 0xFF28252E, 0xFF605B66, 0xFFCAC4CF, false)
+            com.hadithly.app.core.preferences.ReaderPreset.SERENE -> if (dark) palette(0xFF1B2030, 0xFF282F42, 0xFF384158, 0xFFE7EDFA, 0xFFA9B5CD, 0xFF48546A, true) else palette(0xFFEDF0F7, 0xFFE1E7F3, 0xFFD3DAE9, 0xFF273247, 0xFF515F77, 0xFFB9C4D6, false)
         }
     }
 
