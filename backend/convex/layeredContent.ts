@@ -149,19 +149,45 @@ const catalogItem = v.object({
   manifestSHA256: v.string(), passageCount: v.number(), offlineAccessUntil: v.number(),
   protectedAccountSubject: v.optional(v.string()),
 });
+const layeredCatalogPageSize = 16;
+
+async function catalogPointers(ctx: QueryCtx, after: string, viewerTokenIdentifier: string | undefined, hosted: boolean) {
+  const forAudience = (tokenIdentifier: string | undefined) => ctx.db.query("contentReleasePointers")
+    .withIndex("by_layered_audience_collection", q =>
+      q.eq("layeredActive", true).eq("layeredVisibleTo", tokenIdentifier).gt("collectionSlug", after));
+  const limit = layeredCatalogPageSize + 1;
+  if (hosted || viewerTokenIdentifier === undefined) return forAudience(viewerTokenIdentifier).take(limit);
+
+  const publicPointers = forAudience(undefined)[Symbol.asyncIterator]();
+  const accountPointers = forAudience(viewerTokenIdentifier)[Symbol.asyncIterator]();
+  const rows: Doc<"contentReleasePointers">[] = [];
+  try {
+    let publicRow = await publicPointers.next();
+    let accountRow = await accountPointers.next();
+    while (rows.length < limit && (!publicRow.done || !accountRow.done)) {
+      if (!publicRow.done && (accountRow.done || publicRow.value.collectionSlug < accountRow.value.collectionSlug)) {
+        rows.push(publicRow.value);
+        if (rows.length < limit) publicRow = await publicPointers.next();
+      } else if (!accountRow.done) {
+        rows.push(accountRow.value);
+        if (rows.length < limit) accountRow = await accountPointers.next();
+      }
+    }
+    return rows;
+  } finally {
+    await publicPointers.return?.();
+    await accountPointers.return?.();
+  }
+}
+
 export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefined) {
   if (!layeredContentEnabled() || after !== undefined && !CORPUS_ID.test(after)) return { items: [], next: null };
   const now = Date.now();
   const identity = await ctx.auth.getUserIdentity();
   const hosted = layeredHostedAccountOnly();
   if (hosted && !identity) return { items: [], next: null };
-  const pointers = ctx.db.query("contentReleasePointers");
-  const rows = await (hosted
-    ? pointers.withIndex("by_layered_audience_collection", q =>
-      q.eq("layeredActive", true).eq("layeredVisibleTo", identity?.tokenIdentifier).gt("collectionSlug", after ?? ""))
-    : pointers.withIndex("by_layered_active_collection", q =>
-      q.eq("layeredActive", true).gt("collectionSlug", after ?? ""))).take(17);
-  const items = await Promise.all(rows.slice(0, 16).map(async row => {
+  const rows = await catalogPointers(ctx, after ?? "", identity?.tokenIdentifier, hosted);
+  const items = await Promise.all(rows.slice(0, layeredCatalogPageSize).map(async row => {
     const layer = await readableLayer(ctx, await loaded(ctx, row.layeredArabicReleaseId), identity, now);
     if (!layer || layer.release.manifest.kind !== "base") return null;
     const { collectionId, collectionName, edition, passageCount } = layer.release.manifest;
@@ -170,7 +196,10 @@ export async function readLayeredCatalog(ctx: QueryCtx, after: string | undefine
       manifestSHA256, offlineAccessUntil: expiresAt,
       ...(protectedAccountSubject === undefined ? {} : { protectedAccountSubject }) };
   }));
-  return { items: items.filter(item => item !== null), next: rows.length > 16 ? rows[15].collectionSlug : null };
+  return {
+    items: items.filter(item => item !== null),
+    next: rows.length > layeredCatalogPageSize ? rows[layeredCatalogPageSize - 1].collectionSlug : null,
+  };
 }
 export const listLayeredCatalog = query({
   args: { schemaVersion: v.literal(3), after: v.optional(v.string()) },
