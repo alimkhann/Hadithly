@@ -2710,6 +2710,7 @@ struct HadithBlock: View {
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
+    @AccessibilityFocusState(for: .voiceOver) private var isSourceButtonFocused: Bool
     @State private var showingPrivateTranslation = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.locale) private var locale
@@ -2832,7 +2833,7 @@ struct HadithBlock: View {
             )
             .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showingSource) {
+        .sheet(isPresented: $showingSource, onDismiss: { isSourceButtonFocused = true }) {
             HadithSourceSheet(hadith: hadith, translation: activeTranslation)
                 .environment(\.readerPalette, palette)
                 .environment(\.readerTheme, preferences.theme)
@@ -2924,6 +2925,7 @@ struct HadithBlock: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reader.hadithLabel")
+            .accessibilityFocused($isSourceButtonFocused)
             .accessibilityLabel(
                 "\(ReaderSourceLabel.text(for: hadith)), \(gradeLabel)"
             )
