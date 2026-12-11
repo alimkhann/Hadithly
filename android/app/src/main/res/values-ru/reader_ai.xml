@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">Настройки ИИ-перевода</string>
+    <string name="reader_ai_private">Личный ИИ-перевод</string>
+    <string name="reader_ai_publisher">Есть опубликованный перевод. Его можно прочитать в разделе «Текст и переводы».</string>
+    <string name="reader_ai_private_note">Перевод создан только для вас. Он не опубликован и может содержать ошибки.</string>
+    <string name="reader_ai_denied">ИИ-перевод этого отрывка на выбранный язык не разрешён.</string>
+</resources>

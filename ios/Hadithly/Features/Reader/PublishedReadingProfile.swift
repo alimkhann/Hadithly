@@ -99,19 +99,3 @@ enum PublishedReadingOutcome {
 }
 
 enum PublishedReadingRole { case main, comparison, matched, fallback }
-
-/// A future private bridge may supply a result for this exact reading context only.
-/// No producer, fallback, publication, or generation is enabled by the Reader.
-struct PrivateReadingResult: Equatable {
-    let ownerSubject: String
-    let referenceManifest: String
-    let canonicalID: String
-    let translationLocale: String
-    let sourceRevision: String
-    let resultRevision: String
-    let status: Status
-    enum Status: Equatable {
-        case availableUntil(Date)
-        case withdrawn
-    }
-}

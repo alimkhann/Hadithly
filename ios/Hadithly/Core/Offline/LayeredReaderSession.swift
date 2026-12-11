@@ -68,6 +68,23 @@ actor LayeredReaderSession {
     var referenceName: String { selection.arabic.manifest.edition.publisher }
     var basePassageCount: Int { selection.arabic.manifest.passageCount }
 
+    func privateTranslationSource(for hadith: ReaderHadith, locale: String) async throws -> LayeredTranslationSource {
+        try await requireArabicAccess()
+        let arabic = selection.arabic.manifest
+        guard hadith.provider == "layered", hadith.collectionSlug == arabic.collectionId,
+            hadith.layeredArabicEdition == arabic.edition, let volume = hadith.volumeId,
+            let indexDigest = hadith.layeredArabicIndexSHA256,
+            indexesByVolume[volume]?.contains(where: { arabic.shards[$0].index.sha256 == indexDigest }) == true,
+            !hadith.canonicalId.isEmpty, !hadith.arabicText.isEmpty
+        else { throw PublishedReadingFailure.unverifiedMapping }
+        return .init(
+            target: .init(
+                collectionId: arabic.collectionId, editionId: arabic.edition.editionId,
+                arabicManifestSHA256: referenceDigest, canonicalId: hadith.canonicalId, locale: locale),
+            originalRevision: OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8)),
+            accessExpiresAt: deadline)
+    }
+
     func availableChoices() async -> [LayeredLocalePage.Coverage] {
         guard (try? await requireArabicAccess()) != nil else { return [] }
         let base = selection.arabic

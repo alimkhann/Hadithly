@@ -66,6 +66,7 @@ internal class LayeredReaderSession(
         selection.translation?.let(::pinDefaultTranslation)
     }
 
+    val referenceCollectionId: String get() = selection.arabic.manifest.collectionId
     val referenceEdition: LayeredEdition get() = selection.arabic.manifest.edition
     val referenceDigest: String get() = selection.arabic.access.manifestSHA256
 

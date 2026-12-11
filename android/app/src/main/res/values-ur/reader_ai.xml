@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">اے آئی ترجمے کے اختیارات</string>
+    <string name="reader_ai_private">نجی اے آئی ترجمہ</string>
+    <string name="reader_ai_publisher">شائع شدہ ترجمہ دستیاب ہے۔ اسے متن اور تراجم میں پڑھیں۔</string>
+    <string name="reader_ai_private_note">صرف آپ کے لیے تیار کیا گیا ہے۔ یہ شائع شدہ ترجمہ نہیں اور اس میں غلطیاں ہو سکتی ہیں۔</string>
+    <string name="reader_ai_denied">اس اقتباس اور زبان کے لیے اے آئی ترجمے کی اجازت نہیں ہے۔</string>
+</resources>

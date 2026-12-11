@@ -333,6 +333,7 @@ environment.readerExperience.pageTransition == .fastFade
                 if readerSafeInsets == nil { readerSafeInsets = liveWindowSafeInsets }
                 model?.refreshLayeredAuthorization()
             } else {
+                model?.privateTranslation.close()
                 model?.endViewportInteractions()
                 model?.saveCurrentProgress()
             }
@@ -2709,6 +2710,7 @@ struct HadithBlock: View {
     @State private var correctionSelection: (target: CuratedCorrectionTarget, content: String)?
     @State private var reportedTranslation: TranslationReportSelection?
     @State private var showingSource = false
+    @State private var showingPrivateTranslation = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.locale) private var locale
     @State private var pendingSavedRemoval: String?
@@ -2819,8 +2821,17 @@ struct HadithBlock: View {
         } message: {
             Text("You can undo this action for five seconds from the message at the bottom.")
         }
-        .preference(key: ReaderHadithModalKey.self, value: showingSource || isEditingNote
-            || isSharing || pendingSavedRemoval != nil || isSubmittingTranslation || reportedTranslation != nil)
+        .preference(
+            key: ReaderHadithModalKey.self,
+            value: showingSource || isEditingNote || isSharing || pendingSavedRemoval != nil
+                || isSubmittingTranslation || reportedTranslation != nil || showingPrivateTranslation
+        )
+        .sheet(isPresented: $showingPrivateTranslation, onDismiss: model.privateTranslation.close) {
+            PrivateTranslationSheet(
+                model: model, hadith: hadith, initialLocale: model.defaultPrivateTranslationLocale()
+            )
+            .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showingSource) {
             HadithSourceSheet(hadith: hadith, translation: activeTranslation)
                 .environment(\.readerPalette, palette)
@@ -2929,6 +2940,9 @@ struct HadithBlock: View {
                     Button(LocalizedStringKey(hasNote ? "Edit note" : "Add note")) { isEditingNote = true }
                     Button("Copy", action: copyHadith)
                     Button("Share", action: shareHadith)
+                    if offersPrivateTranslation {
+                        Button("Private AI options", action: showPrivateTranslation)
+                    }
                     if canSuggestTranslation { Button("Suggest a translation", action: suggestTranslation) }
                 }
             }
@@ -2963,6 +2977,15 @@ struct HadithBlock: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+    }
+
+    private var offersPrivateTranslation: Bool {
+        isActivePage && model.offersPrivateTranslation(for: hadith)
+    }
+
+    private func showPrivateTranslation() {
+        model.privateTranslation.open()
+        showingPrivateTranslation = true
     }
 
     private func shareHadith() {
@@ -3043,6 +3066,13 @@ struct HadithBlock: View {
         }
 
         Divider()
+
+        if offersPrivateTranslation {
+            Button(action: showPrivateTranslation) {
+                Label("Private AI options", systemImage: "sparkles")
+            }
+            .accessibilityIdentifier("reader.privateAI.menu")
+        }
 
         if let translation = reportableTranslation {
             Button {
@@ -3177,6 +3207,13 @@ struct HadithBlock: View {
                         Text(LocalizedStringKey(reason.label)).foregroundStyle(palette.textSecondary)
                     }
                 }
+            }
+            if offersPrivateTranslation, language != "ar", activeTranslation == nil,
+                case .unavailable = model.mainOutcomes[hadith.internalId]
+            {
+                Button("Private AI options", action: showPrivateTranslation)
+                    .font(.caption)
+                    .accessibilityIdentifier("reader.privateAI.options")
             }
         } else if let editions = hadith.sourceEditions {
             if let edition = editions[language]?.first, let translation = edition.text {
