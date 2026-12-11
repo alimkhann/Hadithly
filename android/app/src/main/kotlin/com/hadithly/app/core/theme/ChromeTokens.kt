@@ -27,7 +27,7 @@ internal object ChromeOpacity {
     const val GLASS = 0.96f
     const val GLASS_BORDER = 0.62f
     const val GLASS_CONTROL = 0.88f
-    const val ERROR_FILL = 0.12f
+    const val ERROR_FILL = 0.08f
 }
 
 internal object ChromeType {

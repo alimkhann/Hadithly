@@ -878,7 +878,7 @@ class NativeFinishingTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.statusBarsPadding().navigationBarsPadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp)) {
-                        com.hadithly.app.features.settings.AccountDeletionWarning(fontSize = androidx.compose.ui.unit.TextUnit.Unspecified)
+                        com.hadithly.app.features.settings.AccountDeletionWarning()
                         androidx.compose.material3.TextButton(onClick = { presented = true }, modifier = Modifier.testTag("deletionAudit.present")) { androidx.compose.material3.Text(nativeText("Delete account")) }
                     }
                     if (presented) com.hadithly.app.features.settings.AccountDeletionConfirmation(false, { presented = false }, { deletionRequests += 1 })
