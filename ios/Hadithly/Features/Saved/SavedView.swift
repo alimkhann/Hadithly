@@ -101,7 +101,7 @@ struct SavedView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            SavedFilterBar(selection: $filter).padding(.vertical, 8)
+            SavedFilterBar(selection: $filter).padding(.vertical, Theme.Spacing.sm)
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: currentLoadState)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: filter)
@@ -161,7 +161,7 @@ struct SavedView: View {
             showNewFolder = true
         } label: {
             Image(systemName: "folder.badge.plus")
-                .font(.system(size: 18, weight: .medium))
+                .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .readerControlSurface(in: Circle())
@@ -174,7 +174,7 @@ struct SavedView: View {
 
     private var folders: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.sm) {
                 Button("All folders") { folderId = nil }
                     .buttonStyle(.bordered)
                     .tint(folderId == nil ? Theme.accent : Theme.textSecondary)

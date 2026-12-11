@@ -6,7 +6,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 24) {
+                VStack(spacing: Theme.Spacing.xl) {
                     Text("Hadithly").font(.title3.weight(.medium)).padding(.top, 36)
                     Text("la2.welcome").font(.largeTitle.bold()).multilineTextAlignment(.center).padding(.horizontal, 28)
                 }

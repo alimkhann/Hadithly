@@ -461,7 +461,7 @@ environment.readerExperience.pageTransition == .fastFade
 
     private func openingView(recovery: (failure: ReaderModel.OpeningFailure, retry: () -> Void)? = nil) -> some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Spacing.lg) {
                 if let index = ReaderModels.collections.firstIndex(where: { $0.slug == collectionSlug }) {
                     CollectionCover(position: index + 1)
                         .frame(width: 62, height: 94)
@@ -488,12 +488,12 @@ environment.readerExperience.pageTransition == .fastFade
                         .accessibilityIdentifier("reader.loading")
                 }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { openingActions(retry: recovery?.retry) }
-                    VStack(spacing: 8) { openingActions(retry: recovery?.retry) }
+                    HStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
+                    VStack(spacing: Theme.Spacing.sm) { openingActions(retry: recovery?.retry) }
                 }
             }
             .multilineTextAlignment(.center)
-            .padding(24)
+            .padding(Theme.Spacing.xl)
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center)
@@ -600,7 +600,7 @@ environment.readerExperience.pageTransition == .fastFade
             }
         }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 if let notice = readerUndoNotice {
                     SavedUndoBanner(notice: notice, onExpire: {
                         if readerUndoNotice?.id == notice.id { readerUndoNotice = nil }
@@ -608,16 +608,18 @@ environment.readerExperience.pageTransition == .fastFade
                 } else if !showReaderMenu, !readerModalPresented,
                     !model.isLocalPreview, environment.readerExperience.showsActionHint
                 {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Spacing.md) {
                         Text("Touch and hold a hadith to bookmark, add a note or share.").font(.caption)
                         Button { environment.readerExperience.dismissActionHint() } label: {
                             Image(systemName: "xmark").frame(width: 32, height: 32)
                         }.accessibilityLabel("Dismiss hint")
                     }
                     .foregroundStyle(palette.textPrimary)
-                    .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 8)
-                    .readerControlSurface(in: RoundedRectangle(cornerRadius: 16))
-                    .padding(.horizontal, 24)
+                    .padding(.leading, Theme.Spacing.lg).padding(.trailing, Theme.Spacing.sm).padding(
+                        .vertical, Theme.Spacing.sm
+                    )
+                    .readerControlSurface(in: Theme.Shape.control)
+                    .padding(.horizontal, Theme.Spacing.xl)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: InterfaceMotion.travel)))
                     .accessibilityIdentifier("reader.actionHint")
                 }
@@ -634,7 +636,7 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .overlay(alignment: .top) {
             if let pending = model.pendingTurn {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Spacing.md) {
                     if pending.status == .loading {
                         ProgressView()
                         Text("Loading page")
@@ -643,7 +645,7 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                     Button("Cancel") { model.cancelPendingTurn() }
                 }
-                .padding(12)
+                .padding(Theme.Spacing.md)
                 .background(.regularMaterial, in: Capsule())
                 .padding(.top, windowSafeAreaInsets.top + 8)
                 .accessibilityElement(children: .contain)
@@ -1221,7 +1223,7 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 )
                 .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+                .padding(.bottom, Theme.Spacing.md)
             }
             HStack {
                 ReaderBottomCircles(
@@ -1234,7 +1236,7 @@ environment.readerExperience.pageTransition == .fastFade
                     }
                 )
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.Spacing.xl)
             .padding(.bottom, bottomInset + 16)
         }
         .padding(.horizontal, horizontalSafeInset)
@@ -1475,7 +1477,7 @@ struct ReaderMenuStack: View {
     }
 
     private var menuContent: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Theme.Spacing.sm) {
             menuCard(title: "Contents", subtitle: contentsSubtitle, image: "list.bullet", action: onContents)
                 .accessibilityIdentifier("reader.menu.contents")
             if showsPersonalActions {
@@ -1491,11 +1493,11 @@ struct ReaderMenuStack: View {
                 title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings
             )
             .accessibilityIdentifier("reader.menu.settings")
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.sm) {
                 if showsPersonalActions {
                     menuIconButton(
                         image: bookmarked ? "bookmark.fill" : "bookmark",
-                        tint: bookmarked ? Theme.bookmark : palette.textSecondary,
+                        tint: bookmarked ? palette.bookmark : palette.textSecondary,
                         label: bookmarked ? "Remove bookmark for positioned hadith" : "Bookmark positioned hadith",
                         identifier: "reader.menu.bookmark",
                         action: onBookmark
@@ -1531,7 +1533,7 @@ struct ReaderMenuStack: View {
                 .font(.title3)
                 .foregroundStyle(tint)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .readerControlSurface(in: RoundedRectangle(cornerRadius: 18))
+                .readerControlSurface(in: Theme.Shape.panel)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
@@ -1541,7 +1543,7 @@ struct ReaderMenuStack: View {
 
     private func menuCard(title: String, subtitle: String, image: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(LocalizedStringKey(title)).font(.headline).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
                     Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -1549,10 +1551,10 @@ struct ReaderMenuStack: View {
                 Spacer()
                 Image(systemName: image).font(.title3).foregroundStyle(palette.textSecondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .readerControlSurface(in: RoundedRectangle(cornerRadius: 18))
+            .readerControlSurface(in: Theme.Shape.panel)
         }
         .buttonStyle(.plain)
     }
@@ -1630,8 +1632,8 @@ private struct ReaderUnfocusedProgressPills: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { pills }.fixedSize(horizontal: true, vertical: false)
-            VStack(spacing: 8) { pills }
+            HStack(spacing: Theme.Spacing.sm) { pills }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: Theme.Spacing.sm) { pills }
         }
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, alignment: .center)
@@ -1673,7 +1675,7 @@ private struct ReaderUnfocusedProgressPills: View {
 
     private func pillContent(number: String, suffix: String, fill: Double) -> some View {
         let clamped = min(1, max(0, fill))
-        return HStack(spacing: 4) {
+        return HStack(spacing: Theme.Spacing.xs) {
             Text(number).font(.caption.weight(.bold)).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
             // The progress fill can brighten dark glass under the caption; keep the smaller text readable.
             Text(suffix).font(.caption).foregroundStyle(
@@ -1681,8 +1683,8 @@ private struct ReaderUnfocusedProgressPills: View {
             )
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.vertical, Theme.Spacing.sm)
         .frame(minWidth: 104, minHeight: 30)
         .background(GeometryReader { proxy in
             Capsule()
@@ -2224,7 +2226,7 @@ struct ReaderPageView: View {
                             headerSlot.id("reader.page.top.\(currentPageIndex)")
                             ForEach(Array(hadiths.enumerated()), id: \.element.internalId) { index, hadith in
                                 if chapterOpenings.contains(index) {
-                                    VStack(spacing: 12) {
+                                    VStack(spacing: Theme.Spacing.md) {
                                         ReaderChapterHeader(
                                             title: ReaderChapterLine.displayTitle(
                                                 title: hadith.chapterName ?? "",
@@ -2250,7 +2252,7 @@ struct ReaderPageView: View {
                                     }
                                     .background(chapterAnchor(hadith))
                                     .id("reader.chapter.\(hadith.internalId)")
-                                    .padding(.top, 12)
+                                    .padding(.top, Theme.Spacing.md)
                                 } else {
                                     hadithRow(hadith)
                                 }
@@ -2268,7 +2270,7 @@ struct ReaderPageView: View {
                                 arabicVisible: preferences.arabicVisible,
                                 translationVisible: preferences.translationVisible
                             )
-                            .padding(.top, 8)
+                            .padding(.top, Theme.Spacing.sm)
                         }
                         .padding(.horizontal, 22 + horizontalSafeInset)
                         .padding(.top, 20)
@@ -2443,7 +2445,7 @@ struct ReaderVolumeHeaderView: View {
             if let eyebrow {
                 Text(eyebrow)
                     .font(.system(size: eyebrowSize * typeScale, weight: .semibold))
-                    .foregroundStyle(palette.textSecondary.opacity(0.8))
+                    .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
             }
             Text(title)
@@ -2455,7 +2457,7 @@ struct ReaderVolumeHeaderView: View {
                 .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 8)
+        .padding(.top, Theme.Spacing.sm)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: headerAccessibilityLabel))
         .accessibilityIdentifier("reader.volumeHeader")
@@ -2481,7 +2483,7 @@ private struct ReaderVolumeHeaderPlaceholder: View {
                 .font(.system(size: countSize * typeScale))
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 8)
+        .padding(.top, Theme.Spacing.sm)
         .accessibilityHidden(true)
     }
 }
@@ -2523,7 +2525,7 @@ struct ReaderChapterHeader: View {
     var arabicTypeScale = 1.0
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.Spacing.xs) {
             Text(title)
                 .font(.system(size: titleSize * typeScale, weight: .semibold))
                 .foregroundStyle(palette.textPrimary)
@@ -2536,7 +2538,7 @@ struct ReaderChapterHeader: View {
             ) {
                 Text(subtitle)
                     .font(.system(size: subtitleSize * arabicTypeScale))
-                    .foregroundStyle(palette.textSecondary.opacity(0.8))
+                    .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
                     .environment(\.layoutDirection, .rightToLeft)
             }
@@ -2579,7 +2581,7 @@ struct ReaderVolumePills: View {
     var translationVisible: Bool = true
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.md) {
             if let previous = state.previous {
                 pagePill(previous)
             } else {
@@ -2626,8 +2628,8 @@ struct ReaderVolumePills: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, Theme.Spacing.xs)
             .readerControlSurface(in: Capsule())
         }
         .buttonStyle(.plain)
@@ -2649,7 +2651,7 @@ struct ReaderVolumePills: View {
 
     private func chevron(_ turn: ReaderPageTurn) -> some View {
         Image(systemName: ReaderPagePills.chevronImage(for: turn, pageDirection: policy.pageDirection))
-            .font(.caption.weight(.semibold))
+            .font(Theme.Typography.captionLabel)
             .foregroundStyle(palette.textSecondary)
             .frame(width: 24, height: 44)
     }
@@ -2787,7 +2789,7 @@ struct HadithBlock: View {
             }
 
             if preferences.translationVisible || model.showsSearchTranslation(hadith.canonicalId) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     translationSection
 
                 }
@@ -2902,17 +2904,17 @@ struct HadithBlock: View {
         let bookmarked = model.isBookmarked(hadith)
         let favorited = model.isFavorite(hadith)
         let hasNote = model.noteContent(for: hadith) != nil
-        return HStack(spacing: 7) {
+        return HStack(spacing: Theme.Spacing.sm) {
             Button {
                 showingSource = true
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: Theme.Spacing.sm) {
                     Circle()
                         .fill(ReaderGradeDot.color(for: kind, palette: palette))
                         .frame(width: 8, height: 8)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ReaderSourceLabel.headerText(for: hadith))
-                            .font(.caption.weight(.semibold))
+                            .font(Theme.Typography.captionLabel)
                             .foregroundStyle(palette.textPrimary)
                         if hadith.layeredGrades != nil {
                             Text(verbatim: gradeLabel)
@@ -2958,13 +2960,13 @@ struct HadithBlock: View {
                 case .bookmark:
                     Image(systemName: "bookmark.fill")
                         .font(.caption2)
-                        .foregroundStyle(Color(red: 0.96, green: 0.62, blue: 0.04))
+                        .foregroundStyle(palette.bookmark)
                         .accessibilityIdentifier("reader.savedBookmark")
                         .accessibilityLabel("Bookmarked")
                 case .favorite:
                     Image(systemName: "heart.fill")
                         .font(.caption2)
-                        .foregroundStyle(.pink)
+                        .foregroundStyle(palette.favorite)
                         .accessibilityIdentifier("reader.savedFavorite")
                         .accessibilityLabel("Favorited")
                 case .note:
@@ -3191,7 +3193,7 @@ struct HadithBlock: View {
                 DisclosureGroup("Compare translation") {
                     switch comparison {
                     case .available(let block):
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                             translationText(block.text.translation, storedTranslation: block.text)
                                 .accessibilityIdentifier("reader.comparisonText")
                             Text(
@@ -3248,7 +3250,7 @@ struct HadithBlock: View {
             let ready = activeTranslation != nil
             ZStack(alignment: .topLeading) {
                 if let translation = activeTranslation {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         ReaderStoredTranslationView(
                             text: translation.translation,
                             translation: translation,
@@ -3428,7 +3430,7 @@ struct HadithBlock: View {
 
     private func translationStatus(at now: Date) -> some View {
         let waiting = translationRetryAt.map { $0 > now.timeIntervalSince1970 * 1000 } ?? false
-        return VStack(spacing: 8) {
+        return VStack(spacing: Theme.Spacing.sm) {
             Image(systemName: translationStatusIcon(at: now))
                 .font(.title3)
                 .foregroundStyle(palette.textSecondary)
@@ -3481,7 +3483,7 @@ struct HadithBlock: View {
         .foregroundStyle(palette.textPrimary)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
+        .padding(.vertical, Theme.Spacing.lg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reader.translationStatus")
     }
@@ -3503,7 +3505,7 @@ struct HadithBlock: View {
     }
 
     private func glossaryNotes(_ notes: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             ForEach(notes, id: \.self) { note in
                 Text("· \(note)")
                     .font(.caption2)
@@ -3634,7 +3636,7 @@ struct HadithSourceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     Text(verbatim: ReaderSourceLabel.text(for: hadith))
                         .font(.headline)
                         .foregroundStyle(palette.textPrimary)
@@ -3650,7 +3652,7 @@ struct HadithSourceSheet: View {
                     }
                     if let grades = hadith.layeredGrades, !grades.isEmpty {
                         ForEach(Array(grades.enumerated()), id: \.offset) { index, grade in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text(verbatim: grade.authority).font(.headline).foregroundStyle(palette.textPrimary)
                                 Text(verbatim: grade.label).font(.subheadline).foregroundStyle(palette.textSecondary)
                             }
@@ -3695,7 +3697,7 @@ struct HadithSourceSheet: View {
                         publisherDetails(details)
                     }
                     if let translation {
-                        Divider().overlay(palette.divider).padding(.vertical, 8)
+                        Divider().overlay(palette.divider).padding(.vertical, Theme.Spacing.sm)
                         Text("Translation sources").font(.headline).foregroundStyle(palette.textPrimary)
                         if translation.source == "fawaz_private" {
                             Text(verbatim: translation.sourceLabel).foregroundStyle(palette.textSecondary)
@@ -3742,7 +3744,7 @@ struct HadithSourceSheet: View {
     }
 
     private func publisherDetails(_ details: LayeredPublisherDetails) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if !details.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text(verbatim: details.title).font(.headline)
             }
@@ -3781,21 +3783,21 @@ private struct NoteEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 TextEditor(text: $content)
                     .focused($isFocused)
                     .font(.body)
                     .foregroundStyle(palette.textPrimary)
                     .scrollContentBackground(.hidden)
                     .background(palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(Theme.Shape.control)
                     .frame(minHeight: 160)
                     .padding(1)
                     .background(palette.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                if saveFailed { Text("Try again").font(.footnote).foregroundStyle(Theme.destructive) }
+                    .clipShape(Theme.Shape.control)
+                if saveFailed { Text("Try again").font(.footnote).foregroundStyle(palette.destructive) }
             }
-            .padding(16)
+            .padding(Theme.Spacing.lg)
             .background(palette.background.ignoresSafeArea())
             .navigationTitle("Note")
             .navigationBarTitleDisplayMode(.inline)

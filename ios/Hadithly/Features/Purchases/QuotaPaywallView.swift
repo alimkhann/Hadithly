@@ -75,7 +75,7 @@ struct QuotaPaywallView: View {
                     Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
                         .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
                     PaywallRenewalNotice()
-                }.padding(24).foregroundStyle(palette.textPrimary)
+                }.padding(Theme.Spacing.xl).foregroundStyle(palette.textPrimary)
             }.background { EntryArtworkBackdrop() }
                 .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
@@ -204,14 +204,14 @@ struct PaywallPlanOption: View {
                 if annual {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 6) { badges }.fixedSize()
-                        VStack(alignment: .trailing, spacing: 4) { badges }
+                        VStack(alignment: .trailing, spacing: Theme.Spacing.xs) { badges }
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.horizontal, 10).offset(y: 10).zIndex(1)
                     .allowsHitTesting(false)
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: isSelected ? "largecircle.fill.circle" : "circle").accessibilityHidden(true)
                         Text(LocalizedStringKey(annual ? "la2.annual" : "la2.monthly")).font(.headline)
                         Spacer()
@@ -235,8 +235,10 @@ struct PaywallPlanOption: View {
                 .padding(14)
                 .padding(.top, annual ? 12 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(isSelected ? palette.surfaceElevated : palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(isSelected ? palette.interactive : palette.divider, lineWidth: isSelected ? 1.5 : 1))
+                .background(isSelected ? palette.surfaceElevated : palette.surface, in: Theme.Shape.control)
+                .overlay(
+                    Theme.Shape.control.stroke(
+                        isSelected ? palette.interactive : palette.divider, lineWidth: isSelected ? 1.5 : 1))
             }
         }
         .buttonStyle(.plain).disabled(!enabled)
@@ -254,7 +256,7 @@ struct PaywallPlanOption: View {
     private func badge(_ text: Text) -> some View {
         text.font(.caption2.weight(.semibold)).monospacedDigit()
             .foregroundStyle(palette.onInteractive)
-            .padding(.horizontal, 8).padding(.vertical, 4)
+            .padding(.horizontal, Theme.Spacing.sm).padding(.vertical, Theme.Spacing.xs)
             .background(palette.interactive, in: Capsule())
     }
 }

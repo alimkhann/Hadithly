@@ -32,11 +32,11 @@ struct ReaderJumpSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Theme.Spacing.sm) {
             Capsule()
                 .fill(palette.textSecondary.opacity(0.4))
                 .frame(width: 36, height: 5)
-                .padding(.top, 6)
+                .padding(.top, Theme.Spacing.sm)
                 .accessibilityHidden(true)
             HStack {
                 Spacer()
@@ -58,7 +58,7 @@ struct ReaderJumpSheet: View {
                     .frame(maxWidth: .infinity)
                 Text(AppLocalization.string("page", locale: locale)).frame(maxWidth: .infinity)
             }
-            .font(.caption.weight(.semibold))
+            .font(Theme.Typography.captionLabel)
             .foregroundStyle(palette.textSecondary)
             .textCase(.uppercase)
             .frame(maxWidth: .infinity)
@@ -94,7 +94,7 @@ struct ReaderJumpSheet: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 0)
-        .padding(.bottom, 12)
+        .padding(.bottom, Theme.Spacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background)
         .task { loadInitialCount() }
@@ -112,7 +112,7 @@ struct ReaderJumpSheet: View {
                     .font(.headline)
                     .foregroundStyle(palette.onInteractive)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                .padding(.vertical, Theme.Spacing.lg)
             }
             .modifier(ReaderProminentPillStyle())
             .tint(palette.interactive)
@@ -297,7 +297,7 @@ struct ReaderSheetChrome<Content: View>: View {
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20).padding(.vertical, 6)
+                        .padding(.horizontal, 20).padding(.vertical, Theme.Spacing.sm)
                 }
                 content().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -333,9 +333,9 @@ struct ReaderSheetSectionLabel: View {
     var body: some View {
         Text(text)
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(palette.textSecondary.opacity(0.8))
+            .foregroundStyle(palette.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Theme.Spacing.xs)
     }
 }
 
@@ -435,7 +435,7 @@ struct CollectionOutlineSheet: View {
     /// inline error and keeps the sheet open.
     private var jumpField: some View {
         let canSubmit = !jumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(spacing: 10) {
+        return HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityHidden(true)
@@ -455,11 +455,11 @@ struct CollectionOutlineSheet: View {
                 .disabled(!canSubmit)
                 .accessibilityIdentifier("reader.contents.jumpGo")
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
+        .padding(.leading, Theme.Spacing.lg)
+        .padding(.trailing, Theme.Spacing.sm)
         .foregroundStyle(palette.textPrimary)
         .tint(palette.interactive)
-        .readerControlSurface(in: RoundedRectangle(cornerRadius: 22))
+        .readerControlSurface(in: Theme.Shape.panel)
     }
 
     private func submitJump() {
@@ -511,10 +511,10 @@ struct CollectionOutlineSheet: View {
     private func volumeDisclosure(_ volume: OutlineVolume, chapters: [OutlineChapter]) -> some View {
         let expansion = expansionBinding(for: volume.volumeId)
         Button { expansion.wrappedValue.toggle() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.sm) {
                 volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
                 Image(systemName: expansion.wrappedValue ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold))
+                    .font(Theme.Typography.captionLabel)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
             }
@@ -538,7 +538,7 @@ struct CollectionOutlineSheet: View {
             Label("Start of volume", systemImage: "arrow.up.to.line")
                 .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
-                .padding(.leading, 16)
+                .padding(.leading, Theme.Spacing.lg)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -581,7 +581,7 @@ struct CollectionOutlineSheet: View {
             dismiss()
         } label: {
             volumeLabel(volume, isSelected: isSelected, showsChevron: true)
-                .padding(.vertical, 4)
+                .padding(.vertical, Theme.Spacing.xs)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -614,12 +614,12 @@ struct CollectionOutlineSheet: View {
                 .foregroundStyle(palette.textSecondary)
             if isSelected {
                 Image(systemName: "checkmark")
-                    .font(.caption.weight(.semibold))
+                    .font(Theme.Typography.captionLabel)
                     .foregroundStyle(palette.interactive)
             } else if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(palette.textSecondary.opacity(0.6))
+                    .font(Theme.Typography.captionLabel)
+                    .foregroundStyle(palette.textSecondary)
             }
         }
     }
@@ -756,7 +756,7 @@ struct TranslationSourceDetails: View {
     var showsReferenceHost = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if showsTranslation {
                 Text(translation.translation).font(.subheadline).foregroundStyle(palette.textPrimary).lineSpacing(5)
             }
@@ -769,7 +769,7 @@ struct TranslationSourceDetails: View {
                     Button {
                         openURL(url)
                     } label: {
-                        HStack(spacing: 8) {
+                        HStack(spacing: Theme.Spacing.sm) {
                             Image(systemName: "book")
                             Text(verbatim: reference)
                                 .lineLimit(1)
@@ -800,7 +800,7 @@ struct TranslationSourceDetails: View {
             Text(AppLocalization.format("This translation was generated by AI (%@). It is not an authoritative rendering; verify important meanings against a qualified source.", locale: locale, translation.aiModel ?? AppLocalization.string("model unavailable", locale: locale)))
                 .font(.caption2)
                 .foregroundStyle(palette.textSecondary)
-                .padding(.top, 4)
+                .padding(.top, Theme.Spacing.xs)
                 .accessibilityIdentifier("translation.sources.ai")
             } else if translation.source == "official" {
                 Text(verbatim: translation.sourceLabel).font(.caption2).foregroundStyle(palette.textSecondary)
@@ -818,7 +818,7 @@ struct TranslationSourceDetails: View {
                 openURL(url)
             }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: Theme.Spacing.md) {
                 Text(index.formatted(.number.locale(locale)))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(palette.textSecondary)
@@ -839,7 +839,7 @@ struct TranslationSourceDetails: View {
                     .font(.caption2)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, Theme.Spacing.xs)
         }
         .buttonStyle(.plain)
     }
@@ -867,7 +867,7 @@ struct TranslationReportSheet: View {
         NavigationStack {
             Group {
                 if wasSubmitted {
-                    VStack(spacing: 12) {
+                    VStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "checkmark.circle")
                             .font(.title2)
                             .foregroundStyle(palette.interactive)
@@ -878,10 +878,10 @@ struct TranslationReportSheet: View {
                             .font(.caption)
                             .foregroundStyle(palette.textSecondary)
                     }
-                    .padding(32)
+                    .padding(Theme.Spacing.xxl)
                     .accessibilityIdentifier("report.confirmation")
                 } else {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                         Text(referenceDisplay)
                             .font(.caption)
                             .foregroundStyle(palette.textSecondary)
@@ -893,10 +893,10 @@ struct TranslationReportSheet: View {
                             .font(.body)
                             .foregroundStyle(palette.textPrimary)
                             .scrollContentBackground(.hidden)
-                            .padding(10)
+                            .padding(Theme.Spacing.sm)
                             .frame(minHeight: 130)
                             .background(palette.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .clipShape(Theme.Shape.control)
                             .accessibilityIdentifier("report.editor")
                         if let errorMessage {
                             Group {
@@ -915,10 +915,10 @@ struct TranslationReportSheet: View {
                             Text(LocalizedStringKey(isSubmitting ? "Sending…" : "Send private report"))
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
+                                .padding(.vertical, Theme.Spacing.md)
                                 .background(canSubmit ? palette.interactive : palette.surfaceElevated)
                                 .foregroundStyle(canSubmit ? palette.onInteractive : palette.textSecondary)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .clipShape(Theme.Shape.control)
                         }
                         .buttonStyle(.plain)
                         .disabled(!canSubmit)
@@ -1001,7 +1001,7 @@ struct ReaderSearchSheet: View {
             titleIdentifier: "reader.search.title",
             onClose: { dismiss() }
         ) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 if let coverage {
                     if !coverage.downloaded.isEmpty { coverageLine("Offline", locales: coverage.downloaded) }
                     if !coverage.online.isEmpty { coverageLine("Online", locales: coverage.online) }
@@ -1024,7 +1024,7 @@ struct ReaderSearchSheet: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 16)
+            .padding(.bottom, Theme.Spacing.lg)
             // The content fills all allocated vertical space so the initial
             // and empty states center within the full detent height — no
             // dead blank region below short content.
@@ -1083,7 +1083,8 @@ struct ReaderSearchSheet: View {
                             if let source = result.searchSource {
                                 Text(source).font(.caption).foregroundStyle(palette.textSecondary)
                             }
-                        }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(
+                        }.padding(.vertical, Theme.Spacing.xs).frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(
                             Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -1139,7 +1140,7 @@ struct ReaderSearchSheet: View {
             label: searchesLayered
                 ? "Searching…" : searchesFawazNumbers ? "Searching Fawaz numbers…" : "Searching cached English…"
         )
-        .padding(.vertical, 12)
+        .padding(.vertical, Theme.Spacing.md)
         .accessibilityIdentifier("reader.search.loading")
     }
 
@@ -1169,7 +1170,7 @@ struct ReaderSearchSheet: View {
                 message: searchesLayered
                     ? "You can keep reading." : "Try again when you are connected. You can keep reading.",
                 symbol: "wifi.exclamationmark")
-            Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, 24)
+            Button("Try again") { scheduleSearch() }.buttonStyle(.bordered).padding(.bottom, Theme.Spacing.xl)
         }.accessibilityIdentifier("reader.search.error")
     }
 
@@ -1261,12 +1262,12 @@ struct ReaderSavedShortcutSheet: View {
             leadingActionIdentifier: "reader.savedShortcut.edit",
             leadingAction: onEdit
         ) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 if !library.folders.isEmpty { folderControl }
                 if library.savedItems.isEmpty && library.loadState == .loading {
-                    ContentSkeleton(kind: .rows, label: "Loading saved items").padding(.top, 16)
+                    ContentSkeleton(kind: .rows, label: "Loading saved items").padding(.top, Theme.Spacing.lg)
                 } else if library.savedItems.isEmpty && library.loadState == .failed {
-                    VStack(spacing: 12) {
+                    VStack(spacing: Theme.Spacing.md) {
                         Text("Saved items could not load").font(.subheadline).foregroundStyle(palette.textSecondary)
                         Button("Retry") { library.refresh() }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1279,12 +1280,12 @@ struct ReaderSavedShortcutSheet: View {
                                 SharedSavedItemRow(item: entry, folders: library.folders, folderName: library.folders.first(where: { $0.id == entry.folderId })?.name, showsFolder: folderId == nil, onOpen: onOpen, onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) }, onMove: { [scope = library.actionScope] in if library.isActionCurrent(scope) { library.assignFolder(hadithId: entry.hadithId, folderId: $0, scope: scope) } }, onSuggestTranslation: onOpen)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, Theme.Spacing.xs)
                     }
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 16)
+            .padding(.bottom, Theme.Spacing.lg)
             // The content fills all allocated vertical space so the empty
             // state centers within the full detent height — no dead blank
             // region below short content.
@@ -1292,7 +1293,7 @@ struct ReaderSavedShortcutSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             SavedFilterBar(selection: $tab, identifier: "reader.savedShortcut.filter")
-                .frame(maxWidth: 340).padding(.horizontal, 20).padding(.vertical, 8)
+                .frame(maxWidth: 340).padding(.horizontal, 20).padding(.vertical, Theme.Spacing.sm)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let notice = undoNotice {
@@ -1533,7 +1534,7 @@ struct ReaderStoredTranslationView: View {
     var body: some View {
         let shapingFont = font.shapingFont(for: text)
         let face = Theme.translation(fontSize * textScale, shapingFont)
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Spacing.sm) {
             Group {
                 if justified {
                     ReaderJustifiedText(text: text, font: .translation(shapingFont), size: fontSize * textScale, bold: bold, lineSpacing: 7 * (1 + CGFloat(spacing) / 100), tracking: tracking, wordSpacing: wordSpacing, color: palette.textPrimary.opacity(0.92), rightToLeft: layoutDirection == .rightToLeft)

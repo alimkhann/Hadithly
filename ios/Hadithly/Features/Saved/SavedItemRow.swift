@@ -43,7 +43,7 @@ struct SavedUndoBanner: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.md) {
             Image(systemName: "arrow.uturn.backward.circle.fill").foregroundStyle(palette.textSecondary)
             Text(notice.message).font(.subheadline.weight(.medium))
             Spacer()
@@ -51,7 +51,7 @@ struct SavedUndoBanner: View {
                 notice.undo()
                 withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.quick)) { onExpire?() }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Spacing.sm) {
                     Text("Undo").fontWeight(.semibold)
                     CountdownRing(deadline: notice.deadline)
                 }
@@ -60,11 +60,11 @@ struct SavedUndoBanner: View {
             .accessibilityIdentifier("saved.undoButton")
         }
         .foregroundStyle(palette.textPrimary)
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.md)
+        .background(.regularMaterial, in: Theme.Shape.control)
         .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.bottom, Theme.Spacing.md)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("saved.undoBanner")
         .transition(reducedMotion ? .opacity : .asymmetric(
@@ -117,15 +117,21 @@ struct SharedSavedItemRow: View {
 
     var body: some View {
         if let ref = item.hadith {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                HStack(spacing: Theme.Spacing.sm) {
                     Button { onOpen(ref) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ref.referenceDisplay.isEmpty ? ref.collectionName : ref.referenceDisplay)
                                 .font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary).lineLimit(2)
-                            HStack(spacing: 6) {
-                                if item.bookmarkCreatedAt != nil { Image(systemName: "bookmark.fill").foregroundStyle(Theme.bookmark).accessibilityLabel("Bookmarked") }
-                                if item.favoriteCreatedAt != nil { Image(systemName: "heart.fill").foregroundStyle(Theme.favorite).accessibilityLabel("Favorited") }
+                            HStack(spacing: Theme.Spacing.sm) {
+                                if item.bookmarkCreatedAt != nil {
+                                    Image(systemName: "bookmark.fill").foregroundStyle(palette.bookmark)
+                                        .accessibilityLabel("Bookmarked")
+                                }
+                                if item.favoriteCreatedAt != nil {
+                                    Image(systemName: "heart.fill").foregroundStyle(palette.favorite)
+                                        .accessibilityLabel("Favorited")
+                                }
                                 if item.noteContent != nil { Image(systemName: "note.text").foregroundStyle(palette.textPrimary).accessibilityLabel("Has note") }
                                 Text(SavedRelativeTime.string(since: item.sortDate, locale: locale))
                             }.font(.caption).foregroundStyle(palette.textSecondary)
@@ -160,8 +166,8 @@ struct SharedSavedItemRow: View {
                     SavedHadithPreview(ref: ref)
                 }
             }
-            .padding(14)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(Theme.Spacing.lg)
+            .background(palette.surface, in: Theme.Shape.control)
             .contextMenu { rowActions(ref) }
         }
     }
@@ -213,7 +219,7 @@ private struct SavedHadithPreview: View {
         let arabic = hadith?.arabicText ?? ref.arabicText
         let english = language == "en" ? (hadith?.englishText ?? ref.englishText) : nil
         let text = translation?.translation ?? english
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if preferences.arabicVisible, !arabic.isEmpty {
                 ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }

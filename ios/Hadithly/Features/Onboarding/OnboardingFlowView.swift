@@ -28,7 +28,7 @@ struct OnboardingFlowView: View {
                         Spacer()
                     }
                     .font(.subheadline)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Theme.Spacing.xl)
                     .foregroundStyle(palette.textSecondary)
                 }
 
@@ -44,7 +44,7 @@ struct OnboardingFlowView: View {
                     case .demonstration:
                         OnboardingTranslationView(locale: environment.preferences.preferences.translationLocale, onChooseLanguage: { storedStep = OnboardingStep.language.rawValue })
                     case .account:
-                        VStack(spacing: 16) {
+                        VStack(spacing: Theme.Spacing.lg) {
                             Spacer(minLength: 24)
                             Text("la2.account_title")
                                 .font(.largeTitle.bold())
@@ -55,7 +55,7 @@ struct OnboardingFlowView: View {
                                 .multilineTextAlignment(.center)
                             Spacer(minLength: 24)
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.horizontal, Theme.Spacing.xl)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -94,7 +94,7 @@ struct OnboardingFlowView: View {
 
     @ViewBuilder private var footer: some View {
         if step == .account {
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Spacing.md) {
                 OnboardingPrimaryButton("la2.sign_in") {
                     completedCreation = nil
                     environment.analytics.record(.onboardingStepAuthStarted)
@@ -108,14 +108,14 @@ struct OnboardingFlowView: View {
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("onboarding.guest")
             }
-            .padding(24)
+            .padding(Theme.Spacing.xl)
         } else {
             let title: LocalizedStringKey = step == .welcome ? "la2.get_started" : "la2.continue"
             OnboardingPrimaryButton(title) {
                 if step == .welcome { environment.analytics.startOnboarding() }
                 storedStep += 1
             }
-                .padding(24)
+            .padding(Theme.Spacing.xl)
                 .accessibilityIdentifier(step == .welcome ? "onboarding.getStarted" : "onboarding.continue")
         }
     }
@@ -144,7 +144,7 @@ struct OnboardingPrimaryButton: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 52).background(palette.interactive)
-                .foregroundStyle(palette.onInteractive).clipShape(RoundedRectangle(cornerRadius: 16))
+                .foregroundStyle(palette.onInteractive).clipShape(Theme.Shape.control)
         }.buttonStyle(QuietPressStyle())
     }
 }
@@ -311,7 +311,7 @@ struct FirstReadingContent: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 Text("la2.demo_title").font(.largeTitle.bold()).padding(.top, 28)
                 switch phase {
                 case .loading:
@@ -326,11 +326,11 @@ struct FirstReadingContent: View {
                         .accessibilityIdentifier("onboarding.chooseReadingLanguage")
                 case .result(.ready(let ready)):
                     let item = ready.reading
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         Text(ready.origin == .daily ? LocalizedStringKey("Today's hadith") : LocalizedStringKey("A first reading"))
                             .font(.caption).accessibilityIdentifier("onboarding.readingOrigin")
                         Button(item.referenceDisplay) { onOpen(item) }
-                            .font(.caption.weight(.semibold)).frame(minHeight: 44)
+                            .font(Theme.Typography.captionLabel).frame(minHeight: 44)
                             .readerEntrySource(.onboarding, in: readerEntry)
                             .accessibilityIdentifier("onboarding.openReading")
                         Text(AppLocalization.authenticity(scope: item.authenticity.claimScope, grade: item.authenticity.normalizedGrade, sourceName: item.authenticity.sourceName, locale: locale)).font(.caption)
@@ -363,18 +363,18 @@ struct FirstReadingContent: View {
                     .accessibilityIdentifier("onboarding.translationSource")
                     DisclosureGroup("Sources") {
                         ForEach(Array(item.text.credits.enumerated()), id: \.offset) { _, credit in
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text(credit.scope == .original ? LocalizedStringKey("Original source") : LocalizedStringKey("Translation source"))
                                     .font(.caption2).foregroundStyle(palette.textSecondary)
                                 Text(credit.attribution).font(.caption)
                                 if let raw = credit.url, let url = URL(string: raw) { Link(credit.licenseName, destination: url).font(.caption) }
                                 else { Text(credit.licenseName).font(.caption) }
-                            }.padding(.vertical, 4)
+                            }.padding(.vertical, Theme.Spacing.xs)
                         }
                     }.font(.caption).accessibilityIdentifier("onboarding.readingCredits")
                 }
             }
-            .padding(.horizontal, 24).padding(.bottom, 24)
+            .padding(.horizontal, Theme.Spacing.xl).padding(.bottom, Theme.Spacing.xl)
         }
     }
 }

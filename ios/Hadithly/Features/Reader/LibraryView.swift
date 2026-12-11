@@ -163,7 +163,7 @@ struct LibraryView: View {
             presentation = presentation == .grid ? .list : .grid
         } label: {
             Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
-                .font(.system(size: 18, weight: .medium))
+                .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .readerControlSurface(in: Circle())
@@ -215,7 +215,7 @@ struct LibraryView: View {
             }
             .padding(10)
             .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(Theme.Shape.control)
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
@@ -271,7 +271,7 @@ struct LibraryView: View {
                         queuedEditionSlug = edition.slug
                         editionPicker = nil
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(edition.source)
                                 .font(.body.weight(.semibold))
                             Text(edition.name)
@@ -337,7 +337,7 @@ struct LibraryView: View {
         case "stale": AppLocalization.string("Position unavailable", locale: locale)
         default: AppLocalization.string("Progress unavailable", locale: locale)
         }
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if summary == nil && model.isLoading {
                 ContentSkeleton(kind: .compact, label: "Loading reading progress")
             } else {
@@ -407,7 +407,7 @@ private struct PublishedCoverageCaption: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             Text(verbatim: language.uppercased())
             if let coverage, let count = coverage.translated {
                 Text("· \(count.formatted()) / \(coverage.total.formatted())")

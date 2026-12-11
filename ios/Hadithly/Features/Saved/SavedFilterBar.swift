@@ -39,9 +39,9 @@ struct SavedFilterBar: View {
                 HStack(spacing: 2) {
                     ForEach(SavedContentFilter.allCases) { filter in
                         Button { selection = filter } label: {
-                            VStack(spacing: 4) {
+                                VStack(spacing: Theme.Spacing.xs) {
                                 Image(systemName: filter.symbol + (selection == filter && filter != .notes ? ".fill" : ""))
-                                    .font(.system(size: 18, weight: .medium))
+                                    .font(Theme.Typography.actionSymbol)
                                 Text(LocalizedStringKey(filter.title)).font(.caption2.weight(selection == filter ? .semibold : .regular))
                             }
                             .foregroundStyle(selection == filter ? palette.textPrimary : palette.textSecondary)
@@ -59,7 +59,7 @@ struct SavedFilterBar: View {
                         .accessibilityAddTraits(selection == filter ? .isSelected : [])
                         .accessibilityIdentifier("\(identifier).\(filter.rawValue)")
                     }
-                }.padding(4)
+                    }.padding(Theme.Spacing.xs)
                 .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { gesture in
                     guard abs(gesture.translation.width) > abs(gesture.translation.height) else { return }
                     let filters = SavedContentFilter.allCases

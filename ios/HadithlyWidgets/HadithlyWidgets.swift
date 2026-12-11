@@ -90,6 +90,11 @@ private struct DailyWidgetView: View {
     }
 }
 
+private enum WidgetLayout {
+    static let tight: CGFloat = 4
+    static let regular: CGFloat = 8
+}
+
 private struct DailyWidgetReading: View {
     let snapshot: WidgetDailySnapshot
     let family: WidgetFamily
@@ -97,9 +102,9 @@ private struct DailyWidgetReading: View {
     var body: some View {
         switch family {
         case .systemSmall:
-            homeReading(previewLines: 3, referenceFont: .headline, spacing: 5)
+            homeReading(previewLines: 3, referenceFont: .headline, spacing: WidgetLayout.tight)
         case .systemMedium:
-            homeReading(previewLines: 5, referenceFont: .title3, spacing: 7)
+            homeReading(previewLines: 5, referenceFont: .title3, spacing: WidgetLayout.regular)
         case .systemLarge:
             largeReading
         case .systemExtraLarge:
@@ -121,7 +126,7 @@ private struct DailyWidgetReading: View {
             }
             .accessibilityLabel(WidgetCopy.text(.dailyTitle, locale: snapshot.locale))
         default:
-            homeReading(previewLines: 3, referenceFont: .headline, spacing: 5)
+            homeReading(previewLines: 3, referenceFont: .headline, spacing: WidgetLayout.tight)
         }
     }
 
@@ -145,7 +150,7 @@ private struct DailyWidgetReading: View {
     }
 
     private var largeReading: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: WidgetLayout.regular) {
             Text(WidgetCopy.text(.dailyTitle, locale: snapshot.locale).uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             Text(snapshot.reference).font(.title3).lineLimit(1)
             if snapshot.arabicVisible && snapshot.translationVisible {
@@ -242,9 +247,9 @@ private struct ContinueWidgetReading: View {
     var body: some View {
         switch family {
         case .systemSmall:
-            home(spacing: 5)
+            home(spacing: WidgetLayout.tight)
         case .systemMedium:
-            home(spacing: 7)
+            home(spacing: WidgetLayout.regular)
         case .systemLarge:
             largeHome
         case .systemExtraLarge:
@@ -260,7 +265,7 @@ private struct ContinueWidgetReading: View {
             progressGauge(size: 20)
                 .accessibilityLabel(snapshot.presentation.title)
         default:
-            home(spacing: 5)
+            home(spacing: WidgetLayout.tight)
         }
     }
 
@@ -276,7 +281,7 @@ private struct ContinueWidgetReading: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             } else {
-                HStack(spacing: 7) {
+                HStack(spacing: WidgetLayout.regular) {
                     progressGauge(size: 32)
                     Text(snapshot.presentation.progressLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -289,11 +294,14 @@ private struct ContinueWidgetReading: View {
     }
 
     private var largeHome: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: WidgetLayout.regular) {
             Text(snapshot.presentation.title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             Text(snapshot.presentation.reference).font(.title3).lineLimit(2)
             Spacer(minLength: 0)
-            HStack(spacing: 7) { progressGauge(size: 32); Text(snapshot.presentation.progressLabel).font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: WidgetLayout.regular) {
+                progressGauge(size: 32)
+                Text(snapshot.presentation.progressLabel).font(.caption).foregroundStyle(.secondary)
+            }
             if WidgetRefreshPolicy.isStale(snapshot.updatedAt) {
                 Text(snapshot.presentation.staleMessage).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }

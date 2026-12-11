@@ -24,8 +24,8 @@ struct ReaderQuickSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                HStack(spacing: 10) {
+            VStack(spacing: Theme.Spacing.lg) {
+                HStack(spacing: Theme.Spacing.sm) {
                     HStack(spacing: 0) {
                         sizeButton(larger: false)
                         Divider().frame(height: 28)
@@ -72,7 +72,7 @@ struct ReaderQuickSettings: View {
                     .accessibilityIdentifier("reader.appearance")
                 }
                 if let brightness {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "sun.min.fill").font(.caption)
                         Slider(value: Binding(get: { brightness.value }, set: { brightness.set($0) }), in: 0.05...1)
                             .accessibilityLabel("Brightness")
@@ -82,7 +82,7 @@ struct ReaderQuickSettings: View {
                     }
                     .foregroundStyle(palette.textSecondary)
                     .tint(palette.interactive)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Spacing.xs)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: 10) {
                     ForEach(ReaderPreset.allCases, id: \.self) { preset in
@@ -104,9 +104,11 @@ struct ReaderQuickSettings: View {
                             }
                             .foregroundStyle(sample.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 70)
-                            .padding(.vertical, 4)
-                            .background(sample.background, in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
+                            .padding(.vertical, Theme.Spacing.xs)
+                            .background(sample.background, in: Theme.Shape.control)
+                            .overlay(
+                                Theme.Shape.control.stroke(
+                                    selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text(LocalizedStringKey(preset.rawValue.capitalized)))
@@ -117,8 +119,8 @@ struct ReaderQuickSettings: View {
                 ReaderPreferenceSections(prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            .padding(.top, Theme.Spacing.sm)
+            .padding(.bottom, Theme.Spacing.xl)
         }
         .background(palette.background)
         .foregroundStyle(palette.textPrimary)
@@ -200,23 +202,24 @@ struct ReaderPreferenceSections: View {
 
     var body: some View {
         if inQuickSettings {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 VStack(spacing: 0) {
                     link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
-                        .padding(16)
-                    Divider().padding(.leading, 16)
+                    .padding(Theme.Spacing.lg)
+                    Divider().padding(.leading, Theme.Spacing.lg)
                     link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
-                        .padding(16)
+                    .padding(Theme.Spacing.lg)
                 }
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                .background(palette.surface, in: Theme.Shape.control)
                 if !unifiedReading {
-                Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(.top, 8)
+                    Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(
+                        .top, Theme.Spacing.sm)
                 VStack(spacing: 0) {
-                    visibilityToggle("Arabic", arabic: true).padding(16)
-                    Divider().padding(.leading, 16)
-                    visibilityToggle("Translation", arabic: false).padding(16)
+                        visibilityToggle("Arabic", arabic: true).padding(Theme.Spacing.lg)
+                        Divider().padding(.leading, Theme.Spacing.lg)
+                        visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
                 }
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: 14))
+                    .background(palette.surface, in: Theme.Shape.control)
                 Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
                 }
             }
@@ -438,7 +441,7 @@ struct ReaderPreferenceDetail: View {
 
     private func pickerHeader(_ title: LocalizedStringKey, value: String, expanded: Binding<Bool>, identifier: String) -> some View {
         Button { expanded.wrappedValue.toggle() } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.body.weight(.medium)).foregroundStyle(palette.textPrimary)
                     Text(LocalizedStringKey(value)).font(.subheadline).foregroundStyle(palette.textSecondary)
@@ -527,7 +530,7 @@ struct ReaderPreferenceDetail: View {
 
     private func choice(_ title: String, flag: String? = nil, selected: Bool, font: Font? = nil, sample: String? = nil, sampleFont: Font? = nil, identifier: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.md) {
                 if let flag {
                     Text(flag).accessibilityHidden(true)
                 }
@@ -559,7 +562,7 @@ private struct ReaderTypePreviewFrame<Content: View>: View {
         VStack(spacing: 0) {
             content()
                 .padding(.horizontal, pinned ? 20 : 0)
-                .padding(.vertical, 12)
+                .padding(.vertical, Theme.Spacing.md)
                 .fixedSize(horizontal: false, vertical: true)
             Divider().overlay(palette.divider)
             LinearGradient(colors: [.black.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom)
@@ -676,7 +679,7 @@ private struct ReaderTypeCustomizationSheet: View {
                 }
                 Section("Layout") {
                     if !isArabic {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                             HStack {
                                 Text("Character spacing")
                                 Spacer()
@@ -689,7 +692,7 @@ private struct ReaderTypeCustomizationSheet: View {
                                 .accessibilityIdentifier("reader.customize.tracking")
                         }
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         HStack {
                             Text("Word spacing")
                             Spacer()
@@ -701,7 +704,7 @@ private struct ReaderTypeCustomizationSheet: View {
                             .accessibilityValue(Text(verbatim: (Double(wordSpacing) / 10).formatted(.number.precision(.fractionLength(1)).locale(locale))))
                             .accessibilityIdentifier("reader.customize.wordSpacing")
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         HStack {
                             Text("Line spacing")
                             Spacer()
@@ -713,7 +716,7 @@ private struct ReaderTypeCustomizationSheet: View {
                             .accessibilityValue(Text(verbatim: (Double(spacing) / 100).formatted(.percent.locale(locale))))
                             .accessibilityIdentifier("reader.customize.spacing")
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         HStack {
                             Text("Text margins")
                             Spacer()

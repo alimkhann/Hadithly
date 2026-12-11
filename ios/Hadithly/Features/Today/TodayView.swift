@@ -206,7 +206,7 @@ struct TodayView: View {
     }
 
     private var dailySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             sectionTitle("Daily hadith")
             if let hadith = dailyHadith {
                 DailyHadithCard(
@@ -228,7 +228,12 @@ struct TodayView: View {
             } else if isLoadingDaily {
                 homeShell { ContentSkeleton(kind: .daily, label: "Bringing today's hadith…").accessibilityIdentifier("today.dailyLoading") }
             } else if loadFailed {
-                homeShell { VStack(alignment: .leading, spacing: 8) { Text("Today's hadith could not load").font(.subheadline.weight(.medium)); Text("Pull down to try again.").font(.caption).foregroundStyle(Theme.textSecondary) } }
+                homeShell {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text("Today's hadith could not load").font(.subheadline.weight(.medium))
+                        Text("Pull down to try again.").font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                }
             } else {
                 homeShell { QuietEmptyState(title: "Your daily reading", message: "Today’s hadith is not available yet. Choose a collection below to keep reading.", symbol: "book") }
             }
@@ -246,10 +251,10 @@ struct TodayView: View {
     }
 
     private var libraryShelf: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             sectionTitle("Library")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Spacing.md) {
                     ForEach(Array(shelfCollections.enumerated()), id: \.element.slug) { index, collection in
                         Button {
                             readerEntry.open(
@@ -259,7 +264,7 @@ struct TodayView: View {
                                     progress: library.progress(for: collection.slug),
                                     origin: .todayCollection(collection.slug)))
                         } label: {
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                                 CollectionCover.catalog(slug: collection.slug, position: index + 1)
                                     .frame(width: 126, height: 164)
                                     .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
@@ -271,7 +276,7 @@ struct TodayView: View {
                         .buttonStyle(QuietPressStyle()).accessibilityIdentifier("today.library.\(collection.slug)")
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.Spacing.lg)
             }
             .padding(.horizontal, -16)
         }
@@ -287,7 +292,7 @@ struct TodayView: View {
         let read = summary?.readOrdinal ?? localOrdinal
         let total = summary?.totalHadiths
         let fraction = (read != nil && total != nil && total! > 0) ? min(1, max(0, read! / total!)) : nil
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if summary == nil && environment.widgetProgress.isLoading {
                 ContentSkeleton(kind: .compact, label: "Loading reading progress")
             } else {
@@ -307,7 +312,8 @@ struct TodayView: View {
 
     private func sectionTitle(_ title: LocalizedStringKey) -> some View { Text(title).font(.headline.weight(.semibold)).foregroundStyle(Theme.textPrimary) }
     private func homeShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content().frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Theme.surface).clipShape(RoundedRectangle(cornerRadius: 16))
+        content().frame(maxWidth: .infinity, alignment: .leading).padding(Theme.Spacing.lg).background(Theme.surface)
+            .clipShape(Theme.Shape.panel)
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
         readerEntry.open(
@@ -412,8 +418,8 @@ private struct DailyHadithCard: View {
     var body: some View {
         Group { if expanded && shouldCollapse { ScrollView { readingUnit }.frame(maxHeight: TodayContentPolicy.expandedScrollHeight) } else { readingUnit } }
             .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: expanded)
-            .padding(18).background(palette.surface).clipShape(RoundedRectangle(cornerRadius: 18))
-            .contentShape(RoundedRectangle(cornerRadius: 18)).onTapGesture { onOpen() }.contextMenu { menuContents }
+        .padding(Theme.Spacing.lg).background(palette.surface).clipShape(Theme.Shape.panel)
+        .contentShape(Theme.Shape.panel).onTapGesture { onOpen() }.contextMenu { menuContents }
             .overlay(alignment: .bottom) { if presentSavedUndo == nil, let undoNotice { SavedUndoBanner(notice: undoNotice, onExpire: { self.undoNotice = nil }) } }
             .confirmationDialog("Remove saved item?", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
                 Button("Remove", role: .destructive) { performPendingRemoval(false) }
@@ -427,11 +433,12 @@ private struct DailyHadithCard: View {
             .accessibilityAction(named: "Copy") { onCopy() }
     }
     private var readingUnit: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Button(action: onSource) {
-                HStack(spacing: 7) {
+                HStack(spacing: Theme.Spacing.sm) {
                     Circle().fill(ReaderGradeDot.color(for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade), palette: palette)).frame(width: 8, height: 8)
-                    Text(hadith.referenceDisplay).font(.caption.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                    Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel).foregroundStyle(
+                        palette.textPrimary)
                     Spacer()
                     if offline { Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary) }
                 }
@@ -452,7 +459,11 @@ private struct DailyHadithCard: View {
             if preferences.translationVisible && hadith.translation == nil {
                 Text("No \(preferences.translationLocale) translation is available yet.").font(.caption).foregroundStyle(palette.textSecondary)
             }
-            if shouldCollapse { Button(LocalizedStringKey(expanded ? "Show less" : "Read more")) { expanded.toggle() }.font(.caption.weight(.semibold)).foregroundStyle(Theme.accent).accessibilityIdentifier("today.expand") }
+            if shouldCollapse {
+                Button(LocalizedStringKey(expanded ? "Show less" : "Read more")) { expanded.toggle() }.font(
+                    Theme.Typography.captionLabel
+                ).foregroundStyle(Theme.accent).accessibilityIdentifier("today.expand")
+            }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
     @ViewBuilder private var menuContents: some View {

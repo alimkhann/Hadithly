@@ -4,6 +4,7 @@ import SwiftUI
 /// preference: System follows the OS appearance, Light, Paper, and Dark are
 /// explicit. Accent, bookmark, favorite, and destructive stay shared tokens.
 struct ReaderPalette: Equatable {
+    let isDark: Bool
     let background: Color
     let surface: Color
     let surfaceElevated: Color
@@ -17,7 +18,12 @@ struct ReaderPalette: Equatable {
     /// Text/icons drawn on top of `interactive` fills.
     let onInteractive: Color
 
+    var bookmark: Color { Color(hex: isDark ? "F59E0B" : "B45309") }
+    var favorite: Color { Color(hex: isDark ? "F472B6" : "BE185D") }
+    var destructive: Color { Color(hex: isDark ? "FCA5A5" : "991B1B") }
+
     static let dark = ReaderPalette(
+        isDark: true,
         background: Color(hex: "0D0D0D"),
         surface: Color(hex: "1A1A1A"),
         surfaceElevated: Color(hex: "2A2A2C"),
@@ -30,6 +36,7 @@ struct ReaderPalette: Equatable {
     )
 
     static let light = ReaderPalette(
+        isDark: false,
         background: Color(hex: "FFFFFF"),
         surface: Color(hex: "F0F1F4"),
         surfaceElevated: Color(hex: "E1E3E9"),
@@ -42,6 +49,7 @@ struct ReaderPalette: Equatable {
     )
 
     static let paper = ReaderPalette(
+        isDark: false,
         background: Color(hex: "F6EFDF"),
         surface: Color(hex: "EFE6D0"),
         surfaceElevated: Color(hex: "E5DABE"),
@@ -57,7 +65,8 @@ struct ReaderPalette: Equatable {
                                       _ text: String, _ secondary: String, _ divider: String,
                                       dark: Bool) -> ReaderPalette {
         let ink = Color(hex: text)
-        return ReaderPalette(background: Color(hex: background), surface: Color(hex: surface),
+        return ReaderPalette(
+            isDark: dark, background: Color(hex: background), surface: Color(hex: surface),
                              surfaceElevated: Color(hex: elevated), textPrimary: ink,
                              textSecondary: Color(hex: secondary), divider: Color(hex: divider),
                              interactive: ink, interactiveSoft: ink.opacity(dark ? 0.15 : 0.10),
