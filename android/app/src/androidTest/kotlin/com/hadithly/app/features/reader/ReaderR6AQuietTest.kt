@@ -120,6 +120,7 @@ class ReaderR6AQuietTest {
         translationState: TranslationUiState? = null,
         preferences: ReaderPreferences = ReaderPreferences(),
         onShowSource: () -> Unit = {},
+        onOpenLayeredAi: (() -> Unit)? = null
     ) {
         HadithlyTheme {
             HadithBlock(
@@ -132,6 +133,7 @@ class ReaderR6AQuietTest {
                 onTap = {},
                 onRetry = {},
                 onShowSource = onShowSource,
+                onOpenLayeredAi = onOpenLayeredAi,
                 onEditNote = {},
                 onSuggest = {},
                 onReport = {},
@@ -828,6 +830,43 @@ class ReaderR6AQuietTest {
         )) {
             compose.onNodeWithTag(tag).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun layeredAiOptionsOpenOnlyFromThePassageMenu() {
+        var opened by mutableStateOf(false)
+        val published = hadith().copy(provider = "layered")
+        compose.setContent {
+            block(hadith = published, onOpenLayeredAi = { opened = true })
+            if (opened) {
+                HadithlyTheme {
+                    LayeredAiSheet(
+                        panel = LayeredAiPanel(
+                            published.referenceDisplay,
+                            "en",
+                            LayeredAiStage.Publisher
+                        ),
+                        onLocale = { error("Unexpected locale change") },
+                        onGenerate = { error("Unexpected generation") },
+                        onCancel = { error("Unexpected cancellation") },
+                        onDismiss = { opened = false }
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("reader.ai.sheet").assertDoesNotExist()
+        compose.onNodeWithTag("reader.hadithBlock").performTouchInput {
+            down(0, center)
+            move()
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis)
+            up(0)
+        }
+        compose.onNodeWithTag("reader.ai.sheet").assertDoesNotExist()
+        compose.onNodeWithTag("reader.ai.options").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("reader.ai.sheet").assertIsDisplayed()
+        compose.onNodeWithTag("reader.ai.generate").assertDoesNotExist()
+        compose.onNodeWithTag("reader.ai.privateResult").assertDoesNotExist()
     }
 
     // TalkBack custom actions ride on the same seven-action list as the

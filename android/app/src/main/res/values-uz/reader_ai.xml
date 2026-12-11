@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">Sunʼiy intellekt tarjimasi sozlamalari</string>
+    <string name="reader_ai_private">Shaxsiy sunʼiy intellekt tarjimasi</string>
+    <string name="reader_ai_publisher">Nashr qilingan tarjima mavjud. Uni «Matn va tarjimalar» bo‘limida o‘qing.</string>
+    <string name="reader_ai_private_note">Faqat siz uchun yaratilgan. Bu nashr qilingan tarjima emas va unda xato bo‘lishi mumkin.</string>
+    <string name="reader_ai_denied">Bu parchani tanlangan tilga sunʼiy intellekt orqali tarjima qilishga ruxsat yo‘q.</string>
+</resources>

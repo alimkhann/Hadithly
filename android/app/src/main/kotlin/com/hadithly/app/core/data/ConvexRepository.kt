@@ -10,18 +10,24 @@ import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
 import dev.convex.android.AuthState
 import dev.convex.android.ConvexClientWithAuth
+import dev.convex.android.ConvexError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,6 +39,7 @@ import okio.BufferedSink
 import java.io.File
 import java.io.IOException
 import java.net.URL
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
@@ -264,6 +271,114 @@ class ConvexRepository internal constructor(
 
     suspend fun cancelCuratedGeneration(jobId: String): Boolean = withContext(Dispatchers.IO) {
         convex.mutation<Boolean>("v2TranslationJobs:cancel", mapOf("jobId" to jobId))
+    }
+
+    internal fun layeredGeneration(): LayeredGenerationTransport {
+        return object : LayeredGenerationTransport {
+            override suspend fun inspectPublisher(
+                target: LayeredGenerationTarget,
+                subject: String,
+                translationDigest: String?
+            ): String = withContext(Dispatchers.IO) {
+                requireLayeredGenerationSubject(subject)
+                val arguments = mapOf("target" to target.arguments(), "expectedSubject" to subject)
+                convex.action<String>(
+                    "layeredTranslation:inspectPublisher",
+                    if (translationDigest == null) {
+                        arguments
+                    } else {
+                        arguments + ("expectedTranslationManifestSHA256" to translationDigest)
+                    }
+                )
+            }
+
+            override suspend fun inspect(
+                target: LayeredGenerationTarget,
+                subject: String
+            ): LayeredGenerationEligibility? {
+                requireLayeredGenerationSubject(subject)
+                val eligibility = subscribe<LayeredGenerationEligibility>(
+                    "v2TranslationJobs:inspectLayered",
+                    mapOf("target" to target.arguments())
+                ).flowOn(Dispatchers.IO).firstOrNull()
+                requireLayeredGenerationSubject(subject)
+                return eligibility
+            }
+
+            override suspend fun begin(
+                target: LayeredGenerationTarget,
+                subject: String
+            ): LayeredGenerationChallenge = withContext(Dispatchers.IO) {
+                requireLayeredGenerationSubject(subject)
+                convex.mutation<LayeredGenerationChallenge>(
+                    "generationIntegrity:beginV2Challenge",
+                    mapOf("target" to target.arguments(), "expectedSubject" to subject)
+                )
+            }
+
+            override suspend fun proof(challenge: GenerationChallenge): Map<String, String> =
+                generationRequest.proof(challenge)
+
+            override suspend fun start(
+                target: LayeredGenerationTarget,
+                subject: String,
+                challengeId: String,
+                proof: Map<String, String>
+            ): LayeredGenerationAdmission = withContext(Dispatchers.IO) {
+                requireLayeredGenerationSubject(subject)
+                try {
+                    convex.action<LayeredGenerationAdmission>(
+                        "actions/v2TranslationGeneration:start",
+                        mapOf(
+                            "target" to target.arguments(),
+                            "expectedSubject" to subject,
+                            "challengeId" to challengeId,
+                            "proof" to proof
+                        )
+                    )
+                } catch (error: ConvexError) {
+                    val blocked = runCatching {
+                        Json.decodeFromString<LayeredGenerationBlock>(error.data)
+                    }.getOrNull() ?: throw error
+                    throw LayeredGenerationRejected(blocked)
+                }
+            }
+
+            override fun status(jobId: String, subject: String): Flow<LayeredGenerationStatus?> =
+                flow {
+                    requireLayeredGenerationSubject(subject)
+                    subscribe<LayeredGenerationStatus?>(
+                        "v2TranslationJobs:status",
+                        mapOf("jobId" to jobId)
+                    ).combine(authState) { status, _ ->
+                        requireLayeredGenerationSubject(subject)
+                        status
+                    }.collect { emit(it) }
+                }.flowOn(Dispatchers.IO)
+
+            override suspend fun cancel(jobId: String, subject: String): Boolean {
+                requireLayeredGenerationSubject(subject)
+                return cancelCuratedGeneration(jobId)
+            }
+        }
+    }
+
+    private fun requireLayeredGenerationSubject(subject: String) {
+        val token = (authState.value as? AuthState.Authenticated<*>)?.userInfo as? String
+        val matched = token?.takeIf { it.length <= 8192 }?.let {
+            runCatching {
+                val parts = it.split('.', limit = 4)
+                if (parts.size != 3) return@runCatching false
+                val claims = Json.parseToJsonElement(
+                    Base64.getUrlDecoder().decode(parts[1]).decodeToString()
+                ) as? JsonObject
+                val claim = claims?.get("sub") as? JsonPrimitive
+                claim?.isString == true && claim.content == subject
+            }.getOrDefault(false)
+        }
+        if (matched != true) {
+            throw LayeredGenerationRejected(LayeredGenerationBlock("sign_in_required"))
+        }
     }
 
     fun observeFirstReading(translationLocale: String): Flow<FirstReadingResult> = subscribe(
