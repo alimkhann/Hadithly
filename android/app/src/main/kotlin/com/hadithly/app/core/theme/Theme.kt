@@ -39,7 +39,6 @@ object ThemeColors {
     /** Semantic-only emerald: the brand mark. Never used for chrome. */
     val Brand = Color(0xFF10B981)
 
-    val Destructive = Color(0xFFEF4444)
 
 }
 
@@ -62,9 +61,9 @@ data class HadithlyColors(
     val interactiveSoft: Color = ThemeColors.AccentSoft,
     /** Text/icons drawn on top of [interactive] fills. */
     val onInteractive: Color = Color(0xFF000000),
-    val destructive: Color = ThemeColors.Destructive,
     val divider: Color = ThemeColors.SurfaceElevated,
 ) {
+    val destructive: Color get() = SemanticInk.error.on(background)
     val bookmark: Color get() = SemanticInk.bookmark.on(background)
     val favorite: Color get() = SemanticInk.favorite.on(background)
 }
@@ -215,7 +214,9 @@ internal fun nativeColorScheme(colors: HadithlyColors, dark: Boolean): androidx.
         surfaceTint = Color.Transparent,
         inverseSurface = colors.textPrimary, inverseOnSurface = colors.background, inversePrimary = colors.onInteractive,
         outline = colors.divider, outlineVariant = colors.divider,
-        error = colors.destructive,
+        error = colors.destructive, onError = colors.background,
+        errorContainer = colors.surfaceElevated,
+        onErrorContainer = SemanticInk.error.on(colors.surfaceElevated),
     )
 }
 
