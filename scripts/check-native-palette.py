@@ -74,9 +74,10 @@ def kotlin_palettes(source):
     )
     required_match(r"\bval dark\s*=\s*HadithlyColors\(\s*\)", source, "Android dark defaults binding")
     then_or_else = r"(palette\([^()]*\)|(?:this\.)?(?:light|dark|paper))"
+    branch = rf"(?:\{{\s*)?{then_or_else}(?:\s*\}})?"
     rows = {}
     for preset, condition, first, second in re.findall(
-        rf"ReaderPreset\.(\w+)\s*->\s*if\s*\(\s*(!?dark)\s*\)\s*{then_or_else}\s*else\s*{then_or_else}", source,
+        rf"ReaderPreset\.(\w+)\s*->\s*if\s*\(\s*(!?dark)\s*\)\s*{branch}\s*else\s*{branch}", source,
     ):
         for dark, expr in ((condition == "dark", first), (condition != "dark", second)):
             if expr.startswith("palette"):
