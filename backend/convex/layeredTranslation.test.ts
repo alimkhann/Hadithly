@@ -20,6 +20,7 @@ const termsReceipt = "b".repeat(64);
 const result = (riskFlags: string[] = []) => ({
   text: JSON.stringify({ translation: "A deterministic private translation.", confidence: 0.85,
     riskFlags, glossaryNotes: [], usedReferenceIds: [] }),
+  candidates: [{ finishReason: "STOP" }],
   usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 15 },
 }) as Awaited<ReturnType<typeof requestGeminiTranslation>>;
 
@@ -272,6 +273,29 @@ test("provider budget changes are checked before dispatch and invalid output is 
   await retry.runJob(jobId);
   expect(await retry.info()).toMatchObject({ state: "held" });
   expect(await retry.status(jobId)).toMatchObject({ result: null });
+});
+
+test.each([
+  { type: "incomplete generation", reason: "MAX_TOKENS" as const, riskFlags: [] },
+  { type: "missing risk assessment", reason: "STOP" as const, riskFlags: undefined },
+  { type: "malformed risk assessment", reason: "STOP" as const, riskFlags: "meaning_changed" },
+])("holds $type before making it an owner-private result", async ({ reason, riskFlags }) => {
+  const f = await fixture();
+  await f.approve();
+  const jobId = await f.request();
+  provider.mockResolvedValueOnce({
+    ...result(),
+    candidates: [{ finishReason: reason }],
+    text: JSON.stringify({ translation: "The provider sent an unusable result.", confidence: 0.9,
+      riskFlags, glossaryNotes: [], usedReferenceIds: [] }),
+  } as Awaited<ReturnType<typeof requestGeminiTranslation>>);
+  await f.runJob(jobId);
+  expect(await f.info()).toMatchObject({ state: "held" });
+  expect(await f.status(jobId)).toMatchObject({ result: null });
+  expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ used: 0, reserved: 0 });
+  expect(await f.db.run(ctx => ctx.db.query("aiCostEvents").take(2))).toMatchObject([
+    { outcome: "failed", tokenUsageKnown: true, failureReason: "invalid_response" },
+  ]);
 });
 
 test("an expiring Pro entitlement is rechecked before dispatch and existing Free charges are respected", async () => {
