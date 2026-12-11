@@ -115,6 +115,7 @@ export async function selectLayeredManifest(ctx: QueryCtx, args: {
     args.locale !== undefined && canonicalizeLocaleTag(args.locale) !== args.locale ||
     args.expectedArabicContentSHA256 !== undefined && !SHA256.test(args.expectedArabicContentSHA256)) return null;
   const identity = await ctx.auth.getUserIdentity();
+  if (layeredHostedAccountOnly() && !identity?.subject) return null;
   const now = Date.now();
   const base = await readArabic(ctx, args.collectionId, identity, now);
   if (!base || args.expectedArabicContentSHA256 !== undefined &&
@@ -182,6 +183,7 @@ export async function readInstalledLayers(ctx: QueryCtx, arabicManifestSHA256: s
     translationManifestSHA256 !== undefined && !SHA256.test(translationManifestSHA256)) return null;
   const now = Date.now();
   const identity = await ctx.auth.getUserIdentity();
+  if (layeredHostedAccountOnly() && !identity?.subject) return null;
   const arabic = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
   if (!arabic || arabic.release.manifest.kind !== "base") return null;
   const layer = translationManifestSHA256 ? await findLayer(ctx, translationManifestSHA256) : null;
@@ -217,6 +219,7 @@ export const getLayeredReadingTranslation = query({
     }
 
     const identity = await ctx.auth.getUserIdentity();
+    if (layeredHostedAccountOnly() && !identity?.subject) return accessUnavailable;
     const now = Date.now();
     const base = await readableLayer(ctx, await findLayer(ctx, arabicManifestSHA256), identity, now);
     if (!base || base.release.manifest.kind !== "base") return accessUnavailable;
