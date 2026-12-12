@@ -5,11 +5,15 @@ import argparse
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
+
+from quality import GENERATED_FILES, GENERATED_WIRE_PATH
 
 spec = importlib.util.spec_from_file_location("local_ci", Path(__file__).with_name("local-ci.py"))
 runner = importlib.util.module_from_spec(spec)
@@ -17,6 +21,13 @@ spec.loader.exec_module(runner)
 
 
 class ScopeTests(unittest.TestCase):
+    def test_publisher_startup_leaves_fresh_checkout_clean(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for script in ("quality.py", "local-ci.py"):
+                shutil.copyfile(Path(__file__).with_name(script), Path(directory) / script)
+            subprocess.run([sys.executable, "-E", "local-ci.py", "--help"], cwd=directory, check=True, capture_output=True)
+            self.assertEqual(sorted(os.listdir(directory)), ["local-ci.py", "quality.py"])
+
     def classify(self, *paths):
         raw = "".join(f":100644 100644 abcd123 abcd456 M\0{path}\0" for path in paths)
         with patch.object(runner, "run", return_value=raw) as git:
@@ -79,8 +90,8 @@ class ScopeTests(unittest.TestCase):
             ("android/app/src/main/kotlin/com/hadithly/app/HadithlyApplication.kt",),
             ("site/changelog.md",),
             ("docs/fixture.json",),
-            (runner.GENERATED_WIRE_PATH,),
-            (next(iter(runner.GENERATED_FILES)),),
+            (GENERATED_WIRE_PATH,),
+            (next(iter(GENERATED_FILES)),),
         ):
             with self.subTest(paths=paths):
                 self.assertEqual(self.classify(*paths), "all")

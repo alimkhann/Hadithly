@@ -13,8 +13,6 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
-from quality import GENERATED_FILES, GENERATED_WIRE_PATH
-
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "alimkhann/Hadithly"
 STATUS = "Hadithly local quality"
@@ -104,6 +102,8 @@ def publish(head, state, description):
 
 
 def check_scope(base, head):
+    from quality import GENERATED_FILES, GENERATED_WIRE_PATH
+
     raw = run("git", "diff", "--raw", "--no-renames", "-z", base, head, capture=True)
     if not raw:
         raise ValueError("The PR has no changes against main.")
@@ -224,9 +224,11 @@ def check_backend_lock(base, head):
 def check_environment():
     names = (
         "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
-        "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
+        "ANDROID_USER_HOME", "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
     )
-    return {name: os.environ[name] for name in names if name in os.environ}
+    env = {name: os.environ[name] for name in names if name in os.environ}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 def run_workflow_checks():
@@ -379,6 +381,7 @@ def verify(args):
 
 
 def main():
+    sys.dont_write_bytecode = True
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pr", type=int, required=True, help="GitHub pull request number")
     parser.add_argument("--ios-simulator", help="iPhone 18 Pro simulator UDID for iOS checks")
