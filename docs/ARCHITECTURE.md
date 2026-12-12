@@ -57,6 +57,25 @@ stylesheet. The [design contract](../DESIGN.md#token-ownership) describes which
 values to share and which remain scoped to a component, artwork, or user
 preference.
 
+## Today, settings and scenery
+
+The three reading tabs are Today, Library, and Saved. Today's profile control
+opens Settings in the existing navigation stack on iOS and in the existing
+Settings route on Android. Screens that ask the reader to make a choice use the
+theme canvas rather than repeating the landscape. The Today and Library
+backgrounds follow their vertical scroll position and fade to the canvas.
+Reader text size, preferences, original references, and stored page anchors
+do not depend on that scenery.
+
+The Library view control cycles through grid, list, and shelf. Each presentation
+uses the same work groups and continuation cursors. Reader language shortcuts
+use the existing locale and provider availability and do not add a translation
+provider or change when generation requires an explicit request.
+
+Debug preference previews stay on the device. Simulated subscription and quota
+state is separate from account, purchase, generation and usage records.
+Onboarding replay uses an isolated preview rather than resetting first-run state.
+
 ## Reader search
 
 The Reader search sheet uses cached Sunnah.now English for legacy collections.

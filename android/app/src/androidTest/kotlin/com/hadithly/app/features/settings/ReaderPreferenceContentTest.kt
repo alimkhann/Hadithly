@@ -221,7 +221,7 @@ class ReaderPreferenceContentTest {
         } finally { shared.edit().clear().commit() }
     }
 
-    @Test fun readerAppearanceMenuAndPresetCards() {
+    @Test fun readerPresetCardsUseDarkAppearanceWithoutModeMenu() {
         var preferences by mutableStateOf(ReaderPreferences())
         val surroundings = ReaderSurroundings(available = false)
         compose.setContent {
@@ -234,17 +234,14 @@ class ReaderPreferenceContentTest {
                                 preferences, "reader", onLanguage = {}, onArabicFontSize = {}, onTranslationFontSize = {},
                                 onTheme = {}, onArabicFont = {}, onVisibility = { _, _ -> },
                                 onReaderPreset = { preset -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(preset, com.hadithly.app.core.preferences.ReaderAppearance.DARK, preset.legacyTheme)) },
-                                onReaderAppearance = { appearance -> preferences = preferences.copy(readerStyle = com.hadithly.app.core.preferences.ReaderStyle(com.hadithly.app.core.preferences.ReaderPreset.PAPER, appearance, ReaderTheme.PAPER)) },
                             )
                         }
                     }
                 }
             }
         }
-        compose.onNodeWithTag("reader.appearance").performClick()
-        compose.onNodeWithText("Light sensor unavailable. Using device appearance.").assertDoesNotExist()
-        compose.onNodeWithTag("reader.appearance.surroundings").assertExists()
-        compose.onNodeWithTag("reader.appearance.dark").performClick()
+        compose.onNodeWithTag("reader.appearance").assertDoesNotExist()
+        compose.onNodeWithTag("reader.quickTheme.paper").performScrollTo().performClick()
         compose.onNodeWithTag("reader.quickTheme.paper").assertIsSelected()
         val darkPaper = ReaderPalettes.resolved(preferences.readerStyle, ReaderTheme.PAPER, false, surroundings)
         val paperPixels = pixels(compose.onNodeWithTag("reader.quickTheme.paper"))

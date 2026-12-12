@@ -14,7 +14,7 @@ final class SettingsS1UITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        let tabs = app.tabBars.buttons["Settings"]
+        let tabs = app.buttons["today.settings"]
         XCTAssertTrue(tabs.waitForExistence(timeout: timeout))
         takeScreenshot(named: "s1-today-after")
         tabs.tap()
@@ -102,7 +102,7 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
             "-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-ClerkDevelopmentPasswordAcceptance",
         ]
         app.launch()
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 30))
         settings.tap()
 

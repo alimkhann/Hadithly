@@ -68,11 +68,11 @@ final class ReaderEntryUITests: XCTestCase {
             try requireVisible(menu)
             menu.tap()
             app.buttons["reader.menu.settings"].tap()
-            try requireVisible(app.buttons["reader.appearance"])
+            try requireVisible(app.buttons["reader.quickTheme.paper"])
         }
 
-        func checkPreview(_ stage: String, mode: String) throws {
-            XCTAssertEqual(app.buttons["reader.appearance"].value as? String, mode)
+        func checkPreview(_ stage: String) throws {
+            XCTAssertFalse(app.buttons["reader.appearance"].exists)
             XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
             capture(stage, "settings")
             let settings = app.navigationBars["Settings"]
@@ -124,19 +124,16 @@ final class ReaderEntryUITests: XCTestCase {
 
         let systemScheme = try openReader()
         XCTAssertTrue(systemScheme == "dark" || systemScheme == "light")
-        let mode = "Dark"
         try openSettings()
         app.buttons["reader.quickTheme.paper"].tap()
-        app.buttons["reader.appearance"].tap()
-        app.buttons[mode].tap()
-        try checkPreview("before-close", mode: mode)
+        try checkPreview("before-close")
         try checkPage("before-close")
         app.terminate()
         XCTAssertEqual(app.state, .notRunning)
         app.launch()
         XCTAssertEqual(try openReader(), systemScheme)
         try openSettings()
-        try checkPreview("after-relaunch", mode: mode)
+        try checkPreview("after-relaunch")
         try checkPage("after-relaunch")
     }
 

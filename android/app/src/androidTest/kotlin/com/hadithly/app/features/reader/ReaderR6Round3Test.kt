@@ -302,7 +302,8 @@ class ReaderR6Round3Test {
     // Menu order and cards
 
     @Test
-    fun menuFollowsVideoOrderWithNoExcess() {
+    fun menuShowsTranslationShortcutNextToReaderSettings() {
+        var opened = false
         compose.setContent {
             HadithlyTheme {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -312,6 +313,8 @@ class ReaderR6Round3Test {
                         onContents = {},
                         onSaved = {},
                         onSettings = {},
+                        translationLanguage = "English",
+                        onTranslation = { opened = true },
                         onBookmark = {},
                         onSearch = {},
                     )
@@ -333,9 +336,9 @@ class ReaderR6Round3Test {
         compose.onNodeWithText("Bookmarks & Notes").assertIsDisplayed()
         compose.onNodeWithText("Sunnah.now English text").assertDoesNotExist()
 
-        // Video order: Contents, Bookmarks & Notes, Settings, then the
-        // Bookmark + Search bottom row.
-        val titles = listOf("Contents", "Bookmarks & Notes", "Settings")
+        compose.onNodeWithTag("reader.menu.translation").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(opened) }
+        val titles = listOf("Contents", "Bookmarks & Notes", "Translation", "Settings")
         val tops = titles.map { title ->
             compose.onNodeWithText(title).fetchSemanticsNode().positionInRoot.y
         } + listOf(
@@ -351,6 +354,32 @@ class ReaderR6Round3Test {
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }
         instrumentation.uiAutomation.executeShellCommand("cp ${file.absolutePath} /sdcard/Pictures/c-reader-menu.png").close()
+    }
+
+    @Test
+    fun translationSearchOnlyOffersAvailableLanguagesAndReturnsToReading() {
+        var selected: String? = null
+        var dismissed = false
+        compose.setContent {
+            HadithlyTheme {
+                ReaderTranslationChoices(
+                    state = ReaderViewModel.ReaderState(language = "en"),
+                    available = listOf("en", "kk"),
+                    layered = true,
+                    onLanguage = { selected = it },
+                    onSource = { error("Language selection must not pin an edition") },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        compose.onNodeWithTag("reader.language.ru").assertDoesNotExist()
+        compose.onNodeWithTag("reader.language.search").performTextInput("kk")
+        compose.onNodeWithTag("reader.language.en").assertDoesNotExist()
+        compose.onNodeWithTag("reader.language.kk").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals("kk", selected)
+            assertTrue(dismissed)
+        }
     }
 
     @Test

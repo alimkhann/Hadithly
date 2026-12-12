@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.R
 import com.hadithly.app.core.data.SupportedLanguages
-import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
@@ -407,7 +406,7 @@ private fun LanguageDial(
 }
 
 @Composable
-internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) {
+internal fun SceneryPicker(previewDim: (() -> Float)? = null) {
     val scene = LocalWadiScene.current
     val select = LocalWadiSelect.current
     val scope = rememberCoroutineScope()
@@ -461,40 +460,11 @@ internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) 
                                 if (active) colors.textPrimary else Color.Transparent,
                                 RoundedCornerShape(24.dp)
                             )
-                            .padding(5.dp).clip(RoundedCornerShape(19.dp))
+                            .padding(5.dp).clip(RoundedCornerShape(19.dp)),
+                        previewDim
                     )
                     Spacer(Modifier.height(14.dp))
                     Text(item.title, color = colors.textPrimary, style = ChromeType.section)
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(
-                    horizontal = 24.dp
-                ).wadiGlass(CircleShape).padding(2.dp)
-            ) {
-                for ((mode, name) in listOf(
-                    ReaderTheme.LIGHT to "Light",
-                    ReaderTheme.DARK to "Dark"
-                )) {
-                    val active = theme == mode
-                    Box(
-                        Modifier.weight(
-                            1f
-                        ).heightIn(
-                            min = 38.dp
-                        ).clip(
-                            CircleShape
-                        ).background(
-                            if (active) colors.textPrimary.copy(alpha = .25f) else Color.Transparent
-                        )
-                            .selectable(active, role = Role.RadioButton, onClick = {
-                                setTheme(mode)
-                            }),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(nativeText(name), color = colors.textPrimary, style = ChromeType.label)
-                    }
                 }
             }
         }
@@ -502,12 +472,16 @@ internal fun SceneryPicker(theme: ReaderTheme, setTheme: (ReaderTheme) -> Unit) 
 }
 
 @Composable
-internal fun ReadingGoal() {
+internal fun ReadingGoal(preview: Boolean = false) {
     val context = LocalContext.current
     val colors = LocalHadithlyColors.current
-    val prefs = remember { context.getSharedPreferences("reading.goal", 0) }
-    var days by remember { mutableIntStateOf(prefs.getInt("days", 127).coerceIn(0, 127)) }
-    var minutes by remember { mutableIntStateOf(prefs.getInt("minutes", 5).coerceIn(1, 60)) }
+    val prefs = remember(preview) {
+        if (preview) null else context.getSharedPreferences("reading.goal", 0)
+    }
+    var days by remember { mutableIntStateOf((prefs?.getInt("days", 127) ?: 127).coerceIn(0, 127)) }
+    var minutes by remember {
+        mutableIntStateOf((prefs?.getInt("minutes", 5) ?: 5).coerceIn(1, 60))
+    }
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
     val first = WeekFields.of(locale).firstDayOfWeek
     Column(
@@ -535,7 +509,7 @@ internal fun ReadingGoal() {
                     IconButton(
                         {
                             minutes = (minutes + amount).coerceIn(1, 60)
-                            prefs.edit().putInt("minutes", minutes).apply()
+                            prefs?.edit()?.putInt("minutes", minutes)?.apply()
                         },
                         enabled = minutes + amount in 1..60,
                         modifier = Modifier.size(
@@ -592,7 +566,7 @@ internal fun ReadingGoal() {
                         )
                         .selectable(selected, role = Role.Checkbox, onClick = {
                             days = days xor bit
-                            prefs.edit().putInt("days", days).apply()
+                            prefs?.edit()?.putInt("days", days)?.apply()
                         }).semantics {
                             contentDescription = fullName
                         }.testTag("onboarding.day.${day.name}"),

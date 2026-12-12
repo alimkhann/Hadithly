@@ -154,8 +154,8 @@ private fun LocalizedRootApp(
         LocalResources provides localizedResources,
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
     ) {
-        HadithlyTheme(theme = preferences.appTheme) {
-            WadiEnvironment {
+        WadiEnvironment {
+            HadithlyTheme(theme = com.hadithly.app.core.preferences.ReaderTheme.DARK) {
                 Box(Modifier.fillMaxSize()) {
                     RootApp(
                         canonicalTarget = canonicalTarget,

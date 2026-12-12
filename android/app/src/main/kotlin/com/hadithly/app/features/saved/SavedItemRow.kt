@@ -7,7 +7,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -41,18 +40,15 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.data.*
 import com.hadithly.app.core.preferences.LocaleFallback
-import com.hadithly.app.core.preferences.ReaderAppearance
 import com.hadithly.app.core.preferences.ReaderPreferences
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
-import com.hadithly.app.core.theme.LocalReaderSurroundings
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
-import com.hadithly.app.core.theme.rememberReaderSurroundings
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.reader.ReaderArabicText
 import com.hadithly.app.features.reader.TranslationText
@@ -177,14 +173,11 @@ fun SharedSavedItemRow(
             )
         }
         if (expanded) {
-            val inheritedSurroundings = LocalReaderSurroundings.current
-            val measuredSurroundings = rememberReaderSurroundings(
-                !inheritedSurroundings.managed && preferences.readerStyle?.appearance == ReaderAppearance.SURROUNDINGS,
-            )
-            val surroundings = if (inheritedSurroundings.managed) inheritedSurroundings else measuredSurroundings
-            val legacy = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-            val previewColors = if (preferences.readerStyle == null) colors else ReaderPalettes.resolved(preferences.readerStyle, legacy, isSystemInDarkTheme(), surroundings)
-            val previewModifier = if (preferences.readerStyle == null) {
+            val preset = preferences.readerStyle?.preset?.takeIf {
+                preferences.usesSeparateReaderTheme
+            }
+            val previewColors = preset?.let { ReaderPalettes.night(it) } ?: colors
+            val previewModifier = if (preset == null) {
                 Modifier
             } else {
                 Modifier

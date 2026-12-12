@@ -260,8 +260,9 @@ class NativeFinishingTest {
         compose.setContent { key(locale) { LocalizedPreview(ReaderTheme.LIGHT, locale) {
             var prefs by remember { mutableStateOf(com.hadithly.app.core.preferences.ReaderPreferences(appTheme = ReaderTheme.LIGHT)) }
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                com.hadithly.app.features.settings.AppearanceOptions(prefs,
-                    onAppTheme = { prefs = prefs.copy(appTheme = it) }, onSeparateReaderTheme = { prefs = prefs.copy(usesSeparateReaderTheme = it) }, onReaderTheme = { prefs = prefs.copy(readerTheme = it) })
+                com.hadithly.app.features.settings.AppearanceOptions(prefs) {
+                    prefs = prefs.copy(usesSeparateReaderTheme = it)
+                }
             }
         } } }
         for ((language, labels) in listOf(
@@ -284,9 +285,9 @@ class NativeFinishingTest {
             compose.runOnIdle { locale = language }
             compose.onNodeWithText(labels[0]).assertIsDisplayed()
             compose.onNodeWithText(labels[1]).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("settings.appearance.system").assertTextContains(labels[2])
-            compose.onNodeWithTag("settings.appearance.light").assertTextContains(labels[3]).assertIsSelected()
-            compose.onNodeWithTag("settings.appearance.reader.system").assertDoesNotExist()
+            compose.onNodeWithText(labels[2]).assertDoesNotExist()
+            compose.onNodeWithText(labels[3]).assertDoesNotExist()
+            compose.onNodeWithTag("settings.appearance.reader").assertDoesNotExist()
             capture("app-appearance-" + language)
         }
     }
@@ -1295,38 +1296,46 @@ class NativeFinishingTest {
                     Surface(Modifier.fillMaxSize(), color = LocalHadithlyColors.current.background) {
                         androidx.compose.material3.Scaffold(containerColor = LocalHadithlyColors.current.background,
                             bottomBar = { HadithlyBottomNavigation(selected) { selected = it } }) { padding ->
-                            Box(Modifier.padding(padding)) { com.hadithly.app.features.settings.SettingsScreen {} }
+                            Box(Modifier.padding(padding)) {
+                                com.hadithly.app.features.settings.SettingsScreen({}, {})
+                            }
                         }
                     }
                 }
             }
         }
-        for (tag in listOf("today", "library", "saved", "settings")) {
+        for (tag in listOf("today", "library", "saved")) {
             compose.onNodeWithTag("tabs.$tag").performClick().assertIsSelected()
         }
         capture("bottom-navigation")
         compose.runOnIdle { large = true }
         compose.onNodeWithTag("tabs.today").performClick().assertIsSelected()
-        compose.onNodeWithTag("tabs.settings").performClick().assertIsSelected()
+        compose.onNodeWithTag("tabs.saved").performClick().assertIsSelected()
         capture("bottom-navigation-large-rtl")
     }
 
-    @Test fun settingsSignInHidesTheUnderlyingAccessibilityTreeAndCancelRestoresTheTab() {
+    @Test fun settingsSignInHidesTheUnderlyingAccessibilityTreeAndCancelRestoresSettings() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as com.hadithly.app.HadithlyApplication
         val previous = app.settings.onboardingCompleted.value
         try {
             app.settings.setOnboardingCompleted(true)
             compose.setContent { LocalizedPreview(ReaderTheme.LIGHT) { com.hadithly.app.RootApp() } }
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("tabs.settings").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("tabs.settings").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("today.settings").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("tabs.settings").assertDoesNotExist()
+            compose.onNodeWithTag("today.settings").performClick()
+            compose.onNodeWithTag("tabs.bar").assertDoesNotExist()
             compose.onNodeWithTag("settings.signin").performClick()
             compose.onNodeWithText("Continue with Google").assertIsDisplayed()
             compose.onNodeWithTag("signin.screen.methods").assertIsDisplayed()
-            compose.onNodeWithTag("tabs.settings").assertDoesNotExist()
+            compose.onNodeWithTag("settings.root").assertDoesNotExist()
             capture("settings-inline-sign-in")
             compose.onNodeWithTag("signin.close").performClick()
-            compose.onNodeWithTag("tabs.settings").assertIsSelected()
+            compose.onNodeWithTag("settings.root").assertIsDisplayed()
             compose.onNodeWithTag("settings.signin").assertIsDisplayed()
+            compose.onNodeWithTag("settings.close").performClick()
+            compose.onNodeWithTag("tabs.today").assertIsSelected()
         } finally { app.settings.setOnboardingCompleted(previous) }
     }
 

@@ -345,34 +345,20 @@ internal fun LibraryContent(
             }
         }
 
-        Row(
-            Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            IconButton(
-                onClick = { shelf = !shelf },
-                modifier = Modifier.size(48.dp).testTag("library.shelfToggle")
-            ) {
-                Box(
-                    Modifier.size(44.dp).wadiGlass(CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.ViewCarousel,
-                        nativeText(if (shelf) "Close shelf" else "Show bookshelf"),
-                        tint = colors.textPrimary
-                    )
-                }
-            }
-            LibraryLayoutToggle(
-                showsGrid = showsGrid,
-                onClick = {
-                    shelf = false
-                    onShowsGridChange(!showsGrid)
-                },
-                modifier = Modifier
-            )
+        val next = when {
+            shelf -> LibraryLayout.Grid
+            showsGrid -> LibraryLayout.List
+            collections.isEmpty() -> LibraryLayout.Grid
+            else -> LibraryLayout.Shelf
         }
+        LibraryLayoutToggle(
+            next = next,
+            onClick = {
+                shelf = next == LibraryLayout.Shelf
+                if (!shelf) onShowsGridChange(next == LibraryLayout.Grid)
+            },
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
+        )
     }
     if (selectedWork != null) {
         LibraryEditionChooser(
@@ -472,15 +458,27 @@ private fun LibraryEditionChooser(
 private fun LibraryHeading(modifier: Modifier = Modifier) {
     RootTabHeading(
         stringResource(R.string.app_library),
-        modifier.fillMaxWidth().padding(end = 108.dp).testTag("library.heading")
+        modifier.fillMaxWidth().padding(end = 60.dp).testTag("library.heading")
     )
 }
 
+private enum class LibraryLayout { Grid, List, Shelf }
+
 @Composable
-private fun LibraryLayoutToggle(showsGrid: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun LibraryLayoutToggle(next: LibraryLayout, onClick: () -> Unit, modifier: Modifier) {
     val colors = LocalHadithlyColors.current
-    val label = nativeText(if (showsGrid) "Show Library list" else "Show Library grid")
-    val icon = if (showsGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView
+    val label = nativeText(
+        when (next) {
+            LibraryLayout.Grid -> "Show Library grid"
+            LibraryLayout.List -> "Show Library list"
+            LibraryLayout.Shelf -> "Show bookshelf"
+        }
+    )
+    val icon = when (next) {
+        LibraryLayout.Grid -> Icons.Filled.GridView
+        LibraryLayout.List -> Icons.AutoMirrored.Filled.ViewList
+        LibraryLayout.Shelf -> Icons.Filled.ViewCarousel
+    }
 
     IconButton(
         onClick = onClick,

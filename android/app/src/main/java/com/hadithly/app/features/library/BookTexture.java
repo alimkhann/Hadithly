@@ -44,7 +44,7 @@ final class BookTexture {
                 i += count;
             }
         }
-        // Hot-stamped title and two debossed binding rules, mapped across the curved spine.
+        // Hot-stamped title across the curved spine.
         paint.setColor(ink);
         paint.setTextSize(33);
         paint.setTextScaleX(Math.min(1f, 440f / Math.max(1f, paint.measureText(title))));
@@ -59,9 +59,11 @@ final class BookTexture {
         canvas.drawRect(384, 0, 480, 576, paint);
         paint.setShader(null);
         paint.setColor(ink);
-        paint.setAlpha(155);
-        canvas.drawRect(384, 521, 480, 524, paint);
-        canvas.drawRect(384, 530, 480, 531, paint);
+        for (int x = 384; x < 480; x++) {
+            paint.setAlpha((x * 17 % 11) * 2);
+            canvas.drawRect(x, 0, x + 1, 576, paint);
+        }
+        paint.setAlpha(255);
         for (int i = 480; i < 512; i++) {
             int grey = 192 + (i * 23 % 47);
             paint.setColor(Color.rgb(grey, grey - 11, grey - 21));

@@ -86,13 +86,13 @@ final class VisualPolishUITests: XCTestCase {
             } else {
                 XCTAssertTrue(app.staticTexts["Today"].waitForExistence(timeout: 10))
             }
-            XCTAssertFalse(app.navigationBars.firstMatch.isHittable)
+            XCTAssertEqual(app.navigationBars.firstMatch.isHittable, screen == "settings")
             capture("header-\(screen)-top", app)
             let initialToggleY = screen == "library-ready" ? app.buttons["library.layoutToggle"].frame.midY : 0
             app.swipeUp()
             capture("header-\(screen)-scrolled", app)
             if screen == "settings" {
-                XCTAssertFalse(app.staticTexts["Settings"].isHittable)
+                XCTAssertTrue(app.navigationBars["Settings"].exists)
             }
             if screen == "today-ready" {
                 XCTAssertFalse(app.staticTexts["Today"].isHittable)
@@ -167,12 +167,12 @@ final class VisualPolishUITests: XCTestCase {
         verifySettingsTitle(locale: "en", large: false)
     }
 
-    func testSettingsTitleContinuityFromTab() {
+    func testSettingsTitleContinuityFromTodayAvatar() {
         let app = XCUIApplication()
         app.launchArguments = ["-IsolatedReaderFixture", "-onboarding.completed", "YES"]
         app.launchEnvironment["HADITHLY_UI_TESTING"] = "1"
         app.launch()
-        let settingsTab = app.tabBars.buttons["Settings"]
+        let settingsTab = app.buttons["today.settings"]
         XCTAssertTrue(settingsTab.waitForExistence(timeout: 10))
         settingsTab.tap()
         verifySettingsTitle(in: app, locale: "en", large: false)
@@ -212,7 +212,7 @@ final class VisualPolishUITests: XCTestCase {
         capture("settings-\(locale)-short-drag-release", app)
         app.swipeUp()
         capture("settings-\(locale)-collapsed", app)
-        XCTAssertFalse(title.isHittable)
+        XCTAssertTrue(app.navigationBars[titleLabel].exists)
 
         let destination = reading.isHittable ? reading : app.buttons["settings.row.aboutAndLegal"]
         XCTAssertTrue(destination.isHittable)
@@ -230,7 +230,7 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(destination.waitForExistence(timeout: 5) && destination.isHittable)
         capture("settings-\(locale)-after-edge-swipe", app)
         XCTAssertEqual(destination.frame.minY, position, accuracy: 2)
-        XCTAssertFalse(title.isHittable)
+        XCTAssertTrue(app.navigationBars[titleLabel].exists)
     }
 
     func testProductionQuotaStaysInlineUntilPlansAreRequested() {
@@ -1118,7 +1118,8 @@ final class VisualPolishUITests: XCTestCase {
             XCTAssertTrue(targets.waitForExistence(timeout: 10))
             XCTAssertTrue(targets.label.contains(title))
             let modes = app.segmentedControls["settings.appearance.mode"]
-            XCTAssertTrue(modes.buttons[light].exists)
+            XCTAssertFalse(modes.buttons[light].exists)
+            XCTAssertFalse(modes.exists)
             XCTAssertFalse(modes.buttons[system].exists)
             let toggle = app.switches["settings.appearance.separateReader"]
             XCTAssertFalse(toggle.exists)
@@ -1479,12 +1480,12 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 5))
         capture("onboarding-language-step", app)
         app.buttons["onboarding.continue"].tap()
-        XCTAssertTrue(element("onboarding.appearance.mode", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 5))
         app.buttons["onboarding.continue"].tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         capture("onboarding-demo-step", app)
         app.buttons["onboarding.back"].tap()
-        XCTAssertTrue(element("onboarding.appearance.mode", app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 5))
         app.buttons["onboarding.continue"].tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         app.buttons["onboarding.continue"].tap()

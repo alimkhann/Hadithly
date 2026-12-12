@@ -9,7 +9,6 @@ import com.hadithly.app.core.theme.LocalReaderScenery
 import com.hadithly.app.core.theme.wadiGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,16 +32,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BlurOn
-import androidx.compose.material.icons.filled.Brightness6
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.WbSunny
@@ -73,7 +69,6 @@ import com.hadithly.app.core.theme.AttachReaderBrightnessToDialog
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderBrightness
-import com.hadithly.app.core.theme.LocalReaderSurroundings
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.TranslationTypefaces
@@ -93,7 +88,6 @@ internal fun ReaderPreferenceContent(
     onTranslationFont: (TranslationFont) -> Unit = {},
     onStepVisibleTextSize: (Boolean) -> Unit = {},
     onReaderPreset: (ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
-    onReaderAppearance: (ReaderAppearance) -> Unit = {},
     onArabicType: (ArabicFont, Float, Boolean, Int, Int, Boolean, Int) -> Unit = { font, size, _, _, _, _, _ ->
         onArabicFont(font)
         onArabicFontSize(size)
@@ -111,7 +105,6 @@ internal fun ReaderPreferenceContent(
     val pageTransition by experience.pageTransition.collectAsState()
     var panel by remember { mutableStateOf<String?>(null) }
     var pageTurnMenuOpen by remember { mutableStateOf(false) }
-    var appearanceMenuOpen by remember { mutableStateOf(false) }
     var showSizeFeedback by remember { mutableStateOf(false) }
     var sizeFeedbackRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(sizeFeedbackRevision) {
@@ -389,44 +382,6 @@ internal fun ReaderPreferenceContent(
                                 }
                             }
                         }
-                            Surface(color = colors.surface, shape = ChromeShapes.pill) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val effectiveTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                                val appearance = preferences.readerStyle?.appearance ?: when (effectiveTheme) {
-                                    ReaderTheme.DARK -> ReaderAppearance.DARK
-                                    ReaderTheme.LIGHT, ReaderTheme.PAPER -> ReaderAppearance.LIGHT
-                                    ReaderTheme.SYSTEM -> ReaderAppearance.DEVICE
-                                }
-                                val appearanceValue = nativeText(appearance.title)
-                                IconButton(onClick = { appearanceMenuOpen = true }, modifier = Modifier.testTag("reader.appearance").semantics {
-                                    stateDescription = appearanceValue
-                                }) {
-                                    Icon(Icons.Filled.Brightness6, contentDescription = nativeText("Appearance"), tint = colors.textPrimary)
-                                }
-                                DropdownMenu(expanded = appearanceMenuOpen, onDismissRequest = { appearanceMenuOpen = false }) {
-                                    ReaderAppearance.entries.forEach { mode ->
-                                        DropdownMenuItem(
-                                            text = { Text(nativeText(mode.title)) },
-                                            leadingIcon = {
-                                                val icon = when (mode) {
-                                                    ReaderAppearance.LIGHT -> Icons.Filled.WbSunny
-                                                    ReaderAppearance.DARK -> Icons.Filled.DarkMode
-                                                    ReaderAppearance.DEVICE -> Icons.Filled.SettingsBrightness
-                                                    ReaderAppearance.SURROUNDINGS -> Icons.Filled.Brightness6
-                                                }
-                                                Icon(icon, contentDescription = null)
-                                            },
-                                            trailingIcon = { if (appearance == mode) Icon(Icons.Filled.Check, contentDescription = null, tint = colors.interactive) },
-                                            onClick = { onReaderAppearance(mode); appearanceMenuOpen = false },
-                                            modifier = Modifier.testTag("reader.appearance.${mode.name.lowercase()}").semantics {
-                                                role = Role.RadioButton
-                                                selected = appearance == mode
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                     if (brightness != null) {
                         val label = nativeText("Brightness")
@@ -461,10 +416,6 @@ internal fun ReaderPreferenceContent(
                             "${preferences.translationLocale.uppercase()} · $textSize",
                             "$prefix.settings.translation"
                         ) { panel = textPanel }
-                    val theme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-                    if (prefix != "reader") {
-                        PreferenceLink("Appearance", nativeText(theme.wire.replaceFirstChar { it.uppercase() }), "$prefix.settings.appearance") { panel = "Appearance" }
-                    }
                 }
                     if (layeredTextSettings == null) {
                         PreferenceSection("Show on page") {
@@ -487,11 +438,6 @@ internal fun ReaderPreferenceContent(
                         )
                     }
                 extraContent()
-            }
-            panel == "Appearance" -> PreferenceSection("Reader appearance") {
-                ReaderTheme.entries.forEach { theme ->
-                    PreferenceChoice(theme.wire.replaceFirstChar { it.uppercase() }, (if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme) == theme, "$prefix.theme.${theme.wire}") { onTheme(theme) }
-                }
             }
             panel == "Arabic type" -> {
                 PreferenceSection(if (pinsPreview) null else "Preview") {
@@ -695,13 +641,10 @@ private fun ReaderTypePreview(panel: String?, preferences: ReaderPreferences, pr
 private fun ReaderQuickThemes(preferences: ReaderPreferences, onPreset: (ReaderPreset) -> Unit) {
     val colors = LocalHadithlyColors.current
     val current = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-    val systemDark = isSystemInDarkTheme()
-    val surroundings = LocalReaderSurroundings.current
-    val currentPreset = preferences.readerStyle?.preset ?: if (current == ReaderTheme.PAPER) ReaderPreset.PAPER else ReaderPreset.ORIGINAL
-    val appearance = preferences.readerStyle?.appearance ?: when (current) {
-        ReaderTheme.DARK -> ReaderAppearance.DARK
-        ReaderTheme.LIGHT, ReaderTheme.PAPER -> ReaderAppearance.LIGHT
-        ReaderTheme.SYSTEM -> ReaderAppearance.DEVICE
+    val currentPreset = preferences.readerStyle?.preset ?: if (current == ReaderTheme.PAPER) {
+        ReaderPreset.PAPER
+    } else {
+        ReaderPreset.ORIGINAL
     }
     val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Column(
@@ -714,7 +657,7 @@ private fun ReaderQuickThemes(preferences: ReaderPreferences, onPreset: (ReaderP
                 modifier = Modifier.fillMaxWidth()
             ) {
                 row.forEach { preset ->
-                    val sample = ReaderPalettes.resolved(ReaderStyle(preset, appearance, current), current, systemDark, surroundings)
+                    val sample = ReaderPalettes.night(preset)
                     val selected = currentPreset == preset
                     val scene = WadiScene.entries[preset.ordinal]
                     val update = LocalEditScenery.current

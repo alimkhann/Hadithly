@@ -30,21 +30,19 @@ class AppearanceOptionsTest {
             HadithlyTheme {
                 AppearanceOptions(
                     preferences = preferences,
-                    onAppTheme = { preferences = preferences.copy(appTheme = it) },
                     onSeparateReaderTheme = { preferences = preferences.copy(usesSeparateReaderTheme = it) },
-                    onReaderTheme = { preferences = preferences.copy(readerTheme = it) },
                 )
             }
         }
 
-        compose.onNodeWithTag("settings.appearance.light").assertIsSelected()
-        compose.onNodeWithTag("settings.appearance.reader.paper").assertDoesNotExist()
-        compose.onNodeWithTag("settings.appearance.separateReader").performClick()
-        compose.onNodeWithTag("settings.appearance.reader.paper").assertIsSelected()
-        compose.onNodeWithTag("settings.appearance.reader.dark").performClick()
-        compose.onNodeWithTag("settings.appearance.reader.dark").assertIsSelected()
-        compose.onNodeWithTag("settings.appearance.separateReader").performClick()
-        compose.onNodeWithTag("settings.appearance.reader.dark").assertDoesNotExist()
-        compose.onNodeWithTag("settings.appearance.light").assertIsSelected()
+        compose.onNodeWithTag("settings.appearance.app").assertExists()
+        compose.onNodeWithText("Light").assertDoesNotExist()
+        compose.onNodeWithTag("settings.appearance.reader").assertDoesNotExist()
+        val toggle = compose.onNodeWithTag("settings.appearance.separateReader")
+        toggle.performScrollTo().performClick()
+        compose.onNodeWithTag("settings.appearance.reader").performScrollTo().assertIsDisplayed()
+        toggle.performScrollTo().performClick()
+        compose.onNodeWithTag("settings.appearance.reader").assertDoesNotExist()
+        compose.onNodeWithTag("settings.appearance.app").assertExists()
     }
 }

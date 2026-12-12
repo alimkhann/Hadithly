@@ -53,24 +53,6 @@ struct ReaderQuickSettings: View {
                     .accessibilityLabel(Text("Page turn"))
                     .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
                     .accessibilityIdentifier("reader.pageTransition")
-                    Menu {
-                        Picker("Appearance", selection: Binding(
-                            get: { currentAppearance },
-                                set: { store.setReaderScene(selectedPreset, dark: $0 == .dark) }
-                        )) {
-                            ForEach([ReaderAppearance.light, .dark], id: \.self) { appearance in
-                                Label(LocalizedStringKey(appearance.title), systemImage: appearanceSymbol(appearance))
-                                    .tag(appearance)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: appearanceSymbol(currentAppearance))
-                            .frame(width: 48, height: 48)
-                            .background(.thinMaterial, in: Circle())
-                    }
-                    .accessibilityLabel("Appearance")
-                    .accessibilityValue(Text(LocalizedStringKey(currentAppearance.title)))
-                    .accessibilityIdentifier("reader.appearance")
                 }
                 if let brightness {
                     HStack(spacing: Theme.Spacing.md) {
@@ -91,14 +73,12 @@ struct ReaderQuickSettings: View {
                         count: dynamicTypeSize.isAccessibilitySize ? 2 : 3), spacing: Theme.Spacing.sm
                 ) {
                     ForEach(ReaderPreset.allCases, id: \.self) { preset in
-                        let systemDark = readerSystemDark ?? (colorScheme == .dark)
-                        let dark = ReaderPalette.isDark(currentAppearance, systemDark: systemDark)
-                        let sample = ReaderPalette.resolved(preset, dark: dark)
+                        let sample = ReaderPalette.resolved(preset, dark: true)
                         let selected = selectedPreset == preset
                         Button {
                             store.selectReaderPreset(preset)
-                            if store.preferences.localAppearance?.appearance == .device {
-                                store.setReaderAppearance(dark ? .dark : .light)
+                            if store.preferences.localAppearance?.appearance != .dark {
+                                store.setReaderAppearance(.dark)
                             }
                         } label: {
                             VStack(spacing: Theme.Spacing.xs) {
@@ -122,7 +102,7 @@ struct ReaderQuickSettings: View {
                                             .resizable()
                                             .scaledToFill()
                                             .frame(width: proxy.size.width, height: proxy.size.height)
-                                            .overlay(sample.background.opacity(dark ? 0.58 : 0.62))
+                                            .overlay(sample.background.opacity(0.58))
                                     }
                                 }
                                 .clipShape(Theme.Shape.control)
@@ -149,18 +129,6 @@ struct ReaderQuickSettings: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { showsSizeFeedback = false }
         }
-    }
-
-    private func appearanceSymbol(_ appearance: ReaderAppearance) -> String {
-        switch appearance {
-        case .light: "sun.max"
-        case .dark: "moon"
-        case .device: "iphone"
-        }
-    }
-
-    private var currentAppearance: ReaderAppearance {
-        palette.isDark ? .dark : .light
     }
 
     private var selectedPreset: ReaderPreset {

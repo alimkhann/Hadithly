@@ -150,6 +150,8 @@ object ReaderPalettes {
         )
     }
 
+    internal fun night(preset: ReaderPreset): HadithlyColors = this.preset(preset, dark = true)
+
     private fun preset(preset: ReaderPreset, dark: Boolean): HadithlyColors = when (preset) {
         ReaderPreset.ORIGINAL -> if (dark) this.dark else light
         ReaderPreset.PAPER -> if (!dark) {
@@ -317,7 +319,11 @@ fun HadithlyTheme(
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    val colors = ReaderPalettes.resolved(theme, systemDark)
+    val colors = if (theme == com.hadithly.app.core.preferences.ReaderTheme.DARK) {
+        ReaderPalettes.night(ReaderPreset.entries[LocalWadiScene.current.ordinal])
+    } else {
+        ReaderPalettes.resolved(theme, systemDark)
+    }
     val dark = when (theme) {
         com.hadithly.app.core.preferences.ReaderTheme.SYSTEM -> systemDark
         com.hadithly.app.core.preferences.ReaderTheme.DARK -> true

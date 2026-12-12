@@ -35,12 +35,14 @@ final class ShelfRenderer {
     private static final String FRAGMENT =
             "precision mediump float; varying vec2 tex; varying vec3 n; uniform sampler2D jacket;\n" +
             "void main() {\n" +
-            "  vec3 N = normalize(n); vec3 L = normalize(vec3(-.43,.68,.76));\n" +
+            "  vec3 N = normalize(n); vec3 L = normalize(vec3(-.44,.74,.57));\n" +
             "  float diffuse = max(0.,dot(N,L));\n" +
-            "  float glint = pow(max(0.,dot(N,normalize(vec3(-.38,.10,1.)))),42.);\n" +
+            "  float glint = pow(max(0.,dot(N,normalize(vec3(-.24,.38,1.)))),22.);\n" +
             "  vec3 fabric = texture2D(jacket,tex).rgb;\n" +
-            "  float shade = .78 + .32 * diffuse - .12 * smoothstep(.65,1.,tex.y);\n" +
-            "  gl_FragColor = vec4(fabric * shade + vec3(.105,.100,.089) * glint,1.);\n" +
+            "  float sky = max(0.,dot(N,normalize(vec3(.55,.48,-.60))));\n" +
+            "  float foot = 1. - .13 * smoothstep(.62,1.,tex.y);\n" +
+            "  vec3 light = vec3(.68,.65,.63) + vec3(.37,.34,.31)*diffuse + vec3(.09,.11,.16)*sky;\n" +
+            "  gl_FragColor = vec4(fabric * light * foot + vec3(.045,.039,.032) * glint,1.);\n" +
             "}";
 
     private final HandlerThread thread = new HandlerThread("Hadithly.Shelf");

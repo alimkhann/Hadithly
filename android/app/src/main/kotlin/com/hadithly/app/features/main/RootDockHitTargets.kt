@@ -73,20 +73,20 @@ internal class RootDockHitTargets(count: Int) {
                     if (!claimed && delta.getDistance() > viewConfiguration.touchSlop) {
                         claimed = true
                         // One row is horizontally scrubbed; two rows also allow vertical moves.
-                        dragging = columns == 2 || abs(delta.x) >= abs(delta.y)
+                        dragging = columns < cells.size || abs(delta.x) >= abs(delta.y)
                     }
                     if (claimed) {
                         // Cancel the child press before its Material tap finishes.
                         change.consume()
                         if (dragging) {
                             onPreview(tabAt(change.position, radiusPx))
-                            if (columns == 4) onTrack(change.position.x + grabOffset)
+                            if (columns == cells.size) onTrack(change.position.x + grabOffset)
                         }
                     }
                 }
             } finally {
                 if (dragging) {
-                    if (columns == 4) onRelease(releaseTab, releaseVelocity)
+                    if (columns == cells.size) onRelease(releaseTab, releaseVelocity)
                     onPreview(null)
                 }
             }

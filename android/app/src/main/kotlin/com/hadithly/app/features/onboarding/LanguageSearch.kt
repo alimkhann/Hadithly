@@ -47,11 +47,25 @@ internal fun SearchableLanguages(
     prefix: String,
     inset: Dp,
     onSelect: (String) -> Unit,
+    available: List<String>? = null,
     content: @Composable (List<Pair<String, String>>, Boolean, (String) -> Unit) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ENGLISH
-    val options = remember { orderedLanguages() }
+    val options = remember(available, locale) {
+        val ordered = orderedLanguages()
+        if (available == null) {
+            ordered
+        } else {
+            val allowed = available.toSet()
+            val known = ordered.filter { it.first in allowed }
+            val other = (allowed - known.map { it.first }.toSet()).map { code ->
+                val language = Locale.forLanguageTag(code)
+                code to language.getDisplayName(language).ifBlank { code }
+            }
+            known + other.sortedBy { it.second }
+        }
+    }
     val index = remember(options, locale) { LanguageSearchIndex(options, locale) }
     var query by rememberSaveable(prefix) { mutableStateOf("") }
     val filtered = remember(index, query) { index.matching(query) }

@@ -31,13 +31,15 @@ struct MainTabsView: View {
     @State private var selection = Self.initialSelection
     @State private var continueRequestPending = false
     @State private var todayAppeared = false
+    @State private var showingSettings =
+        AutomationContext.allows("-NativeFinishingFixture")
+        && ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-settings"
 
     private static var initialSelection: Int {
         if AutomationContext.allows("-NativeFinishingFixture") {
             switch ProcessInfo.processInfo.environment["FINISH_SCREEN"] {
             case "wadi-library", "wadi-library-list": return 1
             case "wadi-saved", "wadi-saved-populated": return 2
-            case "wadi-settings": return 3
             default: break
             }
         }
@@ -52,12 +54,12 @@ struct MainTabsView: View {
     @ViewBuilder private var todayTab: some View {
         #if DEBUG
         if isWadiDashboardPreview {
-            TodayView(readerEntry: readerEntry, previewState: "wadi")
+            TodayView(readerEntry: readerEntry, openSettings: openSettings, previewState: "wadi")
         } else {
-            TodayView(readerEntry: readerEntry)
+            TodayView(readerEntry: readerEntry, openSettings: openSettings)
         }
         #else
-        TodayView(readerEntry: readerEntry)
+        TodayView(readerEntry: readerEntry, openSettings: openSettings)
         #endif
     }
 
@@ -78,9 +80,14 @@ struct MainTabsView: View {
         )
     }
 
+    private func openSettings() {
+        showingSettings = true
+    }
+
     private var todayStack: some View {
         NavigationStack {
             todayTab
+                .navigationDestination(isPresented: $showingSettings) { settingsDestination }
                 .onAppear { todayAppeared = true }
                 .onDisappear { todayAppeared = false }
         }
@@ -115,21 +122,19 @@ struct MainTabsView: View {
         }
     }
 
-    private var settingsStack: some View {
-        NavigationStack {
-            #if FAWAZ_PREVIEW
-            FawazPreviewSettingsView()
-            #else
-            SettingsView(showSignIn: $showSignIn)
-                .navigationDestination(isPresented: $showSignIn) {
-                    SignInView(
-                        onAuthenticated: {
-                            await environment.completeSignIn()
-                            showSignIn = false
-                        }, onDismiss: { showSignIn = false }, embeddedInNavigation: true)
-                }
-            #endif
-        }
+    @ViewBuilder private var settingsDestination: some View {
+        #if FAWAZ_PREVIEW
+        FawazPreviewSettingsView()
+        #else
+        SettingsView(showSignIn: $showSignIn)
+            .navigationDestination(isPresented: $showSignIn) {
+                SignInView(
+                    onAuthenticated: {
+                        await environment.completeSignIn()
+                        showSignIn = false
+                    }, onDismiss: { showSignIn = false }, embeddedInNavigation: true)
+            }
+        #endif
     }
 
     @available(iOS 18.0, *)
@@ -138,7 +143,6 @@ struct MainTabsView: View {
             Tab("Today", systemImage: "sun.max", value: 0) { todayStack }
             Tab("Library", systemImage: "books.vertical", value: 1) { libraryStack }
             Tab("Saved", systemImage: "bookmark", value: 2) { savedStack }
-            Tab("Settings", systemImage: "gearshape", value: 3) { settingsStack }
         }
         .tabViewStyle(.sidebarAdaptable)
     }
@@ -154,7 +158,6 @@ struct MainTabsView: View {
                 todayStack.tabItem { Label("Today", systemImage: "sun.max") }.tag(0)
                 libraryStack.tabItem { Label("Library", systemImage: "books.vertical") }.tag(1)
                 savedStack.tabItem { Label("Saved", systemImage: "bookmark") }.tag(2)
-                settingsStack.tabItem { Label("Settings", systemImage: "gearshape") }.tag(3)
             }
         }
     }
@@ -286,38 +289,124 @@ extension GeometryProxy {
 }
 
 struct DashboardBackdrop: View {
-    var library = false
     @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        ZStack {
-            palette.background
-            if !reduceTransparency && !AppMode.isPrivatePreview {
-                WadiRumBackdrop(unshaded: true)
-                LinearGradient(
-                    stops: [
-                        .init(color: palette.background.opacity(0.40), location: 0),
-                        .init(color: palette.background.opacity(palette.isDark ? 0.10 : 0.16), location: 0.18),
-                        .init(color: palette.background.opacity(library ? 0.19 : 0.07), location: 0.38),
-                        .init(color: palette.background.opacity(library ? 0.54 : 0.23), location: 0.53),
-                        .init(color: palette.background.opacity(library ? 0.82 : 0.64), location: 0.71),
-                        .init(color: palette.background.opacity(0.91), location: 1),
-                    ], startPoint: .top, endPoint: .bottom)
-                GeometryReader { geometry in
-                    Rectangle().fill(.thinMaterial)
-                        .frame(height: min(geometry.size.height * 0.18, 148))
-                        .mask {
-                            LinearGradient(
-                                colors: [.black, .black.opacity(0.6), .clear],
-                                startPoint: .top, endPoint: .bottom)
-                        }
+        palette.background.ignoresSafeArea()
+    }
+}
+
+extension View {
+    func scenicHeader(library: Bool = false) -> some View {
+        modifier(ScenicHeader(library: library))
+    }
+}
+
+struct ScenicScroll {
+    let translation: CGFloat
+    let scale: CGFloat
+    let opacity: Double
+
+    init(offset: CGFloat, height: CGFloat, reduceMotion: Bool) {
+        let extent = max(1, height)
+        let progress = min(1, max(0, offset / extent))
+        translation = reduceMotion ? 0 : -extent * 0.48 * progress
+        scale = reduceMotion ? 1 : 1 + min(0.18, max(0, -offset / extent) * 0.4)
+        opacity = 1 - Double(progress * progress * (3 - 2 * progress))
+    }
+}
+
+private struct ScenicHeader: ViewModifier {
+    let library: Bool
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var offset: CGFloat = 0
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if reduceTransparency || AppMode.isPrivatePreview {
+            content.background { DashboardBackdrop() }
+        } else if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    min(640, max(-280, geometry.contentOffset.y + geometry.contentInsets.top)).rounded()
+                } action: { _, value in
+                    offset = value
                 }
-            }
+                .background { landscape }
+        } else {
+            content.background { landscape }
         }
+    }
+
+    private var landscape: some View {
+        GeometryReader { frame in
+            let height = min(640, frame.size.height * (library ? 0.50 : 0.56))
+            let scroll = ScenicScroll(offset: offset, height: height, reduceMotion: reduceMotion)
+            WadiRumBackdrop(unshaded: true)
+                .overlay {
+                    if !reduceMotion && scroll.opacity > 0 {
+                        ScenicAir()
+                            .offset(y: scroll.translation * 0.22)
+                            .clipped()
+                    }
+                }
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: palette.background.opacity(0.56), location: 0),
+                            .init(color: palette.background.opacity(0.24), location: 0.25),
+                            .init(color: palette.background.opacity(library ? 0.44 : 0.16), location: 0.48),
+                            .init(color: palette.background.opacity(0.78), location: 0.79),
+                            .init(color: palette.background, location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                }
+                .frame(width: frame.size.width, height: height)
+                .scaleEffect(scroll.scale, anchor: .top)
+                .offset(y: scroll.translation)
+                .opacity(scroll.opacity)
+        }
+        .background(palette.background)
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+private struct ScenicAir: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.readerPalette) private var palette
+    @AppStorage("scenery.app.image") private var imageEnabled = true
+    @AppStorage("scenery.app.dim") private var dim = 0.0
+    @State private var visible = false
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var drifting = false
+
+    var body: some View {
+        GeometryReader { frame in
+            if visible && imageEnabled && dim < 1 && phase == .active && !lowPower {
+                let size = frame.size
+                ZStack {
+                    EllipticalGradient(colors: [palette.textPrimary.opacity(0.13), .clear])
+                        .frame(width: size.width * 1.15, height: size.height * 0.50)
+                        .offset(x: size.width * (drifting ? 0.19 : -0.30), y: -size.height * 0.16)
+                        .animation(.easeInOut(duration: 17).repeatForever(), value: drifting)
+                    EllipticalGradient(colors: [palette.background.opacity(0.19), .clear])
+                        .frame(width: size.width * 1.28, height: size.height * 0.32)
+                        .offset(x: size.width * (drifting ? -0.24 : 0.32), y: size.height * 0.07)
+                        .animation(.easeInOut(duration: 23).repeatForever(), value: drifting)
+                }
+                .frame(width: size.width, height: size.height)
+                .opacity(min(1, 1 - dim))
+                .onAppear { drifting = true }
+                .onDisappear { drifting = false }
+            }
+        }
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
     }
 }
 

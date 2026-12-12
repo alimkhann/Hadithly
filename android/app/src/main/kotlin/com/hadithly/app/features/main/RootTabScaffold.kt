@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
-import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.core.theme.TabScenery
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
@@ -126,33 +125,35 @@ internal fun RootTabScaffold(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    headerVisible: Boolean = true,
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    WadiBackdrop(library = selected == 1)
-    Scaffold(
-        modifier = modifier,
-        containerColor = Color.Transparent,
-        bottomBar = {
-            Box {
-                Column {
-                    aboveDock()
-                    HadithlyBottomNavigation(selected, onSelect)
+    TabScenery(selected, headerVisible) { backdrop ->
+        Scaffold(
+            modifier = modifier.then(backdrop),
+            containerColor = Color.Transparent,
+            bottomBar = {
+                Box {
+                    Column {
+                        aboveDock()
+                        HadithlyBottomNavigation(selected, onSelect)
+                    }
                 }
             }
-        }
-    ) { measuredDock ->
-        val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(viewportPadding)
-                .consumeWindowInsets(viewportPadding)
-                .imePadding()
-                .testTag("tabs.viewport")
-        ) {
-            CompositionLocalProvider(LocalTabDock provides measuredDock) {
-                content()
+        ) { measuredDock ->
+            val viewportPadding = remember(measuredDock) { TabViewportPadding(measuredDock) }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(viewportPadding)
+                    .consumeWindowInsets(viewportPadding)
+                    .imePadding()
+                    .testTag("tabs.viewport")
+            ) {
+                CompositionLocalProvider(LocalTabDock provides measuredDock) {
+                    content()
+                }
             }
         }
     }
@@ -172,11 +173,6 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
             stringResource(R.string.app_saved),
             Icons.Filled.BookmarkBorder,
             "tabs.saved"
-        ),
-        RootDestination(
-            stringResource(R.string.app_settings),
-            Icons.Filled.Settings,
-            "tabs.settings"
         )
     )
     val largeText = LocalDensity.current.fontScale > 1.5f
@@ -200,15 +196,19 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         // Keep real type size. On a wide short window there is room for the
         // full labels alongside icons, so don't spend a second row of height.
         val singleRow = if (largeText) {
-            maxWidth >= 720.dp && maxHeight < 480.dp
+            maxWidth >= 540.dp || maxHeight < 480.dp && maxWidth >= 336.dp
         } else {
-            maxWidth >= 192.dp // Four full 48dp touch targets, even in split screen.
+            maxWidth >= 48.dp * destinations.size
         }
-        val columns = if (singleRow) 4 else 2
+        val columns = if (singleRow) destinations.size else 2
+        val useLeadingIcon = largeText && (!singleRow || maxWidth >= 540.dp)
         Surface(
             modifier = Modifier.widthIn(
                 max = 840.dp
-            ).fillMaxWidth().wadiGlass(CircleShape, 1.22f).testTag("tabs.bar"),
+            ).fillMaxWidth().wadiGlass(
+                RoundedCornerShape(DockCornerRadius),
+                1.22f
+            ).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
             color = Color.Transparent
         ) {
@@ -268,7 +268,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
                                 val index = rowIndex * columns + column
                                 RootTabCell(
                                     destination = destination,
-                                    leadingIcon = largeText,
+                                    leadingIcon = useLeadingIcon,
                                     darkDock = dark,
                                     selected = selected == index,
                                     highlighted = (preview ?: selected) == index,

@@ -72,7 +72,9 @@ internal fun HadithlyApplication.firstReadingSource(
     locale: String,
     fixtures: Boolean
 ): Flow<FirstReadingResult> {
-    if (!BuildConfig.AUTOMATION || !fixtures) return repository.observeFirstReading(locale)
+    if (!fixtures || !(BuildConfig.AUTOMATION || BuildConfig.DEBUG)) {
+        return repository.observeFirstReading(locale)
+    }
     return flow {
         if (locale == "en" || locale == "ar") {
             val data = assets.open("first-reading/wadi-en.json").bufferedReader().use {

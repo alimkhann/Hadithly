@@ -22,10 +22,6 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Hadithly">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- F3 canonical App Link. Verification (assetlinks.json with the
                  Play signing fingerprint) is provisioned by D3G; routing works
                  regardless via deep links until then. -->
@@ -39,6 +35,72 @@
                     android:pathPrefix="/hadith/" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".launcher.WADI_RUM"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.ERG_CHEBBI"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_erg_chebbi"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.AL_AHSA"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_al_ahsa"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.PETRA"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_petra"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.SINAI"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_sinai"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".launcher.MUSANDAM"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher_musandam"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".features.widgets.DailyWidgetEntryActivity" android:exported="false" />
         <activity android:name=".features.widgets.ContinueWidgetEntryActivity" android:exported="false" />
         <service

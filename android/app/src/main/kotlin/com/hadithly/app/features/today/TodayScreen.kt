@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -103,6 +104,7 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.ReaderShare
 import com.hadithly.app.features.reader.gradeDotColor
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
+import com.hadithly.app.features.settings.ProfileBadge
 import com.hadithly.app.features.widgets.refreshDailyWidgets
 import java.time.LocalDate
 import java.time.ZoneId
@@ -130,7 +132,11 @@ internal fun todayGreeting(name: String?): String {
 }
 
 @Composable
-fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? = null) {
+fun TodayScreen(
+    onOpenTarget: (ReaderOpenTarget) -> Unit,
+    previewState: String? = null,
+    onOpenSettings: () -> Unit = {}
+) {
     val app = rememberApp()
     val homeColors = LocalHadithlyColors.current
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
@@ -230,9 +236,21 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
             modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)
         ) {
-            RootTabHeading(stringResource(R.string.app_today))
-            val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
-                ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
+            val user by Clerk.userFlow.collectAsStateWithLifecycle()
+            val settings = stringResource(R.string.app_settings)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RootTabHeading(stringResource(R.string.app_today), Modifier.weight(1f))
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(48.dp).wadiGlass(CircleShape)
+                        .semantics { contentDescription = settings }
+                        .testTag("today.settings")
+                ) {
+                    ProfileBadge(Modifier.size(38.dp))
+                }
+            }
+            val name = user?.firstName?.takeIf { it.isNotBlank() }
+                ?: user?.username?.takeIf { it.isNotBlank() }
             val locale = LocalConfiguration.current.locales[0]
             val date = LocalDate.now().format(
                 DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
@@ -240,7 +258,7 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             Text(
                 listOf(todayGreeting(name), date).joinToString(" · "),
                 style = ChromeType.label,
-                color = homeColors.textSecondary
+                color = homeColors.textPrimary
             )
         }
         val entries = continueReadingEntries(progress)

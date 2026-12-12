@@ -48,7 +48,7 @@ class LibraryEditionChooserTest {
                 )
             }
         }
-        compose.onNodeWithTag("library.shelfToggle").performClick()
+        compose.onNodeWithTag("library.layoutToggle").performClick()
         compose.onNodeWithTag("library.shelf").assertIsDisplayed()
         compose.runOnIdle {
             published.value = "page-one"

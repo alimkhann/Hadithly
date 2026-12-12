@@ -187,7 +187,7 @@ class DevelopmentContentJourneyTest {
         )
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        openSettings()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -294,7 +294,7 @@ class DevelopmentContentJourneyTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        openSettings()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -354,7 +354,7 @@ class DevelopmentContentJourneyTest {
         assertEdition("Rowad Translation Center")
         openReaderMenu()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithTag("tabs.settings").performClick()
+        openSettings()
         val storage = "settings.row.offlineStorage"
         reveal(storage)
         compose.onNodeWithTag(storage).performScrollTo().performClick()
@@ -408,7 +408,7 @@ class DevelopmentContentJourneyTest {
         assumeTrue(BuildConfig.CONVEX_URL == "http://127.0.0.1:18754")
         val app = compose.activity.application as HadithlyApplication
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        openSettings()
         val offlineStorage = "settings.row.offlineStorage"
         reveal(offlineStorage)
         compose.onNodeWithTag(offlineStorage).performScrollTo().performClick()
@@ -418,6 +418,8 @@ class DevelopmentContentJourneyTest {
             compose.onNodeWithTag(translation).performScrollTo().performClick()
             compose.waitUntil(75_000) { app.offline.hasLayeredTranslation("bukhari", "en") }
         }
+        compose.onNodeWithTag("settings.back").performClick()
+        compose.onNodeWithTag("settings.close").performScrollTo().performClick()
         compose.onNodeWithTag("tabs.library").performClick()
         openLibraryCollection(app, "bukhari")
         waitFor("reader.arabic")
@@ -1062,13 +1064,18 @@ class DevelopmentContentJourneyTest {
         }
     }
 
+    private fun openSettings() {
+        compose.onNodeWithTag("tabs.today").performClick()
+        compose.onNodeWithTag("today.settings").performScrollTo().performClick()
+    }
+
     private fun installCollection(
         app: HadithlyApplication,
         slug: String,
         profile: Boolean = false
     ) {
         prepare(app)
-        compose.onNodeWithTag("tabs.settings").performClick()
+        openSettings()
         reveal("settings.row.offlineStorage")
         compose.onNodeWithTag("settings.row.offlineStorage").performScrollTo().performClick()
         val active = app.offline.recordFor(slug).activeBase

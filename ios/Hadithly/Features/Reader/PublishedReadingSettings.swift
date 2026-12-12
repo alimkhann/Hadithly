@@ -45,16 +45,7 @@ struct PublishedReadingSettings: View {
                 }
                 .accessibilityIdentifier("reader.translationLanguages")
                 if reader.language != "ar" {
-                    let preferred = reader.publishedProfile.preferred[reader.language]
-                    Menu {
-                        Button("Use the published default") { reader.preferPublished(nil) }
-                        ForEach(primaryChoices) { row in
-                            Button(label(row)) { reader.preferPublished(.init(row)) }
-                        }
-                    } label: {
-                        LabeledContent(
-                            "Source", value: preferred?.editionId ?? defaultChoice?.publisher ?? "Unavailable")
-                    }
+                    PublishedSourceMenu(reader: reader)
                     Toggle(
                         "Allow another edition for missing passages",
                         isOn: Binding(
@@ -207,5 +198,134 @@ private struct DownloadReadingLayer: View {
             if busy { ProgressView().accessibilityLabel("Downloading") }
             if let message { Text(LocalizedStringKey(message)).font(.caption) }
         }
+    }
+}
+
+struct ReaderTranslationChoices: View {
+    let reader: ReaderModel
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query = ""
+
+    private var languages: [ReadingLanguage] {
+        let available = reader.publishedTranslationLocales
+        let ordered = SupportedLanguages.ordered(available: available)
+        return SupportedLanguages.matching(query, in: ordered, locale: locale)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let matches = languages
+                if matches.isEmpty {
+                    Text("No results").foregroundStyle(palette.textSecondary)
+                        .listRowBackground(ReaderSheetRow())
+                }
+                ForEach(matches) { language in
+                    Button {
+                        select(language.code)
+                    } label: {
+                        HStack(spacing: Theme.Spacing.md) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                                Text(verbatim: language.name)
+                                    .foregroundStyle(palette.textPrimary)
+                                if let localName = locale.localizedString(forIdentifier: language.code),
+                                    localName.localizedCaseInsensitiveCompare(language.name) != .orderedSame
+                                {
+                                    Text(verbatim: localName).font(.caption).foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: reader.language == language.code ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(
+                                    reader.language == language.code ? palette.interactive : palette.textSecondary
+                                )
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(reader.language == language.code ? .isSelected : [])
+                    .accessibilityIdentifier("reader.language.\(language.code)")
+                }
+                .listRowBackground(ReaderSheetRow())
+            }
+            .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if reader.isLayeredReading, reader.language != "ar", query.isEmpty {
+                    PublishedSourceMenu(reader: reader)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background { ReaderSheetMaterial() }
+                }
+            }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+            .navigationTitle("Translation")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("reader.settings.close")
+                }
+            }
+        }
+        .tint(palette.interactive)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func select(_ code: String) {
+        if reader.isLayeredReading {
+            reader.selectPublishedLanguage(code)
+            let preferences = environment.preferences.preferences
+            if code != "ar", !(reader.publishedProfile.translationVisible ?? preferences.translationVisible) {
+                reader.setPublishedVisibility(
+                    arabic: reader.publishedProfile.arabicVisible ?? preferences.arabicVisible, translation: true)
+            }
+        } else {
+            environment.preferences.setTranslationLocale(code)
+            reader.setLanguage(code)
+            _ = environment.preferences.setVisibility(
+                arabic: code == "ar" ? true : nil, translation: code == "ar" ? nil : true)
+        }
+        query = ""
+        if !reader.isLayeredReading || reader.publishedChoices.filter({ $0.locale == code }).count <= 1 {
+            dismiss()
+        }
+    }
+}
+
+private struct PublishedSourceMenu: View {
+    let reader: ReaderModel
+
+    var body: some View {
+        let rows = reader.publishedChoices.filter { $0.locale == reader.language }
+        let preferred = reader.publishedProfile.preferred[reader.language]
+        let selected = rows.first { PublishedLayerChoice($0) == preferred }
+        let fallback =
+            rows.first { $0.isDefault == true }
+            ?? (rows.count == 1 && rows.first?.isDefault == nil ? rows.first : nil)
+        let publisher = preferred == nil ? fallback?.publisher : selected?.publisher
+        Menu {
+            Button("Use the published default") { reader.preferPublished(nil) }
+            ForEach(rows) { row in
+                Button {
+                    reader.preferPublished(.init(row))
+                } label: {
+                    let label = "\(row.publisher) · \(row.editionId) · \(row.revision)"
+                    if selected?.id == row.id {
+                        Label(label, systemImage: "checkmark")
+                    } else {
+                        Text(verbatim: label)
+                    }
+                }
+            }
+        } label: {
+            LabeledContent("Source", value: publisher ?? preferred?.editionId ?? "Unavailable")
+        }
+        .accessibilityIdentifier("reader.publishedSource")
     }
 }

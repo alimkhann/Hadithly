@@ -116,6 +116,12 @@ android {
             buildConfigField("String", "DIAGNOSTICS_ENVIRONMENT", "\"development\"")
         }
     }
+    sourceSets {
+        getByName("debug").assets.srcDir("src/automation/assets")
+        listOf("automation", "release", "diagnosticsVerification").forEach {
+            getByName(it).kotlin.srcDir("src/nonDebug/kotlin")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

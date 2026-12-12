@@ -4,14 +4,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -19,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -28,7 +39,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.DrawModifierNode
@@ -39,7 +55,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
+import com.hadithly.app.core.preferences.ReaderPreset
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -114,26 +132,32 @@ private class GlassLens(photo: ImageBitmap, frost: ImageBitmap) {
         shader.setInputShader("frosted", sample(frost))
     }
 
-    fun paint(scope: ContentDrawScope, x: Float, y: Float, scale: Float, capsule: Boolean) =
-        with(scope) {
-            val radius = if (capsule) {
-                size.minDimension * .5f
-            } else {
-                minOf(
-                    size.minDimension * .5f,
-                    20.dp.toPx()
-                )
-            }
-            shader.setFloatUniform(
-                "geometry",
-                size.width * .5f,
-                size.height * .5f,
-                radius,
-                minOf(radius, 10.dp.toPx())
+    fun paint(
+        scope: ContentDrawScope,
+        x: Float,
+        y: Float,
+        scale: Float,
+        capsule: Boolean,
+        opacity: Float
+    ) = with(scope) {
+        val radius = if (capsule) {
+            size.minDimension * .5f
+        } else {
+            minOf(
+                size.minDimension * .5f,
+                20.dp.toPx()
             )
-            shader.setFloatUniform("mapping", x, y, 1f / (ratio * scale), ratio)
-            drawRect(brush, alpha = .85f)
         }
+        shader.setFloatUniform(
+            "geometry",
+            size.width * .5f,
+            size.height * .5f,
+            radius,
+            minOf(radius, 10.dp.toPx())
+        )
+        shader.setFloatUniform("mapping", x, y, 1f / (ratio * scale), ratio)
+        drawRect(brush, alpha = opacity)
+    }
 }
 private val LocalLightField = staticCompositionLocalOf<LightField?> { null }
 private val LocalScenery = staticCompositionLocalOf { Scenery() }
@@ -206,31 +230,89 @@ internal fun ProvideScenery(value: Scenery, content: @Composable () -> Unit) {
     )
 }
 
+private val LocalHeader = staticCompositionLocalOf<ScenicHeader?> { null }
+
+internal fun sceneryOpacity(fraction: Float): Float {
+    val t = fraction.coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
+}
+
+private class ScenicHeader(val height: Float, val motion: Boolean, val distance: () -> Float) {
+    val offset: Float get() = if (motion) distance().coerceAtMost(height) * .44f else 0f
+    val opacity: Float get() = sceneryOpacity(distance() / height)
+
+    fun frost(y: Float): Float = opacity * sceneryOpacity(((y + offset) / height - .52f) / .48f)
+}
+
+@Composable
+internal fun TabScenery(
+    selected: Int,
+    headerVisible: Boolean,
+    content: @Composable (Modifier) -> Unit
+) {
+    if (selected == 2) {
+        CompositionLocalProvider(LocalReaderGlass provides true) {
+            content(Modifier.background(LocalHadithlyColors.current.background))
+        }
+        return
+    }
+    val height = (LocalWindowInfo.current.containerSize.height * .55f).coerceAtLeast(1f)
+    val motion = rememberMotionAllowed()
+    var distance by rememberSaveable(selected) { mutableFloatStateOf(0f) }
+    val header = remember(selected, height, motion) {
+        ScenicHeader(height, motion) { distance }
+    }
+    val observer = remember(selected) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (available.y > 0f) {
+                    distance = 0f
+                } else if (consumed.y != 0f) {
+                    distance = (distance - consumed.y).coerceAtLeast(0f)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    CompositionLocalProvider(LocalHeader provides header) {
+        WadiBackdrop(library = selected == 1, headerVisible = headerVisible)
+        content(Modifier.nestedScroll(observer))
+    }
+}
+
 @Composable
 internal fun WadiBackdrop(
     modifier: Modifier = Modifier,
     library: Boolean = false,
-    reader: Boolean = false
+    reader: Boolean = false,
+    headerVisible: Boolean = false
 ) {
     val field = LocalLightField.current
     val background = LocalHadithlyColors.current.background
     val dim = LocalScenery.current.dim
     val dark = background.luminance() < .5f
-    val veil = remember(background, library, reader, dark, dim) {
+    val header = LocalHeader.current
+    val veil = remember(background, library, reader, dark, dim, header) {
         fun scrim(fraction: Float) = background.copy(alpha = 1f - (1f - fraction) * (1f - dim))
-        if (reader) {
-            Brush.verticalGradient(0f to scrim(.74f), .44f to scrim(.65f), 1f to scrim(.88f))
-        } else if (library) {
-            Brush.verticalGradient(
-                0f to scrim(.46f),
-                .18f to scrim(if (dark) .16f else .40f),
-                .38f to scrim(.23f),
-                .53f to scrim(.54f),
-                .71f to scrim(.82f),
-                1f to scrim(.91f)
+        when {
+            reader -> Brush.verticalGradient(
+                0f to scrim(.77f),
+                .17f to scrim(.72f),
+                .42f to background
             )
-        } else {
-            Brush.verticalGradient(
+            header != null -> Brush.verticalGradient(
+                0f to scrim(.54f),
+                .13f to scrim(if (library) .41f else .34f),
+                .24f to scrim(if (library) .28f else .16f),
+                .36f to scrim(.47f),
+                .47f to scrim(.85f),
+                .55f to background
+            )
+            else -> Brush.verticalGradient(
                 0f to scrim(.40f),
                 .44f to scrim(if (dark) .14f else .38f),
                 1f to scrim(.90f)
@@ -239,10 +321,74 @@ internal fun WadiBackdrop(
     }
     Box(modifier.fillMaxSize().background(background)) {
         if (field != null) {
-            Image(field.photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(veil))
+            Box(
+                Modifier.matchParentSize().graphicsLayer {
+                    clip = true
+                    alpha = header?.opacity ?: 1f
+                    translationY = -(header?.offset ?: 0f)
+                }
+            ) {
+                Image(
+                    field.photo,
+                    null,
+                    Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop
+                )
+                if (header != null && dim < 1f && !BuildConfig.AUTOMATION) {
+                    ScenicLight(LocalScenery.current.scene, header, headerVisible)
+                }
+                Box(Modifier.matchParentSize().background(veil))
+            }
         }
     }
+}
+
+private class Daylight(val tint: Color, val horizon: Float, val direction: Float)
+
+private val WadiScene.daylight: Daylight
+    get() = when (this) {
+        WadiScene.WADI_RUM -> Daylight(Color(0xFFFFCC91), .32f, 1f)
+        WadiScene.ERG_CHEBBI -> Daylight(Color(0xFF98542F), .35f, -1f)
+        WadiScene.AL_AHSA -> Daylight(Color(0xFF243421), .30f, 1f)
+        WadiScene.PETRA -> Daylight(Color(0xFFFFBD85), .29f, -1f)
+        WadiScene.SINAI -> Daylight(Color(0xFFFFA28B), .34f, 1f)
+        WadiScene.MUSANDAM -> Daylight(Color(0xFFD6EAF1), .37f, -1f)
+    }
+
+@Composable
+private fun ScenicLight(scene: WadiScene, header: ScenicHeader, visible: Boolean) {
+    val light = remember(scene) { scene.daylight }
+    val drift = remember(scene) { Animatable(0f) }
+    val atTop by remember(header) { derivedStateOf { header.distance() < 1f } }
+    val active = visible && header.motion && atTop
+    LaunchedEffect(drift, active) {
+        if (active && drift.value < 1f) {
+            val remaining = ((1f - drift.value) * 14_000).roundToInt().coerceAtLeast(1)
+            drift.animateTo(1f, tween(remaining, easing = FastOutSlowInEasing))
+        }
+    }
+    val band = .26f
+    Box(
+        Modifier.fillMaxWidth().fillMaxHeight(band).graphicsLayer {
+            val t = drift.value
+            translationX = size.width * light.direction * (t - .5f) * .47f
+            translationY = size.height * ((light.horizon - t * .016f) / band - .5f)
+            alpha = .055f + .085f * 4f * t * (1f - t)
+        }.drawWithCache {
+            val radius = (size.width * .46f).coerceAtLeast(1f)
+            val glow = Brush.radialGradient(
+                0f to light.tint,
+                .5f to light.tint.copy(alpha = .45f),
+                1f to light.tint.copy(alpha = 0f),
+                radius = radius
+            )
+            onDrawBehind {
+                scale(1f, size.height / size.width.coerceAtLeast(1f)) {
+                    drawCircle(glow, radius)
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -282,7 +428,8 @@ internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Flo
             FrostElement(
                 field,
                 viewport,
-                shape == ChromeShapes.pill
+                shape == ChromeShapes.pill,
+                LocalHeader.current
             )
         )
     }
@@ -294,22 +441,34 @@ internal fun Modifier.wadiGlass(shape: Shape = ChromeShapes.panel, strength: Flo
 private data class FrostElement(
     val field: LightField,
     val viewport: IntSize,
-    val capsule: Boolean
+    val capsule: Boolean,
+    val header: ScenicHeader?
 ) : ModifierNodeElement<FrostNode>() {
-    override fun create() = FrostNode(field, viewport, capsule)
+    override fun create() = FrostNode(field, viewport, capsule, header)
     override fun update(node: FrostNode) {
+        node.header = header
         node.field = field
         node.capsule = capsule
         node.viewport = viewport
     }
 }
 
-private class FrostNode(var field: LightField, var viewport: IntSize, var capsule: Boolean) :
-    Modifier.Node(),
+private class FrostNode(
+    var field: LightField,
+    var viewport: IntSize,
+    var capsule: Boolean,
+    var header: ScenicHeader?
+) : Modifier.Node(),
     DrawModifierNode {
     override fun ContentDrawScope.draw() {
         val texture = field.frost
         val position = requireLayoutCoordinates().positionInRoot()
+        val opacity = .85f * (header?.frost(position.y + size.height * .5f) ?: 1f)
+        if (opacity <= 0f) {
+            drawContent()
+            return
+        }
+        val sampleY = position.y + (header?.offset ?: 0f)
         val scale = max(
             viewport.width.toFloat() / texture.width,
             viewport.height.toFloat() / texture.height
@@ -322,20 +481,21 @@ private class FrostNode(var field: LightField, var viewport: IntSize, var capsul
                 lens.paint(
                     this,
                     position.x - (viewport.width - width) * .5f,
-                    position.y - (viewport.height - height) * .5f,
+                    sampleY - (viewport.height - height) * .5f,
                     scale,
-                    capsule
+                    capsule,
+                    opacity
                 )
             } else {
                 drawImage(
                     image = texture,
                     dstOffset = IntOffset(
                         (viewport.width - width) / 2 - position.x.roundToInt(),
-                        (viewport.height - height) / 2 - position.y.roundToInt()
+                        (viewport.height - height) / 2 - sampleY.roundToInt()
                     ),
                     dstSize = IntSize(width, height),
                     filterQuality = FilterQuality.Low,
-                    alpha = .85f
+                    alpha = opacity
                 )
             }
         }
@@ -369,8 +529,30 @@ internal fun SampledArtwork(resource: Int, modifier: Modifier, scale: ContentSca
 }
 
 @Composable
-internal fun ScenerySample(scene: WadiScene, modifier: Modifier) =
-    SampledArtwork(scene.photo, modifier, ContentScale.Crop, 2)
+internal fun ScenerySample(
+    scene: WadiScene,
+    modifier: Modifier,
+    previewDim: (() -> Float)? = null
+) {
+    val preview = if (previewDim == null) {
+        modifier
+    } else {
+        val ink = ReaderPalettes.night(ReaderPreset.entries[scene.ordinal]).background
+        modifier.drawWithCache {
+            val horizon = Brush.verticalGradient(
+                0f to ink.copy(alpha = .42f),
+                .24f to ink.copy(alpha = .16f),
+                .55f to ink
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(horizon)
+                drawRect(ink, alpha = previewDim())
+            }
+        }
+    }
+    SampledArtwork(scene.photo, preview, ContentScale.Crop, 2)
+}
 
 private val spineCloth = listOf(
     Color(0xFF222020),

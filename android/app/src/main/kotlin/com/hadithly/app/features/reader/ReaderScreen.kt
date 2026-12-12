@@ -76,6 +76,7 @@ import androidx.compose.foundation.pager.PagerScope
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -124,6 +125,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -217,15 +219,19 @@ import com.hadithly.app.core.data.ReadingPosition
 import com.hadithly.app.core.data.ReadingWidthClass
 import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.data.SavedItemEntry
+import com.hadithly.app.core.data.SupportedLanguages
 import com.hadithly.app.core.data.TranslationFailure
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.LayeredReaderSession
 import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.PageDirection
 import com.hadithly.app.core.preferences.ReaderPageTurn
 import com.hadithly.app.core.preferences.ReaderPagingPolicy
 import com.hadithly.app.core.preferences.ReaderPreferences
+import com.hadithly.app.core.preferences.ReaderPreset
+import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.SwipeDirection
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeElevation
@@ -234,6 +240,7 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderSheetBackdrop
+import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.readerSheetSurface
@@ -242,6 +249,7 @@ import com.hadithly.app.core.theme.rememberReaderSheetBackdrop
 import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.libraryWorkCards
+import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
 import com.hadithly.app.features.settings.LayeredTextSettings
@@ -348,16 +356,20 @@ fun ReaderScreen(
         storedPreferences
     }
     val brightness = com.hadithly.app.core.theme.rememberReaderBrightness()
-    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-    // R4: the reader honors the ReaderTheme preference; everything outside
-    // keeps the app-wide dark canvas.
-    val effectiveReaderTheme = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
-    val surroundings = com.hadithly.app.core.theme.rememberReaderSurroundings(
-        preferences.readerStyle?.appearance == com.hadithly.app.core.preferences.ReaderAppearance.SURROUNDINGS,
-    )
-    val colors = com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.readerStyle, effectiveReaderTheme, systemDark, surroundings)
-    com.hadithly.app.core.theme.ReaderSystemBars(colors, com.hadithly.app.core.theme.ReaderPalettes.resolved(preferences.appTheme, systemDark))
+    val appColors = LocalHadithlyColors.current
+    val colors = if (preferences.usesSeparateReaderTheme) {
+        val legacy = if (preferences.readerTheme == ReaderTheme.PAPER) {
+            ReaderPreset.PAPER
+        } else {
+            ReaderPreset.ORIGINAL
+        }
+        ReaderPalettes.night(preferences.readerStyle?.preset ?: legacy)
+    } else {
+        appColors
+    }
+    com.hadithly.app.core.theme.ReaderSystemBars(colors, appColors)
 
+    var quickTranslation by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showQuotaPaywall by remember { mutableStateOf(false) }
@@ -398,7 +410,6 @@ fun ReaderScreen(
         LocalHadithlyColors provides colors,
         LocalReaderSheetBackdrop provides sheetBackdrop,
         com.hadithly.app.core.theme.LocalReaderGlass provides true,
-        com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings,
         com.hadithly.app.core.theme.LocalReaderBrightness provides brightness,
     ) {
         val scenery = if (preferences.usesSeparateReaderTheme) {
@@ -422,7 +433,9 @@ fun ReaderScreen(
                         .graphicsLayer { renderEffect = sheetBackdrop?.effect }
                         .background(colors.background)
                 ) {
-                    com.hadithly.app.core.theme.WadiBackdrop(reader = true)
+                    if (preferences.usesSeparateReaderTheme) {
+                        com.hadithly.app.core.theme.WadiBackdrop(reader = true)
+                    }
                     when (val phase = state.phase) {
                         is ReaderViewModel.Phase.LoadingOutline,
                         is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
@@ -440,7 +453,10 @@ fun ReaderScreen(
                             instanceKey = instanceKey,
                             modalVisible = modalVisible,
                             onOpenContents = { showContents = true },
-                            onOpenSettings = { showSettings = true },
+                            onOpenSettings = { translation ->
+                                quickTranslation = translation
+                                showSettings = true
+                            },
                             onOpenPageJump = { showPageJump = true },
                             onShowPaywall = { showQuotaPaywall = true },
                             onClose = ::closeReader,
@@ -523,7 +539,7 @@ fun ReaderScreen(
                     LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
                     val settingsSheetState =
                         androidx.compose.material3.rememberModalBottomSheetState(
-                            skipPartiallyExpanded = false
+                            skipPartiallyExpanded = quickTranslation
                         )
                     ModalBottomSheet(
                         onDismissRequest = { showSettings = false },
@@ -531,6 +547,28 @@ fun ReaderScreen(
                         containerColor = rememberReaderSheetSurface(),
                         contentColor = colors.textPrimary
                     ) {
+                        if (quickTranslation) {
+                            ReaderTranslationChoices(
+                                state = state,
+                                available = viewModel.publishedTranslationLocales,
+                                layered = viewModel.isLayeredReading,
+                                onLanguage = { code ->
+                                    viewModel.setLanguage(code)
+                                    if (viewModel.isLayeredReading) {
+                                        if (code != "ar" && !preferences.translationVisible) {
+                                            viewModel.setLayeredTextVisibility(null, true)
+                                        }
+                                    } else if (code == "ar") {
+                                        app.preferences.setVisibility(arabic = true)
+                                    } else {
+                                        app.preferences.setVisibility(translation = true)
+                                    }
+                                },
+                                onSource = viewModel::choosePublishedSource,
+                                onDismiss = { showSettings = false }
+                            )
+                            return@ModalBottomSheet
+                        }
                         SettingsSheet(
                             modifier = Modifier.fillMaxHeight(),
                             preferences = preferences,
@@ -582,7 +620,6 @@ fun ReaderScreen(
                             onArabicType = app.preferences::setArabicType,
                             onTranslationType = app.preferences::setTranslationType,
                             onReaderPreset = app.preferences::setReaderPreset,
-                            onReaderAppearance = app.preferences::setReaderAppearance,
                             onTheme = {
                                 app.preferences.setSeparateReaderTheme(true)
                                 app.preferences.setReaderTheme(it)
@@ -791,7 +828,7 @@ private fun ReadingView(
     instanceKey: Long,
     modalVisible: Boolean,
     onOpenContents: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (translation: Boolean) -> Unit,
     onOpenPageJump: () -> Unit,
     onShowPaywall: () -> Unit,
     onClose: () -> Unit,
@@ -1518,7 +1555,13 @@ private fun ReadingView(
                         },
                         onSettings = {
                             readerMenuExpanded = false
-                            onOpenSettings()
+                            onOpenSettings(false)
+                        },
+                        translationLanguage = SupportedLanguages.all
+                            .firstOrNull { it.first == state.language }?.second ?: state.language,
+                        onTranslation = {
+                            readerMenuExpanded = false
+                            onOpenSettings(true)
                         },
                         onBookmark = {
                             // Round 8: the menu closes before the centered
@@ -1855,7 +1898,9 @@ internal fun ReaderMenuStack(
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
-    orientation: ReaderOrientation? = null
+    orientation: ReaderOrientation? = null,
+    translationLanguage: String? = null,
+    onTranslation: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
     val view = LocalView.current
@@ -1883,7 +1928,6 @@ internal fun ReaderMenuStack(
             ) {
                 ReaderMenuCard(
                     title = "Contents",
-                    subtitle = "Volumes and chapters",
                     icon = Icons.AutoMirrored.Filled.List,
                     onClick = { tapped(onContents) },
                     testTag = "reader.menu.contents"
@@ -1891,15 +1935,23 @@ internal fun ReaderMenuStack(
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Bookmarks & Notes",
-                    subtitle = "Your private saved reading",
                     icon = Icons.Filled.Bookmark,
                     onClick = { tapped(onSaved) },
                     testTag = "reader.menu.saved"
                 )
                 HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
+                if (onTranslation != null) {
+                    ReaderMenuCard(
+                        title = "Translation",
+                        subtitle = translationLanguage,
+                        icon = Icons.Filled.Translate,
+                        onClick = { tapped(onTranslation) },
+                        testTag = "reader.menu.translation"
+                    )
+                    HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
+                }
                 ReaderMenuCard(
                     title = "Settings",
-                    subtitle = "Type, appearance, and text",
                     icon = Icons.Filled.FormatSize,
                     onClick = { tapped(onSettings) },
                     testTag = "reader.menu.settings"
@@ -1999,7 +2051,7 @@ private fun ReaderMenuIconButton(
 @Composable
 private fun ReaderMenuCard(
     title: String,
-    subtitle: String,
+    subtitle: String? = null,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2023,7 +2075,9 @@ private fun ReaderMenuCard(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
+            if (subtitle != null) {
+                Text(subtitle, style = ChromeType.caption, color = colors.textSecondary)
+            }
         }
         Icon(
             Icons.AutoMirrored.Filled.NavigateNext,
@@ -2704,8 +2758,8 @@ private fun ReaderPage(
                 // navigationBars padding.
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 22.dp,
-                    end = 22.dp,
+                    start = Spacing.lg,
+                    end = Spacing.lg,
                     top = topContentPadding,
                     bottom = 80.dp
                 )
@@ -2856,10 +2910,7 @@ private fun ReaderPage(
                             },
                             onShowPaywall = onShowPaywall,
                             library = viewModel.library,
-                            // R6A fix: whitespace separates hadiths — no dividers.
-                            // Calm rhythm: modest inter-hadith padding with
-                            // generous space kept above chapter lines.
-                            modifier = Modifier.padding(vertical = Spacing.xl)
+                            modifier = Modifier.padding(vertical = Spacing.md)
                         )
                     }
                 }
@@ -3542,7 +3593,7 @@ internal fun ReaderChapterHeader(title: String, arabicTitle: String? = null, typ
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 28.dp, bottom = Spacing.sm)
+            .padding(top = Spacing.md, bottom = Spacing.xs)
             .semantics(mergeDescendants = true) {}
             .testTag("reader.chapterHeader"),
     ) {
@@ -3828,7 +3879,7 @@ internal fun HadithBlock(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = modifier
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -4050,7 +4101,7 @@ internal fun HadithHeader(
                     .background(gradeDotColor(grade, colors.background), CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
                     text = heading,
                     style = ChromeType.caption,
@@ -4135,8 +4186,8 @@ internal fun HadithSourceSheet(
         hadith.layeredArabicEdition?.let { edition ->
             Text(
                 "${edition.publisher} ${edition.editionId} · ${edition.revision}",
-                style = ChromeType.section,
-                color = colors.textPrimary,
+                style = ChromeType.caption,
+                color = colors.textSecondary,
                 modifier = Modifier.testTag("reader.arabicEdition")
             )
             LayeredSourceCitation(edition.sourceUrl)
@@ -4197,6 +4248,9 @@ internal fun HadithSourceSheet(
                 style = ChromeType.section,
                 color = colors.textPrimary
             )
+            it.layeredOriginalReference?.let { number ->
+                Text(number, style = ChromeType.label, color = colors.textSecondary)
+            }
             TranslationSourceDetails(it, showsTranslation = false)
             it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
         }
@@ -4209,10 +4263,13 @@ private fun LayeredSourceCitation(sourceUrl: String) {
     if (com.hadithly.app.core.offline.LayeredContent.isSourceUrl(sourceUrl)) {
         val uriHandler = LocalUriHandler.current
         Text(
-            text = sourceUrl,
+            text = java.net.URI(sourceUrl).host ?: sourceUrl,
             style = ChromeType.caption,
             color = colors.interactive,
-            modifier = Modifier.clickable { runCatching { uriHandler.openUri(sourceUrl) } }
+            modifier = Modifier
+                .clickable { runCatching { uriHandler.openUri(sourceUrl) } }
+                .padding(vertical = Spacing.sm)
+                .semantics { contentDescription = sourceUrl }
         )
     } else {
         Text(sourceUrl, style = ChromeType.caption, color = colors.textSecondary)
@@ -4224,17 +4281,18 @@ private fun LayeredPublisherSourceDetails(
     details: com.hadithly.app.core.offline.LayeredPublisherDetails
 ) {
     val colors = LocalHadithlyColors.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    com.hadithly.app.features.settings.PreferenceDisclosure(
+        "Sources",
+        details.title,
+        expanded,
+        "reader.publisherDetails"
+    ) { expanded = !expanded }
+    if (!expanded) return
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-        modifier = Modifier.testTag("reader.publisherDetails")
+        modifier = Modifier.fillMaxWidth()
     ) {
-        if (details.title.isNotBlank()) {
-            Text(
-                details.title,
-                style = ChromeType.section,
-                color = colors.textPrimary
-            )
-        }
         details.sourceLines.forEach { line ->
             Text(line, style = ChromeType.label, color = colors.textPrimary)
         }
@@ -4462,17 +4520,16 @@ internal fun TranslationSection(
                                 }
                             )
                         )
-                        (
-                            value.text.layeredPublisherDetails?.reference?.takeIf(
-                                String::isNotBlank
-                            )
-                                ?: value.text.layeredOriginalReference
-                            )?.let {
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary
-                            )
+                        if (comparison) {
+                            val reference = value.text.layeredPublisherDetails?.reference
+                                ?.takeIf(String::isNotBlank) ?: value.text.layeredOriginalReference
+                            if (reference != null) {
+                                Text(
+                                    reference,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     } else {
                         Text(
@@ -5441,6 +5498,111 @@ internal fun ContentsSheet(
 
 private val contentsLabelStyle = TextStyle(textAlign = TextAlign.Left, textDirection = TextDirection.Content)
 
+@Composable
+internal fun ReaderTranslationChoices(
+    state: ReaderViewModel.ReaderState,
+    available: List<String>?,
+    layered: Boolean,
+    onLanguage: (String) -> Unit,
+    onSource: (LayeredTranslationOption?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    val displayLocale = LocalConfiguration.current.locales[0] ?: java.util.Locale.ENGLISH
+    val published = remember(state.translationOptions) {
+        state.translationOptions.groupBy { it.locale }
+    }
+    val sources = published[state.language].orEmpty()
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) {
+        ReaderSheetHeader("Translation", onDismiss, "reader.settings.close")
+        Box(Modifier.weight(1f)) {
+            SearchableLanguages(
+                prefix = "reader.language",
+                inset = 0.dp,
+                available = available,
+                onSelect = { code ->
+                    onLanguage(code)
+                    if (!layered || published[code].orEmpty().size <= 1) onDismiss()
+                }
+            ) { languages, _, choose ->
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(
+                        languages,
+                        key = { it.first },
+                        contentType = { "language" }
+                    ) { (code, name) ->
+                        val current = code == state.language
+                        val localName = remember(code, displayLocale) {
+                            java.util.Locale.forLanguageTag(code).getDisplayName(displayLocale)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                .selectable(current, role = Role.RadioButton) { choose(code) }
+                                .testTag("reader.language.$code")
+                                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = ChromeType.body, color = colors.textPrimary)
+                                if (!name.equals(localName, ignoreCase = true)) {
+                                    Text(
+                                        localName,
+                                        style = ChromeType.caption,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+                            RadioButton(current, onClick = null)
+                        }
+                    }
+                }
+            }
+        }
+        if (layered && state.language != "ar") {
+            val preferred = state.readingProfile.preferredSource
+            val selected = if (preferred == null) {
+                sources.singleOrNull { it.isDefault == true }
+                    ?: sources.singleOrNull()?.takeIf { it.isDefault == null }
+            } else {
+                sources.firstOrNull { it.manifestDigest == preferred.manifestDigest }
+            }
+            var open by remember(state.language) { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth()) {
+                com.hadithly.app.features.settings.PreferenceDisclosure(
+                    "Published source",
+                    selected?.publisher ?: nativeText("Selected edition unavailable"),
+                    open,
+                    "reader.publishedSource"
+                ) { open = !open }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenuItem(
+                        text = { Text(nativeText("Available verified translations")) },
+                        onClick = {
+                            open = false
+                            onSource(null)
+                        }
+                    )
+                    sources.forEach { source ->
+                        DropdownMenuItem(
+                            text = { Text(source.label) },
+                            trailingIcon = {
+                                if (preferred?.manifestDigest == source.manifestDigest) {
+                                    Icon(Icons.Filled.CheckCircle, null)
+                                }
+                            },
+                            onClick = {
+                                open = false
+                                onSource(source)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Reader settings sheet
 
 /** Reader controls shared with Reading & type in the Settings tab. */
@@ -5460,7 +5622,6 @@ internal fun SettingsSheet(
     onArabicType: (com.hadithly.app.core.preferences.ArabicFont, Float, Boolean, Int, Int, Boolean, Int) -> Unit = { font, size, _, _, _, _, _ -> onArabicFont(font); onArabicFontSize(size) },
     onTranslationType: (com.hadithly.app.core.preferences.TranslationFont, Float, Boolean, Int, Int, Int, Int, Boolean) -> Unit = { font, size, _, _, _, _, _, _ -> onTranslationFont(font); onTranslationFontSize(size) },
     onReaderPreset: (com.hadithly.app.core.preferences.ReaderPreset) -> Unit = { onTheme(it.legacyTheme) },
-    onReaderAppearance: (com.hadithly.app.core.preferences.ReaderAppearance) -> Unit = {},
     modifier: Modifier = Modifier,
     publishedLocales: List<String>? = null,
     layeredTextSettings: LayeredTextSettings? = null
@@ -5479,7 +5640,6 @@ internal fun SettingsSheet(
         onArabicType = onArabicType,
         onTranslationType = onTranslationType,
         onReaderPreset = onReaderPreset,
-        onReaderAppearance = onReaderAppearance,
         onStepVisibleTextSize = onStepVisibleTextSize,
         onTheme = onTheme,
         onArabicFont = onArabicFont,
@@ -5520,6 +5680,10 @@ internal fun TranslationSourceDetails(
             )
         }
         translation.sourceReferenceUrl?.let { url ->
+            if (!showsTranslation && isPublicSourceUrl(url)) {
+                LayeredSourceCitation(url)
+                return@let
+            }
             TextButton(onClick = { uriHandler.openUri(url) }, enabled = isPublicSourceUrl(url)) {
                 Text(
                     nativeText("Reference: %1\$s", url),

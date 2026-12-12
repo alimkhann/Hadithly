@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/wadi_earth" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@drawable/icon_wadi_rum" />
+    <foreground>
+        <inset android:inset="14%">
+            <bitmap android:src="@drawable/icon_wadi_rum" android:gravity="fill" android:filter="true" />
+        </inset>
+    </foreground>
 </adaptive-icon>

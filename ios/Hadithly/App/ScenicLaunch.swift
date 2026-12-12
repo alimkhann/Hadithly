@@ -19,7 +19,8 @@ struct ScenicLaunch: ViewModifier {
         return args[index + 1]
     }
 
-    private var duration: TimeInterval { reduceMotion ? 0.22 : (returned ? 0.69 : 0.97) }
+    private static let opening: TimeInterval = 2.65
+    private var duration: TimeInterval { reduceMotion ? 0.22 : (returned ? 0.8 : Self.opening) }
 
     func body(content: Content) -> some View {
         content
@@ -29,8 +30,9 @@ struct ScenicLaunch: ViewModifier {
                         .animation(minimumInterval: 1 / 60, paused: started == nil || reduceMotion || Self.still != nil)
                     ) { clock in
                         let elapsed = started.map { clock.date.timeIntervalSince($0) } ?? 0
-                        let progress = Self.still ?? min(1, max(0, elapsed / duration))
-                        LaunchArtwork(scene: Self.testScene ?? scene, progress: reduceMotion ? 1 : progress)
+                        let remaining = max(0, duration - max(0, elapsed))
+                        let progress = Self.still ?? (1 - remaining / Self.opening)
+                        LaunchArtwork(scene: Self.testScene ?? scene, progress: reduceMotion ? 0.66 : progress)
                     }
                     .environment(\.layoutDirection, .leftToRight)
                     .ignoresSafeArea()
@@ -52,12 +54,12 @@ struct ScenicLaunch: ViewModifier {
                 started = start
                 let remaining = max(0, duration + start.timeIntervalSinceNow)
                 do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
-                dismiss()
+                visible = false
             }
     }
 
     private func dismiss() {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { visible = false }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.14)) { visible = false }
     }
 }
 
@@ -68,84 +70,96 @@ private struct LaunchArtwork: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("scenery.app.image") private var useImage = true
 
-    private var darkInk: Bool { scene == .paper || scene == .serene }
-    private var ink: Color { ReaderPalette.resolved(scene, dark: !darkInk).textPrimary }
-    private var travel: Double { 1 - pow(1 - progress, 2) }
+    private var palette: ReaderPalette { .resolved(scene, dark: true) }
+    private var artwork: String {
+        switch scene {
+        case .original: "RedEarthLaunch"
+        case .paper: "SplashErgChebbi"
+        case .quiet: "SplashAlAhsa"
+        case .classic: "SplashPetra"
+        case .bold: "SplashSinai"
+        case .serene: "SplashMusandam"
+        }
+    }
+
+    private var breeze: Double { progress + 0.055 * sin(progress * 2 * .pi) }
+    private var sway: Double { sin(progress * 4.1 - 0.4) }
+
+    private func ramp(_ start: Double, _ end: Double) -> Double {
+        let t = max(0, min(1, (progress - start) / (end - start)))
+        return t * t * (3 - 2 * t)
+    }
 
     var body: some View {
         GeometryReader { frame in
             let size = frame.size
             ZStack {
-                ReaderPalette.resolved(scene, dark: !darkInk).background
+                palette.background
                 if useImage && !reduceTransparency {
-                    Image(scene == .original ? "RedEarthLaunch" : scene.sceneAsset)
+                    Image(artwork)
                         .resizable()
                         .scaledToFill()
                         .frame(width: size.width, height: size.height)
-                        .scaleEffect(1 + (1 - travel) * 0.052, anchor: scene == .serene ? .bottom : .center)
-                        .clipped()
-                    if scene != .original {
-                        let shade = darkInk ? Color.white : .black
-                        LinearGradient(
-                            colors: [shade.opacity(0.06), shade.opacity(darkInk ? 0.35 : 0.48), shade.opacity(0.10)],
-                            startPoint: .top, endPoint: .bottom)
-                    }
+                        .scaleEffect(1.04 + 0.022 * (1 - progress))
+                        .offset(x: size.width * (breeze - 0.5) * 0.025, y: size.height * (0.5 - progress) * 0.016)
                     if !reduceMotion { atmosphere(size) }
+                    LinearGradient(
+                        colors: [.black.opacity(0.06), .black.opacity(0.31), .black.opacity(0.10)],
+                        startPoint: .top, endPoint: .bottom)
                 }
-                wordmark
-                    .frame(width: min(min(size.width * 0.58, size.height * 0.68), 320))
-                    .position(
-                        x: size.width / 2, y: size.height * (useImage && !reduceTransparency && darkInk ? 0.43 : 0.50))
+                Image("HadithlyWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(palette.textPrimary)
+                    .frame(width: min(min(size.width * 0.54, size.height * 0.68), 320))
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+                    .mask {
+                        let edge = 2.2 * ramp(0.095, 0.455)
+                        LinearGradient(
+                            colors: [.white, .clear],
+                            startPoint: .init(x: edge - 1.2, y: 0.5),
+                            endPoint: .init(x: edge, y: 0.5)
+                        )
+                    }
             }
             .frame(width: size.width, height: size.height)
             .clipped()
+            .compositingGroup()
+            .opacity(1 - ramp(0.85, 1))
         }
-    }
-
-    private var wordmark: some View {
-        let front = (1 - pow(1 - max(0, min(1, (progress - 0.04) / 0.70)), 1.45)) * 1.39 - 0.20
-        return Image("HadithlyWordmark")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(ink)
-            .overlay {
-                LinearGradient(
-                    colors: [.clear, .white.opacity(darkInk ? 0.30 : 0.84), .clear],
-                    startPoint: .init(x: front - 0.26, y: 0.44), endPoint: .init(x: front, y: 0.56)
-                )
-                .mask { Image("HadithlyWordmark").resizable().scaledToFit() }
-            }
-            .mask {
-                LinearGradient(
-                    colors: [.white, .white.opacity(0.87), .clear],
-                    startPoint: .init(x: front - 0.17, y: 0.47), endPoint: .init(x: front + 0.015, y: 0.53))
-            }
     }
 
     @ViewBuilder
     private func atmosphere(_ size: CGSize) -> some View {
         switch scene {
         case .original, .paper:
-            let elevation = scene == .original ? 0.51 : 0.64
-            drift(size, y: elevation, height: 0.42, degrees: -13, distance: 0.37, alpha: 0.56)
-            drift(size, y: elevation + 0.13, height: 0.26, degrees: -9, distance: 0.64, alpha: 0.68)
-            drift(size, y: elevation - 0.16, height: 0.12, degrees: -16, distance: 0.90, alpha: 0.44)
+            let earth = scene == .original
+            let slope = earth ? 19.0 : -12.0
+            drift(size, y: earth ? 0.09 : 0.33, height: 0.14, degrees: slope, distance: 0.29, alpha: 0.49)
+            drift(size, y: earth ? 0.17 : 0.40, height: 0.29, degrees: slope - 5, distance: 0.16, alpha: 0.29)
+            drift(size, y: 0.73, height: 0.17, degrees: -13, distance: 0.23, alpha: 0.24)
         case .quiet:
-            drift(size, y: 0.47, height: 0.59, degrees: -43, distance: 0.09, alpha: 0.32)
-            light(size, from: 0.05, to: 0.57, y: 0.29, radius: 0.73)
-        case .classic:
-            light(size, from: 0.07, to: 0.96, y: 0.34, radius: 0.56)
-            drift(size, y: 0.48, height: 0.32, degrees: -32, distance: 0.21, alpha: 0.24)
-        case .bold:
-            light(size, from: 0.37, to: 0.70, y: 0.40, radius: 0.70)
-            drift(size, y: 0.43, height: 0.16, degrees: -2, distance: 0.19, alpha: 0.44)
+            shade(at: 0.25 + 0.06 * sway, spread: 0.13, angle: 0.34, alpha: 0.22)
+            shade(at: 0.62 + 0.08 * sway, spread: 0.21, angle: 0.42, alpha: 0.30)
+        case .classic, .bold:
+            shade(at: 0.17 + 0.34 * breeze, spread: 0.45, angle: scene == .classic ? 0.38 : -0.24, alpha: 0.25)
+            drift(size, y: 0.28, height: 0.36, degrees: -23, distance: 0.11, alpha: 0.19)
         case .serene:
             ForEach(0..<4, id: \.self) { index in
+                let wave = sin(progress * 5 + Double(index) * 1.9)
                 drift(
-                    size, y: 0.59 + 0.054 * Double(index), height: 0.08, degrees: 0,
-                    distance: index.isMultiple(of: 2) ? 0.21 : -0.17, alpha: 0.74)
+                    size, y: 0.20 + 0.19 * Double(index) + 0.012 * wave, height: 0.13,
+                    degrees: 3 + wave * 2, distance: index.isMultiple(of: 2) ? 0.14 : -0.09, alpha: 0.44)
             }
         }
+    }
+
+    private func shade(at center: Double, spread: Double, angle: Double, alpha: Double) -> some View {
+        LinearGradient(
+            colors: [.clear, .black.opacity(alpha), .clear],
+            startPoint: .init(x: center - spread, y: 0.5 - spread * angle),
+            endPoint: .init(x: center + spread, y: 0.5 + spread * angle)
+        )
     }
 
     private func drift(
@@ -153,25 +167,14 @@ private struct LaunchArtwork: View {
         distance: Double, alpha: Double
     ) -> some View {
         let aspect = min(size.height, size.width * 1.7)
-        let movement = (progress - 0.5) * distance
-        let wind = scene == .serene ? Color.white : ReaderPalette.resolved(.paper, dark: true).textPrimary
         return Image("ScenicDrift")
             .resizable()
-            .foregroundStyle(wind)
+            .foregroundStyle(palette.textPrimary)
             .frame(width: size.width * (1.48 + abs(distance)), height: aspect * height)
-            .offset(x: size.width * movement)
+            .offset(x: size.width * (breeze - 0.5) * distance)
             .rotationEffect(.degrees(degrees))
             .position(x: size.width / 2, y: size.height * y)
-            .opacity(alpha * (0.46 + 0.54 * sin(progress * .pi)))
-    }
-
-    private func light(_ size: CGSize, from: Double, to: Double, y: Double, radius: Double) -> some View {
-        let center = UnitPoint(x: from + (to - from) * travel, y: y)
-        return RadialGradient(
-            colors: [ReaderPalette.resolved(.paper, dark: true).textPrimary.opacity(0.36), .clear],
-            center: center, startRadius: 0, endRadius: size.width * radius
-        )
-        .blendMode(.screen)
+            .opacity(alpha * (0.79 + 0.21 * sway))
     }
 }
 
@@ -181,64 +184,175 @@ extension ReaderPreset {
 }
 
 struct ScenicIconPicker: View {
-    @State private var current: String? = UIApplication.shared.alternateIconName
-    @State private var changing = false
-    @State private var failed = false
+    @Environment(\.scenePhase) private var phase
+    @State private var current = ReaderPreset.installedIcon
+    @State private var presented = false
 
     var body: some View {
         if UIApplication.shared.supportsAlternateIcons {
-            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                HStack {
+            Button {
+                current = .installedIcon
+                presented = true
+            } label: {
+                HStack(spacing: Theme.Spacing.md) {
+                    iconImage(current, width: 44)
                     Text("App icon")
                     Spacer()
-                    Text(ReaderPreset.allCases.first { $0.alternateIcon == current }?.sceneName ?? "")
-                        .foregroundStyle(.secondary)
+                    Text(current.sceneName).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption.bold()).foregroundStyle(.tertiary)
                 }
-                ScrollView(.horizontal) {
+                .padding(Theme.Spacing.lg)
+                .contentShape(Rectangle())
+                .background { DashboardGlass() }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .accessibilityIdentifier("settings.appearance.icon")
+            .onChange(of: phase) { _, next in
+                if next == .active { current = .installedIcon }
+            }
+            .sheet(isPresented: $presented) {
+                IconStudio(current: $current)
+                    .presentationDetents([.height(456), .large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(.regularMaterial)
+            }
+        }
+    }
+}
+
+extension ReaderPreset {
+    @MainActor fileprivate static var installedIcon: Self {
+        let name = UIApplication.shared.alternateIconName
+        return allCases.first { $0.alternateIcon == name } ?? .original
+    }
+}
+
+private func iconImage(_ scene: ReaderPreset, width: CGFloat) -> some View {
+    let shape = RoundedRectangle(cornerRadius: width * 0.225, style: .continuous)
+    return Image(scene.iconPreview)
+        .resizable()
+        .frame(width: width, height: width)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.75) }
+        .accessibilityHidden(true)
+}
+
+private struct IconStudio: View {
+    @Binding var current: ReaderPreset
+    @State private var centered: ReaderPreset?
+    @State private var changing = false
+    @State private var failed = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    init(current: Binding<ReaderPreset>) {
+        _current = current
+        _centered = State(initialValue: current.wrappedValue)
+    }
+
+    private var candidate: ReaderPreset { centered ?? current }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Theme.Spacing.md) {
+                    carousel
+                    Text(candidate.sceneName)
+                        .font(.title2.weight(.semibold))
+                        .contentTransition(.opacity)
+                        .animation(reducedMotion ? nil : .easeOut(duration: 0.16), value: candidate)
                     HStack(spacing: Theme.Spacing.sm) {
                         ForEach(ReaderPreset.allCases, id: \.self) { scene in
-                            iconButton(scene)
+                            Capsule()
+                                .frame(width: candidate == scene ? 15 : 6, height: 6)
+                                .opacity(candidate == scene ? 1 : 0.30)
                         }
                     }
+                    .animation(reducedMotion ? nil : .snappy(duration: 0.24), value: candidate)
+                    .accessibilityHidden(true)
                 }
-                .scrollIndicators(.hidden)
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .padding(.vertical, Theme.Spacing.lg)
             }
-            .padding(Theme.Spacing.lg)
-            .background { DashboardGlass() }
-            .padding(.horizontal, Theme.Spacing.xl)
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom) {
+                OnboardingPrimaryButton(candidate == current ? "Current icon" : "Apply", action: apply)
+                    .disabled(candidate == current || centered == nil || changing)
+                    .accessibilityIdentifier("settings.appearance.icon.apply")
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.vertical, Theme.Spacing.md)
+            }
+            .background { if opaque { Theme.background.ignoresSafeArea() } }
+            .navigationTitle("App icon")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") { dismiss() }.disabled(changing)
+                }
+            }
             .alert("Couldn’t change the app icon", isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             }
         }
+        .interactiveDismissDisabled(changing)
     }
 
-    private func iconButton(_ scene: ReaderPreset) -> some View {
-        let selected = current == scene.alternateIcon
-        return Button {
-            guard !selected, !changing else { return }
-            changing = true
-            Task { @MainActor in
-                defer { changing = false }
-                do {
-                    try await UIApplication.shared.setAlternateIconName(scene.alternateIcon)
-                    current = UIApplication.shared.alternateIconName
-                } catch { failed = true }
-            }
-        } label: {
-            Image(scene.iconPreview)
-                .resizable()
-                .frame(width: 50, height: 50)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(4)
-                .overlay {
-                    if selected { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(lineWidth: 2) }
+    private var carousel: some View {
+        GeometryReader { viewport in
+            let width = min(150, viewport.size.width * 0.40)
+            ScrollView(.horizontal) {
+                HStack(spacing: Theme.Spacing.xl) {
+                    ForEach(ReaderPreset.allCases, id: \.self) { scene in
+                        Button {
+                            withAnimation(reducedMotion ? nil : .snappy(duration: 0.3)) { centered = scene }
+                        } label: {
+                            iconImage(scene, width: width)
+                                .shadow(color: .black.opacity(0.24), radius: 9, y: 6)
+                        }
+                        .id(scene)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(scene.sceneName)
+                        .accessibilityAddTraits(candidate == scene ? .isSelected : [])
+                        .accessibilityIdentifier("settings.appearance.icon." + scene.rawValue)
+                        .scrollTransition(.interactive, axis: .horizontal) { [reducedMotion] view, phase in
+                            view.scaleEffect(reducedMotion || phase.isIdentity ? 1 : 0.74)
+                                .opacity(phase.isIdentity ? 1 : 0.56)
+                        }
+                    }
                 }
+                .scrollTargetLayout()
+                .frame(height: viewport.size.height)
+            }
+            .contentMargins(.horizontal, (viewport.size.width - width) / 2, for: .scrollContent)
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: $centered, anchor: .center)
+            .disabled(changing)
+            .background {
+                RoundedRectangle(cornerRadius: width * 0.225 + 7, style: .continuous)
+                    .strokeBorder(.white.opacity(0.24), lineWidth: 1)
+                    .frame(width: width + 14, height: width + 14)
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(changing)
-        .accessibilityLabel(scene.sceneName)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("settings.appearance.icon." + scene.rawValue)
+        .frame(height: 184)
+    }
+
+    private func apply() {
+        guard let centered, centered != current, !changing else { return }
+        changing = true
+        Task { @MainActor in
+            defer { changing = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(centered.alternateIcon)
+                current = .installedIcon
+                if current == centered { dismiss() } else { failed = true }
+            } catch {
+                current = .installedIcon
+                failed = true
+            }
+        }
     }
 }

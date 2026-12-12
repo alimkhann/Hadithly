@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import com.hadithly.app.BuildConfig
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
 import com.hadithly.app.core.analytics.AnalyticsMetric
@@ -104,12 +105,15 @@ private enum class Chapter(val metric: AnalyticsMetric? = null) {
 fun OnboardingFlow(
     selectedLanguage: String,
     onSelectLanguage: (String) -> Unit,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    replay: Boolean = false
 ) {
+    val preview = BuildConfig.DEBUG && replay
     val context = LocalContext.current
     val app = context.applicationContext as HadithlyApplication
     val prefs = remember { app.getSharedPreferences("onboarding", 0) }
-    var step by remember {
+    var step by rememberSaveable(preview) {
+        if (preview) return@rememberSaveable mutableStateOf(Chapter.Welcome)
         val old = when (prefs.getInt("step", 0)) {
             1 -> Chapter.Language
             2 -> Chapter.Reading
@@ -126,15 +130,17 @@ fun OnboardingFlow(
     val motion = rememberMotionAllowed()
     var denied by rememberSaveable { mutableStateOf(false) }
     fun advance(value: Chapter) {
-        prefs.edit().putString("chapter", value.name).apply()
+        if (!preview) prefs.edit().putString("chapter", value.name).apply()
         step = value
     }
     fun finish(metric: AnalyticsMetric) {
+        if (preview) return onComplete()
         app.analytics.completeOnboarding(metric)
         prefs.edit().clear().apply()
         onComplete()
     }
     fun accepted() {
+        if (preview) return advance(Chapter.Account)
         app.settings.consumeOnboardingNotificationPrompt(currentLibrarySession()?.subject)
         app.session.acceptOnboardingNotificationGrant()
         advance(Chapter.Account)
@@ -161,6 +167,7 @@ fun OnboardingFlow(
         }
     }
     LaunchedEffect(step) {
+        if (preview) return@LaunchedEffect
         val bit = 1 shl step.ordinal
         val visited = prefs.getInt("visited.chapters", 0)
         if (visited and bit == 0) {
@@ -169,7 +176,7 @@ fun OnboardingFlow(
         }
         if (step != Chapter.Welcome) app.analytics.startOnboarding()
     }
-    if (auth) {
+    if (auth && !preview) {
         SignInScreen(onAuthenticated = {
             app.appScope.launch {
                 app.session.completeSignIn()
@@ -200,7 +207,8 @@ fun OnboardingFlow(
     BackHandler(enabled = step != Chapter.Welcome && opened == null, onBack = ::back)
     val fixtures = LocalWadiFixtures.current
     val reading = if (step == Chapter.Theme || step == Chapter.Reading) {
-        rememberFirstReading(preferences.translationLocale) { app.firstReadingSource(it, fixtures) }
+        val locale = if (preview) selectedLanguage else preferences.translationLocale
+        rememberFirstReading(locale) { app.firstReadingSource(it, fixtures || preview) }
     } else {
         null
     }
@@ -324,16 +332,15 @@ fun OnboardingFlow(
                                         selectedLanguage,
                                         onSelectLanguage
                                     )
-                                    Chapter.Theme -> SceneryPicker(
-                                        preferences.appTheme,
-                                        app.preferences::setTheme
-                                    )
+                                    Chapter.Theme -> SceneryPicker()
                                     Chapter.Account -> AccountBooks()
                                     else -> if (compact) {
-                                        IntroCard(current, reading, { advance(Chapter.Language) }, {
-                                            opened =
-                                                it
-                                        })
+                                        IntroCard(
+                                            current,
+                                            reading,
+                                            preview,
+                                            { advance(Chapter.Language) }
+                                        ) { opened = it }
                                     }
                                 }
                             }
@@ -354,10 +361,12 @@ fun OnboardingFlow(
                                 ).padding(vertical = 110.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                IntroCard(current, reading, { advance(Chapter.Language) }, {
-                                    opened =
-                                        it
-                                })
+                                IntroCard(
+                                    current,
+                                    reading,
+                                    preview,
+                                    { advance(Chapter.Language) }
+                                ) { opened = it }
                             }
                         }
                     }
@@ -375,7 +384,16 @@ fun OnboardingFlow(
                         24.dp
                     }
                 )
-            ) {
+            ) actions@{
+                if (preview && (step == Chapter.Account || step == Chapter.Reminder)) {
+                    val lastPage = step == Chapter.Account
+                    AccentButton(
+                        if (lastPage) "End preview" else stringResource(R.string.la2_continue),
+                        { if (lastPage) onComplete() else advance(Chapter.Account) },
+                        "debug.continue"
+                    )
+                    return@actions
+                }
                 when (step) {
                     Chapter.Account -> {
                         AccentButton(stringResource(R.string.la2_sign_in), {
@@ -426,7 +444,7 @@ fun OnboardingFlow(
                                 if (welcome) R.string.la2_get_started else R.string.la2_continue
                             ),
                             {
-                                if (welcome) app.analytics.startOnboarding()
+                                if (welcome && !preview) app.analytics.startOnboarding()
                                 advance(Chapter.entries[step.ordinal + 1])
                             },
                             if (welcome) "onboarding.getStarted" else "onboarding.continue"
@@ -443,13 +461,20 @@ fun OnboardingFlow(
 private fun IntroCard(
     chapter: Chapter,
     reading: ReadingState?,
+    preview: Boolean,
     choose: () -> Unit,
     open: (ReaderOpenTarget) -> Unit
 ) {
     val colors = LocalHadithlyColors.current
     when (chapter) {
-        Chapter.Reading -> reading?.let { ReadingPreview(it, choose, open) }
-        Chapter.Goal -> ReadingGoal()
+        Chapter.Reading -> reading?.let {
+            if (preview) {
+                FirstReadingContent(it.phase, it.retry, choose, onOpen = {})
+            } else {
+                ReadingPreview(it, choose, open)
+            }
+        }
+        Chapter.Goal -> ReadingGoal(preview)
         Chapter.Reminder -> Row(
             Modifier.fillMaxWidth().padding(
                 horizontal = 24.dp

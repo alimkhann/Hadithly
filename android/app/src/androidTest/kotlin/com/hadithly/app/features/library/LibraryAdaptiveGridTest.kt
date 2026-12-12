@@ -117,6 +117,8 @@ class LibraryAdaptiveGridTest {
         toggle.assertIsDisplayed().performClick()
         compose.onNodeWithTag("library.grid").assertDoesNotExist()
         toggle.performClick()
+        compose.onNodeWithTag("library.shelf").assertIsDisplayed()
+        toggle.performClick()
         compose.onNodeWithTag("library.grid").assertIsDisplayed()
     }
 

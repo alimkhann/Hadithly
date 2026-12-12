@@ -17,7 +17,7 @@ enum class SettingsDestination(
     val subtitle: String,
 ) {
     PROFILE("profile", "Profile", "Picture, name, username"),
-    APPEARANCE("appearance", "Appearance", "System, Light, Paper, Dark"),
+    APPEARANCE("appearance", "Appearance", "Scenery, dimming, app icon"),
     APP_LANGUAGE("appLanguage", "App language", "Interface language"),
     HADITH_TRANSLATION("hadithTranslation", "Hadith translation", "Translation language"),
     READING_AND_TYPE("readingAndType", "Reading & type", "Direction, visibility, Arabic type"),

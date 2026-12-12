@@ -380,10 +380,11 @@ struct AppearanceView: View {
         reader ? preferences.readerScenery(systemDark: systemDark) : preferences.appScenery(systemDark: systemDark)
     }
     private var selection: Binding<ReaderPreset> {
-        Binding(get: { selected }, set: { apply($0, dark: display.isDark) })
-    }
-    private var mode: Binding<Bool> {
-        Binding(get: { display.isDark }, set: { apply(selected, dark: $0) })
+        Binding(
+            get: { selected },
+            set: { scene in
+                if reader { store.setReaderScene(scene, dark: true) } else { store.setAppScene(scene, dark: true) }
+            })
     }
 
     var body: some View {
@@ -406,7 +407,7 @@ struct AppearanceView: View {
                             get: { preferences.usesSeparateReaderTheme },
                             set: { enabled in
                                 if enabled {
-                                    store.setReaderScene(selected, dark: display.isDark)
+                                    store.setReaderScene(selected, dark: true)
                                 } else {
                                     store.useAppSceneForReader()
                                 }
@@ -425,18 +426,11 @@ struct AppearanceView: View {
                 .id(reader)
 
                 VStack(spacing: Theme.Spacing.lg) {
-                    Picker("Appearance", selection: mode) {
-                        Text("Light").tag(false)
-                        Text("Dark").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("settings.appearance.mode")
-
                     SceneImageControls(
                         reader: reader,
                         onChange: {
                             if reader && !preferences.usesSeparateReaderTheme {
-                                store.setReaderScene(selected, dark: display.isDark)
+                                store.setReaderScene(selected, dark: true)
                             }
                         })
                 }
@@ -461,10 +455,6 @@ struct AppearanceView: View {
         .appNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-    }
-
-    private func apply(_ scene: ReaderPreset, dark: Bool) {
-        if reader { store.setReaderScene(scene, dark: dark) } else { store.setAppScene(scene, dark: dark) }
     }
 }
 
@@ -545,7 +535,7 @@ struct AppLanguageView: View {
             ),
             title: nil, identifierPrefix: "settings.uiLanguage"
         )
-        .background { WadiRumBackdrop() }
+        .background { DashboardBackdrop() }
         .appNavigationTitle("App language")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -563,7 +553,7 @@ struct TranslationLanguageView: View {
             ),
             available: availableLocales, title: nil, identifierPrefix: "settings.language"
         )
-        .background { WadiRumBackdrop() }
+        .background { DashboardBackdrop() }
         .appNavigationTitle("Hadith translation")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -1157,7 +1147,7 @@ struct NotificationsView: View {
             .padding(Theme.Spacing.xl)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background { WadiRumBackdrop() }
+        .background { DashboardBackdrop() }
         .foregroundStyle(palette.textPrimary)
         .appNavigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)

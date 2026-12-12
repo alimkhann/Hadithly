@@ -76,6 +76,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -107,7 +108,6 @@ import com.hadithly.app.core.data.containsExportKey
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineModels
-import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.preferences.runtimeNoticeText
@@ -147,14 +147,21 @@ import kotlinx.serialization.json.Json
  * (matching the manual tab navigation) with system-back support.
  */
 @Composable
-fun SettingsScreen(onShowSignIn: () -> Unit) {
-    var route by remember { mutableStateOf<SettingsDestination?>(null) }
+fun SettingsScreen(onShowSignIn: () -> Unit, onClose: () -> Unit) {
+    var route by rememberSaveable { mutableStateOf<SettingsDestination?>(null) }
     val rootScrollState = rememberScrollState()
-    BackHandler(enabled = route != null) { route = null }
+    var debugOpen by rememberSaveable { mutableStateOf(false) }
+    if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION && debugOpen) {
+        DebugSettingsScreen { debugOpen = false }
+        return
+    }
+    BackHandler { if (route != null) route = null else onClose() }
     val destination = route
     if (destination == null) {
         SettingsRoot(
             scrollState = rootScrollState,
+            onDebug = { debugOpen = true },
+            onClose = onClose,
             onOpen = { route = it },
             onShowSignIn = onShowSignIn
         )
@@ -178,7 +185,7 @@ private fun SettingsDestinationScreen(
                 vertical = Spacing.xs
             )
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("settings.back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
             }
             Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
@@ -202,6 +209,8 @@ private fun SettingsDestinationScreen(
 @Composable
 private fun SettingsRoot(
     scrollState: ScrollState,
+    onDebug: () -> Unit,
+    onClose: () -> Unit,
     onOpen: (SettingsDestination) -> Unit,
     onShowSignIn: () -> Unit
 ) {
@@ -216,8 +225,9 @@ private fun SettingsRoot(
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
     val notificationsStatus = if (!signedIn) null else if (notificationsOn) notificationTime else nativeText("Off")
-    LaunchedEffect(signedIn) {
-        subscriptionTier = if (signedIn) {
+    val previewPlan = if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION) debugPlanTitle() else null
+    LaunchedEffect(signedIn, previewPlan) {
+        subscriptionTier = if (signedIn && previewPlan == null) {
             runCatching { app.repository.getSubscriptionStatus()?.subscriptionTier }.getOrNull()
         } else {
             null
@@ -231,7 +241,23 @@ private fun SettingsRoot(
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
     ) {
-        RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = Spacing.xs))
+        Row(
+            Modifier.fillMaxWidth().testTag("settings.root"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+        ) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.wadiGlass(CircleShape).testTag("settings.close")
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = nativeText("Back"),
+                    tint = colors.textPrimary
+                )
+            }
+            RootTabHeading(stringResource(R.string.app_settings))
+        }
         if (signedIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -302,9 +328,16 @@ private fun SettingsRoot(
             rows = listOf(
                 SettingsDestination.OFFLINE_STORAGE to null,
                 SettingsDestination.NOTIFICATIONS to notificationsStatus,
-                SettingsDestination.SUBSCRIPTION to nativeText(SettingsSubscription.displayName(subscriptionTier)),
+                SettingsDestination.SUBSCRIPTION to
+                    (previewPlan ?: nativeText(SettingsSubscription.displayName(subscriptionTier)))
             ),
-            onOpen,
+            { destination ->
+                if (destination == SettingsDestination.SUBSCRIPTION && previewPlan != null) {
+                    onDebug()
+                } else {
+                    onOpen(destination)
+                }
+            }
         )
         SettingsGroup(
             header = "Support",
@@ -316,6 +349,9 @@ private fun SettingsRoot(
             onOpen,
         )
 
+        if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION) {
+            DebugSettingsRow(onDebug)
+        }
         Spacer(Modifier.size(16.dp))
     }
 }
@@ -394,15 +430,6 @@ private fun SettingsIcon(destination: SettingsDestination) {
     }
 }
 
-@Composable
-private fun ProfileBadge(modifier: Modifier = Modifier) {
-    val colors = LocalHadithlyColors.current
-    Box(modifier.background(colors.surfaceElevated, CircleShape), contentAlignment = Alignment.Center) {
-        val initial = accountName().trim().firstOrNull()?.uppercase() ?: "H"
-        Text(initial.toString(), style = ChromeType.section, color = colors.textSecondary)
-    }
-}
-
 // ── Profile ────────────────────────────────────────────────────────────────
 
 @Composable
@@ -471,22 +498,19 @@ private fun AppearanceDestination() {
     val store = app.preferences
     AppearanceOptions(
         preferences = preferences,
-        onAppTheme = store::setTheme,
         onSeparateReaderTheme = store::setSeparateReaderTheme,
-        onReaderTheme = store::setReaderTheme,
     )
 }
 
 @Composable
 internal fun AppearanceOptions(
     preferences: com.hadithly.app.core.preferences.ReaderPreferences,
-    onAppTheme: (ReaderTheme) -> Unit,
     onSeparateReaderTheme: (Boolean) -> Unit,
-    onReaderTheme: (ReaderTheme) -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     ScrollColumn {
-        SceneryControls(false, preferences.appTheme, onAppTheme)
+        SceneryControls(reader = false)
+        com.hadithly.app.core.theme.AppIconPickerRow()
         CardColumn {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -514,16 +538,19 @@ internal fun AppearanceOptions(
             }
         }
         if (preferences.usesSeparateReaderTheme) {
-            SceneryControls(true, preferences.readerTheme, onReaderTheme)
+            SceneryControls(reader = true)
         }
     }
 }
 
 @Composable
-private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (ReaderTheme) -> Unit) {
+private fun SceneryControls(reader: Boolean) {
     val scenery = if (reader) LocalReaderScenery.current else LocalAppScenery.current
     val update = LocalEditScenery.current
     val store = rememberApp().preferences
+    var adjustment by remember(scenery.dim) {
+        androidx.compose.runtime.mutableFloatStateOf(scenery.dim)
+    }
     val latest by androidx.compose.runtime.rememberUpdatedState(scenery)
     val change = remember(reader, update, store) {
         { scene: com.hadithly.app.core.theme.WadiScene ->
@@ -545,7 +572,10 @@ private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (Reade
         LocalWadiScene provides scenery.scene,
         LocalWadiSelect provides change
     ) {
-        Box(Modifier.fillMaxWidth().height(328.dp)) { SceneryPicker(theme, onTheme) }
+        val tag = if (reader) "settings.appearance.reader" else "settings.appearance.app"
+        Box(Modifier.fillMaxWidth().height(264.dp).testTag(tag)) {
+            SceneryPicker { if (scenery.visible) adjustment else 1f }
+        }
     }
     CardColumn {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -555,9 +585,6 @@ private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (Reade
             }, colors = paletteSwitchColors())
         }
         if (scenery.visible) {
-            var adjustment by remember(scenery.dim) {
-                androidx.compose.runtime.mutableFloatStateOf(scenery.dim)
-            }
             Text(nativeText("Dimming"))
             Slider(
                 value = adjustment,
@@ -566,13 +593,6 @@ private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (Reade
             )
         }
     }
-}
-
-private fun themeLabel(theme: ReaderTheme): String = when (theme) {
-    ReaderTheme.SYSTEM -> "System"
-    ReaderTheme.LIGHT -> "Light"
-    ReaderTheme.PAPER -> "Paper"
-    ReaderTheme.DARK -> "Dark"
 }
 
 @Composable
