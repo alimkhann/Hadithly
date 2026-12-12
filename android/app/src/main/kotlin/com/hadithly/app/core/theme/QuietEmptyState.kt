@@ -21,9 +21,14 @@ fun QuietEmptyState(
 ) {
     val colors = LocalHadithlyColors.current
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 340.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (artwork != null && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f) {
+        Column(
+            Modifier.widthIn(max = 340.dp).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (artwork != null &&
+                androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.3f
+            ) {
                 EntryObject(artwork, 108.dp)
             } else {
                 Icon(icon, null, Modifier.size(30.dp), tint = colors.textSecondary)

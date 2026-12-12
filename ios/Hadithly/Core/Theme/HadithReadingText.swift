@@ -12,6 +12,7 @@ struct HadithReadingText: View {
     let arabicFont: ArabicFont
     let translationLineLimit: Int?
     let textColor: Color
+    let translationStyle: Font.TextStyle
 
     init(
         arabicText: String,
@@ -22,7 +23,8 @@ struct HadithReadingText: View {
         arabicFontSize: CGFloat = 28,
         arabicFont: ArabicFont = .amiri,
         translationLineLimit: Int? = nil,
-        textColor: Color
+        textColor: Color,
+        translationStyle: Font.TextStyle = .body
     ) {
         self.arabicText = arabicText
         self.translation = translation
@@ -33,6 +35,7 @@ struct HadithReadingText: View {
         self.arabicFont = arabicFont
         self.translationLineLimit = translationLineLimit
         self.textColor = textColor
+        self.translationStyle = translationStyle
     }
 
     var body: some View {
@@ -49,7 +52,7 @@ struct HadithReadingText: View {
             }
             if translationVisible, let translation {
                 Text(translation)
-                    .font(.body)
+                    .font(.system(translationStyle))
                     .lineSpacing(5)
                     .foregroundStyle(textColor)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(translationLanguage ?? "en") ? .rightToLeft : .leftToRight)

@@ -106,6 +106,7 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.paletteSwitchColors
@@ -321,7 +322,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
     val colors = LocalHadithlyColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupHeader(header)
-        Column(modifier = Modifier.fillMaxWidth().background(colors.surface, ChromeShapes.panel)) {
+        Column(modifier = Modifier.fillMaxWidth().insetPanel()) {
             rows.forEachIndexed { index, (destination, detail) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +368,17 @@ private fun SettingsIcon(destination: SettingsDestination) {
         SettingsDestination.HELP_AND_SUPPORT -> Icons.Filled.Help
         SettingsDestination.ABOUT_AND_LEGAL -> Icons.Filled.Info
     }
-    Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+    Box(
+        Modifier.size(
+            34.dp
+        ).background(
+            colors.surfaceElevated,
+            androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+    }
 }
 
 @Composable
@@ -684,24 +695,40 @@ private fun OfflineStorageDestination() {
     }
     key(revision) {
         ScrollColumn(scrollState) {
-        CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(com.hadithly.app.R.drawable.entry_downloads),
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.size(68.dp)
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(nativeText("Offline collections"), style = ChromeType.section, color = colors.textPrimary)
-                    Text(
-                        nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
-                        style = ChromeType.label,
-                        color = colors.textSecondary
+            CardColumn {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(
+                            com.hadithly.app.R.drawable.entry_downloads
+                        ),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(68.dp)
                     )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        Text(
+                            nativeText("Offline collections"),
+                            style = ChromeType.section,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            nativeText(
+                                "Downloads: %1\$s · Free: %2\$s",
+                                OfflineModels.formatBytes(store.offlineBytes()),
+                                OfflineModels.formatBytes(store.freeBytes())
+                            ),
+                            style = ChromeType.label,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nativeText("Wi-Fi only"),
                         style = ChromeType.label,

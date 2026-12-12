@@ -68,7 +68,10 @@ internal fun SavedEmptyState(filterIndex: Int, isFolder: Boolean, icon: androidx
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val content = if (large && constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
         com.hadithly.app.core.theme.QuietEmptyState(
-            title, message, icon, content,
+            title,
+            message,
+            icon,
+            content,
             artwork = if (filterIndex == 0 && !isFolder) R.drawable.entry_saved else null
         )
     }

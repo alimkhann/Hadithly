@@ -74,7 +74,8 @@ struct QuotaPaywallView: View {
                     Button("la2.keep_reading") { environment.analytics.record(.paywallResultDismissed); dismiss() }
                         .frame(minHeight: 44).accessibilityIdentifier("paywall.keepReading")
                     PaywallRenewalNotice()
-                    Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(.center)
+                    Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
+                        .center)
                 }.padding(Theme.Spacing.xl).foregroundStyle(palette.textPrimary)
             }.background { EntryArtworkBackdrop() }
                 .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
@@ -151,7 +152,10 @@ struct QuotaPaywallView: View {
         let annual = option.packageType == .annual
         if let price = annual ? localizedMonthlyEquivalent(for: option) : option.storeProduct.localizedPriceString {
             PaywallPlanOption(annual: annual, isSelected: selected == option.identifier,
-                price: price, savingsPercent: annualSavingsPercent, annualTotal: annual ? option.storeProduct.localizedPriceString : nil, enabled: !environment.purchases.isPurchasing) {
+                price: price, savingsPercent: annualSavingsPercent,
+                annualTotal: annual ? option.storeProduct.localizedPriceString : nil,
+                enabled: !environment.purchases.isPurchasing
+            ) {
                 selected = option.identifier
                 environment.analytics.record(annual ? .paywallResultSelectedAnnual : .paywallResultSelectedMonthly)
             }
@@ -181,7 +185,7 @@ struct PaywallHeading: View {
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text("q1.quota_exhausted")
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(palette.textSecondary)
                 .accessibilityIdentifier("paywall.quotaReason")
             VStack(spacing: Theme.Spacing.md) {
@@ -189,8 +193,10 @@ struct PaywallHeading: View {
                 allowance(Text(verbatim: "Pro"), count: 100)
             }
             .padding(.vertical, Theme.Spacing.sm)
-            .accessibilityHidden(true)
-            Text("la2.allowance").font(.subheadline).foregroundStyle(palette.textSecondary)
+            .accessibilityElement(children: .contain)
+            Text("la2.allowance")
+                .font(.footnote)
+                .foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -214,7 +220,10 @@ struct PaywallHeading: View {
                 }
                 .frame(height: 20)
                 .flipsForRightToLeftLayoutDirection(true)
-            } else { Spacer(minLength: 0) }
+                .accessibilityHidden(true)
+            } else {
+                Spacer(minLength: 0)
+            }
             Text(count.formatted(.number.locale(locale)))
                 .font(.headline.monospacedDigit())
                 .frame(minWidth: 40, alignment: .trailing)
@@ -246,7 +255,6 @@ struct PaywallPlanOption: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private var foreground: Color { palette.textPrimary }
-    private var background: Color { isSelected ? palette.surfaceElevated : palette.surface }
 
     var body: some View {
         Button(action: onSelect) {
@@ -275,8 +283,7 @@ struct PaywallPlanOption: View {
             .foregroundStyle(foreground)
             .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-            .background(background, in: Theme.Shape.panel)
-            .overlay(Theme.Shape.panel.strokeBorder(isSelected ? palette.interactive : palette.divider, lineWidth: isSelected ? 1.5 : 1))
+            .insetPanel(palette, selected: isSelected)
             .contentShape(Theme.Shape.panel)
         }
         .buttonStyle(QuietPressStyle())

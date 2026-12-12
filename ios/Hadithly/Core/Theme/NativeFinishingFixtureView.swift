@@ -206,7 +206,10 @@ private struct FinishingPaywallOptions: View {
     var body: some View {
         ScrollView { VStack(spacing: 20) {
             PaywallHeading()
-            PaywallPlanOption(annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30, annualTotal: showTotal ? "$24.99" : nil) { annual = true }
+                PaywallPlanOption(
+                    annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30,
+                    annualTotal: showTotal ? "$24.99" : nil
+                ) { annual = true }
             PaywallPlanOption(annual: false, isSelected: !annual, price: "$2.99", savingsPercent: nil) { annual = false }
             OnboardingPrimaryButton(annual ? "la2.subscribe_annual" : "la2.subscribe_monthly") {}.disabled(true)
             PaywallRenewalNotice()

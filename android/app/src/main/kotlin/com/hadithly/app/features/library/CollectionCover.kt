@@ -29,7 +29,12 @@ fun CollectionCover(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            Box(Modifier.fillMaxSize().background(LocalHadithlyColors.current.surfaceElevated, RoundedCornerShape(5.dp)))
+            Box(
+                Modifier.fillMaxSize().background(
+                    LocalHadithlyColors.current.surfaceElevated,
+                    RoundedCornerShape(5.dp)
+                )
+            )
         }
     }
 }

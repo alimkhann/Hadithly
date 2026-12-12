@@ -131,6 +131,13 @@ final class NativeFinishingUITests: XCTestCase {
         let back = app.buttons["onboarding.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["onboarding.language.en"].exists)
+        let sample = app.staticTexts["onboarding.languagePreview"]
+        XCTAssertTrue(sample.exists)
+        let initialText = sample.label
+        app.buttons["onboarding.language.ru"].tap()
+        XCTAssertNotEqual(sample.label, initialText)
+        app.buttons["onboarding.language.en"].tap()
+        XCTAssertEqual(sample.label, initialText)
         back.tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
     }
@@ -272,7 +279,13 @@ final class NativeFinishingUITests: XCTestCase {
     func testNativeReaderSheetGalleryAndGlassControlSize() {
         for screen in ["contents", "search", "saved", "saved-main", "bookmark", "reader"] {
             let app = launch(screen, theme: "paper")
-            let probe = screen == "bookmark" ? app.buttons["Start of page"] : screen == "reader" ? element("reader.volumeHeader", app) : app.navigationBars.firstMatch
+            let probe =
+                switch screen {
+                case "bookmark": app.buttons["Start of page"]
+                case "reader": element("reader.volumeHeader", app)
+                case "saved-main": app.buttons["saved.filter.all"]
+                default: app.navigationBars.firstMatch
+                }
             XCTAssertTrue(probe.waitForExistence(timeout: 10), screen)
             if screen == "search" {
                 let field = app.searchFields.firstMatch
@@ -285,6 +298,7 @@ final class NativeFinishingUITests: XCTestCase {
             if screen == "saved-main" {
                 let notes = app.buttons["saved.filter.notes"]
                 XCTAssertTrue(notes.isHittable)
+                XCTAssertLessThan(notes.frame.maxY, app.frame.midY)
                 notes.tap()
                 XCTAssertTrue(app.staticTexts["No notes yet"].waitForExistence(timeout: 5))
                 let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))

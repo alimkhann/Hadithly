@@ -36,25 +36,53 @@
         </div>
         <div class="hero-copy" data-enter>
           <h1 id="hero-title">Read hadith <span>in your language.</span></h1>
-          <p class="lede">Read Arabic alongside a translation, keep private notes and return to the exact passage you left.</p>
+          <p class="lede">Read Arabic alongside a translation. Save a passage and pick up where you left off.</p>
           <div class="actions"><a class="button primary" href="#collections">Explore Hadithly <span aria-hidden="true">↓</span></a></div>
         </div>
       </section>
       <section class="feature" id="collections" aria-labelledby="collections-title">
-        <div class="feature-copy"><p class="eyebrow">The library</p><h2 id="collections-title">Explore the<br>collections.</h2><p>Browse Sahih al-Bukhari, Sahih Muslim, and other hadith collections. Open a volume, find a chapter, or return to your reading position.</p><a class="text-link" href="#saved">Keep something for later <span aria-hidden="true">→</span></a></div>
-        <figure class="feature-figure"><div class="phone"><img src="/assets/product-library.jpg" width="1206" height="2622" alt="The collection covers and navigation in the native library" loading="lazy"></div></figure>
+        <div class="feature-copy"><p class="eyebrow">The library</p><h2 id="collections-title">Find your place.</h2><p>Browse Sahih al-Bukhari, Sahih Muslim, and other hadith collections. Open a volume, find a chapter, or return to your reading position.</p><a class="text-link" href="#saved">Keep something for later <span aria-hidden="true">→</span></a></div>
+        <figure class="feature-figure"><div class="phone"><img src="/assets/product-library.webp" width="804" height="1748" alt="The collection covers and navigation in the native library" loading="lazy"></div></figure>
       </section>
       <section class="feature reverse" id="saved" aria-labelledby="saved-title">
-        <div class="feature-copy"><p class="eyebrow">Your own space</p><h2 id="saved-title">Save hadiths<br>for later.</h2><p>Keep bookmarks, favorites, and notes together. Use folders to organize what you save. Your reading and saved items stay private.</p><a class="text-link" href="#reading">See the reading view <span aria-hidden="true">→</span></a></div>
-        <figure class="feature-figure"><div class="phone"><img src="/assets/product-saved.jpg" width="1206" height="2622" alt="The Saved screen in a fresh guest session, before adding personal items" loading="lazy"></div></figure>
+        <div class="feature-copy"><p class="eyebrow">Your own space</p><h2 id="saved-title">Save hadiths<br>for later.</h2><p>Keep bookmarks, favorites, and notes together. Use folders to organize what you save. Your reading and saved items stay private.</p><a class="text-link" id="next-feature" href="#reading">See the reading view <span aria-hidden="true">→</span></a></div>
+        <figure class="feature-figure"><div class="phone"><img src="/assets/product-saved.webp" width="804" height="1748" alt="The Saved tab with filters for bookmarks, favorites and notes" loading="lazy"></div></figure>
+      </section>
+      <section id="language" aria-labelledby="language-title" hidden>
+        <div>
+          <h2 id="language-title">Try a language.</h2>
+          <p class="lede">See how the same sentence looks in each language. This is an interface example, not a hadith.</p>
+          <label for="language-choice">Preview language</label>
+          <select id="language-choice">
+                <option value="en" lang="en">English</option>
+                <option value="ar" lang="ar">العربية</option>
+                <option value="ru" lang="ru">Русский</option>
+                <option value="kk" lang="kk">Қазақша</option>
+                <option value="ky" lang="ky">Кыргызча</option>
+                <option value="uz" lang="uz">Oʻzbekcha</option>
+                <option value="tr" lang="tr">Türkçe</option>
+                <option value="id" lang="id">Bahasa Indonesia</option>
+                <option value="ur" lang="ur">اردو</option>
+                <option value="fr" lang="fr">Français</option>
+                <option value="es-419" lang="es-419">Español (Latinoamérica)</option>
+                <option value="pt-BR" lang="pt-BR">Português (Brasil)</option>
+                <option value="sw" lang="sw">Kiswahili</option>
+                <option value="hi" lang="hi">हिन्दी</option>
+                <option value="bn" lang="bn">বাংলা</option>
+          </select>
+        </div>
+        <div class="sample-page">
+          <p lang="ar" dir="rtl">اقرأ النص الأصلي، وافهم معناه بلغتك.</p>
+          <p id="language-sample" dir="auto" aria-live="polite"></p>
+        </div>
       </section>
       <section class="feature" id="reading" aria-labelledby="reading-title">
-        <div class="feature-copy"><p class="eyebrow">Room to read</p><h2 id="reading-title">Arabic and a<br>translation, together.</h2><p>Choose a reading theme and text size that suit you. Open a hadith's reference to see its source details, then return to the text.</p><p class="meta">AI translations are labeled and can contain mistakes. Available text and source information differ by hadith and language.</p><a class="text-link" href="#availability">About the apps <span aria-hidden="true">→</span></a></div>
+        <div class="feature-copy"><p class="eyebrow">Room to read</p><h2 id="reading-title">Two languages.<br>One page.</h2><p>Choose a reading theme and text size that suit you. Open a hadith's reference to see its source details, then return to the text.</p><p class="meta">AI translations are labeled and can contain mistakes. Available text and source information differ by hadith and language.</p><a class="text-link" href="#availability">About the apps <span aria-hidden="true">→</span></a></div>
         <figure class="feature-figure"><div class="phone"><img src="/assets/product-reader.jpg" width="1206" height="2622" alt="Sahih al-Bukhari 13 in the native reader, showing Arabic and its English translation" loading="lazy"></div></figure>
       </section>
       <section class="availability" id="availability" aria-labelledby="availability-title">
-        <div><p class="eyebrow">For iOS and Android</p><h2 id="availability-title">A quieter way<br>to keep reading.</h2><p>Hadithly is in development. Public App Store and Google Play links will appear here when the apps are available.</p><a class="button primary" href="/support/">Contact support <span aria-hidden="true">↗</span></a></div>
-        <div class="phone"><img src="/assets/product-today.jpg" width="1206" height="2622" alt="" loading="lazy"></div>
+        <div><p class="eyebrow">For iOS and Android</p><h2 id="availability-title">Read for free.</h2><p>Hadithly is in development for iOS and Android. Reading and downloads will be free, even without an account.</p><a class="button primary" href="/support/">Contact support <span aria-hidden="true">↗</span></a></div>
+        <div class="phone"><img src="/assets/product-welcome.webp" width="804" height="1748" alt="" loading="lazy"></div>
       </section>
     </main>
     <footer class="site-footer"><a class="brand" href="/"><img src="/assets/logo-white.svg" width="24" height="24" alt="">Hadithly</a><nav aria-label="Legal and support"><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a><a href="/status/">Status</a><a href="/delete-account/">Delete an account</a></nav><span class="copyright">© 2026 Hadithly</span></footer>

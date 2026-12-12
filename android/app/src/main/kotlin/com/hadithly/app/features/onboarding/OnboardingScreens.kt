@@ -8,10 +8,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.ui.unit.sp
+import com.hadithly.app.core.theme.insetPanel
+import com.hadithly.app.core.theme.PrimaryAction
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -109,9 +120,16 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
         return
     }
     Box(Modifier.fillMaxSize()) {
-        if (step == 3) com.hadithly.app.core.theme.EntryArtworkBackdrop()
-        else Box(Modifier.matchParentSize().background(colors.background))
-        Column(Modifier.fillMaxSize().readerEntryBackdrop(openedFirstReading != null).statusBarsPadding().navigationBarsPadding()) {
+        if (step == 3) {
+            com.hadithly.app.core.theme.EntryArtworkBackdrop()
+        } else {
+            Box(Modifier.matchParentSize().background(colors.background))
+        }
+        Column(
+            Modifier.fillMaxSize().readerEntryBackdrop(
+                openedFirstReading != null
+            ).statusBarsPadding().navigationBarsPadding()
+        ) {
             if (step > 0) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
@@ -127,7 +145,15 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                         repeat(4) { index ->
                             val active = index <= step
-                            Box(Modifier.size(20.dp, 4.dp).background(if (active) colors.interactive else colors.divider, ChromeShapes.pill))
+                            Box(
+                                Modifier.size(
+                                    20.dp,
+                                    4.dp
+                                ).background(
+                                    if (active) colors.interactive else colors.divider,
+                                    ChromeShapes.pill
+                                )
+                            )
                         }
                     }
                 }
@@ -162,7 +188,9 @@ fun OnboardingFlow(selectedLanguage: String, onSelectLanguage: (String) -> Unit,
                             app.analytics.record(AnalyticsMetric.onboardingStepAuthStarted)
                             auth = true
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("onboarding.signIn")
+                        modifier = Modifier.fillMaxWidth().heightIn(
+                            min = 52.dp
+                        ).testTag("onboarding.signIn")
                     ) {
                         Text(stringResource(R.string.la2_sign_in), color = colors.textPrimary)
                     }
@@ -220,10 +248,18 @@ fun WelcomeScreen() {
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
             ) {
                 Icon(Icons.AutoMirrored.Filled.MenuBook, null, tint = colors.textPrimary)
-                Text("Hadithly", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                Text(
+                    "Hadithly",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary
+                )
             }
             Spacer(Modifier.weight(1f))
-            WelcomeShelf(Modifier.fillMaxWidth().height((available * if (large) 0.30f else 0.55f).coerceIn(192.dp, 420.dp)))
+            WelcomeShelf(
+                Modifier.fillMaxWidth().height(
+                    (available * if (large) 0.30f else 0.55f).coerceIn(192.dp, 420.dp)
+                )
+            )
             Spacer(Modifier.weight(1f))
             Text(
                 stringResource(R.string.la2_welcome),
@@ -263,7 +299,12 @@ private fun WelcomeShelf(modifier: Modifier) {
             contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2),
             pageSpacing = Spacing.sm,
             modifier = Modifier.fillMaxSize()
-                .background(Brush.radialGradient(listOf(light.copy(alpha = 0.16f), Color.Transparent), radius = radius))
+                .background(
+                    Brush.radialGradient(
+                        listOf(light.copy(alpha = 0.16f), Color.Transparent),
+                        radius = radius
+                    )
+                )
                 .graphicsLayer {
                     alpha = entrance.value
                     scaleX = 0.91f + 0.09f * entrance.value
@@ -293,46 +334,71 @@ private fun WelcomeShelf(modifier: Modifier) {
 @Composable
 fun LanguagePickerScreen(selection: String, onSelect: (String) -> Unit) {
     val colors = LocalHadithlyColors.current
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = Spacing.xl),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    val wideText = LocalDensity.current.fontScale > 1.3f
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(if (wideText) 300.dp else 146.dp),
+        modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
+        contentPadding = PaddingValues(Spacing.xl),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        Text(
-            stringResource(R.string.la2_language),
-            style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(stringResource(R.string.la2_suggested), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            items(SupportedLanguages.all, key = { it.first }) { (code, name) ->
-                Row(
-                    Modifier.fillMaxWidth().background(
-                        if (selection == code) colors.interactiveSoft else Color.Transparent,
-                        ChromeShapes.control
-                    )
-                        .selectable(
-                            selected = selection == code,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(code) }
-                        ).heightIn(min = 56.dp).padding(Spacing.lg),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        SupportedLanguages.flag(code),
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(end = Spacing.md).clearAndSetSemantics {
-                        }
-                    )
-                    Text(name, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    RadioButton(selected = selection == code, onClick = null)
-                }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                stringResource(R.string.la2_language),
+                style = MaterialTheme.typography.headlineLarge.copy(lineBreak = LineBreak.Heading),
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
+            )
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            PreparedTranslationExample.translations[selection]?.let { preview ->
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.textSecondary,
+                    modifier = Modifier.heightIn(min = 76.dp).testTag("onboarding.languagePreview")
+                )
             }
+        }
+        items(SupportedLanguages.all, key = { it.first }) { (code, name) ->
+            val active = selection == code
+            Column(
+                modifier = Modifier.fillMaxWidth().insetPanel(active)
+                    .selectable(selected = active, role = Role.RadioButton, onClick = {
+                        onSelect(code)
+                    })
+                    .testTag("onboarding.language.$code")
+                    .padding(Spacing.lg).heightIn(min = 64.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().clearAndSetSemantics {
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(SupportedLanguages.flag(code), style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        if (active) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (active) colors.interactive else colors.textSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textPrimary
+                )
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                stringResource(R.string.la2_suggested),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
         }
     }
 }
@@ -398,7 +464,13 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
         ).padding(horizontal = Spacing.xl, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.xl)
     ) {
-        Text(stringResource(R.string.la2_demo_title), style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary)
+        if (phase !is FirstReadingPhase.Result || phase.value !is FirstReadingResult.Ready) {
+            Text(
+                stringResource(R.string.la2_demo_title),
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.textPrimary
+            )
+        }
         when (phase) {
             FirstReadingPhase.Loading -> com.hadithly.app.core.theme.ContentSkeleton(kind = com.hadithly.app.core.theme.SkeletonKind.Daily, label = nativeText("Loading…"), modifier = Modifier.fillMaxWidth().testTag("onboarding.dailyLoading"))
             FirstReadingPhase.Failed -> {
@@ -412,32 +484,155 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
                 }
                 is FirstReadingResult.Ready -> {
                     val item = result.reading
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        Text(nativeText(if (result.origin == com.hadithly.app.core.data.FirstReadingOrigin.DAILY) "Today's hadith" else "A first reading"), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary, modifier = Modifier.testTag("onboarding.readingOrigin"))
-                        TextButton(onClick = { onOpen(item) }, modifier = openModifier.heightIn(min = 48.dp).testTag("onboarding.openReading")) { Text(item.referenceDisplay, style = MaterialTheme.typography.labelMedium, color = colors.textSecondary) }
-                        Text(com.hadithly.app.core.preferences.authenticityText(item.authenticity.claimScope, item.authenticity.normalizedGrade, item.authenticity.sourceName), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                    }
-                    HadithReadingText(arabicText = item.arabicText,
-                        translation = if (item.text.kind == FirstReadingTextKind.TRANSLATION) item.text.text else null,
-                        translationLanguage = item.text.language, textColor = colors.textPrimary, arabicVisible = item.text.kind == FirstReadingTextKind.ORIGINAL,
-                        modifier = Modifier.testTag("onboarding.dailyText"))
-                    if (item.text.kind == FirstReadingTextKind.TRANSLATION) {
-                        var arabicExpanded by remember(item.canonicalId) { mutableStateOf(false) }
-                        TextButton(onClick = { arabicExpanded = !arabicExpanded }, modifier = Modifier.testTag("onboarding.readingArabic")) { Text(nativeText("Arabic")) }
-                        if (arabicExpanded) HadithReadingText(arabicText = item.arabicText, translation = null,
-                            translationLanguage = "ar", textColor = colors.textPrimary)
-                    }
-                    val sourceLabel = if (item.text.isAI) nativeText("AI translation") else item.text.sourceLabel
+                    Text(
+                        nativeText(
+                            if (result.origin ==
+                                com.hadithly.app.core.data.FirstReadingOrigin.DAILY
+                            ) {
+                                "Today's hadith"
+                            } else {
+                                "A first reading"
+                            }
+                        ),
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                        modifier = Modifier.testTag("onboarding.readingOrigin")
+                    )
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        modifier = Modifier.testTag("onboarding.translationSource")
+                        Modifier.fillMaxWidth().insetPanel().padding(Spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md)
                     ) {
-                        if (item.text.sourceUrl != null) TextButton(onClick = { uri.openUri(item.text.sourceUrl) }) { Text(sourceLabel, color = colors.textSecondary) }
-                        else Text(sourceLabel, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
-                        if (item.referenceUrl != null && item.referenceUrl != item.text.sourceUrl) TextButton(onClick = { uri.openUri(item.referenceUrl) }) { Text(nativeText("Original source"), color = colors.textSecondary) }
+                        Row(
+                            openModifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable { onOpen(item) }.testTag("onboarding.openReading"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.MenuBook,
+                                null,
+                                tint = colors.textPrimary
+                            )
+                            Text(
+                                item.referenceDisplay,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                null,
+                                tint = colors.textPrimary
+                            )
+                        }
+                        HorizontalDivider(color = colors.divider)
+                        val sourceLabel = if (item.text.isAI) {
+                            nativeText(
+                                "AI translation"
+                            )
+                        } else {
+                            item.text.sourceLabel
+                        }
+                        val language = SupportedLanguages.all.firstOrNull {
+                            it.first ==
+                                item.text.language
+                        }?.second
+                        val attribution = listOfNotNull(sourceLabel, language).joinToString(" · ")
+                        Row(
+                            Modifier.fillMaxWidth().testTag("onboarding.translationSource"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            if (item.text.isAI) {
+                                Icon(
+                                    Icons.Filled.Translate,
+                                    null,
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Text(
+                                attribution,
+                                color = colors.textSecondary,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f)
+                            )
+                            item.text.sourceUrl?.let { url ->
+                                IconButton(onClick = { uri.openUri(url) }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                        nativeText("Translation source"),
+                                        tint = colors.interactive
+                                    )
+                                }
+                            }
+                        }
+                        HadithReadingText(
+                            arabicText = item.arabicText,
+                            translation = if (item.text.kind ==
+                                FirstReadingTextKind.TRANSLATION
+                            ) {
+                                item.text.text
+                            } else {
+                                null
+                            },
+                            translationLanguage = item.text.language,
+                            textColor = colors.textPrimary,
+                            translationFontSize = 20.sp,
+                            translationLineHeight = 30.sp,
+                            arabicVisible = item.text.kind == FirstReadingTextKind.ORIGINAL,
+                            modifier = Modifier.testTag("onboarding.dailyText")
+                        )
+                        if (item.text.kind == FirstReadingTextKind.TRANSLATION) {
+                            var arabicExpanded by remember(item.canonicalId) {
+                                mutableStateOf(false)
+                            }
+                            HorizontalDivider(color = colors.divider)
+                            ReadingDisclosure(
+                                nativeText("Arabic"),
+                                "onboarding.readingArabic",
+                                arabicExpanded
+                            ) {
+                                arabicExpanded =
+                                    !arabicExpanded
+                            }
+                            if (arabicExpanded) {
+                                HadithReadingText(
+                                    arabicText = item.arabicText,
+                                    translation = null,
+                                    translationLanguage = "ar",
+                                    textColor = colors.textPrimary
+                                )
+                            }
+                        }
                     }
+                    Text(
+                        com.hadithly.app.core.preferences.authenticityText(
+                            item.authenticity.claimScope,
+                            item.authenticity.normalizedGrade,
+                            item.authenticity.sourceName
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
                     var creditsExpanded by remember(item.canonicalId) { mutableStateOf(false) }
-                    TextButton(onClick = { creditsExpanded = !creditsExpanded }, modifier = Modifier.testTag("onboarding.readingCredits")) { Text(nativeText("Sources")) }
+                    ReadingDisclosure(
+                        nativeText("Sources"),
+                        "onboarding.readingCredits",
+                        creditsExpanded
+                    ) {
+                        creditsExpanded = !creditsExpanded
+                    }
+                    val originalUrl = item.referenceUrl
+                    if (creditsExpanded &&
+                        originalUrl != null &&
+                        originalUrl != item.text.sourceUrl
+                    ) {
+                        TextButton(onClick = { uri.openUri(originalUrl) }) {
+                            Text(nativeText("Original source"), color = colors.textSecondary)
+                        }
+                    }
                     if (creditsExpanded) for (credit in item.text.credits) {
                         Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             Text(nativeText(if (credit.scope == "original") "Original source" else "Translation source"), style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
@@ -455,22 +650,28 @@ internal fun FirstReadingContent(phase: FirstReadingPhase, onRetry: () -> Unit, 
 
 @Composable
 fun AccentButton(text: String, onClick: () -> Unit, tag: String = "") {
+    PrimaryAction(text, onClick, Modifier.testTag(tag))
+}
+
+@Composable
+private fun ReadingDisclosure(title: String, tag: String, expanded: Boolean, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    val interactions = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed && com.hadithly.app.core.theme.rememberMotionAllowed()) .96f else 1f,
-        animationSpec = tween(com.hadithly.app.core.theme.InterfaceMotion.QUICK), label = "button press")
-    Button(
-        onClick = onClick,
-        interactionSource = interactions,
-        shape = ChromeShapes.panel,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }.testTag(tag)
+    Row(
+        Modifier.fillMaxWidth().heightIn(
+            min = 48.dp
+        ).clickable(role = Role.Button, onClick = onClick).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title,
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            null,
+            tint = colors.textSecondary
+        )
     }
 }

@@ -114,14 +114,14 @@ internal fun SavedFilterAccessory(selected: SavedFilter, onSelect: (SavedFilter)
 @Composable
 fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
-    SavedScreen(filter, { filter = it }, filterInDock = false, onOpenTarget = onOpenTarget)
+    SavedScreen(filter, { filter = it }, filterBelowHeading = false, onOpenTarget = onOpenTarget)
 }
 
 @Composable
 internal fun SavedScreen(
     filter: SavedFilter,
     onFilterSelect: (SavedFilter) -> Unit,
-    filterInDock: Boolean,
+    filterBelowHeading: Boolean,
     onOpenTarget: (ReaderOpenTarget) -> Unit
 ) {
     val app = rememberApp()
@@ -177,7 +177,7 @@ internal fun SavedScreen(
     SavedScrollableContent(
         filter = filter,
         onFilterSelect = onFilterSelect,
-        filterInDock = filterInDock,
+        filterBelowHeading = filterBelowHeading,
         onCreateFolder = {
             createScope = actionScope
             showCreateFolder = true
@@ -341,7 +341,7 @@ internal fun SavedScrollableContent(
     onFilterSelect: (SavedFilter) -> Unit,
     onCreateFolder: () -> Unit,
     state: LazyListState = rememberLazyListState(),
-    filterInDock: Boolean = false,
+    filterBelowHeading: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -354,7 +354,7 @@ internal fun SavedScrollableContent(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "saved-toolbar", contentType = "heading") {
-                if (filterInDock) {
+                if (filterBelowHeading) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
                             .padding(end = 48.dp, bottom = Spacing.sm)
@@ -367,9 +367,14 @@ internal fun SavedScrollableContent(
                     SavedToolbar(filter, onFilterSelect, onCreateFolder)
                 }
             }
+            if (filterBelowHeading) {
+                item(key = "saved-filter", contentType = "filter") {
+                    SavedFilterAccessory(filter, onFilterSelect)
+                }
+            }
             content()
         }
-        if (filterInDock) {
+        if (filterBelowHeading) {
             SavedFolderAction(
                 onCreateFolder,
                 Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)

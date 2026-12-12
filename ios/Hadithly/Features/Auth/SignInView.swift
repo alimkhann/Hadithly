@@ -131,14 +131,14 @@ struct SignInView: View {
                         case .resetPassword: resetPasswordScreen
                         }
                     }
-                    .frame(maxWidth: 540, minHeight: geometry.size.height, alignment: .top)
-                    .frame(maxWidth: .infinity)
+                .frame(maxWidth: 540, minHeight: geometry.size.height, alignment: .top)
+                .frame(maxWidth: .infinity)
                     .id(mode).transition(.opacity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .background { EntryArtworkBackdrop() }
+        .background { EntryArtworkBackdrop() }
             .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: mode)
             .navigationTitle(mode == .signUp ? Text("Create account") : mode == .forgotPasswordEntry || mode == .resetPassword ? Text("Reset password") : Text("Sign in"))
             .navigationBarTitleDisplayMode(.inline)
@@ -187,54 +187,25 @@ struct SignInView: View {
 #endif
 
     private var methodsScreen: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Welcome back")
+        VStack(spacing: Theme.Spacing.lg) {
+            Spacer(minLength: Theme.Spacing.md)
+            VStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "book.fill")
+                    .font(.largeTitle)
+                    .accessibilityHidden(true)
+                Text("Hadithly")
                     .font(.largeTitle.bold())
-                    .foregroundStyle(palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Text("Sync bookmarks and notes across devices.")
                     .font(.body)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.top, Theme.Spacing.xxl)
-
-            VStack(spacing: Theme.Spacing.sm) {
-                Button {
-                    resetFields()
-                    errorMessage = nil
-                    mode = .passwordSignIn
-                } label: {
-                    Label("Continue with email", systemImage: "envelope.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 54)
-                        .background(palette.interactive, in: Theme.Shape.control)
-                        .foregroundStyle(palette.onInteractive)
-                }
-                .buttonStyle(QuietPressStyle())
-                .disabled(isBusy)
-                .accessibilityIdentifier("signin.email")
-
-                Button("Create account") {
-                    resetFields()
-                    errorMessage = nil
-                    mode = .signUp
-                }
-                .font(.body.weight(.medium))
-                .foregroundStyle(palette.textPrimary)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .disabled(isBusy)
-                .accessibilityIdentifier("signin.createAccount")
-            }
-
-            HStack(spacing: Theme.Spacing.md) {
-                Rectangle().fill(palette.divider).frame(height: 1)
-                Text("or").font(.footnote).foregroundStyle(palette.textSecondary)
-                Rectangle().fill(palette.divider).frame(height: 1)
-            }
+            .multilineTextAlignment(.center)
+            .padding(.bottom, Theme.Spacing.xl)
 
             VStack(spacing: Theme.Spacing.md) {
-                providerButton(title: "Continue with Apple", icon: "apple.logo", background: .white, foreground: .black) {
+                providerButton(title: "Continue with Apple", icon: "apple.logo", background: .white, foreground: .black)
+                {
                     try await Clerk.shared.auth.signInWithApple()
                 }
                 .overlay { Theme.Shape.control.stroke(appleOutline, lineWidth: 1) }
@@ -246,20 +217,38 @@ struct SignInView: View {
                     showsGoogleMark: true
                 )
                 .accessibilityIdentifier("signin.google")
+                Button {
+                    resetFields()
+                    errorMessage = nil
+                    mode = .passwordSignIn
+                } label: {
+                    Label("Continue with email", systemImage: "envelope.fill")
+                }
+                .buttonStyle(PrimaryActionStyle())
+                .disabled(isBusy)
+                .accessibilityIdentifier("signin.email")
                 Text("Google sign-in opens in your browser and returns here.")
                     .font(.caption)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
             }
             if let errorMessage { AuthErrorBanner(message: errorMessage) }
-            Spacer(minLength: 0)
-            VStack(spacing: Theme.Spacing.sm) {
-                LegalText(termsURL: environment.config.termsOfUseURL, privacyURL: environment.config.privacyPolicyURL)
-                Button("Keep reading as a guest", action: onDismiss)
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+            Button("Create account") {
+                resetFields()
+                errorMessage = nil
+                mode = .signUp
             }
+            .font(.body.weight(.medium))
+            .foregroundStyle(palette.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .disabled(isBusy)
+            .accessibilityIdentifier("signin.createAccount")
+            Spacer(minLength: 0)
+            LegalText(termsURL: environment.config.termsOfUseURL, privacyURL: environment.config.privacyPolicyURL)
+            Button("Keep reading as a guest", action: onDismiss)
+                .font(.subheadline)
+                .foregroundStyle(palette.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
         .padding(.horizontal, Theme.Spacing.xl)
         .padding(.bottom, Theme.Spacing.lg)
@@ -304,10 +293,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Sign in")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .buttonStyle(PrimaryActionStyle())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedIdentifier.isEmpty || password.isEmpty)
@@ -399,10 +385,7 @@ struct SignInView: View {
                     } label: {
                     authActionLabel("Create account")
                     }
-                    .buttonStyle(.plain)
-                    .background(palette.interactive)
-                    .foregroundStyle(palette.onInteractive)
-                .clipShape(Theme.Shape.control)
+                .buttonStyle(PrimaryActionStyle())
                     .disabled(isBusy || !signUpInputIsValid)
                     .accessibilityIdentifier("signup.submit")
 
@@ -462,10 +445,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Send code")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .buttonStyle(PrimaryActionStyle())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
@@ -520,10 +500,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Verify")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .buttonStyle(PrimaryActionStyle())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6)
@@ -581,10 +558,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Send code")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .buttonStyle(PrimaryActionStyle())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
@@ -646,10 +620,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Set new password")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .buttonStyle(PrimaryActionStyle())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6 || newPassword.count < 8)
@@ -1024,8 +995,10 @@ private struct AuthFieldSurface: ViewModifier {
             .frame(minHeight: 56)
             .background(palette.surface, in: Theme.Shape.control)
             .overlay {
-                Theme.Shape.control.strokeBorder(focused ? palette.interactive : palette.divider, lineWidth: focused ? 1.5 : 1)
-                    .allowsHitTesting(false)
+                Theme.Shape.control.strokeBorder(
+                    focused ? palette.interactive : palette.divider, lineWidth: focused ? 1.5 : 1
+                )
+                .allowsHitTesting(false)
             }
     }
 }

@@ -51,64 +51,72 @@ enum SupportedLanguages {
 
 struct LanguagePickerView: View {
     @Environment(\.readerPalette) private var palette
-    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.dynamicTypeSize) private var size
     @Binding var selection: String
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text("la2.language")
-                .font(.title.bold())
-                .multilineTextAlignment(.center)
-                .foregroundStyle(palette.textPrimary)
-                .padding(.top, Theme.Spacing.xl)
-
-            Text("la2.suggested")
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, Theme.Spacing.xl)
-                .foregroundStyle(palette.textSecondary)
-                .padding(.top, Theme.Spacing.xs)
-
-            List(SupportedLanguages.all) { language in
-                languageRow(language)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 24, bottom: 0, trailing: 24))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                Text("la2.language")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                if let preview = PreparedTranslationExample.translations[selection] {
+                    Text(preview)
+                        .font(.title3.weight(.medium))
+                        .lineSpacing(3)
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                        .environment(\.layoutDirection, LocaleFallback.isRTL(selection) ? .rightToLeft : .leftToRight)
+                        .id(selection)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("onboarding.languagePreview")
+                }
+                LazyVGrid(
+                    columns: [
+                        GridItem(.adaptive(minimum: size.isAccessibilitySize ? 300 : 146), spacing: Theme.Spacing.md)
+                    ],
+                    spacing: Theme.Spacing.md
+                ) {
+                    ForEach(SupportedLanguages.all) { language in
+                        languageRow(language)
+                    }
+                }
+                Text("la2.suggested").font(.footnote).foregroundStyle(palette.textSecondary)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .id(layoutDirection)
-            .padding(.top, Theme.Spacing.lg)
-
+            .padding(Theme.Spacing.xl)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.clear)
+        .foregroundStyle(palette.textPrimary)
+        .id(direction)
     }
 
     private func languageRow(_ language: ReadingLanguage) -> some View {
-        Button {
+        let selected = selection == language.code
+        return Button {
             selection = language.code
         } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                Text(language.flag).font(.title2).accessibilityHidden(true)
-                Text(language.name)
-                    .font(.body)
-                    .foregroundStyle(palette.textPrimary)
-                Spacer()
-                if selection == language.code {
-                    Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(palette.interactive)
-                        .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack {
+                    Text(language.flag).font(.title2)
+                    Spacer()
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(selected ? palette.interactive : palette.textSecondary)
                 }
+                .accessibilityHidden(true)
+                Text(language.name).font(.body.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .frame(minHeight: 56)
-            .background(selection == language.code ? palette.interactiveSoft : Color.clear, in: Theme.Shape.control)
-            .contentShape(Theme.Shape.control)
+            .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+            .padding(Theme.Spacing.lg)
+            .insetPanel(palette, selected: selected)
+            .contentShape(Theme.Shape.panel)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selection == language.code ? .isSelected : [])
+        .buttonStyle(QuietPressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("onboarding.language.\(language.code)")
     }
 }

@@ -1224,6 +1224,8 @@ environment.readerExperience.pageTransition == .fastFade
                 )
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.bottom, Theme.Spacing.md)
+                .transition(
+                    reduceMotion ? .opacity : .scale(scale: 0.93, anchor: .bottomTrailing).combined(with: .opacity))
             }
             HStack {
                 ReaderBottomCircles(
@@ -1477,10 +1479,11 @@ struct ReaderMenuStack: View {
     }
 
     private var menuContent: some View {
-        VStack(spacing: Theme.Spacing.sm) {
+        VStack(spacing: 0) {
             menuCard(title: "Contents", subtitle: contentsSubtitle, image: "list.bullet", action: onContents)
                 .accessibilityIdentifier("reader.menu.contents")
             if showsPersonalActions {
+                Divider().padding(.leading, 54)
                 menuCard(
                     title: "Bookmarks & Notes",
                     subtitle: "Your private saved reading",
@@ -1489,6 +1492,7 @@ struct ReaderMenuStack: View {
                 )
                 .accessibilityIdentifier("reader.menu.saved")
             }
+            Divider().padding(.leading, 54)
             menuCard(
                 title: "Settings", subtitle: "Type, appearance, and text", image: "textformat.size", action: onSettings
             )
@@ -1517,10 +1521,12 @@ struct ReaderMenuStack: View {
                     identifier: "reader.menu.search", action: onSearch
                 )
             }
+            .padding(Theme.Spacing.sm)
         }
+        .insetPanel(palette)
+        .shadow(color: Color.black.opacity(0.18), radius: 16, y: 6)
     }
 
-    /// One equal-size icon-only menu button for the bottom row.
     private func menuIconButton(
         image: String,
         tint: Color,
@@ -1532,10 +1538,12 @@ struct ReaderMenuStack: View {
             Image(systemName: image)
                 .font(.title3)
                 .foregroundStyle(tint)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .readerControlSurface(in: Theme.Shape.panel)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(palette.surfaceElevated, in: Theme.Shape.control)
+                .overlay(Theme.Shape.control.strokeBorder(palette.textPrimary.opacity(0.08)))
+                .contentShape(Theme.Shape.control)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietPressStyle())
         .frame(maxWidth: .infinity)
         .accessibilityLabel(Text(LocalizedStringKey(label)))
         .accessibilityIdentifier(identifier)
@@ -1543,20 +1551,31 @@ struct ReaderMenuStack: View {
 
     private func menuCard(title: String, subtitle: String, image: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: Theme.Spacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(title)).font(.headline).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
-                    Text(LocalizedStringKey(subtitle)).font(.caption).foregroundStyle(palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Image(systemName: image).font(.title3).foregroundStyle(palette.textSecondary)
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: image)
+                    .font(.body.weight(.medium))
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
+                Text(LocalizedStringKey(title))
+                    .font(.body.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .accessibilityHidden(true)
             }
+            .foregroundStyle(palette.textPrimary)
             .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.md)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .readerControlSurface(in: Theme.Shape.panel)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietPressStyle())
+        .accessibilityLabel(
+            Text("\(Text(LocalizedStringKey(title))), \(Text(LocalizedStringKey(subtitle)))")
+        )
     }
 }
 

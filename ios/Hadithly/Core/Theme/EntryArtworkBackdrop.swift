@@ -71,7 +71,8 @@ struct OpeningBook: View {
             let start = ContinuousClock.now
             for index in 0..<36 {
                 do {
-                    try await Task.sleep(until: start.advanced(by: .milliseconds(index * 1000 / 24)), clock: .continuous)
+                    try await Task.sleep(
+                        until: start.advanced(by: .milliseconds(index * 1000 / 24)), clock: .continuous)
                 } catch { return }
                 frame = index
             }

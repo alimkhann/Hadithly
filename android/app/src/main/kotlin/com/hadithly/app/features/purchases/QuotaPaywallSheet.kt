@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,6 +39,7 @@ import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.core.purchases.PurchaseManager
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.EntryArtworkBackdrop
+import com.hadithly.app.core.theme.PrimaryAction
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
 import com.revenuecat.purchases.PackageType
@@ -163,25 +163,72 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
                         displayPackages.sortedByDescending { it.packageType == PackageType.ANNUAL }.forEach { option ->
                             val isAnnual = option.packageType == PackageType.ANNUAL
                             val isSelected = selected == option.identifier
-                            val price = if (isAnnual) PaywallPricing.localizedAnnualMonthlyEquivalent(option.product, appLocale) else option.product.price.formatted
-                            if (price != null) PaywallPlanOption(
-                                isAnnual, isSelected, price, annualSavings, !state.purchasing,
-                                annualTotal = if (isAnnual) option.product.price.formatted else null
-                            ) {
-                                selected = option.identifier
-                                analytics.record(if (isAnnual) AnalyticsMetric.paywallResultSelectedAnnual else AnalyticsMetric.paywallResultSelectedMonthly)
+                            val price = if (isAnnual) {
+                                PaywallPricing.localizedAnnualMonthlyEquivalent(
+                                    option.product,
+                                    appLocale
+                                )
+                            } else {
+                                option.product.price.formatted
+                            }
+                            if (price != null) {
+                                PaywallPlanOption(
+                                    isAnnual,
+                                    isSelected,
+                                    price,
+                                    annualSavings,
+                                    !state.purchasing,
+                                    annualTotal = if (isAnnual) {
+                                        option.product.price.formatted
+                                    } else {
+                                        null
+                                    }
+                                ) {
+                                    selected = option.identifier
+                                    analytics.record(
+                                        if (isAnnual) {
+                                            AnalyticsMetric.paywallResultSelectedAnnual
+                                        } else {
+                                            AnalyticsMetric.paywallResultSelectedMonthly
+                                        }
+                                    )
+                                }
                             }
                         }
                         val packageToBuy = displayPackages.firstOrNull { it.identifier == selected }
-                        if (packageToBuy != null) Button(enabled = !state.purchasing && activity != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
-                            onClick = {
-                                attemptedRevision = purchases.operationRevision
-                                attemptedUnlock = true
-                                analytics.record(AnalyticsMetric.paywallResultPurchaseStarted)
-                                activity?.let { purchases.purchase(it, packageToBuy) { if (!didUnlock && attemptedRevision == purchases.operationRevision) { didUnlock = true; analytics.record(AnalyticsMetric.paywallResultConfirmed); onUnlocked(); onDismiss() } } }
-                            }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("paywall.subscribe")) {
-                            Text(stringResource(if (packageToBuy.packageType == PackageType.ANNUAL) R.string.la2_subscribe_annual else R.string.la2_subscribe_monthly))
+                        if (packageToBuy != null) {
+                            PrimaryAction(
+                                text = stringResource(
+                                    if (packageToBuy.packageType ==
+                                        PackageType.ANNUAL
+                                    ) {
+                                        R.string.la2_subscribe_annual
+                                    } else {
+                                        R.string.la2_subscribe_monthly
+                                    }
+                                ),
+                                enabled = !state.purchasing && activity != null,
+                                onClick = {
+                                    attemptedRevision = purchases.operationRevision
+                                    attemptedUnlock = true
+                                    analytics.record(AnalyticsMetric.paywallResultPurchaseStarted)
+                                    activity?.let {
+                                        purchases.purchase(it, packageToBuy) {
+                                            if (!didUnlock &&
+                                                attemptedRevision == purchases.operationRevision
+                                            ) {
+                                                didUnlock = true
+                                                analytics.record(
+                                                    AnalyticsMetric.paywallResultConfirmed
+                                                )
+                                                onUnlocked()
+                                                onDismiss()
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("paywall.subscribe")
+                            )
                         }
                     }
                 }
@@ -199,7 +246,12 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
                     Text(stringResource(R.string.la2_keep_reading), color = colors.textPrimary)
                 }
                 PaywallRenewalNotice()
-                Text(stringResource(R.string.q2_devices), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, textAlign = TextAlign.Center)
+                Text(
+                    stringResource(R.string.q2_devices),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -215,7 +267,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 internal fun PaywallHeading() {
     val colors = LocalHadithlyColors.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        Text("Hadithly Pro", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+        Text(
+            "Hadithly Pro",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary
+        )
         Text(
             stringResource(R.string.la2_more_translations),
             style = MaterialTheme.typography.headlineLarge,
@@ -228,24 +284,35 @@ internal fun PaywallHeading() {
             color = colors.textSecondary,
             modifier = Modifier.testTag("paywall.quotaReason")
         )
-        Column(Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             AllowanceRow(nativeText("Free"), 5)
             AllowanceRow("Pro", 100)
         }
-        Text(stringResource(R.string.la2_allowance), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+        Text(
+            stringResource(R.string.la2_allowance),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary
+        )
     }
 }
 
 @Composable
 private fun AllowanceRow(title: String, count: Int) {
     val colors = LocalHadithlyColors.current
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val rtl =
+        androidx.compose.ui.platform.LocalLayoutDirection.current ==
+            androidx.compose.ui.unit.LayoutDirection.Rtl
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = colors.textPrimary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.widthIn(min = 44.dp))
+        Text(
+            title,
+            color = colors.textPrimary,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.widthIn(min = 44.dp)
+        )
         Canvas(Modifier.weight(1f).height(20.dp)) {
             val step = size.width / 50
             repeat(50) { index ->
@@ -261,7 +328,9 @@ private fun AllowanceRow(title: String, count: Int) {
             }
         }
         Text(
-            java.text.NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count),
+            java.text.NumberFormat.getIntegerInstance(
+                LocalConfiguration.current.locales[0]
+            ).format(count),
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             textAlign = TextAlign.End,
@@ -298,16 +367,41 @@ internal fun PaywallPlanOption(
     val large = LocalDensity.current.fontScale > 1.3f
     val rate: @Composable () -> Unit = {
         Column(horizontalAlignment = if (large) Alignment.Start else Alignment.End) {
-            Text(annualTotal ?: price, style = MaterialTheme.typography.titleMedium, color = foreground)
-            Text(stringResource(if (annualTotal != null) R.string.q2_billed_yearly else R.string.q2_per_month), style = MaterialTheme.typography.bodySmall, color = foreground)
+            Text(
+                annualTotal ?: price,
+                style = MaterialTheme.typography.titleMedium,
+                color = foreground
+            )
+            Text(
+                stringResource(
+                    if (annualTotal !=
+                        null
+                    ) {
+                        R.string.q2_billed_yearly
+                    } else {
+                        R.string.q2_per_month
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = foreground
+            )
         }
     }
     Row(
         modifier = Modifier.fillMaxWidth()
             .clip(ChromeShapes.panel)
             .background(background)
-            .border(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.interactive else colors.divider, ChromeShapes.panel)
-            .selectable(selected = isSelected, role = Role.RadioButton, enabled = enabled, onClick = onSelect)
+            .border(
+                if (isSelected) 1.5.dp else 1.dp,
+                if (isSelected) colors.interactive else colors.divider,
+                ChromeShapes.panel
+            )
+            .selectable(
+                selected = isSelected,
+                role = Role.RadioButton,
+                enabled = enabled,
+                onClick = onSelect
+            )
             .heightIn(min = 84.dp)
             .padding(Spacing.lg)
             .testTag(if (annual) "paywall.annual" else "paywall.monthly"),
@@ -317,10 +411,16 @@ internal fun PaywallPlanOption(
         RadioButton(
             selected = isSelected,
             onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = foreground, unselectedColor = foreground)
+            colors = RadioButtonDefaults.colors(
+                selectedColor = foreground,
+                unselectedColor = foreground
+            )
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
                 Text(
                     stringResource(if (annual) R.string.la2_annual else R.string.la2_monthly),
                     style = MaterialTheme.typography.titleMedium,
@@ -331,15 +431,38 @@ internal fun PaywallPlanOption(
                         stringResource(R.string.q2_savings_percent, savingsPercent),
                         style = MaterialTheme.typography.labelSmall,
                         color = foreground,
-                        modifier = Modifier.background(foreground.copy(alpha = .11f), ChromeShapes.pill)
+                        modifier = Modifier.background(
+                            foreground.copy(alpha = .11f),
+                            ChromeShapes.pill
+                        )
                             .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
                     )
                 }
             }
             if (annual) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    if (annualTotal != null) Text(price, style = MaterialTheme.typography.labelLarge, color = foreground)
-                    Text(stringResource(if (annualTotal != null) R.string.q2_per_month else R.string.q2_billed_yearly), style = MaterialTheme.typography.bodyMedium, color = foreground)
+                    if (annualTotal !=
+                        null
+                    ) {
+                        Text(
+                            price,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = foreground
+                        )
+                    }
+                    Text(
+                        stringResource(
+                            if (annualTotal !=
+                                null
+                            ) {
+                                R.string.q2_per_month
+                            } else {
+                                R.string.q2_billed_yearly
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = foreground
+                    )
                 }
             }
             if (large) rate()

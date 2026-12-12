@@ -25,7 +25,9 @@ struct WelcomeView: View {
                         .padding(.top, Theme.Spacing.xl)
                     Spacer(minLength: Theme.Spacing.sm)
                     artwork
-                        .frame(height: min(420, max(192, viewport.size.height * (typeSize.isAccessibilitySize ? 0.3 : 0.55))))
+                        .frame(
+                            height: min(
+                                420, max(192, viewport.size.height * (typeSize.isAccessibilitySize ? 0.3 : 0.55))))
                     Spacer(minLength: Theme.Spacing.sm)
                     Text("la2.welcome")
                         .font(.largeTitle.bold())
@@ -62,8 +64,11 @@ private struct WelcomeShelf: View {
             let inset = (viewport.size.width - width) / 2
             ZStack {
                 Ellipse()
-                    .fill(RadialGradient(colors: [palette.textPrimary.opacity(0.16), .clear],
-                                         center: .center, startRadius: 0, endRadius: width))
+                    .fill(
+                        RadialGradient(
+                            colors: [palette.textPrimary.opacity(0.16), .clear],
+                            center: .center, startRadius: 0, endRadius: width)
+                    )
                     .frame(width: width * 2.5, height: width * 2.5)
                     .accessibilityHidden(true)
                 ScrollViewReader { shelf in
@@ -75,9 +80,12 @@ private struct WelcomeShelf: View {
                                     .visualEffect { content, proxy in
                                         let x = proxy.frame(in: .named("welcome.shelf")).midX
                                         let delta = min(1, max(-1, (x - center) / (width + Theme.Spacing.sm)))
-                                        return content
+                                        return
+                                            content
                                             .scaleEffect(1 - abs(delta) * 0.17)
-                                            .rotation3DEffect(.degrees(-delta * tilt * 32), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+                                            .rotation3DEffect(
+                                                .degrees(-delta * tilt * 32), axis: (x: 0, y: 1, z: 0), perspective: 0.5
+                                            )
                                             .rotationEffect(.degrees(delta * tilt * 7))
                                             .offset(x: -delta * width * 0.095, y: abs(delta) * tilt * width * 0.08)
                                             .opacity(1 - abs(delta) * 0.43)

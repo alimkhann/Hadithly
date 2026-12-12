@@ -12,6 +12,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +84,7 @@ import com.hadithly.app.core.theme.ContentSkeleton
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.QuietEmptyState
 import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.SkeletonKind
@@ -199,23 +201,17 @@ fun TodayScreen(onOpenTarget: (ReaderOpenTarget) -> Unit, previewState: String? 
             modifier = Modifier.padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)
         ) {
             RootTabHeading(stringResource(R.string.app_today))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
-                    ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
-                Text(
-                    todayGreeting(name),
-                    style = ChromeType.title,
-                    color = homeColors.textPrimary
-                )
-                val locale = LocalConfiguration.current.locales[0]
-                Text(
-                    LocalDate.now().format(
-                        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
-                    ),
-                    style = ChromeType.body,
-                    color = homeColors.textSecondary
-                )
-            }
+            val name = Clerk.user?.username?.takeIf { it.isNotBlank() }
+                ?: Clerk.user?.firstName?.takeIf { it.isNotBlank() }
+            val locale = LocalConfiguration.current.locales[0]
+            val date = LocalDate.now().format(
+                DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+            )
+            Text(
+                listOf(todayGreeting(name), date).joinToString(" · "),
+                style = ChromeType.label,
+                color = homeColors.textSecondary
+            )
         }
         val entries = continueReadingEntries(progress)
         if (entries.isNotEmpty()) {
@@ -359,8 +355,43 @@ internal fun DailyCard(
     fun requestFavorite() { if (library.isFavorite(hadith._id) && app.savedSafety.confirmsRemoval) pendingRemoval = "favorite" else toggleFavorite() }
     val bookmarks by library.bookmarks.collectAsStateWithLifecycle()
     val bookmarked = bookmarks.any { it.hadith?.hadithId == hadith._id }
-    val actionLabels = todayAccessibilityActionLabels(bookmarked, library.isFavorite(hadith._id), library.noteContentFor(hadith._id) != null)
-    val actions = listOf(CustomAccessibilityAction(actionLabels[0]) { open(); true }, CustomAccessibilityAction(actionLabels[1]) { requestBookmark(); true }, CustomAccessibilityAction(actionLabels[2]) { requestFavorite(); true }, CustomAccessibilityAction(actionLabels[3]) { note = true; true }, CustomAccessibilityAction(actionLabels[4]) { copy(); true }, CustomAccessibilityAction(actionLabels[5]) { share(); true }, CustomAccessibilityAction(actionLabels[6]) { open(); true })
+    val actionLabels = todayAccessibilityActionLabels(
+        bookmarked,
+        library.isFavorite(hadith._id),
+        library.noteContentFor(hadith._id) != null
+    )
+    val actions =
+        listOf(
+            CustomAccessibilityAction(actionLabels[0]) {
+                open()
+                true
+            },
+            CustomAccessibilityAction(actionLabels[1]) {
+                requestBookmark()
+                true
+            },
+            CustomAccessibilityAction(actionLabels[2]) {
+                requestFavorite()
+                true
+            },
+            CustomAccessibilityAction(actionLabels[3]) {
+                note =
+                    true
+                true
+            },
+            CustomAccessibilityAction(actionLabels[4]) {
+                copy()
+                true
+            },
+            CustomAccessibilityAction(actionLabels[5]) {
+                share()
+                true
+            },
+            CustomAccessibilityAction(actionLabels[6]) {
+                open()
+                true
+            }
+        )
 
     Box {
         val inner: @Composable () -> Unit = {
@@ -378,7 +409,10 @@ internal fun DailyCard(
                     ) {
                         Box(
                             Modifier.size(8.dp).background(
-                                gradeDotColor(ReaderGrade.from(hadith.authenticity.normalizedGrade), colors.surface),
+                                gradeDotColor(
+                                    ReaderGrade.from(hadith.authenticity.normalizedGrade),
+                                    colors.surface
+                                ),
                                 CircleShape
                             )
                         )
@@ -389,12 +423,24 @@ internal fun DailyCard(
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null, Modifier.size(16.dp), tint = colors.textSecondary)
+                        Icon(
+                            Icons.AutoMirrored.Filled.NavigateNext,
+                            null,
+                            Modifier.size(16.dp),
+                            tint = colors.textSecondary
+                        )
                         if (offline) {
-                            Text(nativeText("Offline"), style = ChromeType.caption, color = colors.textSecondary)
+                            Text(
+                                nativeText("Offline"),
+                                style = ChromeType.caption,
+                                color = colors.textSecondary
+                            )
                         }
                     }
-                    IconButton(onClick = ::requestBookmark, modifier = Modifier.testTag("today.bookmark")) {
+                    IconButton(
+                        onClick = ::requestBookmark,
+                        modifier = Modifier.testTag("today.bookmark")
+                    ) {
                         Icon(
                             if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                             contentDescription = actionLabels[1],
@@ -432,15 +478,32 @@ internal fun DailyCard(
                         color = colors.textSecondary
                     )
                 }
-                if (expanded || hasPreviewOverflow) {
+                HorizontalDivider(color = colors.divider)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End)
+                ) {
+                    if (expanded || hasPreviewOverflow) {
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.testTag("today.expand")
+                        ) {
+                            Text(
+                                nativeText(if (expanded) "Show less" else "Read more"),
+                                color = colors.interactive
+                            )
+                        }
+                    }
                     TextButton(
-                        onClick = { expanded = !expanded },
-                        modifier = Modifier.testTag("today.expand")
+                        onClick = { open() },
+                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                            contentColor = colors.interactive,
+                            containerColor = colors.interactiveSoft
+                        ),
+                        modifier = Modifier.testTag("today.openReader")
                     ) {
-                        Text(
-                            nativeText(if (expanded) "Show less" else "Read more"),
-                            color = colors.accent
-                        )
+                        Text(nativeText("Open in reader"))
+                        Icon(Icons.AutoMirrored.Filled.NavigateNext, null)
                     }
                 }
             }
@@ -450,8 +513,7 @@ internal fun DailyCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(origin.modifier)
-                .clip(ChromeShapes.panel)
-                .background(colors.surface)
+                .insetPanel()
                 .animateContentSize(
                     if (motionAllowed) {
                         tween(com.hadithly.app.core.theme.InterfaceMotion.STEP)

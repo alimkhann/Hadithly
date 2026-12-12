@@ -36,7 +36,6 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedFilter
-import com.hadithly.app.features.saved.SavedFilterAccessory
 import com.hadithly.app.features.saved.SavedScreen
 import com.hadithly.app.features.saved.useSavedFilterAccessory
 import com.hadithly.app.features.today.TodayScreen
@@ -142,14 +141,13 @@ fun MainTabs(
 
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val savedFilterInDock = tab == 2 && useSavedFilterAccessory(maxWidth, maxHeight, fontScale)
+        val inlineSavedFilter = tab == 2 && useSavedFilterAccessory(maxWidth, maxHeight, fontScale)
         RootTabScaffold(
             selected = tab,
             onSelect = { tab = it },
             modifier = Modifier.readerEntryBackdrop(readerTarget != null),
             aboveDock = {
                 SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                if (savedFilterInDock) SavedFilterAccessory(savedFilter) { savedFilter = it }
             }
         ) {
             when (tab) {
@@ -168,7 +166,7 @@ fun MainTabs(
                 2 -> SavedScreen(
                     filter = savedFilter,
                     onFilterSelect = { savedFilter = it },
-                    filterInDock = savedFilterInDock,
+                    filterBelowHeading = inlineSavedFilter,
                     onOpenTarget = { readerTarget = it }
                 )
                 else -> SettingsScreen(onShowSignIn = onShowSignIn)

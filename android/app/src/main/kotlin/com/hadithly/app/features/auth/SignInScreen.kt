@@ -1,6 +1,7 @@
 package com.hadithly.app.features.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hadithly.app.core.theme.EntryArtworkBackdrop
+import com.hadithly.app.core.theme.PrimaryAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.BuildConfig
@@ -230,39 +232,28 @@ private fun MethodsScreen(
             .padding(horizontal = Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(Spacing.xxl))
+        Spacer(Modifier.weight(1f))
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook,
+            contentDescription = null,
+            tint = colors.textPrimary,
+            modifier = Modifier.size(36.dp)
+        )
+        Spacer(Modifier.height(Spacing.md))
         Text(
-            nativeText("Welcome back"),
+            "Hadithly",
             style = androidx.compose.material3.MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            modifier = Modifier.fillMaxWidth()
+            color = colors.textPrimary
         )
-        Spacer(Modifier.height(Spacing.sm))
         Text(
             nativeText("Sync bookmarks and notes across devices."),
             style = ChromeType.body,
             color = colors.textSecondary,
-            modifier = Modifier.fillMaxWidth()
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = Spacing.lg)
         )
-        Spacer(Modifier.height(Spacing.xxl))
-        AccentButton(text = "Continue with email", onClick = onPasswordSignIn, enabled = !state.isBusy)
-        TextButton(
-            onClick = onSignUp,
-            enabled = !state.isBusy,
-            modifier = Modifier.fillMaxWidth().testTag("signin.createAccount")
-        ) {
-            Text(nativeText("Create account"), color = colors.textPrimary, style = ChromeType.body)
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            modifier = Modifier.padding(vertical = Spacing.xl)
-        ) {
-            Box(Modifier.weight(1f).height(1.dp).background(colors.divider))
-            Text(nativeText("or"), style = ChromeType.label, color = colors.textSecondary)
-            Box(Modifier.weight(1f).height(1.dp).background(colors.divider))
-        }
+        Spacer(Modifier.height(Spacing.xl))
         ProviderButton(
             title = "Continue with Google",
             container = colors.surfaceElevated,
@@ -271,20 +262,31 @@ private fun MethodsScreen(
             googleMark = true,
             onClick = onGoogle
         )
+        Spacer(Modifier.height(Spacing.md))
+        AccentButton(
+            text = "Continue with email",
+            onClick = onPasswordSignIn,
+            enabled = !state.isBusy
+        )
         Text(
             nativeText("Google sign-in opens in your browser and returns here."),
             style = ChromeType.caption,
             color = colors.textSecondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = Spacing.md)
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.lg)
         )
-        Spacer(Modifier.weight(1f))
-        LegalLine(modifier = Modifier.padding(vertical = Spacing.xl))
-
+        TextButton(
+            onClick = onSignUp,
+            enabled = !state.isBusy,
+            modifier = Modifier.fillMaxWidth().testTag("signin.createAccount")
+        ) {
+            Text(nativeText("Create account"), color = colors.textPrimary, style = ChromeType.body)
+        }
         state.errorMessage?.let { message ->
             AuthErrorBanner(message = message, modifier = Modifier.padding(top = Spacing.lg))
         }
-
+        Spacer(Modifier.weight(1f))
+        LegalLine(modifier = Modifier.padding(vertical = Spacing.xl))
     }
 }
 
@@ -713,10 +715,17 @@ private fun AuthTextField(
         label = { Text(accessibleName, color = colors.textSecondary) },
         placeholder = if (placeholder != label) {
             { Text(nativeText(placeholder), color = colors.textSecondary) }
-        } else null,
+        } else {
+            null
+        },
         textStyle = if (tag == "auth.field.code") {
-            androidx.compose.material3.MaterialTheme.typography.headlineSmall.copy(letterSpacing = 6.sp, textAlign = TextAlign.Center)
-        } else ChromeType.body,
+            androidx.compose.material3.MaterialTheme.typography.headlineSmall.copy(
+                letterSpacing = 6.sp,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            ChromeType.body
+        },
         singleLine = true,
         visualTransformation = if (isPassword) {
             PasswordVisualTransformation()
@@ -732,7 +741,7 @@ private fun AuthTextField(
             unfocusedBorderColor = colors.surfaceElevated,
             focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary,
-            cursorColor = colors.interactive,
+            cursorColor = colors.interactive
         ),
         modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = accessibleName },
     )
@@ -781,20 +790,7 @@ private fun AccentButton(
     enabled: Boolean = true,
     busy: Boolean = false,
 ) {
-    val colors = LocalHadithlyColors.current
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ChromeShapes.control,
-        colors = authButtonColors(colors.accent, colors.onInteractive, busy),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = colors.onInteractive, strokeWidth = 2.dp)
-        } else {
-            Text(nativeText(text), style = ChromeType.body, fontWeight = FontWeight.SemiBold)
-        }
-    }
+    PrimaryAction(nativeText(text), onClick, enabled = enabled, busy = busy)
 }
 
 @Composable

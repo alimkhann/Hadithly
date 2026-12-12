@@ -114,9 +114,8 @@ struct TodayView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
-                TabHeading("Today")
+                header
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    header
                     if library.continueReading != nil { continueReadingSection }
                     dailySection
                     libraryShelf
@@ -187,10 +186,26 @@ struct TodayView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            greeting.font(.title3.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-            Text(Date.now.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(locale))).font(.subheadline).foregroundStyle(Theme.textSecondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            TabHeading("Today")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    greeting
+                    Text(verbatim: "·")
+                    date
+                }.fixedSize()
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    greeting
+                    date
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.textSecondary)
         }
+    }
+
+    private var date: some View {
+        Text(Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale)))
     }
 
     private var greeting: some View {
@@ -418,7 +433,7 @@ private struct DailyHadithCard: View {
     var body: some View {
         Group { if expanded && shouldCollapse { ScrollView { readingUnit }.frame(maxHeight: TodayContentPolicy.expandedScrollHeight) } else { readingUnit } }
             .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: expanded)
-        .padding(Theme.Spacing.lg).background(palette.surface).clipShape(Theme.Shape.panel)
+        .padding(Theme.Spacing.lg).insetPanel(palette)
         .contentShape(Theme.Shape.panel).onTapGesture { onOpen() }.contextMenu { menuContents }
             .overlay(alignment: .bottom) { if presentSavedUndo == nil, let undoNotice { SavedUndoBanner(notice: undoNotice, onExpire: { self.undoNotice = nil }) } }
             .confirmationDialog("Remove saved item?", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
@@ -438,7 +453,11 @@ private struct DailyHadithCard: View {
                 Button(action: onSource) {
                     HStack(spacing: Theme.Spacing.sm) {
                         Circle()
-                            .fill(ReaderGradeDot.color(for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade), palette: palette))
+                            .fill(
+                                ReaderGradeDot.color(
+                                    for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade),
+                                    palette: palette)
+                            )
                             .frame(width: 8, height: 8)
                         Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel)
                         Image(systemName: "chevron.forward")
@@ -446,7 +465,9 @@ private struct DailyHadithCard: View {
                             .foregroundStyle(palette.textSecondary)
                             .accessibilityHidden(true)
                         Spacer(minLength: 0)
-                        if offline { Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary) }
+                        if offline {
+                            Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+                        }
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -465,7 +486,6 @@ private struct DailyHadithCard: View {
                 .accessibilityLabel(Text(LocalizedStringKey(isBookmarked ? "Remove bookmark" : "Add bookmark")))
                 .accessibilityIdentifier("today.bookmark")
             }
-            .padding(.vertical, -Theme.Spacing.sm)
             Divider()
             HadithReadingText(
                 arabicText: hadith.arabicText,
@@ -481,13 +501,46 @@ private struct DailyHadithCard: View {
             if preferences.translationVisible && hadith.translation == nil {
                 Text("No \(preferences.translationLocale) translation is available yet.").font(.caption).foregroundStyle(palette.textSecondary)
             }
-            if shouldCollapse {
-                Button(LocalizedStringKey(expanded ? "Show less" : "Read more")) { expanded.toggle() }.font(
-                    Theme.Typography.captionLabel
-                ).foregroundStyle(Theme.accent).accessibilityIdentifier("today.expand")
+            Divider()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.md) {
+                    readingActions
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    readingActions
+                }
             }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(palette.interactive)
+            .buttonStyle(QuietPressStyle())
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    @ViewBuilder private var readingActions: some View {
+        if shouldCollapse {
+            Button {
+                expanded.toggle()
+            } label: {
+                Text(LocalizedStringKey(expanded ? "Show less" : "Read more"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("today.expand")
+        }
+        Button(action: onOpen) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Text("Open in reader")
+                Image(systemName: "arrow.forward").accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .frame(minHeight: 44)
+            .background(palette.interactiveSoft, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityIdentifier("today.openReader")
+    }
+
     @ViewBuilder private var menuContents: some View {
         Button(action: requestBookmark) { Label(LocalizedStringKey(isBookmarked ? "Remove bookmark" : "Add bookmark"), systemImage: isBookmarked ? "bookmark.fill" : "bookmark") }
         Button(action: requestFavorite) { Label(LocalizedStringKey(isFavorited ? "Remove favorite" : "Add to favorites"), systemImage: isFavorited ? "heart.fill" : "heart") }

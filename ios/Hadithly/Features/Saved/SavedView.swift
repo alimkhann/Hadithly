@@ -101,9 +101,6 @@ struct SavedView: View {
                 .scrollContentBackground(.hidden)
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            SavedFilterBar(selection: $filter).padding(.vertical, Theme.Spacing.sm)
-        }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: currentLoadState)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: filter)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: folderId)
@@ -152,8 +149,11 @@ struct SavedView: View {
     }
 
     private var savedTitle: some View {
-        TabHeading("Saved")
-            .padding(.trailing, 60)
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            TabHeading("Saved")
+                .padding(.trailing, 60)
+            SavedFilterBar(selection: $filter)
+        }
     }
 
     private var newFolderButton: some View {

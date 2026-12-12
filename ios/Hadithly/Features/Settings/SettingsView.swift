@@ -52,14 +52,15 @@ struct SettingsView: View {
                 Section {
                     Button { showSignIn = true } label: {
                             HStack(spacing: Theme.Spacing.md) {
-                            Image(systemName: "person.crop.circle")
-                                .font(.largeTitle).foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+                                Image(systemName: "person.crop.circle")
+                                    .font(.largeTitle).foregroundStyle(palette.textSecondary).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
                                 Text("Sync bookmarks and notes across devices.").font(.subheadline).foregroundStyle(palette.textSecondary)
                             }
                             Spacer(minLength: 4)
-                                Image(systemName: "chevron.forward").font(Theme.Typography.captionLabel).foregroundStyle(
+                                Image(systemName: "chevron.forward").font(Theme.Typography.captionLabel)
+                                    .foregroundStyle(
                                     palette.textSecondary
                                 ).accessibilityHidden(true)
                             }.padding(.vertical, Theme.Spacing.sm).contentShape(Rectangle())
@@ -215,9 +216,11 @@ private struct SettingsLinkRow: View {
         NavigationLink(value: destination) {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: destination.systemImage)
-                    .font(.body)
+                    .font(.body.weight(.medium))
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 26)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.surfaceElevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityHidden(true)
                 Text(LocalizedStringKey(destination.title))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
@@ -227,6 +230,7 @@ private struct SettingsLinkRow: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .frame(minHeight: 44)
         }
         .accessibilityIdentifier(destination.accessibilityID)
     }

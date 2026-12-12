@@ -15967,7 +15967,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "5 free or 100 Pro new translations in a rolling 7 days. Approved and cached translations stay free."
+            "value": "New AI translations per rolling 7 days."
           }
         },
         "ar": {
@@ -20903,7 +20903,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your rolling seven-day allowance is used. Existing translations and reading stay free."
+            "value": "You’ve used your allowance. Reading and existing translations stay free."
           }
         },
         "ar": {

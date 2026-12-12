@@ -123,3 +123,61 @@ struct ArticleLoadingView: View {
         .accessibilityLabel(title)
     }
 }
+
+struct PrimaryActionStyle: ButtonStyle {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed
+        return configuration.label
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(enabled ? palette.onInteractive : palette.textSecondary)
+            .background {
+                Theme.Shape.control
+                    .fill(enabled ? palette.interactive : palette.surfaceElevated)
+                    .overlay {
+                        if enabled {
+                            Theme.Shape.control.fill(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.12), .clear, .black.opacity(down ? 0.04 : 0.12)],
+                                    startPoint: .top, endPoint: .bottom
+                                )
+                            )
+                            Theme.Shape.control.strokeBorder(
+                                LinearGradient(
+                                    colors: [.white.opacity(0.42), .black.opacity(0.12)], startPoint: .top,
+                                    endPoint: .bottom),
+                                lineWidth: 1
+                            )
+                        }
+                    }
+                    .shadow(color: .black.opacity(enabled ? 0.15 : 0), radius: down ? 1 : 3, y: down ? 1 : 3)
+            }
+            .contentShape(Theme.Shape.control)
+            .scaleEffect(down && !reduced ? 0.984 : 1)
+            .animation(reduced ? nil : .easeOut(duration: 0.14), value: down)
+    }
+}
+
+extension View {
+    func insetPanel(_ palette: ReaderPalette, selected: Bool = false) -> some View {
+        background {
+            Theme.Shape.panel
+                .fill(selected ? palette.surfaceElevated : palette.surface)
+                .overlay {
+                    Theme.Shape.panel.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                palette.textPrimary.opacity(selected ? 0.6 : 0.14),
+                                palette.textPrimary.opacity(selected ? 0.35 : 0.04),
+                            ],
+                            startPoint: .top, endPoint: .bottom
+                        ), lineWidth: 1
+                    )
+                }
+        }
+    }
+}

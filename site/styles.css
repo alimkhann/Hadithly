@@ -11,6 +11,10 @@
   --focus: #3159a5;
   --font-ui: -apple-system, "BlinkMacSystemFont", "Segoe UI", system-ui, sans-serif;
   --turn: cubic-bezier(.22, 1, .36, 1);
+  --control-light: linear-gradient(#fff2, transparent 50%, #0002);
+  --control-shadow: inset 0 1px 1px #fff4, inset 0 -1px 1px #0002, 0 2px 4px #0002;
+  --control-down: inset 0 2px 3px #0002;
+  --panel-shadow: inset 0 1px 1px #ffffff12, 0 9px 24px #0001;
   --font-editorial: "Iowan Old Style", "Palatino Linotype", "Palatino", "Georgia", serif;
   --font-arabic: "Geeza Pro", "Damascus", "Amiri", serif;
   --weight-regular: 400;
@@ -207,11 +211,13 @@ p, li {
 
 .button.primary {
   border-color: var(--ink);
-  background: var(--ink);
+  background: var(--control-light), var(--ink);
   color: var(--paper);
+  box-shadow: var(--control-shadow);
 }
 .button:hover { background: var(--surface); }
-.button.primary:hover { background: var(--strong); }
+.button.primary:hover { background: var(--control-light), var(--strong); }
+.button.primary:active { box-shadow: var(--control-down); }
 
 body:has(.landing) {
   color-scheme: dark;
@@ -348,7 +354,7 @@ body:has(.landing) {
   }
   body:has(.landing) { --text-display: clamp(2.3rem, 10vw, 3.5rem); }
   .hero .lede { font-size: var(--text-body); }
-  .site-header nav a:first-child { display: none; }
+  body:has(.landing) .site-header nav a:first-child { display: none; }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -369,7 +375,8 @@ body:has(.landing) {
   }
 }
 
-.feature-figure, .availability {
+.sample-page, .feature-figure, .availability {
+  box-shadow: var(--panel-shadow);
   overflow: hidden;
   border-radius: var(--radius-panel);
   background: var(--surface);
@@ -561,6 +568,57 @@ textarea { resize: vertical; }
 }
 .fallback-note { margin-top: var(--space-lg); }
 
+#language {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space-section);
+  margin-block: var(--space-section);
+  align-items: center;
+  padding-block: var(--space-section);
+}
+
+#language h2 {
+  font-size: var(--text-title);
+  margin: 0;
+}
+
+#language label {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-label);
+  margin-block: var(--space-xl) var(--space-sm);
+}
+
+#language-choice { max-width: 20rem; }
+
+.sample-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 26rem;
+  padding: var(--space-xxl);
+  border: 1px solid var(--line);
+}
+
+.sample-page p {
+  font-size: var(--text-heading);
+  line-height: 1.45;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+#language-sample {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--line);
+}
+
+.sample-page p:lang(ar), #language-sample:lang(ur) {
+  font-family: var(--font-arabic);
+  font-size: var(--text-arabic);
+  line-height: 1.95;
+}
+
 @media (width <= 900px) {
   .shell { --gutter: var(--space-xl); }
 
@@ -593,7 +651,14 @@ textarea { resize: vertical; }
     height: 24px;
   }
 
-  .feature, .feature.reverse { grid-template-columns: minmax(0, 1fr); }
+  .sample-page {
+    min-height: 20rem;
+    padding: var(--space-xl);
+  }
+
+  .sample-page p { font-size: var(--text-reading); }
+  #language { padding-block: 0; }
+  #language, .feature, .feature.reverse { grid-template-columns: minmax(0, 1fr); }
 
   .feature-copy, .feature.reverse .feature-copy {
     order: 0;

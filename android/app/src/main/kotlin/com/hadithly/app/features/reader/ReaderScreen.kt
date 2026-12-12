@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -1796,8 +1797,6 @@ internal fun ReaderMenuStack(
     modifier: Modifier = Modifier,
     orientation: ReaderOrientation? = null
 ) {
-    // Sajda `menu open` anchoring: inset from the leading edge, roughly the
-    // trailing two-thirds, tighter rhythm than the old full-width cards.
     val colors = LocalHadithlyColors.current
     val view = LocalView.current
     fun tapped(item: () -> Unit) {
@@ -1807,22 +1806,20 @@ internal fun ReaderMenuStack(
     BoxWithConstraints(modifier) {
         Surface(
             shape = ChromeShapes.panel,
-            color = colors.surface.copy(alpha = 0.36f),
+            color = colors.surface,
             contentColor = colors.textPrimary,
             shadowElevation = ChromeElevation.floating,
             border = androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
             ),
-            modifier = Modifier.fillMaxWidth(
-                0.66f
-            ).heightIn(
+            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().heightIn(
                 max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)
             ).testTag("reader.menu")
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 ReaderMenuCard(
                     title = "Contents",
@@ -1831,6 +1828,7 @@ internal fun ReaderMenuStack(
                     onClick = { tapped(onContents) },
                     testTag = "reader.menu.contents"
                 )
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Bookmarks & Notes",
                     subtitle = "Your private saved reading",
@@ -1838,6 +1836,7 @@ internal fun ReaderMenuStack(
                     onClick = { tapped(onSaved) },
                     testTag = "reader.menu.saved"
                 )
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Settings",
                     subtitle = "Type, appearance, and text",
@@ -1847,7 +1846,10 @@ internal fun ReaderMenuStack(
                 )
                 // Bottom row: icon-only, equal size. Active bookmark colors only
                 // the icon, keeping the background neutral in every palette.
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(
+                    Modifier.padding(Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
                     ReaderMenuIconButton(
                         icon = if (isPositionedBookmarked) {
                             Icons.Filled.Bookmark
@@ -1865,13 +1867,13 @@ internal fun ReaderMenuStack(
                         },
                         iconTint = if (isPositionedBookmarked) colors.bookmark else null,
                         onClick = { tapped(onBookmark) },
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         testTag = "reader.menu.bookmark"
                     )
                     orientation?.let {
                         ReaderOrientationButton(
                             it,
-                            Modifier.weight(1f).height(56.dp),
+                            Modifier.weight(1f).height(50.dp),
                             "reader.menu.orientation"
                         )
                     }
@@ -1879,7 +1881,7 @@ internal fun ReaderMenuStack(
                         icon = Icons.Filled.Search,
                         contentDescription = nativeText("Search"),
                         onClick = { tapped(onSearch) },
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         testTag = "reader.menu.search"
                     )
                 }
@@ -1945,39 +1947,30 @@ private fun ReaderMenuCard(
     testTag: String? = null
 ) {
     val colors = LocalHadithlyColors.current
-    Surface(
-        onClick = onClick,
-        shape = ChromeShapes.panel,
-        color = colors.surface.copy(alpha = ChromeOpacity.GLASS_CONTROL),
-        contentColor = colors.textPrimary,
-        shadowElevation = ChromeElevation.floating,
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-        ),
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .clickable(onClick = onClick)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        Row(
-            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    nativeText(title),
-                    style = ChromeType.body,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary
-                )
-                Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
-            }
-            Icon(
-                icon,
-                null,
-                tint = iconTint ?: colors.textSecondary,
-                modifier = Modifier.size(22.dp)
+        Icon(icon, null, tint = iconTint ?: colors.textPrimary, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(
+                nativeText(title),
+                style = ChromeType.body,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
             )
+            Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
         }
+        Icon(
+            Icons.AutoMirrored.Filled.NavigateNext,
+            null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

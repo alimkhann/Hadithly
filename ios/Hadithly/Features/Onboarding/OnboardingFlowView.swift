@@ -82,8 +82,11 @@ struct OnboardingFlowView: View {
             }
             .animation(reducedMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.step), value: storedStep)
             .background {
-                if step == .account { EntryArtworkBackdrop() }
-                else { palette.background.ignoresSafeArea() }
+                if step == .account {
+                    EntryArtworkBackdrop()
+                } else {
+                    palette.background.ignoresSafeArea()
+                }
             }
             .foregroundStyle(palette.textPrimary)
             .onAppear { recordStep() }
@@ -157,13 +160,12 @@ struct OnboardingFlowView: View {
 struct OnboardingPrimaryButton: View {
     let title: LocalizedStringKey
     let action: () -> Void
-    @Environment(\.readerPalette) private var palette
     init(_ title: LocalizedStringKey, action: @escaping () -> Void) { self.title = title; self.action = action }
     var body: some View {
         Button(action: action) {
-            Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 52).background(palette.interactive)
-                .foregroundStyle(palette.onInteractive).clipShape(Theme.Shape.control)
-        }.buttonStyle(QuietPressStyle())
+            Text(title)
+        }
+        .buttonStyle(PrimaryActionStyle())
     }
 }
 
@@ -330,69 +332,137 @@ struct FirstReadingContent: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                Text("la2.demo_title").font(.largeTitle.bold()).padding(.top, Theme.Spacing.xl)
+
                 switch phase {
                 case .loading:
+                    Text("la2.demo_title").font(.largeTitle.bold())
                     ContentSkeleton(kind: .daily, label: "Loading…").accessibilityIdentifier("onboarding.dailyLoading")
                 case .failed:
+                    Text("la2.demo_title").font(.largeTitle.bold())
                     Text("Reading could not load").foregroundStyle(palette.textSecondary)
                     Button("Try again", action: onRetry).frame(minHeight: 44).accessibilityIdentifier("onboarding.dailyRetry")
                 case .result(.unavailable):
+                    Text("la2.demo_title").font(.largeTitle.bold())
                     Text("No reading in this language is available yet.").foregroundStyle(palette.textSecondary)
                         .accessibilityIdentifier("onboarding.readingUnavailable")
                     Button("Choose another language", action: onChooseLanguage).frame(minHeight: 44)
                         .accessibilityIdentifier("onboarding.chooseReadingLanguage")
                 case .result(.ready(let ready)):
                     let item = ready.reading
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Text(ready.origin == .daily ? LocalizedStringKey("Today's hadith") : LocalizedStringKey("A first reading"))
-                            .font(.caption).accessibilityIdentifier("onboarding.readingOrigin")
-                        Button(item.referenceDisplay) { onOpen(item) }
-                            .font(Theme.Typography.captionLabel).frame(minHeight: 44)
-                            .readerEntrySource(.onboarding, in: readerEntry)
-                            .accessibilityIdentifier("onboarding.openReading")
-                        Text(AppLocalization.authenticity(scope: item.authenticity.claimScope, grade: item.authenticity.normalizedGrade, sourceName: item.authenticity.sourceName, locale: locale)).font(.caption)
-                    }.foregroundStyle(palette.textSecondary)
-                    HadithReadingText(arabicText: item.arabicText,
-                                      translation: item.text.kind == .translation ? item.text.text : nil,
-                                      translationLanguage: item.text.language,
-                                      arabicVisible: item.text.kind == .original,
-                                      textColor: palette.textPrimary)
+                    Text(
+                        ready.origin == .daily
+                            ? LocalizedStringKey("Today's hadith") : LocalizedStringKey("A first reading")
+                    )
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("onboarding.readingOrigin")
+                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        Button {
+                            onOpen(item)
+                        } label: {
+                            HStack(spacing: Theme.Spacing.sm) {
+                                Image(systemName: "book").accessibilityHidden(true)
+                                Text(item.referenceDisplay).font(.headline)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.forward").accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .readerEntrySource(.onboarding, in: readerEntry)
+                        .accessibilityIdentifier("onboarding.openReading")
+                        Divider()
+                        HStack(spacing: Theme.Spacing.sm) {
+                            if item.text.isAI {
+                                Label("AI translation", systemImage: "character.bubble")
+                            } else {
+                                Text(item.text.sourceLabel)
+                            }
+                            if let language = SupportedLanguages.all.first(where: { $0.code == item.text.language }) {
+                                Text(verbatim: "·")
+                                Text(language.name)
+                            }
+                            if let raw = item.text.sourceUrl, let url = URL(string: raw) {
+                                Link(destination: url) {
+                                    Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel("Translation source")
+                            }
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(palette.textSecondary)
+                        .accessibilityIdentifier("onboarding.translationSource")
+                        HadithReadingText(
+                            arabicText: item.arabicText,
+                            translation: item.text.kind == .translation ? item.text.text : nil,
+                            translationLanguage: item.text.language,
+                            arabicVisible: item.text.kind == .original,
+                            textColor: palette.textPrimary,
+                            translationStyle: .title3
+                        )
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("onboarding.dailyText")
                         .onAppear(perform: onRendered)
-                    if item.text.kind == .translation {
-                        DisclosureGroup("Arabic") {
-                            HadithReadingText(arabicText: item.arabicText, translation: nil,
-                                              translationLanguage: "ar", textColor: palette.textPrimary)
+                        .padding(.bottom, Theme.Spacing.sm)
+                        if item.text.kind == .translation {
+                            Divider()
+                            DisclosureGroup {
+                                HadithReadingText(
+                                    arabicText: item.arabicText, translation: nil, translationLanguage: "ar",
+                                    textColor: palette.textPrimary
+                                )
                                 .accessibilityElement(children: .contain)
-                        }.font(.caption).accessibilityIdentifier("onboarding.readingArabic")
-                    }
-                    HStack(spacing: Theme.Spacing.sm) {
-                        if item.text.isAI { Text("AI translation") } else { Text(item.text.sourceLabel) }
-                        if let raw = item.text.sourceUrl, let url = URL(string: raw) {
-                            Link(destination: url) { Image(systemName: "arrow.up.right") }.accessibilityLabel("Translation source")
-                        }
-                        if let raw = item.referenceUrl, raw != item.text.sourceUrl, let url = URL(string: raw) {
-                            Link("Original source", destination: url)
+                            } label: {
+                                Text("Arabic").font(.body.weight(.medium)).frame(minHeight: 44)
+                            }
+                            .accessibilityIdentifier("onboarding.readingArabic")
                         }
                     }
-                    .font(.caption).foregroundStyle(palette.textSecondary)
-                    .accessibilityIdentifier("onboarding.translationSource")
-                    DisclosureGroup("Sources") {
-                        ForEach(Array(item.text.credits.enumerated()), id: \.offset) { _, credit in
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                Text(credit.scope == .original ? LocalizedStringKey("Original source") : LocalizedStringKey("Translation source"))
-                                    .font(.caption2).foregroundStyle(palette.textSecondary)
-                                Text(credit.attribution).font(.caption)
-                                if let raw = credit.url, let url = URL(string: raw) { Link(credit.licenseName, destination: url).font(.caption) }
-                                else { Text(credit.licenseName).font(.caption) }
-                            }.padding(.vertical, Theme.Spacing.xs)
+                    .padding(Theme.Spacing.lg)
+                    .insetPanel(palette)
+                    .id(item.canonicalId)
+                    .tint(palette.interactive)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        Text(
+                            AppLocalization.authenticity(
+                                scope: item.authenticity.claimScope, grade: item.authenticity.normalizedGrade,
+                                sourceName: item.authenticity.sourceName, locale: locale)
+                        )
+                        .font(.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        DisclosureGroup {
+                            if let raw = item.referenceUrl, raw != item.text.sourceUrl, let url = URL(string: raw) {
+                                Link("Original source", destination: url).frame(minHeight: 44)
+                            }
+                            ForEach(Array(item.text.credits.enumerated()), id: \.offset) { _, credit in
+                                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                                    Text(
+                                        credit.scope == .original
+                                            ? LocalizedStringKey("Original source")
+                                            : LocalizedStringKey("Translation source")
+                                    )
+                                    .font(.caption).foregroundStyle(palette.textSecondary)
+                                    Text(credit.attribution).font(.footnote)
+                                    if let raw = credit.url, let url = URL(string: raw) {
+                                        Link(credit.licenseName, destination: url).font(.footnote).frame(minHeight: 44)
+                                    } else {
+                                        Text(credit.licenseName).font(.footnote)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        } label: {
+                            Text("Sources").font(.body.weight(.medium)).frame(minHeight: 44)
                         }
-                    }.font(.caption).accessibilityIdentifier("onboarding.readingCredits")
+                        .accessibilityIdentifier("onboarding.readingCredits")
+                    }
+                    .tint(palette.interactive)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.xl).padding(.bottom, Theme.Spacing.xl)
+            .padding(Theme.Spacing.xl)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 }

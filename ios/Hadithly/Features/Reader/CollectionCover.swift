@@ -44,7 +44,10 @@ struct CollectionCover: View {
 
 private enum CollectionCoverPalette {
     static func resource(for position: Int) -> String? {
-        ["cover_bukhari", "cover_muslim", "cover_sunan_nasai", "cover_abu_dawood", "cover_tirmidhi", "cover_ibn_majah", "cover_mishkat"][safe: position - 1]
+        [
+            "cover_bukhari", "cover_muslim", "cover_sunan_nasai", "cover_abu_dawood", "cover_tirmidhi",
+            "cover_ibn_majah", "cover_mishkat",
+        ][safe: position - 1]
     }
 
     static func paper(for position: Int) -> Color {
