@@ -90,6 +90,18 @@ class SameLanguageOfflineEditionsTest {
             val bIndex = File(directory, "search-v1/${Fixture.SLUG}/$b2.sqlite")
             assertTrue(bIndex.exists())
 
+            val stale = checkNotNull(place.layeredArabicEdition).copy(revision = "stale")
+            for (other in listOf(
+                place.copy(layeredArabicEdition = stale),
+                place.copy(layeredArabicIndexSHA256 = "0".repeat(64)),
+                place.copy(volumeId = "other-volume")
+            )) {
+                assertEquals(
+                    LayeredReadingTranslation.UnverifiedMapping,
+                    reader.readingTranslation(other, "en", b2, networkAvailable = false)
+                )
+            }
+
             suspend fun rendered(digest: String) =
                 reader.readingTranslation(place, "en", digest, networkAvailable = false)
                     as? LayeredReadingTranslation.Available
