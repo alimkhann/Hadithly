@@ -4,6 +4,7 @@
 import argparse
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -200,6 +201,63 @@ class BackendLockTests(unittest.TestCase):
             self.check({"resolved": origin, "integrity": integrity}, version=2)
 
 
+class NativeQualityTests(unittest.TestCase):
+    def setUp(self):
+        self.args = argparse.Namespace(pr=3, ios_simulator="sim", ios_derived_data=None)
+        self.enterContext(patch.object(runner, "configure_fixtures"))
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.object(runner.Path, "home", return_value=Path(home)))
+        self.run = self.enterContext(patch.object(runner, "run", return_value="javac 21.0.1"))
+        self.read = self.enterContext(patch.object(runner, "read_candidate", return_value=("head", "base")))
+        self.enterContext(patch.dict(os.environ, JAVA_HOME="/tools/jdk"))
+        self.enterContext(patch("sys.platform", "linux"))
+
+    def groups(self):
+        return [cmd.args[4] for cmd in self.run.call_args_list if cmd.args[0] == "uv"]
+
+    def test_android_uses_linux_jdk_and_runs_privacy_guard(self):
+        runner.run_quality("android", ("head", "base"), self.args)
+        self.assertEqual(self.groups(), ["android"])
+        self.assertEqual(self.run.call_args.kwargs["env"]["JAVA_HOME"], "/tools/jdk")
+        self.assertTrue(any("convex/evidenceCases.test.ts" in cmd.args for cmd in self.run.call_args_list))
+
+    def test_wrong_linux_jdk_stops_before_install(self):
+        self.run.return_value = "javac 22"
+        with self.assertRaisesRegex(ValueError, "JDK 21"):
+            runner.run_quality("android", ("head", "base"), self.args)
+        self.assertFalse(any(cmd.args[0] == "npm" for cmd in self.run.call_args_list))
+
+    def test_full_runs_each_group_on_the_same_base(self):
+        runner.run_quality("all", ("head", "base"), self.args)
+        self.assertEqual(self.groups(), ["shared", "android", "ios"])
+        for cmd in self.run.call_args_list:
+            if cmd.args[0] == "uv":
+                self.assertEqual(cmd.args[5:7], ("--base", "base"))
+
+    def test_mac_full_run_routes_simulator_and_cache_only_to_ios(self):
+        self.args.ios_derived_data = Path("DerivedData")
+        with patch("sys.platform", "darwin"):
+            runner.run_quality("all", ("head", "base"), self.args)
+        self.run.assert_any_call("/usr/libexec/java_home", "-v", "21", capture=True)
+        builds = [cmd.args for cmd in self.run.call_args_list if cmd.args[0] == "uv"]
+        self.assertEqual([cmd[7:] for cmd in builds], [
+            (), (), ("--ios-simulator", "sim", "--ios-derived-data", str(self.args.ios_derived_data.resolve())),
+        ])
+
+    def test_stale_candidate_stops_before_next_build(self):
+        current = ("head", "base")
+        for responses, expected in [
+            ([("other", "base")], ["shared"]),
+            ([current, ("head", "new-base")], ["shared", "android"]),
+        ]:
+            with self.subTest(responses=responses):
+                self.run.reset_mock()
+                self.read.side_effect = responses
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    runner.run_quality("all", ("head", "base"), self.args)
+                self.assertEqual(self.groups(), expected)
+
+
 class StatusTests(unittest.TestCase):
     def setUp(self):
         home = self.enterContext(tempfile.TemporaryDirectory())
@@ -270,7 +328,7 @@ class StatusTests(unittest.TestCase):
     def test_full_flag_can_only_increase_scope(self):
         self.args.full = True
         runner.verify(self.args)
-        self.quality.assert_called_once_with("all", "base", self.args)
+        self.quality.assert_called_once_with("all", ("head", "base"), self.args)
 
 
 if __name__ == "__main__":

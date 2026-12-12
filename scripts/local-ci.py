@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
@@ -297,19 +298,31 @@ def check_lock(name, busy_message):
         yield
 
 
-def run_quality(scope, base, args):
-    if scope in {"all", "ios"} and not args.ios_simulator:
+def android_java_home():
+    if sys.platform == "darwin":
+        return run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
+    home = os.environ.get("JAVA_HOME")
+    javac = Path(home) / "bin/javac" if home else None
+    if not javac or not re.match(r"javac 21(?:\.|$)", run(str(javac), "-version", capture=True).strip()):
+        raise ValueError("Set JAVA_HOME to JDK 21 for Android quality checks.")
+    return home
+
+
+def require_current(pr, candidate):
+    if read_candidate(pr) != candidate:
+        raise ValueError("The PR head or main changed during verification.")
+
+
+def run_quality(scope, candidate, args):
+    _, base = candidate
+    groups = ("shared", "android", "ios") if scope == "all" else (scope,)
+    if "ios" in groups and not args.ios_simulator:
         raise ValueError("Pass --ios-simulator for iOS and full quality checks.")
     with check_lock("local-ci.lock", "Another Hadithly local quality run holds the device lock."):
         configure_fixtures(scope)
         env = check_environment()
-        command = ["uv", "run", "--script", "scripts/quality.py", scope, "--base", base]
-        if scope in {"all", "android"}:
-            env["JAVA_HOME"] = run("/usr/libexec/java_home", "-v", "21", capture=True).strip()
-        if scope in {"all", "ios"}:
-            command.extend(["--ios-simulator", args.ios_simulator])
-            if args.ios_derived_data:
-                command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
+        if "android" in groups:
+            env["JAVA_HOME"] = android_java_home()
         run("npm", "ci", "--prefix", "backend", env=env)
         if scope != "all":
             run("python3", "scripts/localization_audit.py", "--allow-drafts", env=env)
@@ -318,11 +331,20 @@ def run_quality(scope, base, args):
                 "npm", "--prefix", "backend", "test", "--", "convex/evidenceCases.test.ts",
                 "-t", "consumer source contains no operator endpoint or route", env=env,
             )
-        run(*command, env=env)
+        for index, group in enumerate(groups):
+            if index:
+                require_current(args.pr, candidate)
+            command = ["uv", "run", "--script", "scripts/quality.py", group, "--base", base]
+            if group == "ios":
+                command.extend(["--ios-simulator", args.ios_simulator])
+                if args.ios_derived_data:
+                    command.extend(["--ios-derived-data", str(args.ios_derived_data.resolve())])
+            run(*command, env=env)
 
 
 def verify(args):
-    head, base = read_candidate(args.pr)
+    candidate = read_candidate(args.pr)
+    head, base = candidate
     changed_scope = check_scope(base, head)
     scope = changed_scope
     if args.full:
@@ -347,9 +369,8 @@ def verify(args):
                         run_corpus_audit_checks()
                     else:
                         run_workflow_checks()
-                run_quality(scope, base, args)
-            if read_candidate(args.pr) != (head, base):
-                raise ValueError("The PR head or main changed during verification.")
+                run_quality(scope, candidate, args)
+            require_current(args.pr, candidate)
         except (OSError, subprocess.CalledProcessError, ValueError, KeyboardInterrupt):
             publish(head, "failure", "Local quality failed, was interrupted, or became stale.")
             raise
