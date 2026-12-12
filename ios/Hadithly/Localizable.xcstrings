@@ -1,6 +1,101 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Partial edition": {
+      "comment": "Reader label for an incomplete developer-build snapshot.",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طبعة جزئية"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partial edition"
+          }
+        },
+        "es-419": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "kk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ішінара басылым"
+          }
+        },
+        "ky": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неполное издание"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "ur": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Partial edition"
+          }
+        }
+      }
+    },
     "Online": {
       "extractionState": "manual",
       "localizations": {
@@ -13877,7 +13972,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read hadith in your language"
+            "value": "Read hadiths in your language"
           }
         },
         "ar": {
@@ -15967,7 +16062,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "5 free or 100 Pro new translations in a rolling 7 days. Approved and cached translations stay free."
+            "value": "New AI translations per rolling 7 days."
           }
         },
         "ar": {
@@ -20903,7 +20998,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your rolling seven-day allowance is used. Existing translations and reading stay free."
+            "value": "You’ve used your allowance. Reading and existing translations stay free."
           }
         },
         "ar": {

@@ -52,18 +52,44 @@ class FirstReadingLiveTest {
                 app.preferences.setTranslationLocale(locale)
                 app.settings.setOnboardingCompleted(false)
             }
-            compose.waitUntil(30_000) { compose.onAllNodesWithTag("onboarding.openReading").fetchSemanticsNodes().isNotEmpty() }
-            if (locale != "ar") compose.onNodeWithTag("hadith.text.translation").assertTextEquals(expected.reading.text.text).assertIsDisplayed()
-            else compose.onNodeWithTag("hadith.text.translation").assertDoesNotExist()
+            compose.waitUntil(30_000) {
+                compose.onAllNodesWithTag(
+                    "onboarding.readingReference"
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            if (locale != "ar") {
+                compose.onNodeWithTag(
+                    "hadith.text.translation"
+                ).assertTextEquals(
+                    expected.reading.text.text
+                ).performScrollTo().assertIsDisplayed()
+            } else {
+                compose.onNodeWithTag("hadith.text.translation").assertDoesNotExist()
+            }
             if (roundTrip) {
                 compose.onNodeWithTag("onboarding.back").performClick()
-                compose.waitUntil(5_000) { compose.onAllNodesWithTag("onboarding.openReading").fetchSemanticsNodes().isEmpty() }
-                compose.onNodeWithTag("onboarding.continue").performClick()
-                compose.waitUntil(20_000) { compose.onAllNodesWithTag("onboarding.openReading").fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithTag("hadith.text.translation").assertTextEquals(expected.reading.text.text).assertIsDisplayed()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag(
+                        "onboarding.readingReference"
+                    ).fetchSemanticsNodes().isEmpty()
+                }
+                compose.onNodeWithTag("onboarding.scenery").assertIsDisplayed()
+                compose.onNodeWithTag("onboarding.back").performClick()
+                compose.onNodeWithTag("onboarding.dial").assertIsDisplayed()
+                repeat(2) { compose.onNodeWithTag("onboarding.continue").performClick() }
+                compose.waitUntil(20_000) {
+                    compose.onAllNodesWithTag(
+                        "onboarding.readingReference"
+                    ).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag(
+                    "hadith.text.translation"
+                ).assertTextEquals(expected.reading.text.text).performScrollTo().assertIsDisplayed()
             }
             capture("first-reading-$locale")
-            compose.onNodeWithTag("onboarding.openReading").performClick()
+            compose.onNodeWithTag("onboarding.readingReference").assertHasNoClickAction()
+            compose.onNodeWithTag("onboarding.readingCredits").performScrollTo().performClick()
+            compose.onNodeWithTag("onboarding.openReading").performScrollTo().performClick()
             val name = ReaderViewModel.shortCollectionName(expected.reading.collectionSlug, expected.reading.collectionName)
             val target = hasTestTag("reader.hadithLabel") and hasContentDescription("$name – ${expected.reading.providerHadithId}", substring = true)
             compose.waitUntil(30_000) { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }

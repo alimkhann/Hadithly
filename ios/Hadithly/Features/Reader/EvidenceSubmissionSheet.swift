@@ -416,7 +416,6 @@ private final class EvidenceUploadProgress: NSObject, URLSessionTaskDelegate {
 struct TranslationSubmissionSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerTheme) private var readerTheme
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
 
@@ -485,7 +484,6 @@ struct TranslationSubmissionSheet: View {
                     form
                 }
             }
-            .background(palette.background)
             .navigationTitle("Suggest a translation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -530,7 +528,8 @@ struct TranslationSubmissionSheet: View {
                 await observeProcessing(submissionId, owner: ownerLanguageKey)
             }
         }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .presentationBackground { ReaderSheetMaterial() }
+        .preferredColorScheme(palette.isDark ? .dark : .light)
     }
 
     private var form: some View {

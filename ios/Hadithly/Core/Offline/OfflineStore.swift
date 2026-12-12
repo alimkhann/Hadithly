@@ -1464,17 +1464,24 @@ final class OfflineStore {
     // MARK: - Storage accounting
 
     func offlineBytes() -> Int64 {
-        var total: Int64 = 0
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+        let metadata: Set<String> = [
+            "registry.json", "registry.backup.json", "development-content.json",
+            "published-catalog.json", "published-manifest.json",
+        ]
         guard let enumerator = fileManager.enumerator(
-            at: rootURL, includingPropertiesForKeys: [.fileSizeKey]
+                at: rootURL, includingPropertiesForKeys: Array(keys)
         ) else { return 0 }
+        var total: Int64 = 0
         for case let url as URL in enumerator {
-            if url.pathExtension == "tmp"
-                || ["registry.json", "registry.backup.json", "development-content.json"].contains(url.lastPathComponent)
-            {
-                continue
-            }
-            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            let layeredCatalog =
+                url.lastPathComponent == "catalog"
+                && url.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "layered"
+            guard url.pathExtension != "tmp", !metadata.contains(url.lastPathComponent), !layeredCatalog,
+                let values = try? url.resourceValues(forKeys: keys),
+                values.isRegularFile == true, let size = values.fileSize
+            else { continue }
+            total += Int64(size)
         }
         return total
     }
@@ -2172,6 +2179,72 @@ final class OfflineStore {
 
     // MARK: - Reader fallback (offline-tolerant, read-first)
 
+    struct ReaderSnapshot: Sendable {
+        fileprivate let dump: OfflineBaseDump
+        var version: String { dump.contentVersion }
+
+        func volume(for number: String) -> String? {
+            guard let row = dump.hadiths.first(where: { $0.providerHadithId == number }) else { return nil }
+            return row.volumeId ?? "1"
+        }
+
+        func search(_ text: String, limit: Int) -> [EnglishSearchResult] {
+            var hits: [EnglishSearchResult] = []
+            for row in dump.hadiths {
+                guard let english = row.englishText, english.localizedCaseInsensitiveContains(text) else { continue }
+                hits.append(
+                    .init(
+                        hadithId: row.canonicalId, canonicalId: row.canonicalId, collectionSlug: dump.collectionSlug,
+                        providerHadithId: row.providerHadithId, referenceDisplay: row.referenceDisplay,
+                        snippet: String(english.prefix(180))))
+                if hits.count == limit { break }
+            }
+            return hits
+        }
+    }
+
+    #if DEBUG
+    @ObservationIgnored var snapshotBytes: @Sendable (URL, Int) async throws -> Data = { url, size in
+        try await URLSessionOfflineTransport.fetchBoundedArtifact(from: url, decodedSize: size)
+    }
+
+    func developmentReaderSnapshot(slug: String) async throws -> ReaderSnapshot? {
+        let origin = "https://festive-cobra-664.eu-west-1.convex.cloud"
+        guard probeBaseURL?.absoluteString == origin, let manifestProvider,
+            ReaderModels.collections.contains(where: { $0.slug == slug }),
+            !isCollectionActive(slug), !isLayeredCollection(slug), !isPublishedCollection(slug)
+        else { return nil }
+        let catalog = try await OfflineModels.withFetchTimeout(seconds: 5) { try await manifestProvider(nil) }
+        guard let manifest = catalog.bases.first(where: { $0.collectionSlug == slug }),
+            manifest.schemaVersion == 1, manifest.kind == "base", manifest.restrictedToAccount != true,
+            manifest.protectedAccountSubject == nil, manifest.license.permitsOfflineUse,
+            manifest.license.sourceKey == "sunnah_now",
+            OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion),
+            let size = Int(exactly: manifest.byteSize), (1...9_000_000).contains(size),
+            let source = manifest.downloadUrl, let url = URL(string: source),
+            source == origin + "/api/storage/" + url.lastPathComponent, !url.lastPathComponent.isEmpty
+        else { return nil }
+        try Task.checkCancellation()
+        let bytes = try await snapshotBytes(url, size)
+        return try await Self.verifySnapshot(bytes, manifest: manifest)
+    }
+
+    private nonisolated static func verifySnapshot(_ bytes: Data, manifest: OfflineManifest) async throws
+        -> ReaderSnapshot
+    {
+        try Task.checkCancellation()
+        try manifest.assertValid(for: bytes)
+        let dump = try JSONDecoder().decode(OfflineBaseDump.self, from: bytes)
+        guard dump.schemaVersion == 1, dump.collectionSlug == manifest.collectionSlug,
+            dump.contentVersion == manifest.contentVersion, dump.license == manifest.license,
+            dump.generatedAt == manifest.generatedAt, !dump.hadiths.isEmpty,
+            Set(dump.hadiths.map(\.canonicalId)).count == dump.hadiths.count,
+            dump.hadiths.allSatisfy({ $0.provider == "sunnah_now" })
+        else { throw OfflineDumpError.badReference("Reader snapshot") }
+        return ReaderSnapshot(dump: dump)
+    }
+    #endif
+
     func loadActiveDump(slug: String) -> OfflineBaseDump? {
         if slug == DevelopmentContent.slug, developmentManifest == nil { return nil }
         let record = registry.record(for: slug)
@@ -2333,8 +2406,11 @@ final class OfflineStore {
     /// Offline page with the same content-sized chunking as the server, over
     /// dotted-id-ordered volume hadiths. R1 positions restore by semantic
     /// anchor, so approximate page numbers never strand the reader.
-    func offlinePage(slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = nil) -> ReaderPageResult? {
-        guard let dump = loadActiveDump(slug: slug) else { return nil }
+    func offlinePage(
+        slug: String, volumeId: String?, page: Int, locale: String?, targetHadith: String? = nil,
+        snapshot: ReaderSnapshot? = nil
+    ) -> ReaderPageResult? {
+        guard let dump = snapshot?.dump ?? loadActiveDump(slug: slug), dump.collectionSlug == slug else { return nil }
         let matched = dump.hadiths.filter { volumeId == nil || ($0.volumeId ?? "1") == volumeId }
         let rows =
             if volumeId == nil {
@@ -2380,8 +2456,8 @@ final class OfflineStore {
     /// Outline synthesized from the dump's own volume ids and counts. Titles
     /// fall back to the volume id: Hadithly never invents chapter names, and
     /// Offline Contents uses the display names and references retained with verified rows.
-    func offlineOutline(slug: String) -> CollectionOutlineResult? {
-        guard let dump = loadActiveDump(slug: slug) else { return nil }
+    func offlineOutline(slug: String, snapshot: ReaderSnapshot? = nil) -> CollectionOutlineResult? {
+        guard let dump = snapshot?.dump ?? loadActiveDump(slug: slug), dump.collectionSlug == slug else { return nil }
         let groups = Dictionary(grouping: dump.hadiths) { $0.volumeId ?? "1" }
         var seen = Set<String>()
         let order = dump.hadiths.map { $0.volumeId ?? "1" }.filter { seen.insert($0).inserted }

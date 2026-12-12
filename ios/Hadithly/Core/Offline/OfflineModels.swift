@@ -144,6 +144,9 @@ enum OfflineModels {
     static func format(bytes: Int64) -> String {
         if bytes < 1024 { return "\(bytes) B" }
         if bytes < 1024 * 1024 { return "\(bytes / 1024) KB" }
+        if bytes >= 1_073_741_824 {
+            return String(format: "%.1f GB", Double(bytes) / 1_073_741_824)
+        }
         return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
     }
 

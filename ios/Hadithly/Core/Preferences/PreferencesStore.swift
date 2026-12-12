@@ -18,6 +18,7 @@ final class PreferencesStore {
     static let arabicWordSpacingKey = "reader.arabicWordSpacing.local.v1"
     static let translationTrackingKey = "reader.translationTracking.local.v1"
     static let translationMarginKey = "reader.translationMargin.local.v1"
+    static let appSceneKey = "scenery.app"
     static let localAppearanceKey = "reader.appearance.local.v1"
     static let legacyLanguageKey = "user.preferredLanguage"
     static let legacyArabicFontSizeKey = "reader.arabicFontSize"
@@ -45,6 +46,7 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
+        self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
             self.preferences.localTypography = typography.normalized
@@ -103,14 +105,7 @@ final class PreferencesStore {
 
     // MARK: - Mutations
     nonisolated static func suggestedLanguage(_ preferred: [String]) -> String {
-        let supported = ["en", "ar", "ru", "kk", "ky", "uz", "tr", "id", "ur", "fr", "es-419", "pt-BR", "sw", "hi", "bn"]
-        for tag in preferred {
-            guard let canonical = LocaleFallback.canonicalizeLocaleTag(tag) else { continue }
-            if supported.contains(canonical) { return canonical }
-            let base = LocaleFallback.baseLanguage(of: canonical)
-            if let match = supported.first(where: { LocaleFallback.baseLanguage(of: $0) == base }) { return match }
-        }
-        return "en"
+        SupportedLanguages.preferredCode(preferred) ?? "en"
     }
 
     /// Onboarding "Choose your language": writes both locales at once.
@@ -138,8 +133,52 @@ final class PreferencesStore {
         update { $0.readingDirection = direction }
     }
 
+    func setAppScene(_ scene: ReaderPreset, dark: Bool) {
+        let theme = scene.sceneTheme(dark: dark)
+        if preferences.appTheme == theme {
+            preferences.appScene = scene
+            if !preferences.usesSeparateReaderTheme { preferences.localAppearance = nil }
+            persist()
+            return
+        }
+        update {
+            $0.appScene = scene
+            $0.appTheme = theme
+            if !$0.usesSeparateReaderTheme {
+                $0.readerTheme = theme
+                $0.localAppearance = nil
+            }
+        }
+    }
+
+    func setReaderScene(_ scene: ReaderPreset, dark: Bool) {
+        let theme = scene.sceneTheme(dark: dark)
+        let appearance = ReaderLocalAppearance(
+            preset: scene, appearance: dark ? .dark : .light, projectedTheme: theme, presetSelected: false
+        )
+        if preferences.usesSeparateReaderTheme, preferences.readerTheme == theme {
+            preferences.localAppearance = appearance
+            persist()
+            return
+        }
+        update {
+            $0.usesSeparateReaderTheme = true
+            $0.readerTheme = theme
+            $0.localAppearance = appearance
+        }
+    }
+
+    func useAppSceneForReader() {
+        update {
+            $0.usesSeparateReaderTheme = false
+            $0.localAppearance = nil
+            $0.readerTheme = $0.appTheme
+        }
+    }
+
     func setTheme(_ theme: ReaderTheme) {
         update {
+            $0.appScene = nil
             $0.appTheme = theme
             if !$0.usesSeparateReaderTheme { $0.readerTheme = theme }
         }
@@ -254,6 +293,7 @@ final class PreferencesStore {
             incoming.translationFont = preferences.translationFont
         }
         incoming.localTypography = preferences.localTypography
+        incoming.appScene = preferences.appScene
         incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme
             ? preferences.localAppearance : nil
         guard let validated = try? ReaderPreferencesValidator.validated(incoming) else { return }
@@ -294,6 +334,7 @@ final class PreferencesStore {
     private func persist() {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         userDefaults.set(String(data: data, encoding: .utf8) ?? "", forKey: Self.storeKey)
+        userDefaults.set(preferences.appScene?.rawValue, forKey: Self.appSceneKey)
         if let typography = try? JSONEncoder().encode(preferences.localTypography) {
             userDefaults.set(typography, forKey: Self.localTypographyKey)
         }

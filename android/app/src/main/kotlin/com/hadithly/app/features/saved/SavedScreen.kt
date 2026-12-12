@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -73,8 +74,10 @@ import com.hadithly.app.core.data.HadithRef
 import com.hadithly.app.core.data.ReaderPrefetch
 import com.hadithly.app.core.data.SavedItemEntry
 import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
@@ -114,14 +117,14 @@ internal fun SavedFilterAccessory(selected: SavedFilter, onSelect: (SavedFilter)
 @Composable
 fun SavedScreen(onOpenTarget: (ReaderOpenTarget) -> Unit) {
     var filter by rememberSaveable { mutableStateOf(SavedFilter.All) }
-    SavedScreen(filter, { filter = it }, filterInDock = false, onOpenTarget = onOpenTarget)
+    SavedScreen(filter, { filter = it }, filterBelowHeading = false, onOpenTarget = onOpenTarget)
 }
 
 @Composable
 internal fun SavedScreen(
     filter: SavedFilter,
     onFilterSelect: (SavedFilter) -> Unit,
-    filterInDock: Boolean,
+    filterBelowHeading: Boolean,
     onOpenTarget: (ReaderOpenTarget) -> Unit
 ) {
     val app = rememberApp()
@@ -177,7 +180,7 @@ internal fun SavedScreen(
     SavedScrollableContent(
         filter = filter,
         onFilterSelect = onFilterSelect,
-        filterInDock = filterInDock,
+        filterBelowHeading = filterBelowHeading,
         onCreateFolder = {
             createScope = actionScope
             showCreateFolder = true
@@ -190,22 +193,45 @@ internal fun SavedScreen(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(
-                        onClick = { folderId = null },
-                        modifier = Modifier.semantics { selected = folderId == null }
+                    Column(
+                        Modifier.width(144.dp).wadiGlass()
+                            .border(
+                                1.dp,
+                                if (folderId == null) {
+                                    colors.textPrimary
+                                } else {
+                                    androidx.compose.ui.graphics.Color.Transparent
+                                },
+                                ChromeShapes.panel
+                            )
+                            .combinedClickable(onClick = { folderId = null })
+                            .semantics { selected = folderId == null }
+                            .padding(Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                     ) {
-                        val tint = if (folderId == null) colors.accent else colors.textSecondary
-                        Icon(Icons.Filled.FolderOff, null, tint = tint)
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.saved_all_folders), color = tint)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Icon(Icons.Filled.FolderOff, null, tint = colors.textPrimary)
+                            Text(saved.size.toString(), color = colors.textPrimary)
+                        }
+                        Text(stringResource(R.string.saved_all_folders), color = colors.textPrimary)
                     }
                     folders.forEach { folder ->
                         val isSelected = folderId == folder.id
-                        val fill = if (isSelected) colors.accentSoft else colors.surfaceElevated
                         Box {
-                            Row(
-                                Modifier
-                                    .heightIn(min = 48.dp)
+                            Column(
+                                Modifier.width(144.dp).wadiGlass()
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) {
+                                            colors.textPrimary
+                                        } else {
+                                            androidx.compose.ui.graphics.Color.Transparent
+                                        },
+                                        ChromeShapes.panel
+                                    )
                                     .combinedClickable(
                                         onClick = { folderId = folder.id },
                                         onLongClick = {
@@ -214,14 +240,27 @@ internal fun SavedScreen(
                                         }
                                     )
                                     .semantics { selected = isSelected }
-                                    .background(fill, RoundedCornerShape(50))
-                                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                             ) {
-                                val tint = if (isSelected) colors.accent else colors.textSecondary
-                                Icon(Icons.Filled.Folder, null, tint = tint)
-                                Spacer(Modifier.width(4.dp))
-                                Text(folder.name, color = tint)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Icon(Icons.Filled.Folder, null, tint = colors.textPrimary)
+                                    Text(
+                                        saved.count {
+                                            it.folderId == folder.id
+                                        }.toString(),
+                                        color = colors.textPrimary
+                                    )
+                                }
+                                Text(
+                                    folder.name,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
                             }
                             DropdownMenu(
                                 expanded = folderMenu?.id == folder.id,
@@ -272,7 +311,7 @@ internal fun SavedScreen(
                         filter.ordinal,
                         folderId != null,
                         Icons.Filled.Bookmark,
-                        Modifier.padding(top = Spacing.lg)
+                        Modifier.padding(top = Spacing.lg).wadiGlass()
                     )
                 }
             }
@@ -341,20 +380,18 @@ internal fun SavedScrollableContent(
     onFilterSelect: (SavedFilter) -> Unit,
     onCreateFolder: () -> Unit,
     state: LazyListState = rememberLazyListState(),
-    filterInDock: Boolean = false,
+    filterBelowHeading: Boolean = false,
     content: LazyListScope.() -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().background(
-                LocalHadithlyColors.current.background
-            ).testTag("saved.list"),
+            modifier = Modifier.fillMaxSize().testTag("saved.list"),
             contentPadding = mainTabContentPadding(PaddingValues(Spacing.lg)),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             item(key = "saved-toolbar", contentType = "heading") {
-                if (filterInDock) {
+                if (filterBelowHeading) {
                     Box(
                         modifier = Modifier.fillMaxWidth()
                             .padding(end = 48.dp, bottom = Spacing.sm)
@@ -367,9 +404,14 @@ internal fun SavedScrollableContent(
                     SavedToolbar(filter, onFilterSelect, onCreateFolder)
                 }
             }
+            if (filterBelowHeading) {
+                item(key = "saved-filter", contentType = "filter") {
+                    SavedFilterAccessory(filter, onFilterSelect)
+                }
+            }
             content()
         }
-        if (filterInDock) {
+        if (filterBelowHeading) {
             SavedFolderAction(
                 onCreateFolder,
                 Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
@@ -405,9 +447,10 @@ private fun SavedToolbar(
                 if (showHeaderAction) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         SavedHeading(Modifier.weight(1f))
+                        SavedFilterDropdown(filter, onFilterSelect)
+                        Spacer(Modifier.width(Spacing.xs))
                         SavedFolderAction(onCreateFolder)
                     }
-                    SavedFilterDropdown(filter, onFilterSelect)
                 } else {
                     SavedHeading()
                     SavedToolbarActions(filter, onFilterSelect, onCreateFolder)
@@ -430,7 +473,7 @@ private fun SavedFolderAction(onCreateFolder: () -> Unit, modifier: Modifier = M
     ) {
         Box(
             modifier = Modifier.size(44.dp)
-                .background(colors.background.copy(alpha = 0.9f), CircleShape)
+                .wadiGlass(CircleShape)
                 .border(0.5.dp, colors.divider.copy(alpha = 0.7f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -473,20 +516,22 @@ private fun SavedFilterDropdown(filter: SavedFilter, onSelect: (SavedFilter) -> 
     val description = nativeText("Saved filter")
     val expansion = nativeText(if (expanded) "Expanded" else "Collapsed")
     Box {
-        TextButton(
+        val selectedFilter = stringResource(filter.titleRes)
+        IconButton(
             onClick = { expanded = !expanded },
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.textSecondary),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("saved.filter.trigger").semantics {
+            modifier = Modifier.size(48.dp).testTag("saved.filter.trigger").semantics {
                 contentDescription = description
-                stateDescription = expansion
+                stateDescription = "$selectedFilter, $expansion"
             }
         ) {
-            Text(stringResource(filter.titleRes))
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = null
-            )
+            Box(Modifier.size(44.dp).wadiGlass(CircleShape), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Filled.FilterList,
+                    null,
+                    tint = colors.textPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             SavedFilter.entries.forEach { option ->

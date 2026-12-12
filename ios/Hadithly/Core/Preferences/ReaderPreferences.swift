@@ -112,6 +112,41 @@ enum ReaderPreset: String, Codable, CaseIterable {
         }
     }
 
+    var sceneName: String {
+        switch self {
+        case .original: "Wadi Rum"
+        case .paper: "Erg Chebbi"
+        case .quiet: "Al-Ahsa"
+        case .classic: "Petra"
+        case .bold: "Sinai"
+        case .serene: "Musandam"
+        }
+    }
+
+    var sceneAsset: String {
+        switch self {
+        case .original: "WadiRum"
+        case .paper: "ErgChebbi"
+        case .quiet: "AlAhsa"
+        case .classic: "Petra"
+        case .bold: "Sinai"
+        case .serene: "MusandamCoast"
+        }
+    }
+
+    func sceneTheme(dark: Bool) -> ReaderTheme {
+        dark ? .dark : (self == .paper ? .paper : .light)
+    }
+
+    static func scene(for theme: ReaderTheme, systemDark: Bool) -> Self {
+        switch theme {
+        case .dark: .original
+        case .light: .serene
+        case .paper: .paper
+        case .system: systemDark ? .original : .serene
+        }
+    }
+
     var legacyTheme: ReaderTheme { self == .paper ? .paper : .system }
 }
 
@@ -249,6 +284,7 @@ struct ReaderPreferences: Codable, Equatable {
     var translationLocale: String = "en"
     var readingDirection: ReadingDirection = .auto
     var appTheme: ReaderTheme = .system
+    var appScene: ReaderPreset?
     var readerTheme: ReaderTheme = .system
     var usesSeparateReaderTheme: Bool = false
     var arabicFont: ArabicFont = .system
@@ -289,6 +325,16 @@ struct ReaderPreferences: Codable, Equatable {
     }
 
     var theme: ReaderTheme { usesSeparateReaderTheme ? readerTheme : appTheme }
+
+    func appScenery(systemDark: Bool) -> ReaderPreset {
+        appScene ?? .scene(for: appTheme, systemDark: systemDark)
+    }
+
+    func readerScenery(systemDark: Bool) -> ReaderPreset {
+        if let localAppearance { return localAppearance.preset }
+        if usesSeparateReaderTheme { return .scene(for: readerTheme, systemDark: systemDark) }
+        return appScenery(systemDark: systemDark)
+    }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)

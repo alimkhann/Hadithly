@@ -90,8 +90,18 @@ struct ReaderPalette: Equatable {
         }
     }
 
+    static func resolvedApp(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
+        let base = resolved(preferences.appTheme, systemDark: systemDark)
+        guard let scene = preferences.appScene else { return base }
+        return resolved(scene, dark: base.isDark)
+    }
+
     static func resolved(_ preferences: ReaderPreferences, systemDark: Bool) -> ReaderPalette {
-        guard let local = preferences.localAppearance else { return resolved(preferences.theme, systemDark: systemDark) }
+        guard let local = preferences.localAppearance else {
+            return preferences.usesSeparateReaderTheme
+                ? resolved(preferences.theme, systemDark: systemDark)
+                : resolvedApp(preferences, systemDark: systemDark)
+        }
         return resolved(local.preset, dark: isDark(local.appearance, systemDark: systemDark))
     }
 

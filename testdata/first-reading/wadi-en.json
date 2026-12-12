@@ -1,0 +1,36 @@
+{
+  "daily": null,
+  "kind": "ready",
+  "locale": "en",
+  "origin": "starter",
+  "reading": {
+    "arabicText": "إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ",
+    "authenticity": {
+      "claimScope": "collection",
+      "kind": "collection_scope",
+      "normalizedGrade": "sahih",
+      "sourceLabel": "Sahih al-Bukhari",
+      "sourceName": "Sahih al-Bukhari",
+      "sourceUrl": "https://sunnah.com/bukhari:1",
+      "verificationMethod": "manual_collection_mapping"
+    },
+    "canonicalId": "sunnah_now:bukhari:1",
+    "collectionName": "Sahih al-Bukhari",
+    "collectionSlug": "bukhari",
+    "provider": "sunnah_now",
+    "providerHadithId": "1",
+    "referenceDisplay": "Sahih al-Bukhari · 1",
+    "referenceUrl": "https://sunnah.com/bukhari:1",
+    "text": {
+      "credits": [],
+      "isAI": false,
+      "kind": "translation",
+      "language": "en",
+      "sourceLabel": "Sunnah.com · excerpt",
+      "sourceUrl": "https://sunnah.com/bukhari:1",
+      "text": "The reward of deeds depends upon the intentions."
+    },
+    "volumeId": "1"
+  },
+  "validUntil": null
+}

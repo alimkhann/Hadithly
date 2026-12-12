@@ -1,6 +1,15 @@
 package com.hadithly.app.features.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.res.stringResource
+import com.hadithly.app.core.theme.wadiGlass
+import com.hadithly.app.features.onboarding.AccountBooks
+import com.hadithly.app.features.onboarding.IntroHeading
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -56,6 +65,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.core.theme.PrimaryAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hadithly.app.BuildConfig
@@ -67,14 +79,7 @@ import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
-/**
- * Custom sign-in flow (no Clerk hosted UI): Google via the system browser,
- * email + password for standard accounts, and email-code fallback. Sign-up
- * asks for an email and password only; a username is generated from the
- * email address and can be changed in Settings. Every method ends in
- * onAuthenticated, which runs the post-sign-in sync and dismisses. Mirrors
- * iOS SignInView.
- */
+
 @Composable
 fun SignInScreen(
     onAuthenticated: () -> Unit,
@@ -113,14 +118,47 @@ fun SignInScreen(
         // Own the full screen's hit path, including blank form space.
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     }) {
-        Box(Modifier.fillMaxSize().background(colors.background))
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                if (state.mode != SignInMode.METHODS) {
-                    TextButton(onClick = viewModel::goBack, enabled = !state.isBusy, modifier = Modifier.testTag("signin.back")) { Text(nativeText("Back"), color = colors.textSecondary) }
+        WadiBackdrop()
+        Column(
+            Modifier.align(
+                Alignment.Center
+            ).widthIn(
+                max = 620.dp
+            ).fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+        ) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (state.mode ==
+                    SignInMode.METHODS
+                ) {
+                    Text(
+                        stringResource(R.string.la2_sign_in),
+                        style = ChromeType.section,
+                        color = colors.textPrimary
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss, modifier = Modifier.testTag("signin.close")) { Text(nativeText("Close"), color = colors.textSecondary) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (state.mode != SignInMode.METHODS) {
+                        TextButton(
+                            onClick = viewModel::goBack,
+                            enabled = !state.isBusy,
+                            modifier = Modifier.testTag("signin.back")
+                        ) {
+                            Text(nativeText("Back"), color = colors.textSecondary)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(
+                            46.dp
+                        ).wadiGlass(ChromeShapes.pill).testTag("signin.close")
+                    ) {
+                        Icon(Icons.Filled.Close, nativeText("Close"), tint = colors.textPrimary)
+                    }
+                }
             }
             if (ready) AnimatedContent(targetState = state, contentKey = { it.mode }, label = "authentication step",
                 modifier = Modifier.weight(1f), transitionSpec = {
@@ -135,8 +173,6 @@ fun SignInScreen(
                                 state = ui,
                                 modifier = Modifier.heightIn(min = viewport),
                                 onGoogle = { viewModel.signInWithGoogle() },
-                                onPasswordSignIn = { viewModel.showPasswordSignIn() },
-                                onSignUp = { viewModel.showSignUp() },
                             )
                             SignInMode.PASSWORD_SIGN_IN -> PasswordSignInScreen(
                                 state = ui,
@@ -196,7 +232,8 @@ private fun AuthHeader(title: String, subtitle: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = nativeText(title),
-            style = ChromeType.title,
+            style = androidx.compose.material3.MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
         )
@@ -217,68 +254,29 @@ private fun MethodsScreen(
     state: SignInUiState,
     modifier: Modifier = Modifier,
     onGoogle: () -> Unit,
-    onPasswordSignIn: () -> Unit,
-    onSignUp: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(Spacing.xl))
-        AuthHeader(
-            title = androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.la2_account_title),
-            subtitle = androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.la2_account_body),
+        IntroHeading(
+            nativeText("Sync bookmarks and notes across devices."),
+            Modifier.fillMaxWidth().padding(top = 24.dp)
         )
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            // Apple sign-in does not exist on Android; Google carries OAuth.
-            ProviderButton(
-                title = "Continue with Google",
-                container = colors.surfaceElevated,
-                content = colors.textPrimary,
-                busy = state.isBusy,
-                googleMark = true,
-                onClick = onGoogle,
-            )
-            Text(nativeText("Google sign-in opens in your browser and returns here."),
-                style = ChromeType.caption,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                modifier = Modifier.padding(vertical = Spacing.xs),
-            ) {
-                Box(modifier = Modifier.weight(1f).height(1.dp).background(colors.surfaceElevated))
-                Text(nativeText("or"), style = ChromeType.label, color = colors.textSecondary)
-                Box(modifier = Modifier.weight(1f).height(1.dp).background(colors.surfaceElevated))
-            }
-            AccentButton(
-                text = "Continue with email",
-                onClick = onPasswordSignIn,
-                enabled = !state.isBusy,
-            )
-            TextButton(onClick = onSignUp, enabled = !state.isBusy, modifier = Modifier.testTag("signin.createAccount")) {
-                Text(
-                    nativeText("Create account"),
-                    color = colors.textSecondary,
-                    style = ChromeType.body
-                )
-            }
-
-            LegalLine(modifier = Modifier.padding(top = Spacing.sm))
-        }
-
-        state.errorMessage?.let { message ->
-            AuthErrorBanner(message = message, modifier = Modifier.padding(top = Spacing.lg))
-        }
-
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(Modifier.weight(1f))
+        AccountBooks(Modifier.padding(vertical = 20.dp))
+        Spacer(Modifier.weight(1f))
+        ProviderButton(
+            title = "Continue with Google",
+            container = Color.Transparent,
+            content = colors.textPrimary,
+            busy = state.isBusy,
+            googleMark = true,
+            onClick = onGoogle
+        )
+        state.errorMessage?.let { AuthErrorBanner(it, Modifier.padding(top = Spacing.lg)) }
+        LegalLine(modifier = Modifier.padding(vertical = Spacing.xl))
     }
 }
 
@@ -300,7 +298,7 @@ private fun PasswordSignInScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(modifier = Modifier.height(Spacing.xl))
-        AuthHeader(title = "Welcome back", subtitle = "Sign in with your email or username.")
+        AuthHeader(title = "Continue with email", subtitle = "Sign in with your email or username.")
 
         Spacer(modifier = Modifier.height(Spacing.xl))
 
@@ -704,7 +702,20 @@ private fun AuthTextField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        placeholder = { Text(nativeText(placeholder), color = colors.textSecondary) },
+        label = { Text(accessibleName, color = colors.textSecondary) },
+        placeholder = if (placeholder != label) {
+            { Text(nativeText(placeholder), color = colors.textSecondary) }
+        } else {
+            null
+        },
+        textStyle = if (tag == "auth.field.code") {
+            androidx.compose.material3.MaterialTheme.typography.headlineSmall.copy(
+                letterSpacing = 6.sp,
+                textAlign = TextAlign.Center
+            )
+        } else {
+            ChromeType.body
+        },
         singleLine = true,
         visualTransformation = if (isPassword) {
             PasswordVisualTransformation()
@@ -714,11 +725,13 @@ private fun AuthTextField(
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         shape = ChromeShapes.control,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = colors.accent,
+            focusedBorderColor = colors.interactive,
+            focusedContainerColor = colors.surface,
+            unfocusedContainerColor = colors.surface,
             unfocusedBorderColor = colors.surfaceElevated,
             focusedTextColor = colors.textPrimary,
             unfocusedTextColor = colors.textPrimary,
-            cursorColor = colors.accent,
+            cursorColor = colors.interactive
         ),
         modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = accessibleName },
     )
@@ -736,9 +749,9 @@ private fun ProviderButton(
     Button(
         onClick = onClick,
         enabled = !busy,
-        shape = ChromeShapes.control,
+        shape = ChromeShapes.pill,
         colors = authButtonColors(container, content, busy),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).wadiGlass(ChromeShapes.pill)
     ) {
         if (busy) {
             CircularProgressIndicator(color = content, strokeWidth = 2.dp)
@@ -767,20 +780,7 @@ private fun AccentButton(
     enabled: Boolean = true,
     busy: Boolean = false,
 ) {
-    val colors = LocalHadithlyColors.current
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ChromeShapes.control,
-        colors = authButtonColors(colors.accent, colors.onInteractive, busy),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-    ) {
-        if (busy) {
-            CircularProgressIndicator(color = colors.onInteractive, strokeWidth = 2.dp)
-        } else {
-            Text(nativeText(text), style = ChromeType.body, fontWeight = FontWeight.SemiBold)
-        }
-    }
+    PrimaryAction(nativeText(text), onClick, enabled = enabled, busy = busy)
 }
 
 @Composable

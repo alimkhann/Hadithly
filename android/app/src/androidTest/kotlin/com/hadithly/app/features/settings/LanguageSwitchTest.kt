@@ -23,7 +23,19 @@ class LanguageSwitchTest {
                 app.preferences.setUILocale("en")
             }
             compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+            compose.onNodeWithTag("settings.row.hadithTranslation").performClick()
+            compose.onNodeWithTag("settings.language.search").performTextInput("zzz")
+            compose.onNodeWithTag("settings.language.search.empty").assertIsDisplayed()
+            compose.onNodeWithTag("settings.language.search.clear").performClick()
+            compose.onNodeWithTag("settings.language.en").assertExists()
+            assertTrue(
+                app.preferences.preferences.value.translationLocale == original.translationLocale
+            )
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").performClick()
+            compose.onNodeWithTag("settings.uiLanguage.search").performTextInput("arabic")
+            compose.onNodeWithTag("settings.uiLanguage.en").assertDoesNotExist()
+            assertTrue(app.preferences.preferences.value.uiLocale == "en")
             compose.onNodeWithTag("settings.uiLanguage.ar").performClick()
             compose.waitForIdle()
             assertTrue("selected locale: ${app.preferences.preferences.value.uiLocale}", app.preferences.preferences.value.uiLocale == "ar")
@@ -31,7 +43,7 @@ class LanguageSwitchTest {
             val today = compose.onNodeWithText("اليوم").fetchSemanticsNode().boundsInRoot
             val settings = compose.onNode(hasText("الإعدادات") and hasClickAction()).fetchSemanticsNode().boundsInRoot
             assertTrue(today.center.x > settings.center.x)
-            compose.onAllNodesWithText("لغة التطبيق").assertCountEquals(2)
+            compose.onNodeWithText("لغة التطبيق").assertIsDisplayed()
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.onNodeWithTag("settings.row.appLanguage").assertExists().performClick()
             compose.onNodeWithTag("settings.uiLanguage.en").performClick()

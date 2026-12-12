@@ -3,6 +3,7 @@ import ConvexMobile
 import LocalAuthentication
 import PhotosUI
 import SwiftUI
+import UserNotifications
 
 // MARK: - Shared pieces (native)
 
@@ -20,9 +21,38 @@ private struct SubscriptionStatus: Decodable {
     var store: String?
 }
 
-/// Native grouped-list container shared by every destination.
-struct SettingsList<Content: View>: View {
+private struct SettingsPane: View {
     @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if reduceTransparency || contrast == .increased || AppMode.isPrivatePreview {
+            palette.surface
+        } else {
+            Rectangle().fill(.thinMaterial)
+                .overlay(palette.surface.opacity(palette.isDark ? 0.18 : 0.26))
+        }
+    }
+}
+
+extension View {
+    func scenicSettingsRows() -> some View {
+        listRowBackground(SettingsPane())
+            .listRowSeparatorTint(.primary.opacity(0.14))
+            .listSectionSeparator(.hidden)
+    }
+
+    func scenicSettingsList(reader: Bool = false) -> some View {
+        scrollContentBackground(.hidden)
+            .background {
+                if reader { ReaderSheetScenery() } else { DashboardBackdrop() }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+    }
+}
+
+struct SettingsList<Content: View>: View {
     let title: String
     var usesReaderSeparators = false
     let content: Content
@@ -31,21 +61,16 @@ struct SettingsList<Content: View>: View {
         self.usesReaderSeparators = usesReaderSeparators
         self.content = content()
     }
+
     var body: some View {
         List {
-            content
-                .listRowBackground(palette.surface)
-                .listRowSeparatorTint(usesReaderSeparators ? palette.divider : nil)
-                .listSectionSeparatorTint(usesReaderSeparators ? palette.divider : nil)
+            content.scenicSettingsRows()
         }
         .listStyle(.insetGrouped)
         .toggleStyle(SettingsToggleStyle())
-        .scrollContentBackground(.hidden)
-        .background(palette.background)
+        .scenicSettingsList(reader: usesReaderSeparators)
         .appNavigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(palette.background, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
     }
 }
 
@@ -98,13 +123,20 @@ struct ProfileView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk
 
+    @Environment(\.dismiss) private var dismiss
     @State private var firstName = ""
     @State private var lastName = ""
-    @State private var usernameInput = ""
+    @State private var isSigningOut = false
+    @State private var showDeleteConfirmation = false
+    @State private var pendingDeletionSession: LibrarySyncSession?
+    @State private var isDeletingAccount = false
+    @State private var deletionError: String?
     @State private var notice: String?
     @State private var isSaving = false
     @State private var photoItem: PhotosPickerItem?
     @State private var isUploadingPhoto = false
+
+    private var endingSession: Bool { isSigningOut || isDeletingAccount }
 
     var body: some View {
         SettingsList("Profile") {
@@ -133,7 +165,7 @@ struct ProfileView: View {
                             .foregroundStyle(settingsTint)
                     }
                     .buttonStyle(.plain)
-                    .disabled(isUploadingPhoto)
+                    .disabled(isUploadingPhoto || endingSession)
                     .accessibilityIdentifier("settings.profile.changePhoto")
                     .onChange(of: photoItem) { _, item in
                         Task { await uploadPhoto(item) }
@@ -157,34 +189,76 @@ struct ProfileView: View {
                 .disabled(isSaving)
                 .accessibilityIdentifier("settings.profile.saveName")
             }
-
-            Section {
-                TextField("Username", text: $usernameInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button {
-                    Task { await saveUsername() }
-                } label: {
-                    Text("Save username").frame(maxWidth: .infinity)
-                }
-                .disabled(isSaving)
-                .accessibilityIdentifier("settings.profile.saveUsername")
-            } header: {
-                Text("Username")
-            } footer: {
-                Text("Start with a letter; use letters, numbers, and underscores.")
-            }
+            .disabled(endingSession)
 
             if let notice {
                 Section {
                     ProfileStatusNotice(source: notice)
                 }
             }
+
+            if let session = clerk.session {
+                Section {
+                    Button(role: .destructive) {
+                        Task { await signOut(sessionID: session.id) }
+                    } label: {
+                        if isSigningOut {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else {
+                            Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.signout")
+                }
+                .disabled(endingSession || isSaving || isUploadingPhoto)
+
+                if session.status == .active {
+                    Section {
+                        Button(role: .destructive) {
+                            pendingDeletionSession = currentLibrarySession()
+                            showDeleteConfirmation = pendingDeletionSession != nil
+                        } label: {
+                            if isDeletingAccount {
+                                ProgressView().frame(maxWidth: .infinity)
+                            } else {
+                                Label("Delete account", systemImage: "trash")
+                            }
+                        }
+                        .accessibilityIdentifier("settings.deleteAccount")
+                    } footer: {
+                        AccountDeletionWarning()
+                    }
+                    .disabled(endingSession || isSaving || isUploadingPhoto)
+                }
+            }
         }
         .task {
             firstName = clerk.user?.firstName ?? ""
             lastName = clerk.user?.lastName ?? ""
-            usernameInput = clerk.user?.username ?? ""
+        }
+        .onChange(of: clerk.session?.id) { _, _ in
+            showDeleteConfirmation = false
+            pendingDeletionSession = nil
+            deletionError = nil
+            dismiss()
+        }
+        .modifier(
+            AccountDeletionConfirmation(isPresented: $showDeleteConfirmation) {
+                guard let captured = pendingDeletionSession else { return }
+                pendingDeletionSession = nil
+                Task { await deleteAccount(captured) }
+            }
+        )
+        .alert(
+            "Account deletion failed",
+            isPresented: Binding(
+                get: { deletionError != nil },
+                set: { if !$0 { deletionError = nil } }
+            )
+        ) {
+            Button("OK") { deletionError = nil }
+        } message: {
+            RuntimeStatusNotice(source: deletionError ?? "Please try again.")
         }
     }
 
@@ -193,7 +267,7 @@ struct ProfileView: View {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return full.isEmpty ? (clerk.user?.username ?? AppLocalization.string("Account", locale: uiLocale)) : full
+        return full.isEmpty ? AppLocalization.string("Account", locale: uiLocale) : full
     }
 
     @ViewBuilder
@@ -232,6 +306,28 @@ struct ProfileView: View {
         return letters.joined().uppercased()
     }
 
+    private func signOut(sessionID: String) async {
+        guard !endingSession, clerk.session?.id == sessionID else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        do {
+            try await clerk.auth.signOut(sessionId: sessionID)
+            if clerk.session == nil { environment.handleSignOut() }
+        } catch {
+            notice = ProfileNotice.retry.rawValue
+        }
+    }
+
+    private func deleteAccount(_ captured: LibrarySyncSession) async {
+        isDeletingAccount = true
+        defer { isDeletingAccount = false }
+        do {
+            try await environment.deleteAccount(captured)
+        } catch {
+            deletionError = error.localizedDescription
+        }
+    }
+
     private func saveName() async {
         isSaving = true
         defer { isSaving = false }
@@ -243,24 +339,6 @@ struct ProfileView: View {
             notice = ProfileNotice.nameSaved.rawValue
         } catch {
             notice = ProfileNotice.nameFailed.rawValue
-        }
-    }
-
-    private func saveUsername() async {
-        let cleaned = usernameInput
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        guard cleaned.count >= 3 else {
-            notice = ProfileNotice.tooShort.rawValue
-            return
-        }
-        isSaving = true
-        defer { isSaving = false }
-        do {
-            _ = try await clerk.user?.update(.init(username: cleaned))
-            notice = ProfileNotice.usernameSaved.rawValue
-        } catch {
-            notice = ProfileNotice.usernameFailure(code: (error as? ClerkAPIError)?.code).rawValue
         }
     }
 
@@ -284,111 +362,210 @@ struct ProfileView: View {
 // MARK: - Appearance
 
 struct AppearanceView: View {
+    var readerOnly = false
+    @State private var editingReader = false
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.readerSystemDark) private var deviceDark
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        SettingsList("Appearance") {
-            Section("App appearance") {
-                Picker("App appearance", selection: Binding(get: { environment.preferences.preferences.appTheme }, set: { environment.preferences.setTheme($0) })) {
-                    ForEach(ReaderTheme.allCases, id: \.self) { theme in
-                        Text(Self.label(theme)).tag(theme).accessibilityIdentifier("settings.appearance.\(theme.rawValue)")
-                    }
-                }.pickerStyle(.inline).labelsHidden()
-            }
-            Section {
-                Toggle("Use a separate reader appearance", isOn: Binding(get: { environment.preferences.preferences.usesSeparateReaderTheme }, set: { environment.preferences.setSeparateReaderTheme($0) }))
-                    .accessibilityIdentifier("settings.appearance.separateReader")
-            }
-            if environment.preferences.preferences.usesSeparateReaderTheme {
-                Section("Reader appearance") {
-                    Picker("Reader appearance", selection: Binding(get: { environment.preferences.preferences.readerTheme }, set: { environment.preferences.setReaderTheme($0) })) {
-                        ForEach(ReaderTheme.allCases, id: \.self) { theme in
-                            Text(Self.label(theme)).tag(theme).accessibilityIdentifier("settings.readerAppearance.\(theme.rawValue)")
-                        }
-                    }.pickerStyle(.inline).labelsHidden()
-                }
-            }
-        }
+    private var store: PreferencesStore { environment.preferences }
+    private var preferences: ReaderPreferences { store.preferences }
+    private var reader: Bool { readerOnly || editingReader }
+    private var systemDark: Bool { deviceDark ?? (scheme == .dark) }
+    private var display: ReaderPalette {
+        reader ? .resolved(preferences, systemDark: systemDark) : .resolvedApp(preferences, systemDark: systemDark)
+    }
+    private var selected: ReaderPreset {
+        reader ? preferences.readerScenery(systemDark: systemDark) : preferences.appScenery(systemDark: systemDark)
+    }
+    private var selection: Binding<ReaderPreset> {
+        Binding(get: { selected }, set: { apply($0, dark: display.isDark) })
+    }
+    private var mode: Binding<Bool> {
+        Binding(get: { display.isDark }, set: { apply(selected, dark: $0) })
     }
 
-    private static func label(_ theme: ReaderTheme) -> LocalizedStringKey {
-        switch theme {
-        case .system: "System"
-        case .light: "Light"
-        case .paper: "Paper"
-        case .dark: "Dark"
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Theme.Spacing.xl) {
+                if !readerOnly {
+                    Picker("App appearance", selection: $editingReader) {
+                        Text("App").tag(false)
+                        Text("Reader").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .accessibilityLabel("App appearance")
+                    .accessibilityIdentifier("settings.appearance.target")
+                }
+                if reader {
+                    Toggle(
+                        "Use a separate reader appearance",
+                        isOn: Binding(
+                            get: { preferences.usesSeparateReaderTheme },
+                            set: { enabled in
+                                if enabled {
+                                    store.setReaderScene(selected, dark: display.isDark)
+                                } else {
+                                    store.useAppSceneForReader()
+                                }
+                            }
+                        )
+                    )
+                    .accessibilityIdentifier("settings.appearance.separateReader")
+                    .padding(Theme.Spacing.lg)
+                    .background { DashboardGlass() }
+                    .padding(.horizontal, Theme.Spacing.xl)
+                }
+
+                ScenicThemePicker(
+                    selection: selection, identifierPrefix: reader ? "settings.readerTheme" : "settings.theme"
+                )
+                .id(reader)
+
+                VStack(spacing: Theme.Spacing.lg) {
+                    Picker("Appearance", selection: mode) {
+                        Text("Light").tag(false)
+                        Text("Dark").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.appearance.mode")
+
+                    SceneImageControls(
+                        reader: reader,
+                        onChange: {
+                            if reader && !preferences.usesSeparateReaderTheme {
+                                store.setReaderScene(selected, dark: display.isDark)
+                            }
+                        })
+                }
+                .padding(Theme.Spacing.lg)
+                .background { DashboardGlass() }
+                .padding(.horizontal, Theme.Spacing.xl)
+
+                if !reader && !AppMode.isPrivatePreview { ScenicIconPicker() }
+            }
+            .padding(.vertical, Theme.Spacing.lg)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .background {
+            if readerOnly { ReaderSheetScenery() } else { WadiRumBackdrop(isReader: reader) }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: reader)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: display.isDark)
+        .environment(\.readerPalette, display)
+        .environment(\.colorScheme, display.isDark ? .dark : .light)
+        .foregroundStyle(display.textPrimary)
+        .tint(display.interactive)
+        .appNavigationTitle(readerOnly ? "Reader appearance" : "Appearance")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    private func apply(_ scene: ReaderPreset, dark: Bool) {
+        if reader { store.setReaderScene(scene, dark: dark) } else { store.setAppScene(scene, dark: dark) }
+    }
+}
+
+private struct SceneImageControls: View {
+    let reader: Bool
+    let onChange: () -> Void
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("scenery.app.image") private var appImage = true
+    @AppStorage("scenery.app.dim") private var appDim = 0.0
+    @AppStorage("scenery.reader.image") private var readerImage = true
+    @AppStorage("scenery.reader.dim") private var readerDim = 0.0
+
+    private var independent: Bool { reader && environment.preferences.preferences.usesSeparateReaderTheme }
+    private var image: Binding<Bool> {
+        Binding(
+            get: { independent ? readerImage : appImage },
+            set: { value in
+                if reader {
+                    if !independent { readerDim = appDim }
+                    onChange()
+                    readerImage = value
+                } else {
+                    appImage = value
+                }
+            })
+    }
+    private var dim: Binding<Double> {
+        Binding(
+            get: { independent ? readerDim : appDim },
+            set: { value in
+                if reader {
+                    if !independent { readerImage = appImage }
+                    onChange()
+                    readerDim = value
+                } else {
+                    appDim = value
+                }
+            })
+    }
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Toggle(isOn: image) {
+                Label("Background image", systemImage: "photo")
+            }
+            .accessibilityIdentifier(reader ? "settings.readerAppearance.image" : "settings.appearance.image")
+            if image.wrappedValue {
+                Divider()
+                HStack {
+                    Text("Dimming")
+                    Spacer()
+                    Text(dim.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+                .accessibilityHidden(true)
+                Slider(value: dim, in: 0...1)
+                    .accessibilityLabel("Dimming")
+                    .accessibilityIdentifier(reader ? "settings.readerAppearance.dim" : "settings.appearance.dim")
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: image.wrappedValue)
     }
 }
 
 // MARK: - Languages
 
-private struct LanguageListView: View {
-    @Environment(AppEnvironment.self) private var environment
-    @Environment(\.layoutDirection) private var layoutDirection
-    let title: String
-    let selection: String
-    let accessibilityPrefix: String
-    let onSelect: (String) -> Void
-    let footer: LocalizedStringKey
-    var languages = SupportedLanguages.all
-
-    var body: some View {
-        SettingsList(title) {
-            Section {
-                Picker("", selection: Binding(
-                    get: { selection },
-                    set: onSelect
-                )) {
-                    ForEach(languages) { language in
-                        Text("\(language.flag)  \(language.name)")
-                            .tag(language.code)
-                            .accessibilityIdentifier("\(accessibilityPrefix).\(language.code)")
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.inline)
-            } footer: {
-                Text(footer)
-            }
-        }
-        .id(layoutDirection)
-    }
-}
-
 struct AppLanguageView: View {
     @Environment(AppEnvironment.self) private var environment
+
     var body: some View {
-        LanguageListView(
-            title: "App language",
-            selection: environment.preferences.preferences.uiLocale,
-            accessibilityPrefix: "settings.uiLanguage",
-            onSelect: { environment.preferences.setUILocale($0) },
-            footer: "\(SupportedLanguages.all.count) languages available"
+        LanguagePickerView(
+            selection: Binding(
+                get: { environment.preferences.preferences.uiLocale },
+                set: { environment.preferences.setUILocale($0) }
+            ),
+            title: nil, identifierPrefix: "settings.uiLanguage"
         )
+        .background { WadiRumBackdrop() }
+        .appNavigationTitle("App language")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct TranslationLanguageView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.locale) private var locale
     var availableLocales: [String]?
 
-    private var languages: [ReadingLanguage] {
-        availableLocales?.map { code in
-            SupportedLanguages.all.first { $0.code == code }
-                ?? ReadingLanguage(code: code, name: locale.localizedString(forIdentifier: code) ?? code)
-        } ?? SupportedLanguages.all
-    }
-
     var body: some View {
-        LanguageListView(
-            title: "Hadith translation",
-            selection: environment.preferences.preferences.translationLocale,
-            accessibilityPrefix: "settings.language",
-            onSelect: { environment.preferences.setTranslationLocale($0) },
-            footer: "\(languages.count) languages available", languages: languages
+        LanguagePickerView(
+            selection: Binding(
+                get: { environment.preferences.preferences.translationLocale },
+                set: { environment.preferences.setTranslationLocale($0) }
+            ),
+            available: availableLocales, title: nil, identifierPrefix: "settings.language"
         )
+        .background { WadiRumBackdrop() }
+        .appNavigationTitle("Hadith translation")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -461,17 +638,25 @@ struct OfflineStorageView: View {
         let collections = offlineCollections
         SettingsList("Offline storage") {
             Section {
-                LabeledContent("Downloads", value: OfflineModels.format(bytes: environment.offline.offlineBytes()))
+                usage("Downloads", icon: "arrow.down.circle", bytes: environment.offline.offlineBytes())
+                    .accessibilityIdentifier("settings.offline.downloadSize")
                 if let free = environment.offline.freeBytes() {
-                    LabeledContent("Free", value: OfflineModels.format(bytes: free))
+                    usage("Free", icon: "internaldrive", bytes: free)
+                        .accessibilityIdentifier("settings.offline.freeSpace")
                 }
-                Toggle("Wi-Fi only", isOn: Binding(
+                Toggle(
+                    isOn: Binding(
                     get: { environment.offline.registry.wifiOnly },
                     set: { environment.offline.setWifiOnly($0) }
-                ))
+                    )
+                ) {
+                    Label("Wi-Fi only", systemImage: "wifi")
+                }
                 .accessibilityIdentifier("settings.offline.wifiOnly")
-                Button("How offline works") {
+                Button {
                     showLearnMore = true
+                } label: {
+                    Label("How offline works", systemImage: "questionmark.circle")
                 }
                 .accessibilityIdentifier("settings.offline.learnMore")
                 if let actionNotice {
@@ -484,10 +669,9 @@ struct OfflineStorageView: View {
                         .font(.caption)
                         .foregroundStyle(Theme.textSecondary)
                 }
-            } header: {
-                Text("Offline collections")
             } footer: {
-                Text("Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out.")
+                Text("Your current copy stays available during updates.")
+                    .foregroundStyle(Theme.textPrimary.opacity(0.86))
             }
 
             Section("Collections") {
@@ -509,9 +693,15 @@ struct OfflineStorageView: View {
             }
 
             Section {
-                LabeledContent("Used", value: cacheSize)
-                Button("Clear temporary cache") {
+                LabeledContent {
+                    Text(cacheSize).monospacedDigit()
+                } label: {
+                    Label("Used", systemImage: "externaldrive")
+                }
+                Button {
                     clearCache()
+                } label: {
+                    Label("Clear temporary cache", systemImage: "trash")
                 }
                 .accessibilityIdentifier("settings.offline.clearCache")
                 if let clearNotice {
@@ -526,10 +716,12 @@ struct OfflineStorageView: View {
             }
 
             Section {
-                Button("Open app settings") {
+                Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) {
                         UIApplication.shared.open(url)
                     }
+                } label: {
+                    Label("Open app settings", systemImage: "gear")
                 }
                 .accessibilityIdentifier("settings.offline.systemSettings")
             } footer: {
@@ -542,25 +734,36 @@ struct OfflineStorageView: View {
         }
         .sheet(isPresented: $showLearnMore) {
             NavigationStack {
-                List {
+                SettingsList("How offline works") {
                     Section {
-                        Text("Hadithly ships versioned offline collections: a base Arabic dump plus translation packs, each checksummed and licensed. Downloads validate before activating and keep your Saved items and reading positions intact.")
-                        Text("Deleting a download removes files only. Your bookmarks, notes, and positions stay.")
-                            .foregroundStyle(Theme.textSecondary)
+                        Label(
+                            "Hadithly checks each download before it replaces your current copy.",
+                            systemImage: "checkmark.shield")
+                        Label(
+                            "Deleting a download removes files only. Your bookmarks, notes, and positions stay.",
+                            systemImage: "bookmark")
                     }
                 }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
-                .background(Theme.background)
-                .navigationTitle("How offline works")
-                .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
 
+    private func usage(_ title: LocalizedStringKey, icon: String, bytes: Int64) -> some View {
+        LabeledContent {
+            Text(bytes == 0 ? "0 KB" : OfflineModels.format(bytes: bytes))
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: true, vertical: false)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func refreshSize() async {
         let bytes = await Task.detached { Self.temporaryBytes() }.value
-        cacheSize = Self.format(bytes: bytes + Int(environment.offline.readingCacheBytes()))
+        cacheSize = OfflineModels.format(bytes: Int64(bytes) + Int64(environment.offline.readingCacheBytes()))
     }
 
     private func clearCache() {
@@ -594,11 +797,7 @@ struct OfflineStorageView: View {
         return total
     }
 
-    private static func format(bytes: Int) -> String {
-        if bytes < 1024 { return "\(bytes) B" }
-        if bytes < 1024 * 1024 { return "\(bytes / 1024) KB" }
-        return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
-    }
+
 }
 
 /// One collection's download state and actions. Base and translation-pack
@@ -606,6 +805,7 @@ struct OfflineStorageView: View {
 struct OfflineCollectionRow: View {
     @Environment(\.locale) private var uiLocale
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dynamicTypeSize) private var typeSize
     let slug: String
     let name: String
     let position: Int
@@ -618,38 +818,55 @@ struct OfflineCollectionRow: View {
         let store = environment.offline
         let layered = store.isLayeredCollection(slug)
         let status = layered ? store.layeredStatus(slug) : store.status(for: slug, translationLocale: locale)
-        HStack(spacing: Theme.Spacing.md) {
-            CollectionCover(position: position).frame(width: 40, height: 58)
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text(name).foregroundStyle(Theme.textPrimary)
-                Text(statusLine(for: status, store: store)).font(.caption).foregroundStyle(Theme.textSecondary)
-                if layered && status == .verifying {
-                    ProgressView()
-                        .accessibilityIdentifier("settings.offline.\(slug).progress")
-                } else if case .downloading = status {
-                    ProgressView(value: layered ? fraction(status) : displayedProgress)
-                        .accessibilityIdentifier("settings.offline.\(slug).progress")
-                } else if case .queued(let fraction) = status, fraction > 0 {
-                    ProgressView(value: displayedProgress)
-                        .accessibilityIdentifier("settings.offline.\(slug).progress")
-                }
-            }
-            Spacer()
-            Group {
-                if layered {
-                    layeredButtons(for: status, store: store)
-                } else {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.md) {
+                CollectionCover(position: position).frame(width: 40, height: 58)
+                details(status, store: store, layered: layered)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !layered && !typeSize.isAccessibilitySize {
                     actionButtons(for: status, store: store)
                 }
             }
-            .buttonStyle(.borderless)
+            if layered {
+                VStack(alignment: .leading, spacing: 0) {
+                    layeredButtons(for: status, store: store)
+                }
+                .font(.subheadline.weight(.medium))
+                .labelStyle(.titleAndIcon)
+                .multilineTextAlignment(.leading)
+            } else if typeSize.isAccessibilitySize {
+                actionButtons(for: status, store: store)
+            }
         }
+        .buttonStyle(.borderless)
         .task(id: layered ? locale : "") {
             if layered { await store.updateLayeredInstallStatus(slug, locale: locale) }
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.offline.\(slug).row")
+    }
+
+    private func details(_ status: OfflineCollectionStatus, store: OfflineStore, layered: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(name)
+                .font(.body.weight(.medium))
+                .foregroundStyle(Theme.textPrimary)
+            Text(statusLine(for: status, store: store))
+                .font(.caption)
+                .foregroundStyle(Theme.textPrimary.opacity(0.76))
+            if layered && status == .verifying {
+                ProgressView()
+                    .accessibilityIdentifier("settings.offline.\(slug).progress")
+            } else if case .downloading = status {
+                ProgressView(value: layered ? fraction(status) : displayedProgress)
+                    .accessibilityIdentifier("settings.offline.\(slug).progress")
+            } else if case .queued(let fraction) = status, fraction > 0 {
+                ProgressView(value: displayedProgress)
+                    .accessibilityIdentifier("settings.offline.\(slug).progress")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func fraction(_ status: OfflineCollectionStatus) -> Double {
@@ -692,62 +909,94 @@ struct OfflineCollectionRow: View {
     private func layeredButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
         switch status {
         case .downloading, .verifying:
-            Button("Pause") { store.pauseLayered(slug) }
+            Button("Pause", systemImage: "pause.circle") { store.pauseLayered(slug) }
                 .accessibilityIdentifier("settings.offline.\(slug).pause")
         case .active(_, let updateAvailable, _):
             if updateAvailable {
-                Button("Update") { report(store.downloadLayered(slug, locale: nil)) }
+                Button("Update", systemImage: "arrow.triangle.2.circlepath") {
+                    report(store.downloadLayered(slug, locale: nil))
+                }
                     .accessibilityIdentifier("settings.offline.\(slug).update")
             } else if locale != "ar" {
                 let title: LocalizedStringKey =
                     store.hasLayeredTranslation(slug, locale: locale)
                     ? "Update translation" : "Download translation"
-                Button(title) { report(store.downloadLayered(slug, locale: locale)) }
+                Button(title, systemImage: "character.bubble") { report(store.downloadLayered(slug, locale: locale)) }
                     .accessibilityIdentifier("settings.offline.\(slug).translation")
             }
             if store.canRollbackLayered(slug) {
-                Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+                Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
+                    Task { await store.rollbackLayered(slug, locale: locale) }
+                }
             }
             ForEach(store.installedTranslationSlots(slug)) { slot in
                 Menu {
                     if slot.previous != nil {
-                        Button("Roll back") {
+                        Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
                             Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: true) }
                         }
                     }
                     if slot.current != nil || slot.previous != nil {
-                        Button("Remove", role: .destructive) {
+                        Button("Remove", systemImage: "trash", role: .destructive) {
                             Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: false) }
                         }
                     }
                 } label: {
-                    Text(
-                        verbatim:
-                            "\(slot.layer.manifest.edition.publisher) · \(slot.layer.manifest.locale) · \(slot.layer.manifest.edition.editionId) · \(slot.layer.manifest.edition.revision)"
-                    )
+                    Label {
+                        Text(
+                            verbatim:
+                                "\(slot.layer.manifest.edition.publisher) · \(slot.layer.manifest.locale) · \(slot.layer.manifest.edition.editionId) · \(slot.layer.manifest.edition.revision)"
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
             }
-            Button("Remove", role: .destructive) { Task { await store.removeLayered(slug, locale: locale) } }
+            Button("Remove", systemImage: "trash", role: .destructive) {
+                Task { await store.removeLayered(slug, locale: locale) }
+            }
         default:
-            VStack(alignment: .trailing) {
+            VStack(alignment: .leading, spacing: 0) {
                 if store.canRollbackLayered(slug) {
-                    Button("Roll back") { Task { await store.rollbackLayered(slug, locale: locale) } }
+                    Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
+                        Task { await store.rollbackLayered(slug, locale: locale) }
+                    }
                 }
-                Button("Download Arabic") { report(store.downloadLayered(slug, locale: nil)) }
+                Button("Download Arabic", systemImage: "arrow.down.circle") {
+                    report(store.downloadLayered(slug, locale: nil))
+                }
                     .accessibilityIdentifier("settings.offline.\(slug).download")
                 if locale != "ar" {
-                    Button("Download translation") { report(store.downloadLayered(slug, locale: locale)) }
+                    Button("Download translation", systemImage: "character.bubble") {
+                        report(store.downloadLayered(slug, locale: locale))
+                    }
                         .accessibilityIdentifier("settings.offline.\(slug).translation")
                 }
             }
         }
     }
 
+    private func action(
+        _ title: LocalizedStringKey, icon: String, role: ButtonRole? = nil,
+        perform: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button(role: role, action: perform) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(title))
+        .accessibilityHint(Text(verbatim: name))
+    }
+
     @ViewBuilder
     private func actionButtons(for status: OfflineCollectionStatus, store: OfflineStore) -> some View {
         switch status {
         case .notInstalled:
-            Button("Download") {
+            action("Download", icon: "arrow.down.circle") {
                 Task {
                     if store.isPublishedCollection(slug) { await store.refreshPublishedManifest(slug) }
                     report(store.enqueue(slug: slug, kind: "base", locale: locale))
@@ -755,17 +1004,17 @@ struct OfflineCollectionRow: View {
             }
             .accessibilityIdentifier("settings.offline.\(slug).download")
         case .queued, .downloading:
-            HStack {
-                Button("Pause") { store.pause(slug: slug) }
+            HStack(spacing: Theme.Spacing.xs) {
+                action("Pause", icon: "pause.circle") { store.pause(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).pause")
-                Button("Cancel") { store.cancel(slug: slug) }
+                action("Cancel", icon: "xmark.circle") { store.cancel(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).cancel")
             }
         case .paused:
-            HStack {
-                Button("Resume") { store.retry(slug: slug) }
+            HStack(spacing: Theme.Spacing.xs) {
+                action("Resume", icon: "play.circle") { store.retry(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).resume")
-                Button("Cancel") { store.cancel(slug: slug) }
+                action("Cancel", icon: "xmark.circle") { store.cancel(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).cancel")
             }
         case .verifying:
@@ -773,23 +1022,26 @@ struct OfflineCollectionRow: View {
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
         case .failed:
-            HStack {
-                Button("Retry") { store.retry(slug: slug) }
+            HStack(spacing: Theme.Spacing.xs) {
+                action("Retry", icon: "arrow.clockwise.circle") { store.retry(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).retry")
-                Button("Cancel") { store.cancel(slug: slug) }
+                action("Cancel", icon: "xmark.circle") { store.cancel(slug: slug) }
                     .accessibilityIdentifier("settings.offline.\(slug).cancel")
             }
         case .active(_, let updateAvailable, _):
-            HStack {
+            HStack(spacing: Theme.Spacing.xs) {
                 if updateAvailable {
-                    Button("Update") {
+                    action("Update", icon: "arrow.triangle.2.circlepath") {
                         Task {
                             report(await store.update(slug: slug, translationLocale: locale))
                         }
                     }
                         .accessibilityIdentifier("settings.offline.\(slug).update")
                 } else if store.canSyncTranslationOverlay(slug: slug, locale: locale) {
-                    Button(syncingTranslation ? "Checking…" : "Download translation") {
+                    action(
+                        syncingTranslation ? "Checking…" : "Download translation",
+                        icon: syncingTranslation ? "hourglass" : "character.bubble"
+                    ) {
                         syncingTranslation = true
                         Task {
                             defer { syncingTranslation = false }
@@ -809,15 +1061,15 @@ struct OfflineCollectionRow: View {
                 } else if store.packManifest(for: slug, locale: locale) != nil,
                           store.registry.record(for: slug).activePacks[locale] == nil
                 {
-                    Button("Download translation") {
+                    action("Download translation", icon: "character.bubble") {
                         report(store.enqueue(slug: slug, kind: "pack", locale: locale))
                     }
                     .accessibilityIdentifier("settings.offline.\(slug).downloadPack")
                 }
-                Button(role: .destructive) {
+                action("Remove", icon: "trash", role: .destructive) {
                     store.delete(slug: slug)
                     onNotice(OfflineCopy.removed(name, locale: uiLocale))
-                } label: { Image(systemName: "trash") }
+                }
                 .accessibilityIdentifier("settings.offline.\(slug).delete")
             }
         case .appUpdateRequired:
@@ -834,66 +1086,126 @@ struct OfflineCollectionRow: View {
 
 // MARK: - Notifications
 
+struct DailyReminderCard: View {
+    let signedIn: Bool
+    var onboarding = true
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.lg) {
+            Image(systemName: "bell").font(.title2)
+                .frame(width: 44, height: 44)
+                .background(.thinMaterial, in: .circle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("One hadith a day").font(.headline)
+                    .accessibilityIdentifier(onboarding ? "onboarding.reminder.title" : "settings.notifications.title")
+                if signedIn {
+                    Text("One quiet reminder with the selected translation.").font(.subheadline)
+                } else {
+                    Text("Sign in to receive the daily hadith on this device.").font(.subheadline)
+                        .accessibilityIdentifier("settings.notifications.signedOut")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.lg)
+        .background { DashboardGlass() }
+    }
+}
+
 struct NotificationsView: View {
+    @Binding var showSignIn: Bool
     @Environment(Clerk.self) private var clerk
     @Environment(AppEnvironment.self) private var environment
     @Environment(PushNotificationManager.self) private var push
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.readerPalette) private var palette
 
     @AppStorage("notifications.dailyEnabled") private var enabled = false
     @AppStorage("notifications.dailyTime") private var dailyTime = "08:00"
     @State private var isRegistering = false
     @State private var statusLine: String?
+    @State private var denied = false
+    @State private var resumeAfterSettings = false
 
     var body: some View {
-        SettingsList("Notifications") {
-            if clerk.session != nil {
-                Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                Text("Daily hadith")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                DailyReminderCard(signedIn: clerk.session != nil, onboarding: false)
+                if clerk.session != nil {
+                    reminderControls
+                    if denied {
+                        OnboardingPrimaryButton("Open Settings") {
+                            guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+                            resumeAfterSettings = true
+                            openURL(url)
+                        }
+                    }
                     if environment.notificationSyncFailed {
                         RuntimeStatusNotice(source: "Could not save notification settings. Please try again.", fallback: "Could not save notification settings. Please try again.")
                         Button("Retry") { Task { await environment.completeSignIn() } }
                     }
-                    Toggle(isOn: Binding(
-                        get: { enabled },
-                        set: { newValue in
-                            Task { await setEnabled(newValue) }
-                        }
-                    )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Daily hadith")
-                                .foregroundStyle(Theme.textPrimary)
-                            if let statusLine {
-                                RuntimeStatusNotice(source: statusLine, fallback: "Could not register this device. Check your connection and try again.")
-                                    .font(.caption)
-                                    .foregroundStyle(Theme.textSecondary)
-                            }
-                        }
-                    }
-                    .disabled(isRegistering)
-                    .accessibilityIdentifier("settings.notificationsToggle")
-
-                    if enabled {
-                        DatePicker(
-                            "Time",
-                            selection: Binding(
-                                get: { Self.time(from: dailyTime) ?? .now },
-                                set: { newValue in setDailyTime(newValue) }
-                            ),
-                            displayedComponents: .hourAndMinute
-                        )
-                        .tint(settingsTint)
-                        .accessibilityIdentifier("settings.notificationsTime")
-                    }
-                } footer: {
-                    Text("One quiet reminder with the selected translation.")
-                }
-            } else {
-                Section {
-                    Text("Sign in to receive the daily hadith on this device.")
-                        .foregroundStyle(Theme.textSecondary)
-                        .accessibilityIdentifier("settings.notifications.signedOut")
+                } else {
+                    OnboardingPrimaryButton("Sign in") { showSignIn = true }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Theme.Spacing.xl)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .background { WadiRumBackdrop() }
+        .foregroundStyle(palette.textPrimary)
+        .appNavigationTitle("Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !AutomationContext.isActive, clerk.session != nil else { return }
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            denied = status == .denied
+            guard resumeAfterSettings else { return }
+            resumeAfterSettings = false
+            if status == .authorized || status == .provisional || status == .ephemeral {
+                await setEnabled(true)
+            }
+        }
+    }
+
+    private var reminderControls: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Toggle(
+                "Daily hadith",
+                isOn: Binding(
+                    get: { enabled },
+                    set: { newValue in Task { await setEnabled(newValue) } }
+                )
+            )
+            .accessibilityIdentifier("settings.notificationsToggle")
+            Divider()
+            DatePicker(
+                selection: Binding(
+                    get: { Self.time(from: dailyTime) ?? .now },
+                    set: { newValue in setDailyTime(newValue) }
+                ),
+                displayedComponents: .hourAndMinute
+            ) { Label("Time", systemImage: "clock") }
+            .tint(settingsTint)
+            .disabled(!enabled)
+            .accessibilityIdentifier("settings.notificationsTime")
+            if let statusLine {
+                RuntimeStatusNotice(
+                    source: statusLine, fallback: "Could not register this device. Check your connection and try again."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(isRegistering)
+        .padding(Theme.Spacing.lg)
+        .background { DashboardGlass() }
     }
 
     private static func time(from string: String) -> Date? {
@@ -920,7 +1232,8 @@ struct NotificationsView: View {
         if newValue {
             let granted = await push.requestAuthorizationAndRegister()
             guard granted else {
-                statusLine = "Notifications are not allowed in system settings."
+                denied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+                statusLine = denied ? "Notifications are not allowed in system settings." : pushStateLine
                 enabled = false
                 return
             }
@@ -1073,7 +1386,7 @@ struct SubscriptionView: View {
     }
 }
 
-// MARK: - Privacy & data (export + deletion)
+// MARK: - Privacy & data
 
 struct AccountDeletionWarning: View {
     var body: some View {
@@ -1129,10 +1442,6 @@ struct PrivacyDataView: View {
     @State private var preparedExport: LibraryPreparedExport?
     private var exportURL: URL? { preparedExport?.url }
     @State private var exportError: String?
-    @State private var showDeleteConfirmation = false
-    @State private var pendingDeletionSession: LibrarySyncSession?
-    @State private var isDeletingAccount = false
-    @State private var deletionError: String?
     @State private var crashConsent = CrashReporting.shared.hasConsent
 
     var body: some View {
@@ -1203,26 +1512,6 @@ struct PrivacyDataView: View {
                 )
                 .accessibilityIdentifier("settings.deletionInfo")
             }
-
-            if clerk.session?.status == .active {
-                Section {
-                    Button(role: .destructive) {
-                        pendingDeletionSession = currentLibrarySession()
-                        showDeleteConfirmation = pendingDeletionSession != nil
-                    } label: {
-                        if isDeletingAccount {
-                            ProgressView().frame(maxWidth: .infinity)
-                        } else {
-                            Text("Delete account")
-                        }
-                    }
-                    .foregroundStyle(.red)
-                    .disabled(isDeletingAccount)
-                    .accessibilityIdentifier("settings.deleteAccount")
-                } footer: {
-                    AccountDeletionWarning()
-                }
-            }
         }
         .onChange(of: clerk.session?.id) { _, _ in clearExportPresentation() }
         .onDisappear {
@@ -1243,29 +1532,13 @@ struct PrivacyDataView: View {
         } message: {
             Text("The file contains only your portable data. Confirm with Face ID, Touch ID, or your device passcode when asked.")
         }
-        .modifier(AccountDeletionConfirmation(isPresented: $showDeleteConfirmation) {
-            guard let captured = pendingDeletionSession else { return }
-            pendingDeletionSession = nil
-            Task { await deleteAccount(captured) }
-        })
-        .alert(
-            "Account deletion failed",
-            isPresented: Binding(
-                get: { deletionError != nil },
-                set: { if !$0 { deletionError = nil } }
-            )
-        ) {
-            Button("OK") { deletionError = nil }
-        } message: {
-            RuntimeStatusNotice(source: deletionError ?? "Please try again.")
-        }
+
     }
 
     private func clearExportPresentation() {
         exportTask?.cancel(); exportTask = nil
         discardPreparedExport()
         exportError = nil; showExportConfirm = false; pendingExportContext = nil
-        showDeleteConfirmation = false; pendingDeletionSession = nil; deletionError = nil
     }
 
     private func discardPreparedExport() {
@@ -1312,24 +1585,28 @@ struct PrivacyDataView: View {
             exportError = "Export failed. Please try again."
         }
     }
-
-    private func deleteAccount(_ captured: LibrarySyncSession) async {
-        isDeletingAccount = true
-        defer { isDeletingAccount = false }
-        do {
-            try await environment.deleteAccount(captured)
-        } catch {
-            deletionError = error.localizedDescription
-        }
-    }
 }
 
 // MARK: - Help & support
 
 struct HelpSupportView: View {
     @Environment(\.locale) private var locale
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(Clerk.self) private var clerk
+    @State private var recoveringAccount = false
+
     var body: some View {
         SettingsList("Help & support") {
+            if clerk.session == nil && !AppMode.isPrivatePreview {
+                Section("Account") {
+                    Button {
+                        recoveringAccount = true
+                    } label: {
+                        Label("Forgot password?", systemImage: "key")
+                    }
+                    .accessibilityIdentifier("settings.help.recover")
+                }
+            }
             Section {
                 SettingsLinkRow(
                     title: "FAQ & guides",
@@ -1363,6 +1640,17 @@ struct HelpSupportView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.help.share")
             }
+        }
+        .navigationDestination(isPresented: $recoveringAccount) {
+            SignInView(
+                onAuthenticated: {
+                    await environment.completeSignIn()
+                    recoveringAccount = false
+                },
+                onDismiss: { recoveringAccount = false },
+                embeddedInNavigation: true,
+                recoveringAccount: true
+            )
         }
     }
 }

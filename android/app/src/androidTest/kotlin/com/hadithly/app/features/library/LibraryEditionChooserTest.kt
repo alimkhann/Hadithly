@@ -3,17 +3,64 @@ package com.hadithly.app.features.library
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class LibraryEditionChooserTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun shelfReachesBothCatalogsAndContinuesWhenAnEditionMergesIntoAnEarlierBook() {
+        val published = mutableStateOf<String?>(null)
+        val layered = mutableStateOf<String?>(null)
+        val catalog = mutableStateOf(emptyList<Pair<String, String>>())
+        val requested = CopyOnWriteArrayList<String>()
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                LibraryContent(
+                    progress = emptyList(),
+                    summaries = emptyMap(),
+                    loading = false,
+                    showsGrid = false,
+                    onShowsGridChange = {},
+                    curatedCollections = catalog.value,
+                    publishedCursor = published.value,
+                    onPublishedContinuation = {
+                        requested += it
+                        if (it == "page-one") {
+                            catalog.value += "fawaz-ara-bukhari" to "Sahih al Bukhari"
+                            published.value = "page-two"
+                        } else {
+                            published.value = null
+                        }
+                    },
+                    layeredCursor = layered.value,
+                    onLayeredContinuation = { requested += it },
+                    onOpenCollection = { _, _, _ -> }
+                )
+            }
+        }
+        compose.onNodeWithTag("library.shelfToggle").performClick()
+        compose.onNodeWithTag("library.shelf").assertIsDisplayed()
+        compose.runOnIdle {
+            published.value = "page-one"
+            layered.value = "layered"
+        }
+        compose.runOnIdle { assertEquals(0, requested.size) }
+        compose.onNodeWithContentDescription("Previous book").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) { requested.size >= 3 }
+        compose.runOnIdle {
+            assertEquals(listOf("layered", "page-one", "page-two"), requested.sorted())
+        }
+    }
 
     @Test
     fun ordinaryTapOpensOriginalAndSecondaryChooserPreservesAlternativeRoute() {

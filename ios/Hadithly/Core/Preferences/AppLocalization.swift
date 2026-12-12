@@ -210,7 +210,15 @@ struct FinalWrapperCopyAuditFixture: View {
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var index = 0
-    private let keys: [String] = ["Not bookmarked", "Bookmark %@", "Bookmark current hadith", "Bookmark positioned hadith", "Remove bookmark for positioned hadith", "Expand chapters in %@", "Collapse chapters in %@", "Volumes and chapters", "Your private saved reading", "Type, appearance, and text", "This page", "Positioned hadith", "Close reader", "Close reader menu", "Open reader menu", "Sahih", "Hasan", "Daif", "Reading", "Library", "Support", "Account", "Saved items could not load", "Free", "Pro trial", "Off", "Contents", "Bookmarks & Notes", "Settings", "Search", "Back", "Show Library list", "Show Library grid", "Bookmarked", "Favorited", "Has note", "Unverified"]
+    private let keys: [String] = [
+        "Not bookmarked", "Bookmark %@", "Bookmark current hadith", "Bookmark positioned hadith",
+        "Remove bookmark for positioned hadith", "Expand chapters in %@", "Collapse chapters in %@",
+        "Volumes and chapters", "Your private saved reading", "Type, appearance, and text", "This page",
+        "Positioned hadith", "Close reader", "Close reader menu", "Open reader menu", "Sahih", "Hasan", "Daif",
+        "Reading", "Library", "Support", "Account", "Saved items could not load", "Free", "Pro trial", "Off",
+        "Contents", "Bookmarks & Notes", "Settings", "Search", "Back", "Show Library list", "Show Library grid",
+        "Bookmarked", "Favorited", "Has note", "Unverified",
+    ]
     private var step: Int { textSize.isAccessibilitySize ? 1 : 3 }
     var body: some View {
         ScrollView { VStack(alignment: .leading, spacing: 16) {
@@ -239,3 +247,148 @@ struct AuthenticityCopyAuditFixture: View {
     }
 }
 #endif
+
+struct ReadingLanguage: Identifiable, Hashable {
+    let code: String
+    let name: String
+
+    var id: String { code }
+    var flag: String {
+        switch code {
+        case "en": "🇬🇧"
+        case "ar": "🇸🇦"
+        case "ru": "🇷🇺"
+        case "kk": "🇰🇿"
+        case "ky": "🇰🇬"
+        case "uz": "🇺🇿"
+        case "tr": "🇹🇷"
+        case "id": "🇮🇩"
+        case "ur": "🇵🇰"
+        case "fr": "🇫🇷"
+        case "es-419": "🌎"
+        case "pt-BR": "🇧🇷"
+        case "sw": "🇰🇪"
+        case "hi": "🇮🇳"
+        case "bn": "🇧🇩"
+        default: "🌐"
+        }
+    }
+}
+
+enum SupportedLanguages {
+    static let all: [ReadingLanguage] = [
+        ReadingLanguage(code: "en", name: "English"),
+        ReadingLanguage(code: "ar", name: "العربية"),
+        ReadingLanguage(code: "ru", name: "Русский"),
+        ReadingLanguage(code: "kk", name: "Қазақша"),
+        ReadingLanguage(code: "ky", name: "Кыргызча"),
+        ReadingLanguage(code: "uz", name: "Oʻzbekcha"),
+        ReadingLanguage(code: "tr", name: "Türkçe"),
+        ReadingLanguage(code: "id", name: "Bahasa Indonesia"),
+        ReadingLanguage(code: "ur", name: "اردو"),
+        ReadingLanguage(code: "fr", name: "Français"),
+        ReadingLanguage(code: "es-419", name: "Español (Latinoamérica)"),
+        ReadingLanguage(code: "pt-BR", name: "Português (Brasil)"),
+        ReadingLanguage(code: "sw", name: "Kiswahili"),
+        ReadingLanguage(code: "hi", name: "हिन्दी"),
+        ReadingLanguage(code: "bn", name: "বাংলা"),
+    ]
+
+    private static let regionalLanguages: [String: Set<String>] = {
+        var result = [String: Set<String>]()
+        for identifier in Locale.availableIdentifiers {
+            let components = Locale.Language.Components(identifier: identifier)
+            if let region = components.region?.identifier, let language = components.languageCode?.identifier {
+                result[region, default: []].insert(language)
+            }
+        }
+        return result
+    }()
+
+    static func preferredCode(_ preferences: [String], in languages: [ReadingLanguage] = all) -> String? {
+        for preference in preferences {
+            guard let canonical = LocaleFallback.canonicalizeLocaleTag(preference) else { continue }
+            let base = LocaleFallback.baseLanguage(of: canonical)
+            if let match = languages.first(where: { $0.code == canonical })
+                ?? languages.first(where: { $0.code == base })
+                ?? languages.first(where: { $0.code.hasPrefix(base + "-") })
+            {
+                return match.code
+            }
+        }
+        return nil
+    }
+
+    static func language(for code: String) -> ReadingLanguage {
+        all.first { $0.code == code }
+            ?? ReadingLanguage(
+                code: code, name: Locale(identifier: code).localizedString(forIdentifier: code) ?? code
+            )
+    }
+
+    private static let ignoredSearchCharacters = CharacterSet.nonBaseCharacters
+        .union(.controlCharacters)
+        .union(CharacterSet(charactersIn: "ـʻʼ‘’'"))
+
+    private static func searchKey(_ text: String) -> String {
+        text.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        .components(separatedBy: ignoredSearchCharacters).joined()
+        .replacingOccurrences(of: "_", with: "-")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func matching(_ query: String, in languages: [ReadingLanguage], locale: Locale) -> [ReadingLanguage] {
+        let term = searchKey(query)
+        guard !term.isEmpty else { return languages }
+        let locales = Set([locale, .current, Locale(identifier: "en")])
+        var results = [ReadingLanguage]()
+        for language in languages {
+            let code = searchKey(language.code)
+            if code == term {
+                results.insert(language, at: 0)
+            } else if code.hasPrefix(term) || searchKey(language.name).contains(term)
+                || locales.contains(where: {
+                    guard let name = $0.localizedString(forIdentifier: language.code) else { return false }
+                    return searchKey(name).contains(term)
+                })
+            {
+                results.append(language)
+            }
+        }
+        return results
+    }
+
+    static func ordered(
+        available: [String]? = nil,
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        region: String? = Locale.current.region?.identifier,
+        locale: Locale = .current
+    ) -> [ReadingLanguage] {
+        let options = available.map { Set($0).map(language(for:)) } ?? all
+        let alphabetic = options.sorted { lhs, rhs in
+            let order = lhs.name.compare(rhs.name, options: .caseInsensitive, locale: locale)
+            return order == .orderedSame ? lhs.code < rhs.code : order == .orderedAscending
+        }
+        var suggestions: [String] = []
+        func suggest(_ tag: String) {
+            if let code = preferredCode([tag], in: alphabetic), !suggestions.contains(code) {
+                suggestions.append(code)
+            }
+        }
+        suggest(preferredCode(preferredLanguages, in: alphabetic) ?? "en")
+        if let region = region?.uppercased(), let local = regionalLanguages[region] {
+            let likely = Locale.Language(identifier: "und-\(region)").maximalIdentifier
+            suggest(LocaleFallback.baseLanguage(of: likely))
+            for language in alphabetic where suggestions.count < 3 {
+                let base = language.code.prefix { $0 != "-" }
+                if base != "en", local.contains(String(base)) { suggest(String(base)) }
+            }
+        }
+        suggest("en")
+        return suggestions.compactMap { code in alphabetic.first { $0.code == code } }
+            + alphabetic.filter { !suggestions.contains($0.code) }
+    }
+}

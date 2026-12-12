@@ -124,9 +124,7 @@ final class ReaderEntryUITests: XCTestCase {
 
         let systemScheme = try openReader()
         XCTAssertTrue(systemScheme == "dark" || systemScheme == "light")
-        // An ordinary light-mode CI simulator still exercises dark native chrome through the explicit override.
-        // An OS-dark simulator exercises the reported Match Device path instead.
-        let mode = systemScheme == "dark" ? "Match Device" : "Dark"
+        let mode = "Dark"
         try openSettings()
         app.buttons["reader.quickTheme.paper"].tap()
         app.buttons["reader.appearance"].tap()

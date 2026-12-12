@@ -35,8 +35,11 @@ private struct LocalizedAppRoot: View {
         let preferences = environment.preferences.preferences
         let uiLocale = preferences.uiLocale
 
-        AppPaletteRoot(theme: preferences.appTheme) {
+        AppPaletteRoot(preferences: preferences) {
             RootView()
+                #if !FAWAZ_PREVIEW
+            .modifier(ScenicLaunch(scene: preferences.appScene ?? .original))
+                #endif
         }
         .environment(environment.guestData)
         .environment(environment.library)
@@ -60,16 +63,17 @@ private struct LocalizedAppRoot: View {
 /// a view identity, so NavigationStack and Reader state remain in place.
 private struct AppPaletteRoot<Content: View>: View {
     @Environment(\.colorScheme) private var systemScheme
-    let theme: ReaderTheme
+    let preferences: ReaderPreferences
     let content: Content
+    private var theme: ReaderTheme { preferences.appTheme }
 
-    init(theme: ReaderTheme, @ViewBuilder content: () -> Content) {
-        self.theme = theme
+    init(preferences: ReaderPreferences, @ViewBuilder content: () -> Content) {
+        self.preferences = preferences
         self.content = content()
     }
 
     private var palette: ReaderPalette {
-        ReaderPalette.resolved(theme, systemDark: systemScheme == .dark)
+        ReaderPalette.resolvedApp(preferences, systemDark: systemScheme == .dark)
     }
 
     private var themedContent: Content {
@@ -111,8 +115,19 @@ final class ReaderOrientation {
     fileprivate var currentOrientation: UIInterfaceOrientation? { scene?.effectiveGeometry.interfaceOrientation }
 
     static func supportedOrientations(in scene: UIWindowScene?) -> UIInterfaceOrientationMask {
-        guard let scene, let reader = readers.object(forKey: scene) else { return .portrait }
-        return reader.lockedMask ?? .allButUpsideDown
+        guard let scene else { return .portrait }
+        if let reader = readers.object(forKey: scene) {
+            return reader.lockedMask ?? (scene.traitCollection.userInterfaceIdiom == .pad ? .all : .allButUpsideDown)
+        }
+        return appOrientations(in: scene.traitCollection)
+    }
+
+    private static func appOrientations(in traits: UITraitCollection) -> UIInterfaceOrientationMask {
+        if traits.userInterfaceIdiom == .pad { return .all }
+        if traits.horizontalSizeClass == .regular && traits.verticalSizeClass == .regular {
+            return .allButUpsideDown
+        }
+        return .portrait
     }
 
     func toggleLock() {
@@ -133,7 +148,9 @@ final class ReaderOrientation {
         if let scene, Self.readers.object(forKey: scene) === self {
             Self.readers.removeObject(forKey: scene)
             Self.refresh(scene)
-            if !scene.effectiveGeometry.interfaceOrientation.isPortrait {
+            if Self.appOrientations(in: scene.traitCollection) == .portrait,
+                !scene.effectiveGeometry.interfaceOrientation.isPortrait
+            {
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
             }
         }
