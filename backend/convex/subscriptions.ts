@@ -6,10 +6,10 @@ import { requireIdentity } from "./lib/identity";
 import { purchaseAccess, subscriptionAccess } from "./lib/revenueCat";
 
 export const beginRefresh = internalMutation({
-  args: { clerkId: v.string(), deny: v.boolean(), ownershipConflict: v.boolean(), userInitiated: v.optional(v.boolean()) },
+  args: { clerkId: v.string(), targetUserId: v.optional(v.id("users")), deny: v.boolean(), ownershipConflict: v.boolean(), userInitiated: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", args.clerkId)).unique();
-    if (!user) return null;
+    if (!user || (args.targetUserId && args.targetUserId !== user._id)) return null;
     if (args.userInitiated && await admitRate(ctx, `subscription:${user._id}`, 5, user._id)) throw new Error("SUBSCRIPTION_RATE_LIMITED");
     const revision = (user.subscriptionRefreshRevision ?? 0) + 1;
     await ctx.db.patch(user._id, { subscriptionRefreshRevision: revision,
@@ -22,7 +22,7 @@ export const applySnapshot = internalMutation({
   args: { userId: v.id("users"), revision: v.number(), observedAt: v.number(), purchases: v.array(purchaseAccess), ownershipConflict: v.boolean() },
   handler: async (ctx, args) => {
     const user = await ctx.db.get(args.userId);
-    if (!user || user.subscriptionRefreshRevision !== args.revision || args.observedAt < (user.subscriptionSnapshotAt ?? 0)) return false;
+    if (!user || user.subscriptionRefreshRevision !== args.revision || args.observedAt < Math.max(user.subscriptionSnapshotAt ?? 0, user.revenueCatEventTimestamp ?? 0)) return false;
     const ownershipConflict = user.subscriptionOwnershipConflict === true || args.ownershipConflict;
     const access = subscriptionAccess({ subscriptionTier: "free", subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict }, Date.now());
     await ctx.db.patch(user._id, { subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict,
@@ -46,7 +46,7 @@ export const completeDelivery = internalMutation({
 });
 
 export const deliveryArgs = {
-  eventId: v.string(), accountIds: v.array(v.string()), deny: v.boolean(), transferDestinations: v.array(v.string()),
+  eventId: v.string(), eventAt: v.optional(v.number()), accountIds: v.array(v.string()), deny: v.boolean(), transferDestinations: v.array(v.string()),
 };
 export const enqueueDelivery = internalMutation({
   args: deliveryArgs, handler: async (ctx, args) => {
@@ -56,7 +56,20 @@ export const enqueueDelivery = internalMutation({
     if (prior) await ctx.db.patch(prior._id, { state: "queued", queuedAt: Date.now() });
     else for (const clerkId of args.accountIds) {
       const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique();
-      if (user) await ctx.db.insert("subscriptionWebhookTargets", { receiptId, userId: user._id, deny: args.deny, ownershipConflict: args.transferDestinations.includes(clerkId) });
+      if (!user) continue;
+      const conflict = args.transferDestinations.includes(clerkId);
+      const suspend = conflict || (args.deny && (args.eventAt === undefined || args.eventAt >= (user.subscriptionSnapshotAt ?? 0)));
+      if (suspend || (args.eventAt ?? 0) > (user.revenueCatEventTimestamp ?? 0)) {
+        await ctx.db.patch(user._id, {
+          revenueCatEventTimestamp: Math.max(args.eventAt ?? 0, user.revenueCatEventTimestamp ?? 0),
+          ...(suspend ? {
+            subscriptionRefreshRevision: (user.subscriptionRefreshRevision ?? 0) + 1,
+            subscriptionTier: "free" as const, subscriptionPurchases: [], entitlementExpiresAt: undefined,
+          } : {}),
+          ...(conflict ? { subscriptionOwnershipConflict: true } : {}),
+        });
+      }
+      await ctx.db.insert("subscriptionWebhookTargets", { receiptId, userId: user._id, deny: false, ownershipConflict: false });
     }
     await ctx.scheduler.runAfter(0, internal.actions.subscriptions.processDelivery, { eventId: args.eventId, attempt: 0 });
   },
@@ -66,20 +79,21 @@ export const deliveryTargets = internalQuery({
     const receipt = await ctx.db.query("subscriptionWebhookReceipts").withIndex("by_event", q => q.eq("eventId", args.eventId)).unique();
     if (!receipt || receipt.state === "completed") return [];
     const targets = await ctx.db.query("subscriptionWebhookTargets").withIndex("by_receipt", q => q.eq("receiptId", receipt._id)).collect();
-    const result: { clerkId: string; deny: boolean; ownershipConflict: boolean }[] = [];
+    const result = [];
     for (const target of targets) {
       const user = await ctx.db.get(target.userId);
-      if (user) result.push({ clerkId: user.clerkId, deny: target.deny, ownershipConflict: target.ownershipConflict });
+      if (user) result.push({ targetUserId: user._id, clerkId: user.clerkId, deny: target.deny && receipt.createdAt >= (user.subscriptionSnapshotAt ?? 0), ownershipConflict: target.ownershipConflict });
     }
     return result;
   },
 });
 export const recoverDeliveries = internalMutation({
   args: {}, handler: async ctx => {
-    const failed = await ctx.db.query("subscriptionWebhookReceipts").withIndex("by_state", q => q.eq("state", "failed")).take(20);
+    const failed = await ctx.db.query("subscriptionWebhookReceipts").withIndex("by_queue", q => q.eq("state", "failed")).take(20);
     const overdue = await ctx.db.query("subscriptionWebhookReceipts").withIndex("by_queue", q =>
-      q.eq("state", "queued").lt("queuedAt", Date.now() - 3600000)).take(20 - failed.length);
-    for (const row of [...failed, ...overdue]) {
+      q.eq("state", "queued").lt("queuedAt", Date.now() - 3600000)).take(20);
+    const oldest = [...failed, ...overdue].sort((a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0));
+    for (const row of oldest.slice(0, 20)) {
       await ctx.db.patch(row._id, { state: "queued", queuedAt: Date.now() });
       await ctx.scheduler.runAfter(0, internal.actions.subscriptions.processDelivery, { eventId: row.eventId, attempt: 0 });
     }
@@ -108,7 +122,7 @@ export const getStatus = query({
     const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique();
     if (!user) throw new Error("Unauthenticated");
     const access = subscriptionAccess(user, Date.now());
-    return { subscriptionTier: access ? "pro" : "free", entitlementExpiresAt: access?.until ?? null,
+    return { accountId: clerkId, subscriptionTier: access ? "pro" : "free", entitlementExpiresAt: access?.until ?? null,
       phase: access?.phase ?? (user.subscriptionOwnershipConflict ? "account_conflict" : "free"), store: access?.store ?? null };
   },
 });

@@ -355,14 +355,23 @@ data class UserPreferencesResult(
     val translationFontSupported: Boolean = false,
 )
 
-/** Subscription + quota fields from the `users:getCurrentUser` row (S1). */
 @Serializable
 data class SubscriptionStatusResult(
     val subscriptionTier: String? = null,
     val entitlementExpiresAt: Double? = null,
     val phase: String? = null,
     val store: String? = null,
-)
+    val accountId: String? = null
+) {
+    internal fun visibleTo(subject: String, now: Long): SubscriptionStatusResult? {
+        if (accountId != null && accountId != subject) return null
+        val expiry = entitlementExpiresAt
+        if (subscriptionTier != "pro" || expiry == null || !expiry.isFinite() || expiry <= now) {
+            return SubscriptionStatusResult(subscriptionTier = "free", accountId = subject)
+        }
+        return this
+    }
+}
 
 /**
  * One R6 reader-menu English search hit (`hadiths:searchEnglish`, cached

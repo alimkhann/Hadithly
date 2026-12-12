@@ -158,7 +158,7 @@ test("monthly AI and evidence warnings deduplicate; review cap cannot leak extra
   expect(await f.t.run(ctx => ctx.db.query("evidenceReviewGlobalSpendEvents").collect())).toHaveLength(0);
 });
 test("real quota reservations cross the AI warning boundary with canonical key and default config", async () => {
-  vi.stubEnv("AI_MONTHLY_BUDGET_USD", "NaN");
+  vi.stubEnv("AI_MONTHLY_BUDGET_USD", undefined);
   const t = convexTest(schema, modules), monthKey = String(Date.UTC(2026, 9, 1));
   const hadithId = await t.run(async ctx => {
     const licenseRecordId = await ctx.db.insert("licenseRecords", { sourceKey: "synthetic", sourceName: "Synthetic", sourceUrl: "https://example.invalid/",

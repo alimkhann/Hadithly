@@ -1,6 +1,5 @@
 import SwiftUI
 import ClerkKit
-import ConvexMobile
 
 /// S1 Settings root, native style: grouped list sections with short headers,
 /// value-trailing rows, and monochrome symbols. Hierarchy comes from
@@ -16,9 +15,11 @@ struct SettingsView: View {
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
 
-    @State private var subscriptionTier: String?
+    @State private var plan = SettingsPlan()
 
     var body: some View {
+        let session = currentLibrarySession()
+        let subscriptionTier = plan.visible(in: session)?.subscriptionTier
         List {
             Section {
                 TabHeading("Settings")
@@ -138,10 +139,8 @@ struct SettingsView: View {
             }
         }
         .appTabTitle("Settings")
-        .task {
-            library.refresh()
-            await loadSubscriptionTier()
-        }
+        .task { library.refresh() }
+        .modifier(ObserveSettingsPlan(plan: $plan, session: session))
     }
 
     private func sectionHeading(_ title: LocalizedStringKey) -> some View {
@@ -183,18 +182,6 @@ struct SettingsView: View {
 
     private func languageName(for code: String) -> String? {
         SupportedLanguages.all.first(where: { $0.code == code })?.name
-    }
-
-    private func loadSubscriptionTier() async {
-        guard clerk.session != nil else {
-            subscriptionTier = nil
-            return
-        }
-        struct TierRow: Decodable { var subscriptionTier: String? }
-        subscriptionTier = try? await environment.convex
-            .subscribe(to: "users:getCurrentUser", yielding: TierRow.self)
-            .values
-            .first(where: { _ in true })?.subscriptionTier
     }
 }
 
