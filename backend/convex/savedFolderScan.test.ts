@@ -31,7 +31,6 @@ async function fixture(count = 1) {
   const binding = await owner.mutation(open, {});
   let sequence = 1;
   async function send(operations: SyncOperation[]) {
-    // Separate streams let each exact result remain unacknowledged in this fixture.
     const n = sequence++;
     const result = await owner.mutation(apply, { capability: binding.capability, frame: { clientKey: `scan-device-${n}`, sequence: 1, batch: { id: `scan-batch-${n}`, operations } } });
     if (result.kind !== "accepted") throw new Error("Missing exact scan fixture receipt");
@@ -50,7 +49,6 @@ async function fixture(count = 1) {
 test("the indexed maximum follows the current members of a 2001-item folder", async () => {
   const f = await fixture(2_001);
   expect(await f.guard()).toEqual({ epoch: 0, latestAt: 2_001 });
-  // A corrupt foreign pointer must not participate in this owner's guard.
   await f.t.run(ctx => ctx.db.insert("savedItems", { userId: f.otherId, hadithId: f.ids[0], folderId: f.folderId, folderUpdatedAt: 50_000, noteContent: "Other private fixture", createdAt: 1, updatedAt: 50_000 }));
   expect(await f.guard()).toEqual({ epoch: 0, latestAt: 2_001 });
   await f.send([{ id: "move-maximum", revision: "r1", at: 3_000, command: { kind: "membership_put", hadithId: f.ids[2_000], folder: { kind: "server", id: f.destination } } }]);
