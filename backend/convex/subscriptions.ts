@@ -1,9 +1,36 @@
 import { internalMutation, internalQuery, query } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { admitRate } from "./quotas";
 import { v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 import { purchaseAccess, subscriptionAccess } from "./lib/revenueCat";
+
+export const expireAccess = internalMutation({
+  args: { userId: v.id("users"), deadline: v.number() },
+  handler: async (ctx, { userId, deadline }) => {
+    const user = await ctx.db.get(userId);
+    const now = Date.now();
+    if (!user || user.entitlementExpiresAt !== deadline || now < deadline || subscriptionAccess(user, now)) return;
+    await ctx.db.patch(userId, {
+      subscriptionTier: "free", subscriptionExpiryJob: undefined, entitlementExpiresAt: undefined,
+      entitlementUpdatedAt: now, updatedAt: now,
+    });
+  },
+});
+
+export async function scheduleExpiry(ctx: MutationCtx, user: Doc<"users">, deadline?: number) {
+  if (user.subscriptionExpiryJob) {
+    const existing = await ctx.db.system.get(user.subscriptionExpiryJob);
+    if (existing?.state.kind === "pending") {
+      if (deadline !== undefined && deadline === user.entitlementExpiresAt) return user.subscriptionExpiryJob;
+      await ctx.scheduler.cancel(user.subscriptionExpiryJob);
+    }
+  }
+  if (deadline === undefined) return undefined;
+  return ctx.scheduler.runAt(deadline, internal.subscriptions.expireAccess, { userId: user._id, deadline });
+}
 
 export const beginRefresh = internalMutation({
   args: { clerkId: v.string(), targetUserId: v.optional(v.id("users")), deny: v.boolean(), ownershipConflict: v.boolean(), userInitiated: v.optional(v.boolean()) },
@@ -13,7 +40,7 @@ export const beginRefresh = internalMutation({
     if (args.userInitiated && await admitRate(ctx, `subscription:${user._id}`, 5, user._id)) throw new Error("SUBSCRIPTION_RATE_LIMITED");
     const revision = (user.subscriptionRefreshRevision ?? 0) + 1;
     await ctx.db.patch(user._id, { subscriptionRefreshRevision: revision,
-      ...(args.deny ? { subscriptionTier: "free" as const, subscriptionPurchases: [], entitlementExpiresAt: undefined } : {}),
+      ...(args.deny ? { subscriptionExpiryJob: await scheduleExpiry(ctx, user), subscriptionTier: "free" as const, subscriptionPurchases: [], entitlementExpiresAt: undefined } : {}),
       ...(args.ownershipConflict ? { subscriptionOwnershipConflict: true } : {}) });
     return { userId: user._id, revision };
   },
@@ -25,7 +52,8 @@ export const applySnapshot = internalMutation({
     if (!user || user.subscriptionRefreshRevision !== args.revision || args.observedAt < Math.max(user.subscriptionSnapshotAt ?? 0, user.revenueCatEventTimestamp ?? 0)) return false;
     const ownershipConflict = user.subscriptionOwnershipConflict === true || args.ownershipConflict;
     const access = subscriptionAccess({ subscriptionTier: "free", subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict }, Date.now());
-    await ctx.db.patch(user._id, { subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict,
+    await ctx.db.patch(user._id, { subscriptionExpiryJob: await scheduleExpiry(ctx, user, access?.until),
+      subscriptionPurchases: args.purchases, subscriptionOwnershipConflict: ownershipConflict,
       subscriptionSnapshotAt: args.observedAt, subscriptionTier: access ? "pro" : "free", entitlementExpiresAt: access?.until,
       entitlementUpdatedAt: Date.now(), updatedAt: Date.now() });
     return { applied: true, pro: access !== null };
@@ -63,6 +91,7 @@ export const enqueueDelivery = internalMutation({
         await ctx.db.patch(user._id, {
           revenueCatEventTimestamp: Math.max(args.eventAt ?? 0, user.revenueCatEventTimestamp ?? 0),
           ...(suspend ? {
+            subscriptionExpiryJob: await scheduleExpiry(ctx, user),
             subscriptionRefreshRevision: (user.subscriptionRefreshRevision ?? 0) + 1,
             subscriptionTier: "free" as const, subscriptionPurchases: [], entitlementExpiresAt: undefined,
           } : {}),
