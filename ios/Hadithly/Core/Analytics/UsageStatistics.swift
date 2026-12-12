@@ -64,6 +64,7 @@ final class UsageStatistics {
     }
     private let defaults: UserDefaults
     private let now: () -> Date
+    private let sleep: @MainActor (Duration) async -> Void
     private let endpoint: URL?
     private let session: URLSession
     private var state = State()
@@ -83,7 +84,9 @@ final class UsageStatistics {
     private(set) var clipped = 0
 
     init(cloudURL: String, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
-         session: URLSession? = nil) {
+         session: URLSession? = nil,
+         sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.sleep = sleep
         self.defaults = defaults; self.now = now
         if let choice = defaults.object(forKey: "analytics.sharing") {
             sharing = (choice as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
@@ -216,7 +219,9 @@ final class UsageStatistics {
         let capturedRevision = revision
         task = Task { [weak self] in
             guard let self else { return }
-            if pending.attempts > 1 { try? await Task.sleep(for: .seconds(Double(pending.attempts * 5) + Double.random(in: 0...2))) }
+            if pending.attempts > 1 {
+                await sleep(.seconds(Double(pending.attempts * 5) + Double.random(in: 0...2)))
+            }
             guard !Task.isCancelled, revision == capturedRevision, sharing else { return }
             expire()
             guard state.pending.first?.summary.batchId == pending.summary.batchId else { task = nil; flush(); return }
@@ -231,6 +236,9 @@ final class UsageStatistics {
             persist()
             if !state.pending.isEmpty || !state.counts.isEmpty { flush() }
         }
+    }
+    func waitForCurrentUpload() async {
+        await task?.value
     }
     private func freezeCounters() {
         while state.pending.count < 3, !state.counts.isEmpty {
