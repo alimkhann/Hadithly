@@ -384,7 +384,13 @@ def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -
 
 
 def android_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -> bool:
-    passed = checks(
+    if not report(
+        "ktlint",
+        kotlin_findings([path for path in files if path.endswith((".kt", ".kts"))]),
+        changes,
+    ):
+        return False
+    return checks(
         [
             (ROOT, [sys.executable, "-B", "scripts/test_android_ui_target.py"]),
             (
@@ -400,12 +406,6 @@ def android_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) 
             )
         ]
     )
-    passed &= report(
-        "ktlint",
-        kotlin_findings([path for path in files if path.endswith((".kt", ".kts"))]),
-        changes,
-    )
-    return passed
 
 
 def ios_checks(
@@ -425,7 +425,13 @@ def ios_checks(
     if args.ios_derived_data:
         base += ["-derivedDataPath", str(args.ios_derived_data.resolve())]
     fixture_key = "pk_test_" + base64.b64encode(b"example.invalid$").decode()
-    passed = checks(
+    if not report(
+        "swift-format",
+        swift_findings([path for path in files if path.endswith(".swift")]),
+        changes,
+    ):
+        return False
+    return checks(
         [
             (
                 ROOT / "ios",
@@ -463,12 +469,6 @@ def ios_checks(
             ),
         ]
     )
-    passed &= report(
-        "swift-format",
-        swift_findings([path for path in files if path.endswith(".swift")]),
-        changes,
-    )
-    return passed
 
 
 def comparison_commit(base: str) -> str:
