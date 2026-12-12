@@ -979,6 +979,16 @@ final class ReaderR5UITests: XCTestCase {
     }
 
     func testContinueRestoresPersistedSemanticPositionForShortAndTallRows() {
+        func viewport(_ label: String) -> (provider: Substring, fraction: Double)? {
+            let fields = label.split(separator: "|", omittingEmptySubsequences: false)
+            guard fields.count == 5, fields.allSatisfy({ !$0.isEmpty }),
+                  let y = Double(fields[1]), y.isFinite,
+                  let height = Double(fields[2]), height.isFinite, height > 0 else { return nil }
+            let fraction = max(0, -y / height)
+            guard fraction.isFinite, fraction < 1 else { return nil }
+            return (fields[0], fraction)
+        }
+
         for tall in [false, true] {
             let app = XCUIApplication()
             app.launchArguments = ["-A5ContentsNavigationFixture"]
@@ -990,32 +1000,40 @@ final class ReaderR5UITests: XCTestCase {
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: tall ? 0.25 : 0.48))
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
-            Thread.sleep(forTimeInterval: 0.8)
-            let initialGeometry = geometry.label
-            let arabicY = app.staticTexts["reader.arabic"].firstMatch.frame.minY
+            let scrolled = NSPredicate { _, _ in
+                guard let row = viewport(geometry.label) else { return false }
+                return row.fraction > 0.01
+            }
+            let partialRow = XCTNSPredicateExpectation(predicate: scrolled, object: geometry)
+            XCTAssertEqual(XCTWaiter.wait(for: [partialRow], timeout: 5), .completed, geometry.label)
             let close = app.buttons["reader.close"]
-            if !close.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap() }
+            if !close.exists || !close.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap() }
             XCTAssertTrue(close.waitForExistence(timeout: 5))
             close.tap()
             let resume = app.buttons["paging.continue"]
             XCTAssertTrue(resume.waitForExistence(timeout: 5))
             resume.tap()
-            print("CONTINUE_DIAG \(app.staticTexts["paging.continueDiagnostics"].firstMatch.label)")
             let persisted = app.staticTexts["paging.persisted"]
             XCTAssertTrue(persisted.waitForExistence(timeout: 10))
-            XCTAssertTrue(geometry.waitForExistence(timeout: 10))
-            Thread.sleep(forTimeInterval: 0.8)
-            let saved = persisted.label.split(separator: "|")
-            let restored = geometry.label.split(separator: "|")
-            print("CONTINUE_FIXTURE tall=\(tall) before=\(initialGeometry) saved=\(persisted.label) after=\(geometry.label) arabicY=\(arabicY)->\(app.staticTexts["reader.arabic"].firstMatch.frame.minY)")
-            XCTAssertGreaterThanOrEqual(saved.count, 3)
-            XCTAssertEqual(restored.count, 5)
-            guard saved.count >= 3, restored.count == 5,
-                  let fraction = Double(saved[1]), let rowY = Double(restored[1]), let rowHeight = Double(restored[2]), rowHeight > 0 else { continue }
-            XCTAssertEqual(String(restored[0]), String(saved[0]), "Continue must restore the persisted provider anchor")
+            let savedLabel = persisted.label
+            let saved = savedLabel.split(separator: "|", omittingEmptySubsequences: false)
+            guard saved.count >= 3, !saved[0].isEmpty, !saved[2].isEmpty,
+                  let fraction = Double(saved[1]), fraction.isFinite, fraction < 1 else {
+                XCTFail("Invalid persisted position for tall=\(tall): \(savedLabel)")
+                continue
+            }
             XCTAssertGreaterThan(fraction, 0.01, "The fixture must capture a partial row")
-            XCTAssertEqual(max(0, -rowY / rowHeight), fraction, accuracy: 0.01, "Continue must restore the saved semantic fraction")
-            app.terminate()
+            XCTAssertTrue(geometry.waitForExistence(timeout: 10))
+            let ready = app.staticTexts["paging.ready"]
+            let landed = NSPredicate { _, _ in
+                guard ready.label == "ready", let row = viewport(geometry.label) else { return false }
+                return row.provider == saved[0] && abs(row.fraction - fraction) <= 0.01
+            }
+            let restored = XCTNSPredicateExpectation(predicate: landed, object: geometry)
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [restored], timeout: 5), .completed,
+                "Continue must restore provider and fraction for tall=\(tall): saved=\(savedLabel) viewport=\(geometry.label)"
+            )
         }
     }
 
