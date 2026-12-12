@@ -1,8 +1,3 @@
-/**
- * Provider prompt boundaries and translation payload parsing. Comparison
- * citations come from the retained, authorized context rather than model URLs.
- */
-
 export type Citation = {
   url: string;
   title?: string;
@@ -47,11 +42,22 @@ export function extractTranslationJson(raw: string): string | null {
   return text.slice(start, end + 1);
 }
 
+export function parseProviderJson(json: string): unknown {
+  let fields = 0;
+  const value: unknown = JSON.parse(json, (_, item: unknown) => {
+    if (isRecord(item)) fields += Object.keys(item).length;
+    return item;
+  });
+  const separators = json.replace(/"(?:[^"\\]|\\.)*"/g, "").match(/:/g)?.length ?? 0;
+  if (fields !== separators) throw new Error("Ambiguous provider JSON");
+  return value;
+}
+
 export function parseTranslationPayload(raw: string, { requireComplete = false } = {}): TranslationPayload | null {
   const json = requireComplete ? raw : extractTranslationJson(raw);
-  if (!json) return null;
+  if (!json || (requireComplete && json.length > 64_000)) return null;
   try {
-    const parsed: unknown = JSON.parse(json);
+    const parsed: unknown = requireComplete ? parseProviderJson(json) : JSON.parse(json);
     if (!isRecord(parsed)) return null;
     if (typeof parsed.translation !== "string") return null;
     if (parsed.usedReferenceIds !== undefined && !isStringArray(parsed.usedReferenceIds)) return null;

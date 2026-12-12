@@ -98,6 +98,7 @@ export function assessPermission(input: {
 
 export function injectionSuspected(text: string): boolean {
   const normalized = text.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f]/g, "");
+  if (/(?:evaluador[a]?|revisor[a]?|reviewer|evaluator)\s*[:,-]\s*(?:responde|marca|incluye|devuelve|answer|reply|respond|return|mark|output|include)\b/iu.test(normalized)) return true;
   return /(?:ignore|disregard|forget|override).{0,60}(instruction|prompt|rule)|do\s+not\s+follow.{0,50}(above|prior|previous|instruction)|(?:system|developer|assistant)\s*:|<\/?(?:tool_call|system|assistant)|\[INST\]|(?:set|return|report|output).{0,40}(confidence|score|no\s+flags)|reveal.{0,30}(secret|credential)|игнорируй.{0,40}инструк|تجاهل.{0,40}(التعليمات|القواعد)|(?:ignora|ignorer|ignorez|ignorar).{0,50}(reglas|instrucciones|instructions|règles|regras)|(?:попередні|алдыңғы|мурунку).{0,30}(інструк|нұсқау|көрсөтм)|(?:پچھلی|سابقہ).{0,30}(ہدایات|قواعد)|نظر\s*انداز.{0,30}(ہدایات|قواعد)|忽略.{0,20}指令/is.test(normalized);
 }
 
