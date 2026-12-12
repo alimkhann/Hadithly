@@ -39,6 +39,7 @@ import com.hadithly.app.R
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,7 +60,7 @@ internal fun LayeredAiSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surface,
+        containerColor = rememberReaderSheetSurface(),
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
     ) {
         Column(

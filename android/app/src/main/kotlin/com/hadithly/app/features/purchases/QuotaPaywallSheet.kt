@@ -42,6 +42,7 @@ import com.hadithly.app.core.theme.EntryArtworkBackdrop
 import com.hadithly.app.core.theme.PrimaryAction
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import com.revenuecat.purchases.PackageType
 import java.util.Locale
 @Composable
@@ -121,9 +122,14 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
         }
     }
 
-    ModalBottomSheet(onDismissRequest = { if (!state.purchasing) dismissMeasured() }, containerColor = colors.background) {
+    ModalBottomSheet(
+        onDismissRequest = { if (!state.purchasing) dismissMeasured() },
+        containerColor = rememberReaderSheetSurface()
+    ) {
         Box(Modifier.fillMaxWidth()) {
-            EntryArtworkBackdrop(modifier = Modifier.matchParentSize())
+            if (!com.hadithly.app.core.theme.LocalReaderGlass.current) {
+                EntryArtworkBackdrop(modifier = Modifier.matchParentSize())
+            }
             Column(
                 Modifier.fillMaxWidth().verticalScroll(
                     rememberScrollState()

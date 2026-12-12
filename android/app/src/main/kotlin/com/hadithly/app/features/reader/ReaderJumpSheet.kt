@@ -54,7 +54,6 @@ import com.hadithly.app.core.preferences.nativeText
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
-import com.hadithly.app.core.theme.wadiGlass
 import java.text.NumberFormat
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -142,7 +141,6 @@ internal fun ReaderJumpSheet(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth()
-            .wadiGlass()
             .padding(horizontal = Spacing.xl, vertical = Spacing.sm)
             .testTag("reader.jump.sheet"),
     ) {

@@ -233,9 +233,13 @@ import com.hadithly.app.core.theme.ChromeOpacity
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.LocalReaderSheetBackdrop
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.readerSheetSurface
 import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.core.theme.rememberReaderSheetBackdrop
+import com.hadithly.app.core.theme.rememberReaderSheetSurface
 import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
@@ -389,8 +393,10 @@ fun ReaderScreen(
     // the page, the reader menu, and all sheets/dialogs presented from the
     // reader (contents, settings, bookmark, search, saved, paywall) — in
     // all four palettes, never the global app theme.
+    val sheetBackdrop = rememberReaderSheetBackdrop()
     CompositionLocalProvider(
         LocalHadithlyColors provides colors,
+        LocalReaderSheetBackdrop provides sheetBackdrop,
         com.hadithly.app.core.theme.LocalReaderGlass provides true,
         com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings,
         com.hadithly.app.core.theme.LocalReaderBrightness provides brightness,
@@ -413,6 +419,7 @@ fun ReaderScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer { renderEffect = sheetBackdrop?.effect }
                         .background(colors.background)
                 ) {
                     com.hadithly.app.core.theme.WadiBackdrop(reader = true)
@@ -465,7 +472,7 @@ fun ReaderScreen(
                     ModalBottomSheet(
                         onDismissRequest = { showContents = false },
                         sheetState = contentsSheetState,
-                        containerColor = colors.surface.copy(alpha = .68f)
+                        containerColor = rememberReaderSheetSurface()
                     ) {
                         val layered = viewModel.isLayeredReading
                         ContentsSheet(
@@ -520,10 +527,10 @@ fun ReaderScreen(
                     ModalBottomSheet(
                         onDismissRequest = { showSettings = false },
                         sheetState = settingsSheetState,
-                        containerColor = colors.background.copy(alpha = .68f)
+                        containerColor = rememberReaderSheetSurface()
                     ) {
                         SettingsSheet(
-                            modifier = Modifier.fillMaxHeight().wadiGlass(strength = .62f),
+                            modifier = Modifier.fillMaxHeight(),
                             preferences = preferences,
                             language = state.language,
                             onLanguage = { viewModel.setLanguage(it) },
@@ -614,7 +621,7 @@ fun ReaderScreen(
                                     )
                             )
                         },
-                        containerColor = colors.background.copy(alpha = .90f)
+                        containerColor = rememberReaderSheetSurface()
                     ) {
                         val volumeId = initialJump.first
                         if (volumeId != null) {
@@ -805,6 +812,7 @@ private fun ReadingView(
     }
     var showBookmarkPlacement by remember { mutableStateOf(false) }
     val menuVisible = readerMenuExpanded && state.chromeVisible
+    val menuFrost = LocalReaderSheetBackdrop.current?.frost
     val readerOverlayVisible = showBookmarkPlacement || showSearch || showReaderSaved || menuVisible
     BackHandler(enabled = !modalVisible && readerOverlayVisible) {
         when {
@@ -1383,19 +1391,9 @@ private fun ReadingView(
                 viewModel.collapseToFocused()
             },
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                val covered = menuVisible || modalVisible
-                val canBlur = android.os.Build.VERSION.SDK_INT >= 31
-                renderEffect = if (covered && canBlur) {
-                    androidx.compose.ui.graphics.BlurEffect(
-                        8.dp.toPx(),
-                        8.dp.toPx(),
-                        androidx.compose.ui.graphics.TileMode.Decal
-                    )
-                } else {
-                    null
-                }
+                renderEffect = if (menuVisible) menuFrost else null
                 alpha =
-                    if (covered && !canBlur) {
+                    if (menuVisible && menuFrost == null) {
                         .16f
                     } else if (fastFade) {
                         fadingPage?.takeIf {
@@ -1586,7 +1584,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showSearch = false },
-                containerColor = colors.surface.copy(alpha = .88f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
@@ -1609,7 +1607,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showReaderSaved = false },
-                containerColor = colors.surface.copy(alpha = .88f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 ReaderSavedSheet(
                     onDismiss = { showReaderSaved = false },
@@ -1863,7 +1861,7 @@ internal fun ReaderMenuStack(
     BoxWithConstraints(modifier) {
         Surface(
             shape = ChromeShapes.panel,
-            color = Color.Transparent,
+            color = colors.readerSheetSurface(blurred = LocalReaderSheetBackdrop.current != null),
             contentColor = colors.textPrimary,
             shadowElevation = 0.dp,
             border = androidx.compose.foundation.BorderStroke(
@@ -2876,7 +2874,7 @@ private fun ReaderPage(
         sourceHadith?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { sourceHadith = null },
-                containerColor = colors.surface.copy(alpha = .88f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 val translation = (state.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
                 HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = {
@@ -2889,7 +2887,7 @@ private fun ReaderPage(
         noteTarget?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { noteTarget = null },
-                containerColor = colors.surface.copy(alpha = .88f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 NoteEditorSheet(
                     initialContent = viewModel.noteContent(hadith),
@@ -2908,7 +2906,7 @@ private fun ReaderPage(
         submissionTarget?.let { selection ->
             ModalBottomSheet(
                 onDismissRequest = { submissionTarget = null },
-                containerColor = colors.background.copy(alpha = .90f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 TranslationSubmissionSheet(
                     viewModel = viewModel,
@@ -2924,7 +2922,7 @@ private fun ReaderPage(
         reportTarget?.let { (referenceDisplay, submit) ->
             ModalBottomSheet(
                 onDismissRequest = { reportTarget = null },
-                containerColor = colors.background.copy(alpha = .90f)
+                containerColor = rememberReaderSheetSurface()
             ) {
                 TranslationReportSheet(
                     referenceDisplay = referenceDisplay,
@@ -4353,7 +4351,7 @@ internal fun HadithContextMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = colors.surface.copy(alpha = .88f)
+        containerColor = colors.surface
     ) {
         Text(
             text = referenceDisplay,
@@ -5143,7 +5141,7 @@ internal fun ContentsSheet(
             top = 8.dp,
             bottom = 24.dp
         ),
-        modifier = Modifier.wadiGlass(strength = .62f).testTag("reader.contents.sheet")
+        modifier = Modifier.testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
         item(key = "contents-jump") {
@@ -5674,7 +5672,7 @@ internal fun BookmarkPlacementSheet(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = colors.surface,
+        containerColor = rememberReaderSheetSurface(),
         titleContentColor = colors.textPrimary,
         textContentColor = colors.textSecondary,
         title = { Text(nativeText("Add bookmark")) },
