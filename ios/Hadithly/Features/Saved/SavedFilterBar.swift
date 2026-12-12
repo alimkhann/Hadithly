@@ -3,6 +3,19 @@ import SwiftUI
 enum SavedContentFilter: String, CaseIterable, Identifiable {
     case all, bookmarks, favorites, notes
     var id: Self { self }
+
+    func entries(in items: [SavedItemEntry], folderId: String?) -> [SavedItemEntry] {
+        items.filter { item in
+            guard item.hadith != nil, folderId == nil || item.folderId == folderId else { return false }
+            switch self {
+            case .all: return true
+            case .bookmarks: return item.bookmarkCreatedAt != nil
+            case .favorites: return item.favoriteCreatedAt != nil
+            case .notes: return item.noteContent != nil
+            }
+        }.sorted { $0.sortDate > $1.sortDate }
+    }
+
     var title: String { switch self { case .all: "All"; case .bookmarks: "Bookmarks"; case .favorites: "Favorites"; case .notes: "Notes" } }
     var symbol: String { switch self { case .all: "square.stack"; case .bookmarks: "bookmark"; case .favorites: "heart"; case .notes: "note.text" } }
     var emptyTitle: String { switch self { case .all: "Nothing saved yet"; case .bookmarks: "No bookmarks yet"; case .favorites: "No favorites yet"; case .notes: "No notes yet" } }
@@ -89,6 +102,6 @@ struct SavedEmptyState: View {
     private var content: some View {
         QuietEmptyState(title: isFolder ? "This folder is empty" : filter.emptyTitle,
             message: isFolder ? "Move saved hadiths into this folder from their menu." : filter.emptyMessage,
-            symbol: isFolder ? "folder" : filter.symbol)
+            symbol: isFolder ? "folder" : filter.symbol, artwork: !isFolder && filter == .all ? .saved : nil)
     }
 }

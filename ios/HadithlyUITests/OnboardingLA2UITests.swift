@@ -47,10 +47,16 @@ final class OnboardingLA2UITests: XCTestCase {
         XCTAssertEqual(next.frame.minY, welcomeCTA, accuracy: 1)
         let languageCTA = next.frame.minY
         next.tap()
+        XCTAssertTrue(app.segmentedControls["onboarding.appearance.mode"].waitForExistence(timeout: 5))
+        next.tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         XCTAssertEqual(next.frame.minY, languageCTA, accuracy: 1)
         let demo = XCTAttachment(screenshot: app.screenshot()); demo.name = "LA2 daily hadith"; demo.lifetime = .keepAlways; add(demo)
         next.tap()
+        XCTAssertTrue(app.buttons["onboarding.day.1"].waitForExistence(timeout: 5))
+        next.tap()
+        XCTAssertTrue(app.buttons["onboarding.notNow"].waitForExistence(timeout: 5))
+        app.buttons["onboarding.notNow"].tap()
         let signIn = app.buttons["onboarding.signIn"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 5)); signIn.tap()
         let close = app.buttons["signin.close"]

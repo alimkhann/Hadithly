@@ -948,7 +948,7 @@ final class VisualPolishUITests: XCTestCase {
             ("pt-BR", "Compartilhar Hadithly", "Perguntas e guias", "Falar com o suporte", "Relatar um problema na tradução"),
             ("sw", "Shiriki Hadithly", "Maswali na miongozo", "Wasiliana na usaidizi", "Ripoti tatizo la tafsiri"),
             ("hi", "Hadithly साझा करें", "प्रश्न और मार्गदर्शिकाएँ", "सहायता से संपर्क करें", "अनुवाद की समस्या बताएँ"),
-            ("bn", "Hadithly শেয়ার করুন", "প্রশ্ন ও নির্দেশিকা", "সহায়তায় যোগাযোগ করুন", "অনুবাদের সমস্যা জানান")
+            ("bn", "Hadithly শেয়ার করুন", "প্রশ্ন ও নির্দেশিকা", "সহায়তায় যোগাযোগ করুন", "অনুবাদের সমস্যা জানান"),
         ] {
             let app = launchPolish("help-audit", locale: locale)
             for label in [share, guides, contact, report] {
@@ -982,7 +982,10 @@ final class VisualPolishUITests: XCTestCase {
             let app = launchPolish("auth-audit", locale: locale)
             XCTAssertTrue(app.buttons["signin.google"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.buttons["signin.google"].label.contains(google))
-            XCTAssertTrue(app.buttons[guest].exists)
+            XCTAssertTrue(app.buttons["signin.apple"].exists)
+            XCTAssertFalse(app.buttons[guest].exists)
+            XCTAssertFalse(app.buttons["signin.email"].exists)
+            XCTAssertFalse(app.buttons["signin.createAccount"].exists)
             let legalLines = [
                 "en": "By continuing, you agree to our Terms of Use. Read our Privacy Policy.",
                 "ar": "بالمتابعة، فإنك توافق على شروط الاستخدام. اقرأ سياسة الخصوصية.",
@@ -1111,12 +1114,17 @@ final class VisualPolishUITests: XCTestCase {
             ("bn", "অ্যাপের চেহারা", "পড়ার জন্য আলাদা চেহারা ব্যবহার করুন", "সিস্টেম", "হালকা")
         ] {
             let app = launchPolish("app-appearance", locale: locale)
+            let targets = app.segmentedControls["settings.appearance.target"]
+            XCTAssertTrue(targets.waitForExistence(timeout: 10))
+            XCTAssertTrue(targets.label.contains(title))
+            let modes = app.segmentedControls["settings.appearance.mode"]
+            XCTAssertTrue(modes.buttons[light].exists)
+            XCTAssertFalse(modes.buttons[system].exists)
             let toggle = app.switches["settings.appearance.separateReader"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+            XCTAssertFalse(toggle.exists)
+            targets.buttons.element(boundBy: 1).tap()
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
             XCTAssertTrue(toggle.label.contains(separate))
-            XCTAssertTrue(app.staticTexts[title].exists)
-            XCTAssertTrue(element("settings.appearance.system", app).label.contains(system))
-            XCTAssertTrue(element("settings.appearance.light", app).label.contains(light))
             XCTAssertFalse(element("settings.readerAppearance.system", app).exists)
             capture("app-appearance-" + locale, app)
             app.terminate()
@@ -1471,13 +1479,20 @@ final class VisualPolishUITests: XCTestCase {
         XCTAssertTrue(app.buttons["onboarding.continue"].waitForExistence(timeout: 5))
         capture("onboarding-language-step", app)
         app.buttons["onboarding.continue"].tap()
+        XCTAssertTrue(element("onboarding.appearance.mode", app).waitForExistence(timeout: 5))
+        app.buttons["onboarding.continue"].tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         capture("onboarding-demo-step", app)
-        app.buttons["onboarding.continue"].tap()
-        XCTAssertTrue(app.buttons["onboarding.guest"].waitForExistence(timeout: 5))
         app.buttons["onboarding.back"].tap()
+        XCTAssertTrue(element("onboarding.appearance.mode", app).waitForExistence(timeout: 5))
+        app.buttons["onboarding.continue"].tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         app.buttons["onboarding.continue"].tap()
+        XCTAssertTrue(element("onboarding.weeklyGoal", app).waitForExistence(timeout: 5))
+        app.buttons["onboarding.continue"].tap()
+        XCTAssertTrue(element("onboarding.reminder.title", app).waitForExistence(timeout: 5))
+        app.buttons["onboarding.notNow"].tap()
+        XCTAssertTrue(app.buttons["onboarding.guest"].waitForExistence(timeout: 5))
         app.buttons["onboarding.guest"].tap()
         XCTAssertTrue(element("polish.onboardingDone", app).waitForExistence(timeout: 5))
     }

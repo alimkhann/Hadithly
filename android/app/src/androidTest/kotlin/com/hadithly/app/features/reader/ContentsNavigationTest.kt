@@ -161,6 +161,64 @@ class ContentsNavigationTest {
             .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     }
 
+    @Test fun failedReferenceRetriesTheTypedNumberNotTheOriginalCollectionEntry() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val owner = ViewModelStore()
+        val requested = mutableListOf<String>()
+        var outlines = 0
+        lateinit var model: ReaderViewModel
+        try {
+            compose.runOnUiThread {
+                model = ReaderViewModel(
+                    app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
+                    outlineLoader = {
+                        outlines++
+                        CollectionOutlineResult(
+                            listOf(
+                                OutlineVolume("1", "First", hadithCount = 7.0),
+                                OutlineVolume("2", "Second", hadithCount = 51.0)
+                            )
+                        )
+                    },
+                    pageLoader = { volume, _, target ->
+                        if (target != null) {
+                            requested.add("$volume:$target")
+                            if (requested.size == 1) {
+                                throw java.io.IOException("First reference request failed")
+                            }
+                        }
+                        val result = page(target ?: "1")
+                        result.copy(items = result.items.map { it.copy(volumeId = volume) })
+                    },
+                    translationReads = ReaderTranslationReads(
+                        defaults = { _, _ -> emptyList() },
+                        publications = { kotlinx.coroutines.flow.emptyFlow() }
+                    ),
+                    hasDefaultNetwork = { true }
+                )
+                owner.put("retry-reference", model)
+            }
+            compose.waitUntil(5_000) { model.state.value.phase == ReaderViewModel.Phase.Reading }
+            compose.runOnUiThread { assertTrue(model.jumpToReference("57")) }
+            compose.waitUntil(5_000) {
+                model.state.value.phase is ReaderViewModel.Phase.Failed &&
+                    !model.state.value.isLoadingPage
+            }
+            compose.runOnUiThread { model.retryOpening() }
+            compose.waitUntil(5_000) {
+                model.currentPageHadiths().firstOrNull()?.providerHadithId ==
+                    "57"
+            }
+            compose.runOnUiThread {
+                assertEquals(listOf("2:57", "2:57"), requested)
+                assertEquals("2", model.state.value.selectedVolumeId)
+                assertEquals(1, outlines)
+            }
+        } finally {
+            compose.runOnUiThread { owner.clear() }
+        }
+    }
+
     @Test fun stalledOpeningCanCloseAndReopen() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
         val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }

@@ -17,6 +17,7 @@ struct ReaderView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.readerSystemDark) private var deviceSystemDark
     @State private var observedDeviceDark: Bool?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -73,6 +74,17 @@ environment.readerExperience.pageTransition == .fastFade
         var view = ReaderView(collectionSlug: model.collectionSlug, collectionName: model.collectionName)
         view._model = State(initialValue: model)
         view.fixturePreferences = preferences
+        switch NativeFinishingFixtureView.readerScreen {
+        case "reader-menu": view._showReaderMenu = State(initialValue: true)
+        case "reader-contents": view._showIndex = State(initialValue: true)
+        case "reader-jump": view._showPageJump = State(initialValue: true)
+        case "reader-settings", "reader-arabic", "reader-translation", "reader-appearance":
+            view._showSettings = State(initialValue: true)
+        case "reader-saved": view._showSavedShortcut = State(initialValue: true)
+        case "reader-search": view._showSearch = State(initialValue: true)
+        case "reader-bookmark": view._showBookmarkPlacement = State(initialValue: true)
+        default: break
+        }
         return view
     }
 #endif
@@ -202,6 +214,9 @@ environment.readerExperience.pageTransition == .fastFade
     }
 
     private func chromeIdleID(_ model: ReaderModel) -> Int? {
+        #if DEBUG
+        if NativeFinishingFixtureView.readerScreen != nil { return nil }
+        #endif
         guard model.chromeVisible, scenePhase == .active, !readerModalPresented,
               !voiceOverEnabled, !switchControlEnabled else { return nil }
         return chromeActivity
@@ -536,7 +551,25 @@ environment.readerExperience.pageTransition == .fastFade
         .frame(minHeight: 44)
     }
 
-    private func readingView(_ model: ReaderModel) -> some View {
+    @ViewBuilder private var readingPageSurface: some View {
+        if reduceTransparency {
+            palette.background
+        } else {
+            WadiRumBackdrop(unshaded: true, isReader: true)
+                .overlay {
+                    LinearGradient(
+                        stops: [
+                            .init(color: palette.background.opacity(0.48), location: 0),
+                            .init(color: palette.background.opacity(0.68), location: 0.27),
+                            .init(color: palette.background.opacity(0.62), location: 0.72),
+                            .init(color: palette.background.opacity(0.52), location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                }
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func readingViewport(_ model: ReaderModel) -> some View {
         GeometryReader { viewport in
             ZStack {
                 palette.background.ignoresSafeArea()
@@ -567,7 +600,8 @@ environment.readerExperience.pageTransition == .fastFade
                     pageNumber: model.pageIndex + 1, pageFill: 0,
                     volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                     volumeCount: model.volumes.count, volumeFill: 0, palette: palette,
-                    sourceBookLabel: model.currentSourceBookLabel
+                    sourceBookLabel: model.currentSourceBookLabel,
+                    isPartialEdition: model.isReadingPartialEdition
                 )
                 .frame(width: viewport.size.width)
                 .hidden().allowsHitTesting(false).accessibilityHidden(true)
@@ -599,6 +633,30 @@ environment.readerExperience.pageTransition == .fastFade
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func pendingTurnControl(_ model: ReaderModel) -> some View {
+        if let pending = model.pendingTurn {
+            HStack(spacing: Theme.Spacing.md) {
+                if pending.status == .loading {
+                    ProgressView()
+                    Text("Loading page")
+                } else {
+                    Button("Retry") { model.retryPendingTurn() }
+                }
+                Button("Cancel") { model.cancelPendingTurn() }
+            }
+            .padding(Theme.Spacing.md)
+            .readerControlSurface(in: Capsule())
+            .padding(.top, windowSafeAreaInsets.top + 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("reader.pendingTurn")
+        }
+    }
+
+    private func readingView(_ model: ReaderModel) -> some View {
+        readingViewport(model)
         .overlay(alignment: .bottom) {
             VStack(spacing: Theme.Spacing.sm) {
                 if let notice = readerUndoNotice {
@@ -630,28 +688,14 @@ environment.readerExperience.pageTransition == .fastFade
         }
         .task {
             guard !model.isLocalPreview else { return }
+                #if DEBUG
+                if NativeFinishingFixtureView.readerScreen != nil { return }
+                #endif
             environment.readerExperience.offerActionHint()
             do { try await Task.sleep(for: .seconds(7)) } catch { return }
             withAnimation(chromeAnimation) { environment.readerExperience.dismissActionHint() }
         }
-        .overlay(alignment: .top) {
-            if let pending = model.pendingTurn {
-                HStack(spacing: Theme.Spacing.md) {
-                    if pending.status == .loading {
-                        ProgressView()
-                        Text("Loading page")
-                    } else {
-                        Button("Retry") { model.retryPendingTurn() }
-                    }
-                    Button("Cancel") { model.cancelPendingTurn() }
-                }
-                .padding(Theme.Spacing.md)
-                .background(.regularMaterial, in: Capsule())
-                .padding(.top, windowSafeAreaInsets.top + 8)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("reader.pendingTurn")
-            }
-        }
+            .overlay(alignment: .top) { pendingTurnControl(model) }
         .overlay(alignment: .topTrailing) {
             if cornerOrientation != nil && !readerModalPresented {
                 Button(action: orientation.toggleLock) {
@@ -784,7 +828,7 @@ environment.readerExperience.pageTransition == .fastFade
             .environment(\.readerLocalAppearance, palettePreferences.localAppearance)
             .environment(\.readerSystemDark, deviceScheme == .dark)
             .preferredColorScheme(preferredReaderScheme)
-            .presentationBackground(palette.background)
+            .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
     }
 
     // MARK: - Axis-locked drag paging (R6 round 3, note 1)
@@ -846,7 +890,7 @@ environment.readerExperience.pageTransition == .fastFade
                         edgeTapsTurnPage: true,
                         onScrollFraction: model.isCommitted(context) ? { scrollProgress.fraction = $0 } : nil
                     )
-                    .background(palette.background.ignoresSafeArea())
+                    .background { readingPageSurface.ignoresSafeArea() }
                     .environment(environment)
                     .environment(clerk)
                     .environment(\.locale, uiLocale)
@@ -930,7 +974,7 @@ environment.readerExperience.pageTransition == .fastFade
                 }
                 .frame(width: viewportWidth)
                 .background {
-                    palette.background.overlay(Color.white.opacity(moving && dark ? 0.13 * treatment : 0))
+                    readingPageSurface.overlay(Color.white.opacity(moving && dark ? 0.13 * treatment : 0))
                 }
                 .overlay {
                     if sliding && !moving {
@@ -964,7 +1008,7 @@ environment.readerExperience.pageTransition == .fastFade
                         .scrollDisabled(true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        .background(palette.background)
+                            .background { readingPageSurface }
                     }
                 })
                 .offset(x: (fading || curling) ? fadeAdjustment(page.turn, slots: slots, width: viewportWidth) : useFrozenStrip && !reduceMotion ? ReaderSlideGeometry.adjustment(for: page.turn, offset: pageDragOffset, width: viewportWidth, slots: slots) : 0)
@@ -1185,6 +1229,7 @@ environment.readerExperience.pageTransition == .fastFade
                 volumeCount: model.volumes.count,
                 palette: palette,
                 sourceBookLabel: model.currentSourceBookLabel,
+                isPartialEdition: model.isReadingPartialEdition,
                 onOpen: model.pages.indices.contains(model.pageIndex) && !model.pages[model.pageIndex].isPlaceholder ? { showPageJump = true } : nil
             )
             .background(GeometryReader { proxy in
@@ -1292,13 +1337,14 @@ private struct ReaderProgressPillsObserver: View {
     let volumeCount: Int
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    let isPartialEdition: Bool
     let onOpen: (() -> Void)?
     var body: some View {
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
             pageFill: ReaderProgressBars.pagePillFillFraction(progress.fraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
             volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: progress.fraction),
-            palette: palette, sourceBookLabel: sourceBookLabel, onOpen: onOpen)
+            palette: palette, sourceBookLabel: sourceBookLabel, isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
 
@@ -1626,14 +1672,23 @@ private struct ReaderUnfocusedProgressPills: View {
     let volumeFill: Double?
     let palette: ReaderPalette
     var sourceBookLabel: String?
+    var isPartialEdition = false
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Theme.Spacing.sm) { pills }.fixedSize(horizontal: true, vertical: false)
-            VStack(spacing: Theme.Spacing.sm) { pills }
+        VStack(spacing: Theme.Spacing.xs) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) { pills }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: Theme.Spacing.sm) { pills }
+            }
+            if isPartialEdition {
+                Label("Partial edition", systemImage: "book.closed")
+                    .font(Theme.Typography.captionLabel)
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityIdentifier("reader.partialEdition")
+            }
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .center)
@@ -3716,7 +3771,6 @@ struct HadithSourceSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Theme.Spacing.lg)
             }
-            .background(palette.background)
             .navigationTitle("Sources")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3731,6 +3785,7 @@ struct HadithSourceSheet: View {
                 for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark)
         )
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationBackground { ReaderSheetMaterial() }
         .accessibilityIdentifier("reader.sourceSheet")
     }
 
@@ -3789,16 +3844,13 @@ private struct NoteEditorSheet: View {
                     .font(.body)
                     .foregroundStyle(palette.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .background(palette.surface)
-                    .clipShape(Theme.Shape.control)
+                    .padding(Theme.Spacing.sm)
                     .frame(minHeight: 160)
-                    .padding(1)
-                    .background(palette.surface)
+                    .background { ReaderSheetRow() }
                     .clipShape(Theme.Shape.control)
                 if saveFailed { Text("Try again").font(.footnote).foregroundStyle(palette.destructive) }
             }
             .padding(Theme.Spacing.lg)
-            .background(palette.background.ignoresSafeArea())
             .navigationTitle("Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3824,6 +3876,7 @@ private struct NoteEditorSheet: View {
             }
             .onChange(of: initialScope) { _, value in if editingScope != value { dismiss() } }
         }
+        .presentationBackground { ReaderSheetMaterial() }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
     }
 }

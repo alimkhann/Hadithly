@@ -16,7 +16,6 @@ struct SettingsView: View {
     @Environment(UserLibraryModel.self) private var library
     @Environment(\.readerPalette) private var palette
 
-    @State private var isSigningOut = false
     @State private var subscriptionTier: String?
 
     var body: some View {
@@ -52,25 +51,34 @@ struct SettingsView: View {
                 Section {
                     Button { showSignIn = true } label: {
                             HStack(spacing: Theme.Spacing.md) {
-                            Image(systemName: "person.crop.circle").font(.system(size: 32, weight: .light))
-                                .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
+                                Image(systemName: "person.crop.circle")
+                                    .font(.system(size: 32, weight: .light))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
-                                Text("Sync bookmarks and notes across devices.").font(.subheadline).foregroundStyle(palette.textSecondary)
+                                    Text("Sync bookmarks and notes across devices.")
+                                        .font(.subheadline)
+                                        .foregroundStyle(palette.textPrimary.opacity(0.84))
                             }
                             Spacer(minLength: 4)
-                                Image(systemName: "chevron.right").font(Theme.Typography.captionLabel).foregroundStyle(
-                                    palette.textSecondary
-                                ).accessibilityHidden(true)
-                            }.padding(.vertical, Theme.Spacing.sm).contentShape(Rectangle())
+                                Image(systemName: "chevron.forward")
+                                    .font(Theme.Typography.captionLabel)
+                                    .foregroundStyle(palette.textSecondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, Theme.Spacing.sm)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.signin")
                 }
             }
 
-            Section("Reading") {
-                SettingsLinkRow(destination: .appearance)
+                Section {
+                    SettingsLinkRow(
+                        destination: .appearance,
+                        value: environment.preferences.preferences.appScenery(systemDark: palette.isDark).sceneName)
                 SettingsLinkRow(
                     destination: .appLanguage,
                     value: languageName(for: environment.preferences.preferences.uiLocale)
@@ -80,44 +88,31 @@ struct SettingsView: View {
                     value: languageName(for: environment.preferences.preferences.translationLocale)
                 )
                 SettingsLinkRow(destination: .readingAndType)
-            }
+                } header: {
+                    sectionHeading("Reading")
+                }
 
-            Section("Library") {
+                Section {
                 SettingsLinkRow(destination: .offlineStorage)
                 SettingsLinkRow(destination: .notifications)
                 SettingsLinkRow(
                     destination: .subscription,
                     value: AppLocalization.string(SettingsSubscription.displayName(tier: subscriptionTier), locale: locale)
                 )
-            }
+                } header: {
+                    sectionHeading("Library")
+                }
 
-            Section("Support") {
+                Section {
                 SettingsLinkRow(destination: .privacyAndData)
                 SettingsLinkRow(destination: .helpAndSupport)
                 SettingsLinkRow(destination: .aboutAndLegal)
-            }
-
-            if clerk.session != nil {
-                Section {
-                    Button {
-                        Task { await signOut() }
-                    } label: {
-                        if isSigningOut {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                        } else {
-                            Text("Sign out")
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                    .foregroundStyle(.red)
-                    .disabled(isSigningOut)
-                    .accessibilityIdentifier("settings.signout")
+                } header: {
+                    sectionHeading("Support")
                 }
-            }
 
             }
-            .listRowBackground(palette.surface)
+            .scenicSettingsRows()
 
         }
         // UIKit can retain the hidden list's RTL cell transform after a live switch.
@@ -126,9 +121,7 @@ struct SettingsView: View {
         .listStyle(.insetGrouped)
         // The inset-grouped title row adds four points before its content.
         .contentMargins(.top, TabHeading.topInset - Theme.Spacing.xs, for: .scrollContent)
-        .scrollContentBackground(.hidden)
-        .background(palette.background)
-        .toolbarBackground(palette.background, for: .navigationBar)
+        .scenicSettingsList()
         .navigationDestination(for: SettingsDestination.self) { destination in
             switch destination {
             case .profile: ProfileView()
@@ -137,7 +130,7 @@ struct SettingsView: View {
             case .hadithTranslation: TranslationLanguageView()
             case .readingAndType: ReadingTypeView()
             case .offlineStorage: OfflineStorageView()
-            case .notifications: NotificationsView()
+            case .notifications: NotificationsView(showSignIn: $showSignIn)
             case .subscription: SubscriptionView()
             case .privacyAndData: PrivacyDataView(showSignIn: $showSignIn)
             case .helpAndSupport: HelpSupportView()
@@ -151,12 +144,18 @@ struct SettingsView: View {
         }
     }
 
+    private func sectionHeading(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .foregroundStyle(palette.textPrimary)
+            .font(.subheadline.weight(.semibold))
+    }
+
     private var accountName: String {
         let full = [clerk.user?.firstName, clerk.user?.lastName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        return full.isEmpty ? (clerk.user?.username ?? AppLocalization.string("Account", locale: locale)) : full
+        return full.isEmpty ? AppLocalization.string("Account", locale: locale) : full
     }
 
     @ViewBuilder
@@ -186,13 +185,6 @@ struct SettingsView: View {
         SupportedLanguages.all.first(where: { $0.code == code })?.name
     }
 
-    private func signOut() async {
-        isSigningOut = true
-        defer { isSigningOut = false }
-        try? await Clerk.shared.auth.signOut()
-        environment.handleSignOut()
-    }
-
     private func loadSubscriptionTier() async {
         guard clerk.session != nil else {
             subscriptionTier = nil
@@ -218,15 +210,17 @@ private struct SettingsLinkRow: View {
                     .font(.body)
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 26)
+                    .accessibilityHidden(true)
                 Text(LocalizedStringKey(destination.title))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
                 if let value {
                     Text(value)
                         .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(Theme.textPrimary.opacity(0.84))
                 }
             }
+            .frame(minHeight: 44)
         }
         .accessibilityIdentifier(destination.accessibilityID)
     }

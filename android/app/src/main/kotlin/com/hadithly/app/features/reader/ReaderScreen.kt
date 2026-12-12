@@ -64,6 +64,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -235,6 +236,7 @@ import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.library.libraryWorkCards
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import com.hadithly.app.features.saved.SavedFacet
@@ -266,18 +268,24 @@ fun ReaderScreen(
     onOpenReferenceEdition: ((String, String) -> Unit)? = null
 ) {
     val app = com.hadithly.app.features.main.rememberApp()
+    val localExcerpt = com.hadithly.app.core.theme.LocalWadiFixtures.current &&
+        collectionSlug == "bukhari" && (openHadithNumber == null || openHadithNumber == "1")
     val viewModel: ReaderViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         key = "reader-$instanceKey",
     ) {
-        ReaderViewModel(
-            app = app,
-            collectionSlug = collectionSlug,
-            openVolumeId = openVolumeId,
-            openHadithNumber = openHadithNumber,
-            openPosition = openPosition,
-            targetSource = targetSource,
-            pageStore = app.readerPages.also { it.beginReading() },
-        )
+        if (localExcerpt) {
+            localReadingModel(app, targetSource)
+        } else {
+            ReaderViewModel(
+                app = app,
+                collectionSlug = collectionSlug,
+                openVolumeId = openVolumeId,
+                openHadithNumber = openHadithNumber,
+                openPosition = openPosition,
+                targetSource = targetSource,
+                pageStore = app.readerPages.also { it.beginReading() }
+            )
+        }
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalogRevision by app.offline.revision.collectAsStateWithLifecycle()
@@ -383,218 +391,255 @@ fun ReaderScreen(
     // all four palettes, never the global app theme.
     CompositionLocalProvider(
         LocalHadithlyColors provides colors,
+        com.hadithly.app.core.theme.LocalReaderGlass provides true,
         com.hadithly.app.core.theme.LocalReaderSurroundings provides surroundings,
         com.hadithly.app.core.theme.LocalReaderBrightness provides brightness,
     ) {
-        MaterialTheme(colorScheme = com.hadithly.app.core.theme.nativeColorScheme(colors, colors.background.luminance() < 0.5f)) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.background),
-        ) {
-            when (val phase = state.phase) {
-                is ReaderViewModel.Phase.LoadingOutline, is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
-                    collectionSlug, collectionName, (phase as? ReaderViewModel.Phase.Failed)?.failure,
-                    viewModel::retryOpening, ::closeReader,
-                )
-                is ReaderViewModel.Phase.Reading -> ReadingView(
-                    viewModel = viewModel,
-                    state = state,
-                    arabicFontSize = preferences.arabicFontSize,
-                    preferences = preferences,
-                    instanceKey = instanceKey,
-                        modalVisible = modalVisible,
-                    onOpenContents = { showContents = true },
-                    onOpenSettings = { showSettings = true },
-                    onOpenPageJump = { showPageJump = true },
-                    onShowPaywall = { showQuotaPaywall = true },
-                    onClose = ::closeReader,
-                    onOpenSaved = { viewModel.closeReaderSession(); onOpenSaved() },
-                )
-            }
+        val scenery = if (preferences.usesSeparateReaderTheme) {
+            val custom = com.hadithly.app.core.theme.LocalReaderScenery.current
+            preferences.readerStyle?.preset?.let { preset ->
+                custom.copy(scene = com.hadithly.app.core.theme.WadiScene.entries[preset.ordinal])
+            } ?: custom
+        } else {
+            com.hadithly.app.core.theme.LocalAppScenery.current
         }
-
-            aiPanel?.takeIf { canShowReaderSheets }?.let {
-                LayeredAiSheet(
-                    panel = it,
-                    onLocale = viewModel::checkLayeredAi,
-                    onGenerate = viewModel::generateLayeredAi,
-                    onCancel = viewModel::cancelLayeredAi,
-                    onDismiss = viewModel::closeLayeredAi
+        com.hadithly.app.core.theme.ProvideScenery(scenery) {
+            MaterialTheme(
+                colorScheme = com.hadithly.app.core.theme.nativeColorScheme(
+                    colors,
+                    colors.background.luminance() < 0.5f
                 )
-            }
-
-            if (showContents && canShowReaderSheets) {
-                // Long list: settles expanded with the drag handle; sized to
-                // content, never full-screen (no fillMaxHeight anywhere inside).
-                val contentsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-                    skipPartiallyExpanded = false
-                )
-                ModalBottomSheet(
-                    onDismissRequest = { showContents = false },
-                    sheetState = contentsSheetState,
-                    containerColor = colors.surface
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.background)
                 ) {
-                    val layered = viewModel.isLayeredReading
-                    ContentsSheet(
-                        volumes = state.volumes,
-                        selectedVolumeId = state.selectedVolumeId,
-                        collectionName = collectionName,
-                        arabicVisible = preferences.arabicVisible,
-                        onSelect = {
-                            viewModel.selectVolume(it)
-                            showContents = false
-                        },
-                        loadVolumeContents = (viewModel::loadLayeredContents).takeIf { layered },
-                        loadVolumeTitle = if (layered) {
-                            { viewModel.loadLayeredVolumeTitle(it) }
-                        } else {
-                            null
-                        },
-                        onSelectChapter = { volumeId, chapter ->
-                            viewModel.selectChapter(volumeId, chapter)
-                            showContents = false
-                        },
-                        onJumpToReference = { viewModel.jumpToReference(it) },
-                        onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf {
-                            layered
-                        },
-                        onDismiss = { showContents = false }
-                    )
-                }
-            }
-
-            if (showSettings && canShowReaderSheets) {
-                val referenceOptions = remember(catalogRevision, collectionSlug) {
-                    if (onOpenReferenceEdition == null) {
-                        emptyList()
-                    } else {
-                        libraryWorkCards(
-                            com.hadithly.app.core.data.Collections.all +
-                                app.offline.curatedCollections()
-                        ).firstOrNull { card -> card.editions.any { it.slug == collectionSlug } }
-                            ?.editions.orEmpty()
-                    }
-                }
-                LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
-                val settingsSheetState = androidx.compose.material3.rememberModalBottomSheetState(
-                    skipPartiallyExpanded = false
-                )
-                ModalBottomSheet(
-                    onDismissRequest = { showSettings = false },
-                    sheetState = settingsSheetState,
-                    containerColor = colors.background
-                ) {
-                    SettingsSheet(
-                        modifier = Modifier.fillMaxHeight(),
-                        preferences = preferences,
-                        language = state.language,
-                        onLanguage = { viewModel.setLanguage(it) },
-                        publishedLocales = viewModel.publishedTranslationLocales,
-                        layeredTextSettings = if (viewModel.isLayeredReading) {
-                            LayeredTextSettings(
-                                state.readingProfile,
-                                state.translationOptions,
-                                state.publishedPassages.values.firstNotNullOfOrNull { block ->
-                                    if (block.selectedBySearch) {
-                                        null
-                                    } else {
-                                        when (val primary = block.primary) {
-                                            is LayeredReadingTranslation.Available -> primary.option
-                                            is LayeredReadingTranslation.MissingText ->
-                                                primary.option
-                                            else -> null
-                                        }
-                                    }
-                                },
-                                collectionSlug,
-                                state.referenceSubtitle ?: collectionName,
-                                referenceOptions,
-                                onChooseSource = viewModel::choosePublishedSource,
-                                onChooseComparison = viewModel::chooseComparison,
-                                onFillMissing = viewModel::setPublishedFallback,
-                                estimateOffline = viewModel::downloadEstimate,
-                                downloadOffline = viewModel::downloadReference,
-                                onReference = { edition ->
-                                    if (viewModel.rememberReferenceEdition(edition.slug)) {
-                                        viewModel.closeReaderSession()
-                                        onOpenReferenceEdition?.invoke(edition.slug, edition.name)
-                                    }
-                                }
-                            )
-                        } else {
-                            null
-                        },
-                        onArabicFontSize = app.preferences::setArabicFontSize,
-                        onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
-                        onTranslationFontSize = app.preferences::setTranslationFontSize,
-                        onTranslationFont = app.preferences::setTranslationFont,
-                        onArabicType = app.preferences::setArabicType,
-                        onTranslationType = app.preferences::setTranslationType,
-                        onReaderPreset = app.preferences::setReaderPreset,
-                        onReaderAppearance = app.preferences::setReaderAppearance,
-                        onTheme = {
-                            app.preferences.setSeparateReaderTheme(true)
-                            app.preferences.setReaderTheme(it)
-                        },
-                        onArabicFont = app.preferences::setArabicFont,
-                        onVisibility = { arabic: Boolean?, translation: Boolean? ->
-                            if (viewModel.isLayeredReading) {
-                                viewModel.setLayeredTextVisibility(arabic, translation)
-                            } else {
-                                app.preferences.setVisibility(
-                                    arabic = arabic,
-                                    translation = translation
-                                )
-                            }
-                        },
-                        onDismiss = { showSettings = false }
-                    )
-                }
-            }
-
-            if (showPageJump && canShowReaderSheets) {
-                val initialJump =
-                    remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
-                ModalBottomSheet(
-                    onDismissRequest = { showPageJump = false },
-                    sheetState = androidx.compose.material3.rememberModalBottomSheetState(
-                        skipPartiallyExpanded = true
-                    ),
-                    dragHandle = {
-                        Box(
-                            Modifier
-                                .padding(top = Spacing.sm, bottom = Spacing.sm)
-                                .width(36.dp)
-                                .height(4.dp)
-                                .background(colors.textSecondary.copy(alpha = 0.4f), CircleShape)
+                    com.hadithly.app.core.theme.WadiBackdrop(reader = true)
+                    when (val phase = state.phase) {
+                        is ReaderViewModel.Phase.LoadingOutline,
+                        is ReaderViewModel.Phase.Failed -> ReaderOpeningView(
+                            collectionSlug,
+                            collectionName,
+                            (phase as? ReaderViewModel.Phase.Failed)?.failure,
+                            viewModel::retryOpening,
+                            ::closeReader
                         )
-                    },
-                    containerColor = colors.background
-                ) {
-                    val volumeId = initialJump.first
-                    if (volumeId != null) {
-                        ReaderJumpSheet(
+                        is ReaderViewModel.Phase.Reading -> ReadingView(
                             viewModel = viewModel,
-                            initialVolumeId = volumeId,
-                            initialPageIndex = initialJump.second,
-                            onDismiss = { showPageJump = false }
+                            state = state,
+                            arabicFontSize = preferences.arabicFontSize,
+                            preferences = preferences,
+                            instanceKey = instanceKey,
+                            modalVisible = modalVisible,
+                            onOpenContents = { showContents = true },
+                            onOpenSettings = { showSettings = true },
+                            onOpenPageJump = { showPageJump = true },
+                            onShowPaywall = { showQuotaPaywall = true },
+                            onClose = ::closeReader,
+                            onOpenSaved = {
+                                viewModel.closeReaderSession()
+                                onOpenSaved()
+                            }
                         )
                     }
                 }
-            }
 
-            if (showQuotaPaywall) {
-                QuotaPaywallSheet(
-                    purchases = app.purchases,
-                    onDismiss = { showQuotaPaywall = false },
-                    onUnlocked = {
-                        app.appScope.launch {
-                            kotlinx.coroutines.delay(1_000)
-                            viewModel.retryTranslationsAfterPurchase()
+                aiPanel?.takeIf { canShowReaderSheets }?.let {
+                    LayeredAiSheet(
+                        panel = it,
+                        onLocale = viewModel::checkLayeredAi,
+                        onGenerate = viewModel::generateLayeredAi,
+                        onCancel = viewModel::cancelLayeredAi,
+                        onDismiss = viewModel::closeLayeredAi
+                    )
+                }
+
+                if (showContents && canShowReaderSheets) {
+                    // Long list: settles expanded with the drag handle; sized to
+                    // content, never full-screen (no fillMaxHeight anywhere inside).
+                    val contentsSheetState =
+                        androidx.compose.material3.rememberModalBottomSheetState(
+                            skipPartiallyExpanded = false
+                        )
+                    ModalBottomSheet(
+                        onDismissRequest = { showContents = false },
+                        sheetState = contentsSheetState,
+                        containerColor = colors.surface.copy(alpha = .68f)
+                    ) {
+                        val layered = viewModel.isLayeredReading
+                        ContentsSheet(
+                            volumes = state.volumes,
+                            selectedVolumeId = state.selectedVolumeId,
+                            collectionName = collectionName,
+                            arabicVisible = preferences.arabicVisible,
+                            onSelect = {
+                                viewModel.selectVolume(it)
+                                showContents = false
+                            },
+                            loadVolumeContents = (viewModel::loadLayeredContents).takeIf {
+                                layered
+                            },
+                            loadVolumeTitle = if (layered) {
+                                { viewModel.loadLayeredVolumeTitle(it) }
+                            } else {
+                                null
+                            },
+                            onSelectChapter = { volumeId, chapter ->
+                                viewModel.selectChapter(volumeId, chapter)
+                                showContents = false
+                            },
+                            onJumpToReference = { viewModel.jumpToReference(it) },
+                            onJumpToLayeredReference = (viewModel::jumpToLayeredReference).takeIf {
+                                layered
+                            },
+                            onDismiss = { showContents = false }
+                        )
+                    }
+                }
+
+                if (showSettings && canShowReaderSheets) {
+                    val referenceOptions = remember(catalogRevision, collectionSlug) {
+                        if (onOpenReferenceEdition == null) {
+                            emptyList()
+                        } else {
+                            libraryWorkCards(
+                                com.hadithly.app.core.data.Collections.all +
+                                    app.offline.curatedCollections()
+                            ).firstOrNull { card ->
+                                card.editions.any { it.slug == collectionSlug }
+                            }
+                                ?.editions.orEmpty()
                         }
                     }
-                )
+                    LaunchedEffect(viewModel) { viewModel.loadLayeredLocales() }
+                    val settingsSheetState =
+                        androidx.compose.material3.rememberModalBottomSheetState(
+                            skipPartiallyExpanded = false
+                        )
+                    ModalBottomSheet(
+                        onDismissRequest = { showSettings = false },
+                        sheetState = settingsSheetState,
+                        containerColor = colors.background.copy(alpha = .68f)
+                    ) {
+                        SettingsSheet(
+                            modifier = Modifier.fillMaxHeight().wadiGlass(strength = .62f),
+                            preferences = preferences,
+                            language = state.language,
+                            onLanguage = { viewModel.setLanguage(it) },
+                            publishedLocales = viewModel.publishedTranslationLocales,
+                            layeredTextSettings = if (viewModel.isLayeredReading) {
+                                LayeredTextSettings(
+                                    state.readingProfile,
+                                    state.translationOptions,
+                                    state.publishedPassages.values.firstNotNullOfOrNull { block ->
+                                        if (block.selectedBySearch) {
+                                            null
+                                        } else {
+                                            when (val primary = block.primary) {
+                                                is LayeredReadingTranslation.Available ->
+                                                    primary.option
+                                                is LayeredReadingTranslation.MissingText ->
+                                                    primary.option
+                                                else -> null
+                                            }
+                                        }
+                                    },
+                                    collectionSlug,
+                                    state.referenceSubtitle ?: collectionName,
+                                    referenceOptions,
+                                    onChooseSource = viewModel::choosePublishedSource,
+                                    onChooseComparison = viewModel::chooseComparison,
+                                    onFillMissing = viewModel::setPublishedFallback,
+                                    estimateOffline = viewModel::downloadEstimate,
+                                    downloadOffline = viewModel::downloadReference,
+                                    onReference = { edition ->
+                                        if (viewModel.rememberReferenceEdition(edition.slug)) {
+                                            viewModel.closeReaderSession()
+                                            onOpenReferenceEdition?.invoke(
+                                                edition.slug,
+                                                edition.name
+                                            )
+                                        }
+                                    }
+                                )
+                            } else {
+                                null
+                            },
+                            onArabicFontSize = app.preferences::setArabicFontSize,
+                            onStepVisibleTextSize = app.preferences::stepVisibleTextSize,
+                            onTranslationFontSize = app.preferences::setTranslationFontSize,
+                            onTranslationFont = app.preferences::setTranslationFont,
+                            onArabicType = app.preferences::setArabicType,
+                            onTranslationType = app.preferences::setTranslationType,
+                            onReaderPreset = app.preferences::setReaderPreset,
+                            onReaderAppearance = app.preferences::setReaderAppearance,
+                            onTheme = {
+                                app.preferences.setSeparateReaderTheme(true)
+                                app.preferences.setReaderTheme(it)
+                            },
+                            onArabicFont = app.preferences::setArabicFont,
+                            onVisibility = { arabic: Boolean?, translation: Boolean? ->
+                                if (viewModel.isLayeredReading) {
+                                    viewModel.setLayeredTextVisibility(arabic, translation)
+                                } else {
+                                    app.preferences.setVisibility(
+                                        arabic = arabic,
+                                        translation = translation
+                                    )
+                                }
+                            },
+                            onDismiss = { showSettings = false }
+                        )
+                    }
+                }
+
+                if (showPageJump && canShowReaderSheets) {
+                    val initialJump =
+                        remember(showPageJump) { state.selectedVolumeId to state.pageIndex }
+                    ModalBottomSheet(
+                        onDismissRequest = { showPageJump = false },
+                        sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                            skipPartiallyExpanded = true
+                        ),
+                        dragHandle = {
+                            Box(
+                                Modifier
+                                    .padding(top = Spacing.sm, bottom = Spacing.sm)
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .background(
+                                        colors.textSecondary.copy(alpha = 0.4f),
+                                        CircleShape
+                                    )
+                            )
+                        },
+                        containerColor = colors.background.copy(alpha = .90f)
+                    ) {
+                        val volumeId = initialJump.first
+                        if (volumeId != null) {
+                            ReaderJumpSheet(
+                                viewModel = viewModel,
+                                initialVolumeId = volumeId,
+                                initialPageIndex = initialJump.second,
+                                onDismiss = { showPageJump = false }
+                            )
+                        }
+                    }
+                }
+
+                if (showQuotaPaywall) {
+                    QuotaPaywallSheet(
+                        purchases = app.purchases,
+                        onDismiss = { showQuotaPaywall = false },
+                        onUnlocked = {
+                            app.appScope.launch {
+                                kotlinx.coroutines.delay(1_000)
+                                viewModel.retryTranslationsAfterPurchase()
+                            }
+                        }
+                    )
+                }
             }
         }
     }
@@ -1280,7 +1325,7 @@ private fun ReadingView(
             for (slot in slots.indices) {
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
-                        alpha = if (slot ==
+                        alpha = if (progress != 0f && slot ==
                             underlay
                         ) {
                             1f
@@ -1338,8 +1383,21 @@ private fun ReadingView(
                 viewModel.collapseToFocused()
             },
             modifier = Modifier.fillMaxSize().graphicsLayer {
+                val covered = menuVisible || modalVisible
+                val canBlur = android.os.Build.VERSION.SDK_INT >= 31
+                renderEffect = if (covered && canBlur) {
+                    androidx.compose.ui.graphics.BlurEffect(
+                        8.dp.toPx(),
+                        8.dp.toPx(),
+                        androidx.compose.ui.graphics.TileMode.Decal
+                    )
+                } else {
+                    null
+                }
                 alpha =
-                    if (fastFade) {
+                    if (covered && !canBlur) {
+                        .16f
+                    } else if (fastFade) {
                         fadingPage?.takeIf {
                             it.ready
                         }?.destinationAlpha?.value ?: 1f
@@ -1528,7 +1586,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showSearch = false },
-                containerColor = colors.surface
+                containerColor = colors.surface.copy(alpha = .88f)
             ) {
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
@@ -1551,7 +1609,7 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showReaderSaved = false },
-                containerColor = colors.surface
+                containerColor = colors.surface.copy(alpha = .88f)
             ) {
                 ReaderSavedSheet(
                     onDismiss = { showReaderSaved = false },
@@ -1796,8 +1854,6 @@ internal fun ReaderMenuStack(
     modifier: Modifier = Modifier,
     orientation: ReaderOrientation? = null
 ) {
-    // Sajda `menu open` anchoring: inset from the leading edge, roughly the
-    // trailing two-thirds, tighter rhythm than the old full-width cards.
     val colors = LocalHadithlyColors.current
     val view = LocalView.current
     fun tapped(item: () -> Unit) {
@@ -1807,22 +1863,20 @@ internal fun ReaderMenuStack(
     BoxWithConstraints(modifier) {
         Surface(
             shape = ChromeShapes.panel,
-            color = colors.surface.copy(alpha = 0.36f),
+            color = Color.Transparent,
             contentColor = colors.textPrimary,
-            shadowElevation = ChromeElevation.floating,
+            shadowElevation = 0.dp,
             border = androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
             ),
-            modifier = Modifier.fillMaxWidth(
-                0.66f
-            ).heightIn(
+            modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth().heightIn(
                 max = minOf(maxHeight, LocalConfiguration.current.screenHeightDp.dp)
-            ).testTag("reader.menu")
+            ).wadiGlass(strength = 1.28f).testTag("reader.menu")
         ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()).padding(Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 ReaderMenuCard(
                     title = "Contents",
@@ -1831,6 +1885,7 @@ internal fun ReaderMenuStack(
                     onClick = { tapped(onContents) },
                     testTag = "reader.menu.contents"
                 )
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Bookmarks & Notes",
                     subtitle = "Your private saved reading",
@@ -1838,6 +1893,7 @@ internal fun ReaderMenuStack(
                     onClick = { tapped(onSaved) },
                     testTag = "reader.menu.saved"
                 )
+                HorizontalDivider(Modifier.padding(start = 52.dp), color = colors.divider)
                 ReaderMenuCard(
                     title = "Settings",
                     subtitle = "Type, appearance, and text",
@@ -1847,7 +1903,10 @@ internal fun ReaderMenuStack(
                 )
                 // Bottom row: icon-only, equal size. Active bookmark colors only
                 // the icon, keeping the background neutral in every palette.
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(
+                    Modifier.padding(Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                ) {
                     ReaderMenuIconButton(
                         icon = if (isPositionedBookmarked) {
                             Icons.Filled.Bookmark
@@ -1865,13 +1924,13 @@ internal fun ReaderMenuStack(
                         },
                         iconTint = if (isPositionedBookmarked) colors.bookmark else null,
                         onClick = { tapped(onBookmark) },
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         testTag = "reader.menu.bookmark"
                     )
                     orientation?.let {
                         ReaderOrientationButton(
                             it,
-                            Modifier.weight(1f).height(56.dp),
+                            Modifier.weight(1f).height(50.dp),
                             "reader.menu.orientation"
                         )
                     }
@@ -1879,7 +1938,7 @@ internal fun ReaderMenuStack(
                         icon = Icons.Filled.Search,
                         contentDescription = nativeText("Search"),
                         onClick = { tapped(onSearch) },
-                        modifier = Modifier.weight(1f).height(56.dp),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         testTag = "reader.menu.search"
                     )
                 }
@@ -1945,39 +2004,30 @@ private fun ReaderMenuCard(
     testTag: String? = null
 ) {
     val colors = LocalHadithlyColors.current
-    Surface(
-        onClick = onClick,
-        shape = ChromeShapes.panel,
-        color = colors.surface.copy(alpha = ChromeOpacity.GLASS_CONTROL),
-        contentColor = colors.textPrimary,
-        shadowElevation = ChromeElevation.floating,
-        border = androidx.compose.foundation.BorderStroke(
-            0.5.dp,
-            colors.divider.copy(alpha = ChromeOpacity.GLASS_BORDER)
-        ),
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 54.dp)
+            .clickable(onClick = onClick)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md)
     ) {
-        Row(
-            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    nativeText(title),
-                    style = ChromeType.body,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary
-                )
-                Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
-            }
-            Icon(
-                icon,
-                null,
-                tint = iconTint ?: colors.textSecondary,
-                modifier = Modifier.size(22.dp)
+        Icon(icon, null, tint = iconTint ?: colors.textPrimary, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(
+                nativeText(title),
+                style = ChromeType.body,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
             )
+            Text(nativeText(subtitle), style = ChromeType.caption, color = colors.textSecondary)
         }
+        Icon(
+            Icons.AutoMirrored.Filled.NavigateNext,
+            null,
+            tint = colors.textSecondary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
@@ -2075,7 +2125,11 @@ internal fun DirectionAwareHorizontalPager(
                 val sheetLift = if (layeredSlide && isMovingSheet) slideOffset.coerceIn(0f, 1f) else 0f
                 val cornerAmount = (sheetLift * 8f).coerceIn(0f, 1f)
                 val sheetShape = RoundedCornerShape((60f * cornerAmount).dp)
-                val sheetBackground = lerp(background, colors.surfaceElevated, sheetLift * 0.65f)
+                val sheetBackground = if ((curl || layeredSlide) && isMovingSheet) {
+                    lerp(background, colors.surfaceElevated, sheetLift * 0.65f)
+                } else {
+                    Color.Transparent
+                }
                 val underlayDim = if (layeredSlide && isUnderlying) (kotlin.math.abs(progress) * 4f).coerceIn(0f, 1f) * 0.12f else 0f
                 val mesh = if (curl) rememberReaderCurlMesh(curlTop, fromLeft, movingForward, curlTouch, background) {
                     val amount = kotlin.math.abs(state.currentPage - state.settledPage + state.currentPageOffsetFraction)
@@ -2822,7 +2876,7 @@ private fun ReaderPage(
         sourceHadith?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { sourceHadith = null },
-                containerColor = colors.surface
+                containerColor = colors.surface.copy(alpha = .88f)
             ) {
                 val translation = (state.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
                 HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = {
@@ -2835,7 +2889,7 @@ private fun ReaderPage(
         noteTarget?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { noteTarget = null },
-                containerColor = colors.surface
+                containerColor = colors.surface.copy(alpha = .88f)
             ) {
                 NoteEditorSheet(
                     initialContent = viewModel.noteContent(hadith),
@@ -2854,7 +2908,7 @@ private fun ReaderPage(
         submissionTarget?.let { selection ->
             ModalBottomSheet(
                 onDismissRequest = { submissionTarget = null },
-                containerColor = colors.background
+                containerColor = colors.background.copy(alpha = .90f)
             ) {
                 TranslationSubmissionSheet(
                     viewModel = viewModel,
@@ -2870,7 +2924,7 @@ private fun ReaderPage(
         reportTarget?.let { (referenceDisplay, submit) ->
             ModalBottomSheet(
                 onDismissRequest = { reportTarget = null },
-                containerColor = colors.background
+                containerColor = colors.background.copy(alpha = .90f)
             ) {
                 TranslationReportSheet(
                     referenceDisplay = referenceDisplay,
@@ -2991,7 +3045,7 @@ private fun PagePill(
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = 48.dp)
-            .background(colors.surface.copy(alpha = ChromeOpacity.GLASS), ChromeShapes.pill)
+            .wadiGlass(ChromeShapes.pill)
             .clickable { onFollow(pill) }
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
             .testTag(if (pill.turn == ReaderPageTurn.PREVIOUS) "reader.previousPage" else "reader.nextPage")
@@ -4299,7 +4353,7 @@ internal fun HadithContextMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = colors.surface
+        containerColor = colors.surface.copy(alpha = .88f)
     ) {
         Text(
             text = referenceDisplay,
@@ -5089,7 +5143,7 @@ internal fun ContentsSheet(
             top = 8.dp,
             bottom = 24.dp
         ),
-        modifier = Modifier.testTag("reader.contents.sheet")
+        modifier = Modifier.wadiGlass(strength = .62f).testTag("reader.contents.sheet")
     ) {
         item { ReaderSheetHeader("Contents", onDismiss, "reader.contents.close", collectionName) }
         item(key = "contents-jump") {
@@ -5098,11 +5152,7 @@ internal fun ContentsSheet(
             Column(modifier = Modifier.padding(top = Spacing.xs)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clip(shape)
-                        .background(
-                            Brush.verticalGradient(listOf(colors.surfaceElevated, colors.surface))
-                        )
-                        .border(1.dp, colors.divider, shape)
+                    modifier = Modifier.fillMaxWidth().wadiGlass(shape)
                         .padding(end = Spacing.sm)
                 ) {
                     androidx.compose.material3.TextField(
@@ -5189,7 +5239,7 @@ internal fun ContentsSheet(
                 val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
                 val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxWidth().wadiGlass(ChromeShapes.control)) {
                         val titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         val titleColor = if (selected) colors.interactive else colors.textPrimary
                         val background = if (selected) colors.interactiveSoft else Color.Transparent
@@ -5870,7 +5920,8 @@ internal fun ReaderSearchSheet(
                     "Find a word or phrase in the available English text."
                 },
                 Icons.Filled.Search,
-                Modifier.weight(1f).testTag("reader.search.hint")
+                Modifier.weight(1f).testTag("reader.search.hint"),
+                artwork = com.hadithly.app.R.drawable.entry_search
             )
             results.rows.isEmpty() -> com.hadithly.app.core.theme.QuietEmptyState(
                 "No results",

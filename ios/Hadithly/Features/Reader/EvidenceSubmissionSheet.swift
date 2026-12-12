@@ -485,7 +485,6 @@ struct TranslationSubmissionSheet: View {
                     form
                 }
             }
-            .background(palette.background)
             .navigationTitle("Suggest a translation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -530,6 +529,7 @@ struct TranslationSubmissionSheet: View {
                 await observeProcessing(submissionId, owner: ownerLanguageKey)
             }
         }
+        .presentationBackground { ReaderSheetMaterial() }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
     }
 

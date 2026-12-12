@@ -79,9 +79,9 @@ fun ReaderSystemBars(reader: HadithlyColors, app: HadithlyColors) {
     }.filterIsInstance<ComponentActivity>().firstOrNull()
     fun apply(colors: HadithlyColors) {
         val style = if (colors.background.luminance() < 0.5f) {
-            SystemBarStyle.dark(colors.background.toArgb())
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         } else {
-            SystemBarStyle.light(colors.background.toArgb(), colors.background.toArgb())
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, colors.background.toArgb())
         }
         activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
@@ -330,9 +330,9 @@ fun HadithlyTheme(
             (context as? android.content.ContextWrapper)?.baseContext
         }.filterIsInstance<ComponentActivity>().firstOrNull() ?: return@SideEffect
         val barStyle = if (dark) {
-            SystemBarStyle.dark(colors.background.toArgb())
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         } else {
-            SystemBarStyle.light(colors.background.toArgb(), colors.background.toArgb())
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, colors.background.toArgb())
         }
         activity.enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
     }

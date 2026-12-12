@@ -14,7 +14,7 @@ import androidx.compose.runtime.withFrameNanos
 import com.hadithly.app.core.session.currentLibrarySession
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.features.saved.SavedUndoBanner
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -28,7 +28,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.reader.ReaderEntry
@@ -36,9 +35,7 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
 import com.hadithly.app.features.saved.SavedFilter
-import com.hadithly.app.features.saved.SavedFilterAccessory
 import com.hadithly.app.features.saved.SavedScreen
-import com.hadithly.app.features.saved.useSavedFilterAccessory
 import com.hadithly.app.features.today.TodayScreen
 import com.hadithly.app.features.widgets.continueWidgetTarget
 
@@ -140,16 +137,13 @@ fun MainTabs(
         } else app.session.acceptOnboardingNotificationGrant()
     }
 
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val savedFilterInDock = tab == 2 && useSavedFilterAccessory(maxWidth, maxHeight, fontScale)
+    Box(Modifier.fillMaxSize()) {
         RootTabScaffold(
             selected = tab,
             onSelect = { tab = it },
             modifier = Modifier.readerEntryBackdrop(readerTarget != null),
             aboveDock = {
                 SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                if (savedFilterInDock) SavedFilterAccessory(savedFilter) { savedFilter = it }
             }
         ) {
             when (tab) {
@@ -168,7 +162,7 @@ fun MainTabs(
                 2 -> SavedScreen(
                     filter = savedFilter,
                     onFilterSelect = { savedFilter = it },
-                    filterInDock = savedFilterInDock,
+                    filterBelowHeading = false,
                     onOpenTarget = { readerTarget = it }
                 )
                 else -> SettingsScreen(onShowSignIn = onShowSignIn)

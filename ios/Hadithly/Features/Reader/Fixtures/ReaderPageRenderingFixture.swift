@@ -85,7 +85,7 @@ struct ReaderPageRenderingFixture: View {
     init() {
         let environment = ProcessInfo.processInfo.environment
         var preferences = ReaderPreferences()
-        let theme = ReaderTheme(rawValue: environment["POLISH_THEME"] ?? "dark") ?? .dark
+        let theme = ReaderTheme(rawValue: environment["POLISH_THEME"] ?? environment["FINISH_THEME"] ?? "dark") ?? .dark
         preferences.appTheme = theme
         preferences.readerTheme = theme
         self.palette = ReaderPalette.resolved(theme, systemDark: true)
@@ -243,6 +243,26 @@ struct ReaderPageRenderingFixture: View {
             ],
             selectedVolumeId: "2"
         )
+        if NativeFinishingFixtureView.readerScreen != nil {
+            let sample = Self.inkHadith(long: false)
+            let item = ReaderHadith(
+                _id: sample.id, provider: sample.provider, canonicalId: sample.canonicalId,
+                providerHadithId: sample.providerHadithId, collectionSlug: sample.collectionSlug,
+                volumeId: "1", chapterId: nil, arabicText: sample.arabicText,
+                englishText: Self.intentions, narrator: sample.narrator, referenceDisplay: sample.referenceDisplay,
+                collectionName: sample.collectionName, chapterName: nil, authenticity: sample.authenticity
+            )
+            let outline =
+                NativeFinishingFixtureView.readerScreen == "reader-contents"
+                ? ReaderContentsSheetFixture.volumes
+                : [OutlineVolume(volumeId: "1", title: "Revelation", hadithCount: 1)]
+            seeded.seedForUITest(volumes: outline, selectedVolumeId: "1")
+            seeded.seedPagesForUITest([
+                ReaderPageResult(
+                    items: [item], page: 1, pageSize: 1, totalPages: 1, hasMore: false,
+                    contentVersion: nil, paginationVersion: nil, pageKey: nil)
+            ])
+        }
         _model = State(initialValue: seeded)
     }
 
@@ -467,7 +487,9 @@ struct ReaderPageRenderingFixture: View {
     var body: some View {
         ZStack {
             palette.background.ignoresSafeArea()
-            if inkFixture != nil || ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
+            if NativeFinishingFixtureView.readerScreen != nil {
+                ReaderView.fixture(model: model)
+            } else if inkFixture != nil || ProcessInfo.processInfo.environment["PAGING_RENDER"] == "interactive" {
                 if productionFixtureReady {
                     ReaderView.fixture(model: model, preferences: inkFixture == nil ? nil : preferences)
                 } else {
@@ -573,7 +595,9 @@ struct ReaderPageRenderingFixture: View {
             WindowSwipeRecognizer(
                 pageDirection: policy.pageDirection,
                 isEnabled: {
-                    ProcessInfo.processInfo.environment["PAGING_RENDER"] != "interactive" && loadingVolumeId == nil
+                    NativeFinishingFixtureView.readerScreen == nil
+                        && ProcessInfo.processInfo.environment["PAGING_RENDER"] != "interactive"
+                        && loadingVolumeId == nil
                         && !showQuotaPaywallFixture
                 },
                 onTurn: turnPage

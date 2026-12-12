@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +68,7 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
@@ -197,8 +199,27 @@ internal fun LibraryContent(
 
     val density = LocalDensity.current
     val largeText = density.fontScale >= 1.3f
-    Box(Modifier.fillMaxSize().background(colors.background)) {
-        if (showsGrid) {
+    var shelf by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        if (shelf) {
+            Column(
+                Modifier.fillMaxSize().padding(
+                    mainTabContentPadding()
+                ).padding(vertical = Spacing.lg)
+            ) {
+                LibraryHeading(Modifier.padding(start = Spacing.lg))
+                WadiShelf(
+                    collections,
+                    Modifier.fillMaxWidth().weight(1f),
+                    open = { openCard(it, null) },
+                    editions = { chooser = it.key },
+                    unavailable = {
+                        shelf = false
+                        onShowsGridChange(true)
+                    }
+                )
+            }
+        } else if (showsGrid) {
             BoxWithConstraints(
                 Modifier.align(Alignment.TopCenter)
                     .widthIn(max = if (largeText) 800.dp else 1088.dp)
@@ -316,11 +337,34 @@ internal fun LibraryContent(
             }
         }
 
-        LibraryLayoutToggle(
-            showsGrid = showsGrid,
-            onClick = { onShowsGridChange(!showsGrid) },
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg)
-        )
+        Row(
+            Modifier.align(Alignment.TopEnd).padding(top = Spacing.lg, end = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            IconButton(
+                onClick = { shelf = !shelf },
+                modifier = Modifier.size(48.dp).testTag("library.shelfToggle")
+            ) {
+                Box(
+                    Modifier.size(44.dp).wadiGlass(CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.ViewCarousel,
+                        nativeText(if (shelf) "Close shelf" else "Show bookshelf"),
+                        tint = colors.textPrimary
+                    )
+                }
+            }
+            LibraryLayoutToggle(
+                showsGrid = showsGrid,
+                onClick = {
+                    shelf = false
+                    onShowsGridChange(!showsGrid)
+                },
+                modifier = Modifier
+            )
+        }
     }
     if (selectedWork != null) {
         LibraryEditionChooser(
@@ -420,7 +464,7 @@ private fun LibraryEditionChooser(
 private fun LibraryHeading(modifier: Modifier = Modifier) {
     RootTabHeading(
         stringResource(R.string.app_library),
-        modifier.fillMaxWidth().padding(end = 60.dp).testTag("library.heading")
+        modifier.fillMaxWidth().padding(end = 108.dp).testTag("library.heading")
     )
 }
 
@@ -438,7 +482,7 @@ private fun LibraryLayoutToggle(showsGrid: Boolean, onClick: () -> Unit, modifie
     ) {
         Box(
             Modifier.size(44.dp)
-                .background(colors.background.copy(alpha = 0.9f), CircleShape)
+                .wadiGlass(CircleShape)
                 .border(0.5.dp, colors.divider.copy(alpha = 0.7f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -505,7 +549,7 @@ private fun ListCollection(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier.fillMaxWidth().then(
             origin.modifier
-        ).background(colors.surface, ChromeShapes.control).clickable {
+        ).wadiGlass(ChromeShapes.control).clickable {
             onClick(origin.capture())
         }.padding(Spacing.md).semantics {
             contentDescription =

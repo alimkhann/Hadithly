@@ -1,7 +1,7 @@
 import SwiftUI
 import ClerkKit
 
-/// Top-level routing: onboarding (welcome → language → straight in) or main tabs.
+/// Top-level routing for onboarding and the main tabs.
 /// Guest mode is a first-class state — reading works without an account.
 /// This view owns the sign-in sheet and the post-sign-in sync so every
 /// auth method (Apple, Google, email) converges on the same completion path.
@@ -9,7 +9,6 @@ struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(Clerk.self) private var clerk: Clerk?
     @AppStorage("onboarding.completed") private var onboardingCompleted = false
-    @AppStorage("notifications.onboardingPromptPending") private var notificationPromptPending = false
 
     @State private var showSignIn = false
     @State private var hasSyncedLaunchSession = false
@@ -88,7 +87,6 @@ struct RootView: View {
             } else {
                 OnboardingFlowView {
                     guard !onboardingCompleted else { return }
-                    notificationPromptPending = true
                     onboardingCompleted = true
                 }
             }

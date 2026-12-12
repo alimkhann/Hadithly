@@ -6,7 +6,6 @@ struct PrivateTranslationSheet: View {
     let initialLocale: String?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.locale) private var locale
     @State private var targetLocale: String?
 
     private var translation: LayeredPrivateTranslation { model.privateTranslation }
@@ -22,8 +21,8 @@ struct PrivateTranslationSheet: View {
                         )
                     ) {
                         Text("Choose a language").tag("")
-                        ForEach(LayeredPrivateTranslation.locales, id: \.self) { code in
-                            Text(verbatim: locale.localizedString(forIdentifier: code) ?? code).tag(code)
+                        ForEach(SupportedLanguages.ordered(available: LayeredPrivateTranslation.locales)) { language in
+                            Text(verbatim: language.name).tag(language.code)
                         }
                     }
                     .accessibilityIdentifier("reader.privateAI.language")
@@ -31,7 +30,9 @@ struct PrivateTranslationSheet: View {
                 } footer: {
                     Text("AI text is private, may be inaccurate, and is not a published translation or a grade.")
                 }
+                .listRowBackground(ReaderSheetRow())
             }
+            .scrollContentBackground(.hidden)
             .navigationTitle("Private AI translation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -40,6 +41,7 @@ struct PrivateTranslationSheet: View {
                 }
             }
         }
+        .presentationBackground { ReaderSheetMaterial() }
         .onAppear {
             if let initialLocale, targetLocale == nil, translation.displayedState == .chooseLanguage {
                 select(initialLocale)

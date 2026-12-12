@@ -3,6 +3,68 @@ import XCTest
 
 final class PreferencesMigrationTests: XCTestCase {
     @MainActor
+    func testScenicVariantsPersistWithoutChangingReaderTypeOrSyncPayload() throws {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        store.setArabicFont(.scheherazadeNew)
+        store.setTranslationFont(.literata)
+        XCTAssertEqual(Set(ReaderPreset.allCases.map(\.sceneAsset)).count, ReaderPreset.allCases.count)
+        for preset in ReaderPreset.allCases {
+            for dark in [true, false] {
+                store.setAppScene(preset, dark: dark)
+                let restored = PreferencesStore(userDefaults: defaults).preferences
+                XCTAssertEqual(restored.appScenery(systemDark: !dark), preset)
+                XCTAssertEqual(restored.readerScenery(systemDark: !dark), preset)
+                XCTAssertEqual(ReaderPalette.resolvedApp(restored, systemDark: !dark), .resolved(preset, dark: dark))
+                XCTAssertEqual(ReaderPalette.resolved(restored, systemDark: !dark), .resolved(preset, dark: dark))
+                XCTAssertEqual(restored.arabicFont, .scheherazadeNew)
+                XCTAssertEqual(restored.translationFont, .literata)
+                let encoded = try JSONEncoder().encode(restored)
+                XCTAssertNil(try JSONDecoder().decode(ReaderPreferences.self, from: encoded).appScene)
+            }
+        }
+    }
+
+    @MainActor
+    func testIndependentReaderSceneCanRejoinAppEvenWhenProjectedThemesMatch() {
+        let defaults = makeDefaults()
+        let store = PreferencesStore(userDefaults: defaults)
+        store.setAppScene(.original, dark: true)
+        store.setReaderScene(.serene, dark: true)
+        store.setAppScene(.classic, dark: true)
+        let reloaded = PreferencesStore(userDefaults: defaults)
+        XCTAssertEqual(reloaded.preferences.readerScenery(systemDark: false), .serene)
+        XCTAssertEqual(reloaded.preferences.appScenery(systemDark: false), .classic)
+        reloaded.useAppSceneForReader()
+        XCTAssertFalse(reloaded.preferences.usesSeparateReaderTheme)
+        XCTAssertNil(reloaded.preferences.localAppearance)
+        XCTAssertEqual(PreferencesStore(userDefaults: defaults).preferences.readerScenery(systemDark: false), .classic)
+    }
+
+    @MainActor
+    func testLegacySceneMappingAndLocalChangesDoNotRewriteSyncedAppearance() {
+        let store = PreferencesStore(userDefaults: makeDefaults())
+        store.setTheme(.paper)
+        XCTAssertEqual(store.preferences.appScenery(systemDark: true), .paper)
+        store.setTheme(.light)
+        XCTAssertEqual(store.preferences.appScenery(systemDark: true), .serene)
+        store.setTheme(.dark)
+        XCTAssertEqual(store.preferences.appScenery(systemDark: false), .original)
+        let previous = store.preferences.updatedAt
+        var writes = 0
+        store.onPreferencesChanged = { _ in writes += 1 }
+        store.setAppScene(.quiet, dark: true)
+        XCTAssertEqual(store.preferences.updatedAt, previous)
+        XCTAssertEqual(writes, 0)
+        var synced = ReaderPreferences()
+        synced.updatedAt = previous + 1
+        synced.appTheme = .light
+        store.adoptServer(synced)
+        XCTAssertEqual(store.preferences.appScene, .quiet)
+        XCTAssertFalse(ReaderPalette.resolvedApp(store.preferences, systemDark: true).isDark)
+    }
+
+    @MainActor
     func testLocalReaderAppearancePreservesLegacyAndRespectsRemoteTheme() {
         let defaults = makeDefaults()
         let store = PreferencesStore(userDefaults: defaults)

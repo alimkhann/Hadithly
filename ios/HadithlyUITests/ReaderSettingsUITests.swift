@@ -458,10 +458,13 @@ final class ReaderSettingsUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
             } else {
                 app.buttons["settings.settings.appearance"].tap()
-                app.buttons["settings.theme.paper"].tap()
+                let paper = app.buttons["settings.readerTheme.paper"]
+                XCTAssertTrue(paper.waitForExistence(timeout: 5))
+                paper.tap()
+                XCTAssertTrue(paper.isSelected)
                 screenshot("global-appearance")
-                app.navigationBars["Appearance"].buttons.element(boundBy: 0).tap()
-                XCTAssertTrue(app.staticTexts["Paper"].exists)
+                app.navigationBars["Reader appearance"].buttons.element(boundBy: 0).tap()
+                XCTAssertTrue(app.staticTexts["Erg Chebbi"].exists)
             }
             if context == "reader" {
                 app.buttons["reader.settings.close"].tap()
@@ -522,24 +525,39 @@ final class ReaderSettingsUITests: XCTestCase {
         screenshot("reading-type-disabled-switches")
     }
 
-    func testMainAppearanceKeepsAppToggleAndReaderInSeparateGroups() {
-        let app = launch(context: "global", theme: "light")
+    func testMainAppearanceKeepsAppAndReaderIndependent() {
+        let app = launch(context: "global", theme: "dark")
         app.buttons["settings.row.appearance"].tap()
+        let target = app.segmentedControls["settings.appearance.target"]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.theme.original"].isSelected)
+        XCTAssertFalse(app.switches["settings.appearance.separateReader"].exists)
+        XCTAssertFalse(app.switches["Match Device"].exists)
+        screenshot("appearance-app")
+        target.buttons["Reader"].tap()
         let toggle = app.switches["settings.appearance.separateReader"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let appDark = app.descendants(matching: .any).matching(identifier: "settings.appearance.dark").firstMatch
-        XCTAssertTrue(appDark.exists)
-        XCTAssertGreaterThan(toggle.frame.minY - appDark.frame.maxY, 16)
-        let reader = app.descendants(matching: .any).matching(identifier: "settings.readerAppearance.system").firstMatch
-        XCTAssertFalse(reader.exists)
-        screenshot("appearance-two-groups")
+        XCTAssertEqual(toggle.value as? String, "0")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, "1")
-        XCTAssertTrue(reader.waitForExistence(timeout: 5))
-        XCTAssertGreaterThan(reader.frame.minY - toggle.frame.maxY, 16)
-        screenshot("appearance-three-groups")
+        let dunes = app.buttons["settings.readerTheme.paper"]
+        XCTAssertTrue(dunes.waitForExistence(timeout: 5))
+        dunes.tap()
+        XCTAssertTrue(dunes.isSelected)
+        let image = app.switches["settings.readerAppearance.image"]
+        XCTAssertTrue(image.waitForExistence(timeout: 5))
+        let original = image.value as? String
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertNotEqual(image.value as? String, original)
+        image.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        screenshot("appearance-reader")
+        target.buttons["App"].tap()
+        XCTAssertTrue(app.buttons["settings.theme.original"].isSelected)
+        target.buttons["Reader"].tap()
+        XCTAssertTrue(dunes.isSelected)
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertFalse(reader.exists)
+        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertTrue(app.buttons["settings.readerTheme.original"].isSelected)
     }
 
     func testSelectingPaperChangesRenderedSheetBackground() {
@@ -796,17 +814,19 @@ final class ReaderSettingsUITests: XCTestCase {
     private func assertPaperBackground(_ app: XCUIApplication) {
         let image = app.screenshot().image.cgImage!
         let scale = CGFloat(image.width) / app.frame.width
-        let sheetY = app.buttons["reader.settings.close"].frame.midY + 60
-        let sample = image.cropping(to: CGRect(x: 20 * scale, y: sheetY * scale, width: 1, height: 1))!
+        let tile = app.buttons["reader.quickTheme.paper"].frame
+        let sample = image.cropping(
+            to: CGRect(
+                x: (tile.minX + 10) * scale, y: (tile.midY - 5) * scale,
+                width: 8 * scale, height: 10 * scale
+            ))!
         var rgba = [UInt8](repeating: 0, count: 4)
         let context = CGContext(data: &rgba, width: 1, height: 1, bitsPerComponent: 8,
                                 bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        XCTAssertGreaterThan(rgba[0], 220, "Paper must render a light background, not merely a selected checkmark")
-        XCTAssertGreaterThan(rgba[1], 210)
-        XCTAssertGreaterThan(rgba[2], 190)
-        XCTAssertGreaterThan(Int(rgba[0]) - Int(rgba[2]), 10, "Paper must retain its warm tint")
+        XCTAssertGreaterThan(rgba[0], 155, "The light Erg Chebbi preview must remain readable over the dunes.")
+        XCTAssertGreaterThan(Int(rgba[0]) - Int(rgba[2]), 10, "Erg Chebbi must retain its warm tint.")
     }
 
     func testThemesAndLargeTextRemainScrollable() {

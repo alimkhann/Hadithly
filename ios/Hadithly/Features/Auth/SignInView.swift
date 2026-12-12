@@ -60,17 +60,7 @@ enum AuthFailureMessage: String, CaseIterable {
     }
 }
 
-/// Custom sign-in flows (no Clerk hosted UI): Apple via native Sign in with
-/// Apple, Google via the system browser, and email + password for standard
-/// accounts. Sign-up asks for an email and password only; a username is
-/// generated from the email address and can be changed later in Settings.
-/// Email verification codes confirm the address. Every method ends in the
-/// same place: onAuthenticated runs the post-sign-in sync (Convex user
-/// record + guest merge) and returns to the caller's reading flow.
 struct SignInView: View {
-    /// Runs the post-sign-in sync and dismisses. Called directly on flow
-    /// completion — ClerkKit's independent auth events do not fire for
-    /// custom service-level flows.
     @Environment(\.readerPalette) private var palette
     var onAuthenticated: () async -> Void
 
@@ -83,87 +73,123 @@ struct SignInView: View {
 
     private enum Mode: Hashable {
         case methods
+        case forgotPasswordEntry
+        case resetPassword
+        #if DEBUG
         case passwordSignIn
         case signUp
         case emailEntry
         case codeEntry(isSignUp: Bool)
-        case forgotPasswordEntry
-        case resetPassword
+        #endif
     }
 
+    private enum Provider { case apple, google }
+
     private let embeddedInNavigation: Bool
-    @State private var mode: Mode = .methods
+    private let providersOnly: Bool
+    @State private var mode: Mode
     @State private var email = ""
-    @State private var password = ""
-    @State private var confirmPassword = ""
     @State private var newPassword = ""
     @State private var code = ""
     @State private var isBusy = false
+    @State private var activeProvider: Provider?
     @State private var errorMessage: String?
+    #if DEBUG
+    @State private var password = ""
+    @State private var confirmPassword = ""
+    #endif
 
-    init(onAuthenticated: @escaping () async -> Void, onDismiss: @escaping () -> Void = {}, initialSignUp: Bool = false,
-         onCreationResult: ((Bool?) -> Void)? = nil, onAuthenticationFailure: (() -> Void)? = nil, embeddedInNavigation: Bool = false) {
+    init(
+        onAuthenticated: @escaping () async -> Void,
+        onDismiss: @escaping () -> Void = {},
+        onCreationResult: ((Bool?) -> Void)? = nil,
+        onAuthenticationFailure: (() -> Void)? = nil,
+        embeddedInNavigation: Bool = false,
+        providersOnly: Bool = false,
+        recoveringAccount: Bool = false
+    ) {
         self.embeddedInNavigation = embeddedInNavigation
+        self.providersOnly = providersOnly
         self.onAuthenticated = onAuthenticated
         self.onDismiss = onDismiss
         self.onCreationResult = onCreationResult
         self.onAuthenticationFailure = onAuthenticationFailure
-        _mode = State(initialValue: initialSignUp ? .signUp : .methods)
+        _mode = State(initialValue: recoveringAccount ? .forgotPasswordEntry : .methods)
     }
 
     @ViewBuilder
     var body: some View {
-        if embeddedInNavigation { form }
-        else { NavigationStack { form } }
+        if providersOnly {
+            providerChoices
+        } else if embeddedInNavigation {
+            form
+        } else {
+            NavigationStack { form }
+        }
     }
 
     private var form: some View {
-            GeometryReader { geometry in
-                ScrollView {
-                    Group {
-                        switch mode {
-                        case .methods: methodsScreen
-                        case .passwordSignIn: passwordSignInScreen
-                        case .signUp: signUpScreen
-                        case .emailEntry: emailEntryScreen
-                        case .codeEntry(let isSignUp): codeEntryScreen(isSignUp: isSignUp)
-                        case .forgotPasswordEntry: forgotPasswordEntryScreen
-                        case .resetPassword: resetPasswordScreen
-                        }
-                    }
-                    .frame(minHeight: geometry.size.height, alignment: .top)
-                    .id(mode).transition(.opacity)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollDismissesKeyboard(.interactively)
-            }
-            .background { palette.background.ignoresSafeArea() }
-            .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: mode)
-            .navigationTitle(mode == .signUp ? Text("Create account") : mode == .forgotPasswordEntry || mode == .resetPassword ? Text("Reset password") : Text("Sign in"))
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(true)
-            .toolbar(.hidden, for: .tabBar)
-            .toolbar {
-                if mode != .methods {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", systemImage: "chevron.backward", action: goBack).labelStyle(.iconOnly)
-                            .accessibilityIdentifier("signin.back").disabled(isBusy)
+        GeometryReader { geometry in
+            ScrollView {
+                Group {
+                    switch mode {
+                    case .methods: methodsScreen
+                    case .forgotPasswordEntry: forgotPasswordEntryScreen
+                    case .resetPassword: resetPasswordScreen
+                    #if DEBUG
+                    case .passwordSignIn: passwordSignInScreen
+                    case .signUp: signUpScreen
+                    case .emailEntry: emailEntryScreen
+                    case .codeEntry(let isSignUp): codeEntryScreen(isSignUp: isSignUp)
+                    #endif
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close", action: onDismiss).accessibilityIdentifier("signin.close")
+                .frame(maxWidth: 540, minHeight: geometry.size.height, alignment: .top)
+                .frame(maxWidth: .infinity)
+                .id(mode)
+                .transition(.opacity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background { DashboardBackdrop() }
+        .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: mode)
+        .navigationTitle(
+            mode == .forgotPasswordEntry || mode == .resetPassword ? Text("Reset password") : Text("Sign in")
+        )
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            if mode != .methods && mode != .forgotPasswordEntry {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.backward", action: goBack)
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("signin.back")
+                        .disabled(isBusy)
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close", systemImage: "xmark", action: onDismiss)
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("signin.close")
+                    .disabled(isBusy)
+            }
+        }
     }
 
     private func goBack() {
         errorMessage = nil
         switch mode {
-        case .methods: onDismiss()
+        case .methods, .forgotPasswordEntry: onDismiss()
+        case .resetPassword:
+            code = ""
+            newPassword = ""
+            mode = .forgotPasswordEntry
+        #if DEBUG
         case .passwordSignIn, .signUp, .emailEntry: mode = .methods
         case .codeEntry(let signUp): mode = signUp ? .signUp : .emailEntry
-        case .forgotPasswordEntry: mode = .passwordSignIn
-        case .resetPassword: mode = .forgotPasswordEntry
+        #endif
         }
     }
 
@@ -175,131 +201,127 @@ struct SignInView: View {
         case "signup": .signUp
         case "email": .emailEntry
         case "code": .codeEntry(isSignUp: true)
+            case "otp": .codeEntry(isSignUp: false)
         case "forgot": .forgotPasswordEntry
         case "reset": .resetPassword
         default: .methods
         }
         view._mode = State(initialValue: mode)
-        if step == "code" || step == "reset" { view._email = State(initialValue: "reader@example.org") }
+        if ["code", "otp", "reset"].contains(step) { view._email = State(initialValue: "reader@example.org") }
         return view
     }
 #endif
 
-    // MARK: - Method selection
-
     private var methodsScreen: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: Theme.Spacing.sm) {
-                Text("la2.account_title")
-                    .font(.title2.bold())
-                    .foregroundStyle(palette.textPrimary)
-                Text("la2.account_body")
-                    .font(.subheadline)
-                    .foregroundStyle(palette.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Theme.Spacing.xl)
-            }
-            .padding(.top, Theme.Spacing.xl)
-
-            Spacer()
-
-            VStack(spacing: Theme.Spacing.md) {
-                providerButton(
-                    title: "Continue with Apple",
-                    icon: "apple.logo",
-                    background: .white,
-                    foreground: .black
-                ) {
-                    try await Clerk.shared.auth.signInWithApple()
-                }
-                .overlay {
-                    Theme.Shape.control
-                        .stroke(appleOutline, lineWidth: 1)
-                }
-                .accessibilityIdentifier("signin.apple")
-
-                hostedAuthButton(
-                    title: "Continue with Google",
-                    background: palette.surfaceElevated,
-                    foreground: palette.textPrimary,
-                    showsGoogleMark: true
-                )
-                .accessibilityIdentifier("signin.google")
-
-                Text("Google sign-in opens in your browser and returns here.")
-                    .font(.caption)
-                    .foregroundStyle(palette.textSecondary)
-                    .multilineTextAlignment(.center)
-
-                HStack(spacing: Theme.Spacing.md) {
-                    Rectangle().fill(palette.surfaceElevated).frame(height: 1)
-                    Text("or")
-                        .font(.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                    Rectangle().fill(palette.surfaceElevated).frame(height: 1)
-                }
-                .padding(.vertical, Theme.Spacing.xs)
-
-                Button {
+        VStack(spacing: Theme.Spacing.xl) {
+            Text("Sync bookmarks and notes across devices.")
+                .font(.largeTitle.bold())
+                .foregroundStyle(palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            AccountShelfArt()
+                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            providerChoices
+            #if DEBUG
+            if AutomationContext.allows("-ClerkDevelopmentPasswordAcceptance"),
+                environment.config.clerkPublishableKey.hasPrefix("pk_test_")
+            {
+                Button("Continue with email") {
                     resetFields()
-                    errorMessage = nil
                     mode = .passwordSignIn
-                } label: {
-                    Text("Continue with email")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.lg)
-                        .background(palette.interactive)
-                        .foregroundStyle(palette.onInteractive)
-                        .clipShape(Theme.Shape.control)
                 }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
                 .accessibilityIdentifier("signin.email")
-
                 Button("Create account") {
                     resetFields()
-                    errorMessage = nil
                     mode = .signUp
                 }
-                .font(.subheadline)
-                .foregroundStyle(palette.textSecondary)
-                .disabled(isBusy)
                 .accessibilityIdentifier("signin.createAccount")
-
-                LegalText(
-                    termsURL: environment.config.termsOfUseURL,
-                    privacyURL: environment.config.privacyPolicyURL
-                )
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-
-            if let errorMessage {
-                AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .padding(.top, Theme.Spacing.lg)
-            }
-
-            Spacer()
-
-            Button("Keep reading as a guest") {
-                onDismiss()
-            }
-            .font(.subheadline)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.bottom, Theme.Spacing.xl)
+            #endif
         }
+        .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.clear)
     }
 
-    // MARK: - Password sign-in
+    private var providerChoices: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            providerButton(.apple, title: "Continue with Apple")
+                .accessibilityIdentifier("signin.apple")
+            providerButton(.google, title: "Continue with Google")
+                .accessibilityIdentifier("signin.google")
+            if let errorMessage { AuthErrorBanner(message: errorMessage) }
+            LegalText(
+                termsURL: environment.config.termsOfUseURL ?? SettingsLinks.terms,
+                privacyURL: environment.config.privacyPolicyURL ?? SettingsLinks.privacy
+            )
+            .padding(.top, Theme.Spacing.xs)
+        }
+    }
 
+    private func providerButton(_ provider: Provider, title: LocalizedStringKey) -> some View {
+        Button {
+            guard !isBusy else { return }
+            isBusy = true
+            activeProvider = provider
+            errorMessage = nil
+            Task { await authenticate(provider) }
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                if provider == .apple {
+                    Image(systemName: "apple.logo").accessibilityHidden(true)
+                } else {
+                    GoogleBrandMark().frame(width: 20, height: 20)
+                }
+                Text(title)
+                    .multilineTextAlignment(.center)
+            }
+            .font(.headline)
+            .opacity(activeProvider == provider ? 0 : 1)
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .overlay {
+                if activeProvider == provider { ProgressView() }
+            }
+        }
+        .modifier(ProviderButtonStyle(isApple: provider == .apple))
+        .disabled(isBusy)
+    }
+
+    private func authenticate(_ provider: Provider) async {
+        defer {
+            activeProvider = nil
+            isBusy = false
+        }
+        do {
+            switch provider {
+            case .apple:
+                let result = try await Clerk.shared.auth.signInWithApple(transferable: true)
+                switch result {
+                case .signIn(let attempt) where attempt.status == .complete:
+                    await finishAuthentication(created: false)
+                case .signUp(let attempt) where attempt.status == .complete:
+                    await finishAuthentication(created: true)
+                default:
+                    onAuthenticationFailure?()
+                    errorMessage = AuthFailureMessage.step.rawValue
+                }
+            case .google:
+                _ = try await Clerk.shared.auth.startHostedAuth()
+                await finishAuthentication()
+            }
+        } catch {
+            if !error.isCancellation { present(error) }
+        }
+    }
+
+    #if DEBUG
     private var passwordSignInScreen: some View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
-                Text("Welcome back")
-                    .font(.title2.bold())
+                Text("Continue with email")
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Sign in with your email or username.")
                     .font(.subheadline)
@@ -332,13 +354,10 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Sign in")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .modifier(AuthPrimaryGlass())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
-            .disabled(isBusy || normalizedIdentifier.isEmpty || password.isEmpty)
+            .disabled(isBusy || normalizedEmail.isEmpty || password.isEmpty)
             .accessibilityIdentifier("signin.password.submit")
 
             Button("Forgot password?") {
@@ -347,16 +366,16 @@ struct SignInView: View {
             }
             .font(.subheadline)
             .foregroundStyle(palette.textSecondary)
-            .padding(.top, Theme.Spacing.md)
+            .frame(minHeight: 44)
             .disabled(isBusy)
 
             Button("Sign in with a code instead") {
                 errorMessage = nil
                 mode = .emailEntry
             }
-            .font(.footnote)
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(palette.interactive)
-            .padding(.top, Theme.Spacing.sm)
+            .frame(minHeight: 44)
             .disabled(isBusy)
 
             if let errorMessage {
@@ -377,7 +396,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Create your account")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Carry your bookmarks and notes across devices.")
                     .font(.subheadline)
@@ -426,10 +446,7 @@ struct SignInView: View {
                     } label: {
                     authActionLabel("Create account")
                     }
-                    .buttonStyle(.plain)
-                    .background(palette.interactive)
-                    .foregroundStyle(palette.onInteractive)
-                .clipShape(Theme.Shape.control)
+                .modifier(AuthPrimaryGlass())
                     .disabled(isBusy || !signUpInputIsValid)
                     .accessibilityIdentifier("signup.submit")
 
@@ -463,7 +480,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("What's your email?")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a six-digit sign-in code.")
                     .font(.subheadline)
@@ -488,10 +506,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Send code")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .modifier(AuthPrimaryGlass())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
@@ -515,7 +530,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Check your email")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code we sent to \(email).")
                     .font(.subheadline)
@@ -530,6 +546,7 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
+                .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -544,10 +561,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Verify")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .modifier(AuthPrimaryGlass())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6)
@@ -573,13 +587,14 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Forgot password
+    #endif
 
     private var forgotPasswordEntryScreen: some View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Reset your password")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("We'll send a code to your email address.")
                     .font(.subheadline)
@@ -604,10 +619,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Send code")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .modifier(AuthPrimaryGlass())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
@@ -628,7 +640,8 @@ struct SignInView: View {
         VStack(spacing: 0) {
             VStack(spacing: Theme.Spacing.sm) {
                 Text("Choose a new password")
-                    .font(.title2.bold())
+                    .font(.title.bold())
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(palette.textPrimary)
                 Text("Enter the code sent to \(email) and your new password.")
                     .font(.subheadline)
@@ -644,6 +657,7 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
+                .tracking(6)
                 .modifier(AuthFieldSurface(palette: palette))
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.top, Theme.Spacing.xl)
@@ -667,10 +681,7 @@ struct SignInView: View {
             } label: {
                 authActionLabel("Set new password")
             }
-            .buttonStyle(.plain)
-            .background(palette.interactive)
-            .foregroundStyle(palette.onInteractive)
-            .clipShape(Theme.Shape.control)
+            .modifier(AuthPrimaryGlass())
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6 || newPassword.count < 8)
@@ -687,53 +698,6 @@ struct SignInView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Actions
-
-    /// Opens Clerk hosted authentication (Account Portal), which completes
-    /// the whole provider round-trip and activates the session. The custom
-    /// OAuth handshake loses the rotating-token nonce on callback, so social
-    /// sign-in that needs the browser goes through hosted auth.
-    private func hostedAuthButton(
-        title: String,
-        background: Color,
-        foreground: Color,
-        showsGoogleMark: Bool = false
-    ) -> some View {
-        Button {
-            Task {
-                isBusy = true
-                errorMessage = nil
-                defer { isBusy = false }
-                do {
-                    _ = try await Clerk.shared.auth.startHostedAuth()
-                    await finishAuthentication()
-                } catch {
-                    if !error.isCancellation {
-                        present(error)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                if isBusy {
-                    ProgressView()
-                        .tint(foreground)
-                } else {
-                    if showsGoogleMark { GoogleBrandMark().frame(width: 20, height: 20) }
-                    Text(LocalizedStringKey(title))
-                        .font(.headline)
-                        .foregroundStyle(foreground)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.lg)
-            .background(background)
-            .clipShape(Theme.Shape.control)
-        }
-        .buttonStyle(.plain)
-        .disabled(isBusy)
-    }
-
     private func authActionLabel(_ title: LocalizedStringKey) -> some View {
         Group {
             if isBusy {
@@ -742,73 +706,17 @@ struct SignInView: View {
                 Text(title).font(.headline)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, minHeight: 36)
     }
 
-    private var appleOutline: Color {
-        palette.isDark ? .clear : palette.divider
-    }
-
-    private func providerButton(
-        title: String,
-        icon: String?,
-        background: Color,
-        foreground: Color,
-        action: @escaping () async throws -> TransferFlowResult
-    ) -> some View {
-        Button {
-            Task {
-                isBusy = true
-                errorMessage = nil
-                defer { isBusy = false }
-                do {
-                    let result = try await action()
-                    switch result {
-                    case .signIn(let signIn):
-                        if signIn.status == .complete {
-                            await finishAuthentication(created: false)
-                        } else {
-                            errorMessage = "Sign-in needs another step. This flow is not fully supported yet."
-                        }
-                    case .signUp(let signUp):
-                        if signUp.status == .complete {
-                            await finishAuthentication(created: true)
-                        } else {
-                            errorMessage = "Sign-in needs another step. This flow is not fully supported yet."
-                        }
-                    }
-                } catch {
-                    if !error.isCancellation {
-                        present(error)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                if let icon {
-                    Image(systemName: icon)
-                }
-                Text(LocalizedStringKey(title))
-            }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.Spacing.lg)
-            .background(background)
-            .foregroundStyle(foreground)
-            .clipShape(Theme.Shape.control)
-        }
-        .buttonStyle(.plain)
-        .disabled(isBusy)
-    }
-
+    #if DEBUG
     private func submitPasswordSignIn() async {
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
             let signIn = try await Clerk.shared.auth.signInWithPassword(
-                identifier: normalizedIdentifier,
+                identifier: normalizedEmail,
                 password: password
             )
             if signIn.status == .complete {
@@ -862,9 +770,6 @@ struct SignInView: View {
         }
     }
 
-    /// The user never types a username: it is derived from the email local
-    /// part (letters and digits only, at least 3 characters) so OAuth-created
-    /// and password-created accounts stay consistent. Changeable in Settings.
     private static func generatedUsername(from email: String) -> String {
         let base = String(email.split(separator: "@").first ?? "")
             .filter { $0.isLetter || $0.isNumber }
@@ -938,6 +843,8 @@ struct SignInView: View {
         }
     }
 
+    #endif
+
     private func startPasswordReset() async {
         isBusy = true
         errorMessage = nil
@@ -972,6 +879,7 @@ struct SignInView: View {
         }
     }
 
+    #if DEBUG
     private func resendCode(isSignUp: Bool) async {
         isBusy = true
         errorMessage = nil
@@ -997,11 +905,9 @@ struct SignInView: View {
         code = ""
     }
 
-    private var normalizedEmail: String {
-        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
+    #endif
 
-    private var normalizedIdentifier: String {
+    private var normalizedEmail: String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
@@ -1009,9 +915,11 @@ struct SignInView: View {
         onCreationResult?(created)
         await onAuthenticated()
     }
+
     private func present(_ error: Error) {
         onAuthenticationFailure?()
-        errorMessage = AuthFailureMessage.from(error).rawValue
+        let failure = AuthFailureMessage.from(error)
+        errorMessage = (failure == .missing || failure == .existing ? AuthFailureMessage.action : failure).rawValue
     }
 }
 
@@ -1034,14 +942,71 @@ struct AuthFailureCopyAuditFixture: View {
 }
 #endif
 
+private struct ProviderButtonStyle: ViewModifier {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let isApple: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            if isApple {
+                content
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .tint(palette.isDark ? Color.white : .black)
+                    .foregroundStyle(palette.isDark ? Color.black : .white)
+            } else {
+                content
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .foregroundStyle(palette.textPrimary)
+            }
+        } else {
+            content
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(isApple ? palette.interactive : palette.surfaceElevated)
+                .foregroundStyle(isApple ? palette.onInteractive : palette.textPrimary)
+        }
+    }
+}
+
+private struct AuthPrimaryGlass: ViewModifier {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.isEnabled) private var enabled
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .tint(enabled ? palette.interactive : palette.surfaceElevated)
+                .foregroundStyle(enabled ? palette.onInteractive : palette.textPrimary)
+        } else {
+            content.buttonStyle(PrimaryActionStyle())
+        }
+    }
+}
+
 private struct AuthFieldSurface: ViewModifier {
     let palette: ReaderPalette
+    @FocusState private var focused: Bool
 
     func body(content: Content) -> some View {
         content
+            .focused($focused)
             .padding(Theme.Spacing.lg)
-            .background(palette.surface)
-            .clipShape(Theme.Shape.control)
+            .frame(minHeight: 56)
+            .foregroundStyle(palette.textPrimary)
+            .background(palette.surface.opacity(0.34), in: Theme.Shape.control)
+            .readerControlSurface(in: Theme.Shape.control)
+            .overlay {
+                Theme.Shape.control.strokeBorder(
+                    focused ? palette.interactive : palette.divider, lineWidth: focused ? 1.5 : 1
+                )
+                .allowsHitTesting(false)
+            }
     }
 }
 

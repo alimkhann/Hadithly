@@ -16,6 +16,7 @@ struct ReaderQuickSettings: View {
     @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.readerBrightnessSession) private var brightness
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.locale) private var locale
     @State private var showsSizeFeedback = false
     @State private var sizeFeedbackRevision = 0
@@ -31,7 +32,7 @@ struct ReaderQuickSettings: View {
                         Divider().frame(height: 28)
                         sizeButton(larger: true)
                     }
-                    .background(palette.surface, in: Capsule())
+                    .background(.thinMaterial, in: Capsule())
                     .overlay(alignment: .bottom) {
                         if showsSizeFeedback { sizeFeedback.offset(y: 10) }
                     }
@@ -47,7 +48,7 @@ struct ReaderQuickSettings: View {
                     } label: {
                         Image(systemName: "book.pages")
                             .frame(width: 64, height: 48)
-                            .background(palette.surface, in: Capsule())
+                            .background(.thinMaterial, in: Capsule())
                     }
                     .accessibilityLabel(Text("Page turn"))
                     .accessibilityValue(Text(LocalizedStringKey(environment.readerExperience.pageTransition.title)))
@@ -55,17 +56,17 @@ struct ReaderQuickSettings: View {
                     Menu {
                         Picker("Appearance", selection: Binding(
                             get: { currentAppearance },
-                            set: { store.setReaderAppearance($0) }
+                                set: { store.setReaderScene(selectedPreset, dark: $0 == .dark) }
                         )) {
-                            ForEach(ReaderAppearance.allCases, id: \.self) { appearance in
+                            ForEach([ReaderAppearance.light, .dark], id: \.self) { appearance in
                                 Label(LocalizedStringKey(appearance.title), systemImage: appearanceSymbol(appearance))
                                     .tag(appearance)
                             }
                         }
                     } label: {
-                        Image(systemName: "circle.lefthalf.filled")
+                        Image(systemName: appearanceSymbol(currentAppearance))
                             .frame(width: 48, height: 48)
-                            .background(palette.surface, in: Circle())
+                            .background(.thinMaterial, in: Circle())
                     }
                     .accessibilityLabel("Appearance")
                     .accessibilityValue(Text(LocalizedStringKey(currentAppearance.title)))
@@ -96,6 +97,9 @@ struct ReaderQuickSettings: View {
                         let selected = selectedPreset == preset
                         Button {
                             store.selectReaderPreset(preset)
+                            if store.preferences.localAppearance?.appearance == .device {
+                                store.setReaderAppearance(dark ? .dark : .light)
+                            }
                         } label: {
                             VStack(spacing: Theme.Spacing.xs) {
                                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
@@ -103,19 +107,32 @@ struct ReaderQuickSettings: View {
                                     Text("ع").font(Theme.arabic(21, preset.fonts.arabic))
                                 }
                                 .accessibilityHidden(true)
-                                Text(LocalizedStringKey(preset.rawValue.capitalized)).font(.caption)
+                                Text(preset.sceneName).font(.caption)
                                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                             }
                             .foregroundStyle(sample.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 70)
                             .padding(.vertical, Theme.Spacing.xs)
-                            .background(sample.background, in: Theme.Shape.control)
+                            .background {
+                                GeometryReader { proxy in
+                                    if reduceTransparency {
+                                        sample.background
+                                    } else {
+                                        Image(preset.sceneAsset)
+                                            .resizable()
+                                            .scaledToFill()
+                                            .frame(width: proxy.size.width, height: proxy.size.height)
+                                            .overlay(sample.background.opacity(dark ? 0.58 : 0.62))
+                                    }
+                                }
+                                .clipShape(Theme.Shape.control)
+                            }
                             .overlay(
                                 Theme.Shape.control.stroke(
                                     selected ? palette.interactive : palette.divider, lineWidth: selected ? 3 : 1))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text(LocalizedStringKey(preset.rawValue.capitalized)))
+                        .accessibilityLabel(Text(preset.sceneName))
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("reader.quickTheme.\(preset.rawValue)")
                     }
@@ -126,7 +143,6 @@ struct ReaderQuickSettings: View {
             .padding(.top, Theme.Spacing.sm)
             .padding(.bottom, Theme.Spacing.xl)
         }
-        .background(palette.background)
         .foregroundStyle(palette.textPrimary)
         .task(id: sizeFeedbackRevision) {
             guard sizeFeedbackRevision > 0 else { return }
@@ -144,11 +160,11 @@ struct ReaderQuickSettings: View {
     }
 
     private var currentAppearance: ReaderAppearance {
-        store.preferences.localAppearance?.appearance ?? .legacy(store.preferences.theme)
+        palette.isDark ? .dark : .light
     }
 
     private var selectedPreset: ReaderPreset {
-        store.preferences.localAppearance?.preset ?? (store.preferences.theme == .paper ? .paper : .original)
+        store.preferences.readerScenery(systemDark: readerSystemDark ?? (colorScheme == .dark))
     }
 
     private var sizeFeedback: some View {
@@ -213,8 +229,11 @@ struct ReaderPreferenceSections: View {
                     Divider().padding(.leading, Theme.Spacing.lg)
                     link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
                     .padding(Theme.Spacing.lg)
+                    Divider().padding(.leading, Theme.Spacing.lg)
+                    link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
+                        .padding(Theme.Spacing.lg)
                 }
-                .background(palette.surface, in: Theme.Shape.control)
+                .background(.thinMaterial, in: Theme.Shape.control)
                 if !unifiedReading {
                     Text("Show on page").font(.subheadline).foregroundStyle(palette.textSecondary).padding(
                         .top, Theme.Spacing.sm)
@@ -223,7 +242,7 @@ struct ReaderPreferenceSections: View {
                         Divider().padding(.leading, Theme.Spacing.lg)
                         visibilityToggle("Translation", arabic: false).padding(Theme.Spacing.lg)
                 }
-                    .background(palette.surface, in: Theme.Shape.control)
+                    .background(.thinMaterial, in: Theme.Shape.control)
                 Text("At least one text layer stays visible.").font(.caption).foregroundStyle(palette.textSecondary)
                 }
             }
@@ -232,10 +251,9 @@ struct ReaderPreferenceSections: View {
                 link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
                 link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
                 if prefix != "reader" {
-                    link(.appearance, value: AppLocalization.string(store.preferences.theme.rawValue.capitalized, locale: locale))
+                    link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
                 }
             }
-            .listRowBackground(palette.surface)
             Section {
                 visibilityToggle("Arabic", arabic: true)
                 visibilityToggle("Translation", arabic: false)
@@ -244,7 +262,6 @@ struct ReaderPreferenceSections: View {
             } footer: {
                 Text("At least one text layer stays visible.")
             }
-            .listRowBackground(palette.surface)
         }
     }
 
@@ -316,19 +333,17 @@ struct ReaderPreferenceDetail: View {
     }
 
     var body: some View {
+        if panel == .appearance {
+            AppearanceView(readerOnly: true)
+        } else {
+            typeSettings
+        }
+    }
+
+    private var typeSettings: some View {
         SettingsList(panel.rawValue, usesReaderSeparators: prefix == "reader") {
             switch panel {
-            case .appearance:
-                Section("Reader appearance") {
-                    ForEach(ReaderTheme.allCases, id: \.self) { theme in
-                        choice(theme.rawValue.capitalized, selected: preferences.theme == theme,
-                               identifier: "\(prefix).theme.\(theme.rawValue)") {
-                            store.setSeparateReaderTheme(true)
-                            store.setReaderTheme(theme)
-                        }
-                    }
-                }
-                .listRowBackground(palette.surface)
+            case .appearance: EmptyView()
             case .arabic:
                 customizeButton
                 Section {
@@ -345,7 +360,6 @@ struct ReaderPreferenceDetail: View {
                 } header: {
                     if !pinsPreview { Text("Preview") }
                 }
-                .listRowBackground(palette.surface)
                 Section {
                     pickerHeader("Arabic font", value: preferences.arabicFont.displayName,
                                  expanded: $fontsExpanded, identifier: "\(prefix).fonts")
@@ -358,7 +372,6 @@ struct ReaderPreferenceDetail: View {
                         }
                     }
                 }
-                .listRowBackground(palette.surface)
             case .translation:
                 customizeButton
                 Section {
@@ -374,7 +387,6 @@ struct ReaderPreferenceDetail: View {
                 } header: {
                     if !pinsPreview { Text("Preview") }
                 }
-                .listRowBackground(palette.surface)
                 Section {
                     pickerHeader("Translation Font", value: preferences.translationFont.displayName,
                                  expanded: $fontsExpanded, identifier: "\(prefix).translationFonts")
@@ -386,16 +398,9 @@ struct ReaderPreferenceDetail: View {
                         }
                     }
                 }
-                .listRowBackground(palette.surface)
                 if !typographyOnly {
                 Section {
-                    let languages =
-                        publishedLocales?.map { code in
-                            SupportedLanguages.all.first { $0.code == code }
-                                ?? ReadingLanguage(
-                                    code: code,
-                                    name: Locale(identifier: code).localizedString(forIdentifier: code) ?? code)
-                        } ?? SupportedLanguages.all
+                        let languages = SupportedLanguages.ordered(available: publishedLocales)
                     let currentLanguage = languages.first { $0.code == preferences.translationLocale }
                     pickerHeader(
                         "Translation Language", value: currentLanguage?.name ?? preferences.translationLocale,
@@ -418,7 +423,6 @@ struct ReaderPreferenceDetail: View {
                             "AI translations are labeled and may contain errors. Source details appear when available.")
                     }
                 }
-                .listRowBackground(palette.surface)
                 }
             }
         }
@@ -432,6 +436,7 @@ struct ReaderPreferenceDetail: View {
         .environment(\.layoutDirection, usesRTLLabels ? .rightToLeft : .leftToRight)
         .sheet(isPresented: $showingCustomization) {
             ReaderTypeCustomizationSheet(panel: panel, preferences: preferences)
+                .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
@@ -471,7 +476,7 @@ struct ReaderPreferenceDetail: View {
                     Label("Customize", systemImage: "slider.horizontal.3")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(palette.surface, in: Capsule())
+                        .readerControlSurface(in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets())
@@ -563,17 +568,19 @@ private struct ReaderTypePreviewFrame<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(spacing: 0) {
-            content()
-                .padding(.horizontal, pinned ? 20 : 0)
-                .padding(.vertical, Theme.Spacing.md)
-                .fixedSize(horizontal: false, vertical: true)
-            Divider().overlay(palette.divider)
-            LinearGradient(colors: [.black.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom)
-                .frame(height: 5)
-                .accessibilityHidden(true)
-        }
-        .background(pinned ? palette.background : palette.surface)
+        content()
+            .foregroundStyle(palette.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, pinned ? Theme.Spacing.md : 0)
+            .padding(.vertical, Theme.Spacing.md)
+            .background {
+                if pinned {
+                    DashboardGlass()
+                        .overlay { Theme.Shape.panel.fill(palette.surface.opacity(0.48)) }
+                }
+            }
+            .padding(.horizontal, pinned ? Theme.Spacing.lg : 0)
+            .padding(.top, pinned ? Theme.Spacing.sm : 0)
     }
 }
 
@@ -884,7 +891,7 @@ struct ReaderSettingsFixtureView: View {
                 .environment(\.readerSystemDark, systemScheme == .dark)
                 .environment(\.readerPalette, palette)
                 .preferredColorScheme(ReaderPalette.preferredColorScheme(for: preferences))
-                .presentationBackground(palette.background)
+                .presentationBackground(.regularMaterial)
         }
         .task {
             let values = ProcessInfo.processInfo.environment

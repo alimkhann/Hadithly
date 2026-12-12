@@ -126,6 +126,12 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
     let reader: (ReaderOpenTarget) -> Destination
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var retainedTarget: ReaderOpenTarget?
+
+    private var transitionTarget: Binding<ReaderOpenTarget?> {
+        Binding(get: { item ?? retainedTarget }, set: { item = $0 })
+    }
+
     private var isPresented: Binding<Bool> {
         Binding(
             get: { item != nil },
@@ -133,9 +139,17 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: isPresented) {
-            PresentedReader(item: $item, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
+        content.fullScreenCover(
+            isPresented: isPresented,
+            onDismiss: {
+                if item == nil { retainedTarget = nil }
+            }
+        ) {
+            PresentedReader(item: transitionTarget, namespace: namespace, reduceMotion: reduceMotion, reader: reader)
                 .interactiveDismissDisabled()
+        }
+        .onChange(of: item, initial: true) { _, target in
+            if let target { retainedTarget = target }
         }
         .transaction(value: item?.id) { transaction in
             if reduceMotion {
@@ -143,7 +157,7 @@ private struct ReaderEntryCover<Destination: View>: ViewModifier {
             } else if #unavailable(iOS 27) {
                 if #unavailable(iOS 18) {
                     transaction.disablesAnimations = true
-                } else if item?.entrySource == nil || namespace == nil {
+                } else if (item ?? retainedTarget)?.entrySource == nil || namespace == nil {
                     transaction.disablesAnimations = true
                 }
             }

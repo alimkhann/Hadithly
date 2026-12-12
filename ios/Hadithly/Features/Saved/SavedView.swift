@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// One private Saved list. A row may carry every saved meaning without being repeated.
 struct SavedView: View {
     let readerEntry: ReaderEntryPresentation
+    var openLibrary: (() -> Void)?
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private typealias Filter = SavedContentFilter
     @Environment(UserLibraryModel.self) private var library
@@ -19,9 +21,13 @@ struct SavedView: View {
 
 #if DEBUG
     private var previewState: UserLibraryModel.LoadState?
-    init(readerEntry: ReaderEntryPresentation, previewState: UserLibraryModel.LoadState? = nil) {
+    init(
+        readerEntry: ReaderEntryPresentation, previewState: UserLibraryModel.LoadState? = nil,
+        openLibrary: (() -> Void)? = nil
+    ) {
         self.readerEntry = readerEntry
         self.previewState = previewState
+        self.openLibrary = openLibrary
     }
 #endif
 
@@ -33,97 +39,54 @@ struct SavedView: View {
         return library.loadState
     }
 
-    private var items: [SavedItemEntry] {
+    private var sourceItems: [SavedItemEntry] {
 #if DEBUG
         if previewState != nil { return [] }
 #endif
-        return library.savedItems.filter { item in
-            let facet = switch filter { case .all: true; case .bookmarks: item.bookmarkCreatedAt != nil; case .favorites: item.favoriteCreatedAt != nil; case .notes: item.noteContent != nil }
-            return facet && (folderId == nil || item.folderId == folderId)
-        }.sorted { $0.sortDate > $1.sortDate }
+        return library.savedItems
+    }
+
+    private var items: [SavedItemEntry] {
+        filter.entries(in: sourceItems, folderId: folderId)
     }
 
     var body: some View {
-        VStack(spacing: TabHeading.contentGap) {
-            if items.isEmpty {
-                savedTitle
-                    .padding(.top, TabHeading.topInset)
-                if !library.folders.isEmpty { folders }
-                if library.savedItems.isEmpty && currentLoadState == .loading {
-                    ContentSkeleton(kind: .rows, label: "Loading saved items")
-                        .padding(.top, Theme.Spacing.lg)
-                    Spacer()
-                } else if library.savedItems.isEmpty && currentLoadState == .failed {
-                    ContentUnavailableView {
-                        Label("Saved items could not load", systemImage: "wifi.exclamationmark")
-                    } actions: {
-                        Button("Try again") { library.refresh() }
-                    }
-                } else {
-                    SavedEmptyState(filter: filter, isFolder: folderId != nil)
-                }
-            } else {
-                List {
+        let visible = items
+        GeometryReader { viewport in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
                     savedTitle
-                        .padding(.bottom, TabHeading.contentGap)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    if !library.folders.isEmpty {
-                        folders.listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .padding(.bottom, Theme.Spacing.xs)
+                    if !library.folders.isEmpty { folders }
+                    if visible.isEmpty {
+                        emptyContent
+                            .frame(minHeight: max(0, viewport.size.height * (library.folders.isEmpty ? 0.74 : 0.50)))
                     }
-                    ForEach(items) { item in
-                        if item.hadith != nil {
-                            SharedSavedItemRow(
-                                item: item,
-                                folders: library.folders,
-                                folderName: library.folders.first(where: { $0.id == item.folderId })?.name,
-                                showsFolder: folderId == nil,
-                                onOpen: { open($0, entrySource: .saved(item.hadithId)) },
-                                onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
-                                onMove: { [scope = library.actionScope] in
-                                    if library.isActionCurrent(scope) {
-                                        library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope)
-                                    }
-                                },
-                                onSuggestTranslation: { open($0, entrySource: nil) }
-                            )
-                            .readerEntrySource(.saved(item.hadithId), in: readerEntry.namespace)
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(
-                                EdgeInsets(top: Theme.Spacing.sm, leading: 0, bottom: Theme.Spacing.sm, trailing: 0))
-                        }
+                    ForEach(visible) { item in
+                        savedRow(item)
                     }
                 }
-                .listStyle(.plain)
-                .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
-                .scrollContentBackground(.hidden)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, TabHeading.topInset)
+                .padding(.bottom, Theme.Spacing.xl)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .safeAreaInset(edge: .bottom) {
-            SavedFilterBar(selection: $filter).padding(.vertical, Theme.Spacing.sm)
-        }
-        .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: currentLoadState)
-        .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: filter)
-        .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: folderId)
         .task {
 #if DEBUG
             if previewState != nil { return }
 #endif
             library.refresh()
         }
-        .padding(.horizontal).appTabTitle("Saved")
-        .background(Theme.background.ignoresSafeArea())
+        .appTabTitle("Saved")
+        .background { DashboardBackdrop() }
         .onChange(of: library.actionScope) { _, _ in
             pendingRemoval = nil; pendingRemovalScope = nil; undoNotice = nil
             showNewFolder = false; newFolderName = ""; newFolderScope = nil; folderId = nil
         }
-        .overlay(alignment: .topTrailing) {
-            if !AppMode.isPrivatePreview {
-                newFolderButton
-                    .padding(.top, TabHeading.topInset)
-                    .padding(.trailing, Theme.Spacing.lg)
+        .onChange(of: library.folders) { _, folders in
+            if let folderId, !folders.contains(where: { $0.id == folderId }) {
+                self.folderId = nil
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -147,58 +110,211 @@ struct SavedView: View {
         .alert("New folder", isPresented: $showNewFolder) {
             TextField("Folder name", text: $newFolderName)
             Button("Cancel", role: .cancel) { newFolderName = "" }
-            Button("Create") { if let scope = newFolderScope { library.createFolder(name: newFolderName, scope: scope) }; newFolderName = "" }
+            Button("Create") {
+                if let scope = newFolderScope { library.createFolder(name: newFolderName, scope: scope) }
+                newFolderName = ""
+            }
+            .disabled(newFolderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: { Text("Folders are private and can contain saved hadiths.") }
     }
 
     private var savedTitle: some View {
-        TabHeading("Saved")
-            .padding(.trailing, 60)
+        HStack(spacing: Theme.Spacing.sm) {
+            TabHeading("Saved")
+            ReaderGlassGroup {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Menu {
+                        Picker("Saved filter", selection: $filter) {
+                            ForEach(Filter.allCases) { option in
+                                Label(LocalizedStringKey(option.title), systemImage: option.symbol).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: filter == .all ? "line.3.horizontal.decrease" : filter.symbol)
+                            .font(Theme.Typography.actionSymbol)
+                            .dynamicTypeSize(.large)
+                            .frame(width: 44, height: 44)
+                            .readerControlSurface(in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel("Saved filter")
+                    .accessibilityValue(Text(LocalizedStringKey(filter.title)))
+                    .accessibilityIdentifier("saved.filter")
+                    if !AppMode.isPrivatePreview {
+                        Button {
+                            newFolderScope = library.actionScope
+                            showNewFolder = true
+                        } label: {
+                            Image(systemName: "folder.badge.plus")
+                                .font(Theme.Typography.actionSymbol)
+                                .dynamicTypeSize(.large)
+                                .frame(width: 44, height: 44)
+                                .readerControlSurface(in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .accessibilityLabel("Create saved folder")
+                        .accessibilityIdentifier("saved.newFolder")
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.textPrimary)
+            }
+        }
     }
 
-    private var newFolderButton: some View {
-        Button {
-            newFolderScope = library.actionScope
-            showNewFolder = true
-        } label: {
-            Image(systemName: "folder.badge.plus")
-                .font(Theme.Typography.actionSymbol)
-                .dynamicTypeSize(.large)
-                .frame(width: 44, height: 44)
-                .readerControlSurface(in: Circle())
-                .contentShape(Rectangle())
+    @ViewBuilder
+    private var emptyContent: some View {
+        if sourceItems.isEmpty && currentLoadState == .loading {
+            ContentSkeleton(kind: .rows, label: "Loading saved items")
+                .padding(.top, Theme.Spacing.lg)
+        } else if sourceItems.isEmpty && currentLoadState == .failed {
+            ContentUnavailableView {
+                Label("Saved items could not load", systemImage: "wifi.exclamationmark")
+            } actions: {
+                Button("Try again") { library.refresh() }
+            }
+        } else {
+            let emptyFolder = folderId != nil && !sourceItems.contains { $0.folderId == folderId }
+            VStack(spacing: Theme.Spacing.lg) {
+                if !emptyFolder && filter == .all && !typeSize.isAccessibilitySize {
+                    HStack(alignment: .bottom, spacing: Theme.Spacing.sm) {
+                        ForEach([2, 1, 4], id: \.self) { position in
+                            CollectionCover(position: position)
+                                .frame(height: position == 1 ? 112 : 88)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    .padding(.bottom, Theme.Spacing.xs)
+                } else {
+                    Image(systemName: emptyFolder ? "folder" : filter.symbol)
+                        .font(.largeTitle)
+                        .accessibilityHidden(true)
+                }
+                VStack(spacing: Theme.Spacing.sm) {
+                    Text(LocalizedStringKey(emptyFolder ? "This folder is empty" : filter.emptyTitle))
+                        .font(.title2.bold())
+                    Text(
+                        LocalizedStringKey(
+                            emptyFolder
+                                ? "Move saved hadiths into this folder from their menu." : filter.emptyMessage)
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(palette.textPrimary.opacity(0.84))
+                    .lineSpacing(3)
+                }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                if emptyFolder || filter != .all {
+                    Button {
+                        if emptyFolder { folderId = nil }
+                        filter = .all
+                    } label: {
+                        Label(LocalizedStringKey(emptyFolder ? "All folders" : "All"), systemImage: "square.stack")
+                            .padding(.horizontal, Theme.Spacing.lg)
+                            .frame(minHeight: 44)
+                            .readerControlSurface(in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else if let openLibrary {
+                    Button(action: openLibrary) {
+                        Label("Library", systemImage: "books.vertical")
+                            .font(.headline)
+                            .padding(.horizontal, Theme.Spacing.lg)
+                            .frame(minHeight: 44)
+                            .readerControlSurface(in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("saved.openLibrary")
+                }
+            }
+            .foregroundStyle(palette.textPrimary)
+            .padding(Theme.Spacing.xl)
+            .frame(maxWidth: 360)
+            .background { DashboardGlass() }
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Create saved folder")
-        .accessibilityIdentifier("saved.newFolder")
+    }
+
+    private func savedRow(_ item: SavedItemEntry) -> some View {
+        SharedSavedItemRow(
+            item: item, folders: library.folders,
+            folderName: library.folders.first(where: { $0.id == item.folderId })?.name,
+            showsFolder: folderId == nil,
+            onOpen: { open($0, entrySource: .saved(item.hadithId)) },
+            onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) },
+            onMove: { [scope = library.actionScope] in
+                if library.isActionCurrent(scope) {
+                    library.assignFolder(hadithId: item.hadithId, folderId: $0, scope: scope)
+                }
+            },
+            onSuggestTranslation: { open($0, entrySource: nil) }
+        )
+        .readerEntrySource(.saved(item.hadithId), in: readerEntry.namespace)
     }
 
     private var folders: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.sm) {
-                Button("All folders") { folderId = nil }
-                    .buttonStyle(.bordered)
-                    .tint(folderId == nil ? Theme.accent : Theme.textSecondary)
+        let counts = sourceItems.reduce(into: [String: Int]()) { result, item in
+            if let id = item.folderId, item.hadith != nil { result[id, default: 0] += 1 }
+        }
+        return ScrollView(.horizontal) {
+            LazyHStack(spacing: Theme.Spacing.md) {
+                folderButton(id: nil, name: Text("All folders"), count: sourceItems.count)
                 ForEach(library.folders) { folder in
-                    Button { folderId = folder.id } label: {
-                        Label(folder.name, systemImage: "folder")
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(folderId == folder.id ? Theme.accent : Theme.textSecondary)
-                    .contextMenu { [scope = library.actionScope] in
-                        Button("Delete folder", role: .destructive) {
-                            if folderId == folder.id { folderId = nil }
-                            library.deleteFolder(folder, scope: scope)
+                    folderButton(id: folder.id, name: Text(verbatim: folder.name), count: counts[folder.id, default: 0])
+                        .contextMenu { [scope = library.actionScope] in
+                            Button("Delete folder", role: .destructive) { delete(folder, scope: scope) }
                         }
-                    }
-                    .accessibilityAction(named: "Delete folder") { [scope = library.actionScope] in
-                        if folderId == folder.id { folderId = nil }
-                        library.deleteFolder(folder, scope: scope)
-                    }
-                    .accessibilityHint("Opens this folder. Long press for folder actions.")
+                        .accessibilityAction(named: "Delete folder") { [scope = library.actionScope] in
+                            delete(folder, scope: scope)
+                        }
+                        .accessibilityHint("Opens this folder. Long press for folder actions.")
                 }
             }
-        }.accessibilityLabel("Saved folders")
+            .scrollTargetLayout()
+            .padding(.vertical, Theme.Spacing.xs)
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.hidden)
+        .contentMargins(.horizontal, Theme.Spacing.lg, for: .scrollContent)
+        .padding(.horizontal, -Theme.Spacing.lg)
+        .accessibilityLabel("Saved folders")
+    }
+
+    private func folderButton(id: String?, name: Text, count: Int) -> some View {
+        let selected = id == folderId
+        return Button {
+            folderId = selected ? nil : id
+        } label: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack {
+                    Image(systemName: id == nil ? "tray.full" : selected ? "folder.fill" : "folder")
+                        .font(.title3)
+                    Spacer(minLength: Theme.Spacing.md)
+                    Text(count, format: .number)
+                        .font(.subheadline.monospacedDigit())
+                }
+                name.font(.subheadline.weight(.semibold)).lineLimit(1)
+            }
+            .padding(Theme.Spacing.lg)
+            .frame(width: typeSize.isAccessibilitySize ? 220 : 144, alignment: .leading)
+            .foregroundStyle(palette.textPrimary)
+            .background { DashboardGlass() }
+            .overlay {
+                Theme.Shape.panel.strokeBorder(palette.interactive.opacity(selected ? 0.9 : 0), lineWidth: 1.5)
+                    .animation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.quick), value: selected)
+            }
+            .contentShape(Theme.Shape.panel)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityValue(Text(count, format: .number))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func delete(_ folder: SavedFolder, scope: UUID) {
+        guard library.isActionCurrent(scope) else { return }
+        if folderId == folder.id { folderId = nil }
+        library.deleteFolder(folder, scope: scope)
     }
 
     private func open(_ ref: HadithRef, entrySource: ReaderEntrySource?) {

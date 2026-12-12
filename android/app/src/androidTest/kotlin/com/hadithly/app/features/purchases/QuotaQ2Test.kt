@@ -53,6 +53,11 @@ class QuotaQ2Test {
         val purchases = PurchaseManager(context, "", scope)
         compose.setContent { HadithlyTheme { QuotaPaywallSheet(purchases, {}, {}) } }
         compose.onNodeWithText(context.getString(R.string.la2_allowance)).assertIsDisplayed()
+        val format = java.text.NumberFormat.getIntegerInstance(
+            context.resources.configuration.locales[0]
+        )
+        compose.onNodeWithText(format.format(5)).assertIsDisplayed()
+        compose.onNodeWithText(format.format(100)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.q2_devices)).assertIsDisplayed()
         compose.onNodeWithText("Weekly").assertDoesNotExist()
         assertFalse(purchases.state.value.configured)
