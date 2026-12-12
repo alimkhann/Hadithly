@@ -11,6 +11,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--regions", help="JSON rows: region, monthlyUsd, annualUsd, taxRate, storeFee")
 parser.add_argument("--floor", type=float, default=0.60)
 parser.add_argument("--apple-export-dir", help="Folder containing the dated monthly/annual CSVs and FX snapshot")
+parser.add_argument("--monthly-load", type=Path, help="Local monthly usage and expense assumptions in JSON")
 args = parser.parse_args()
 if not math.isfinite(args.floor) or not 0 <= args.floor < 1:
     raise SystemExit("FAIL: margin floor must be a finite fraction below one")
@@ -30,6 +31,65 @@ def economics(price, months, fee, tax, generations):
     ai = generations * TOKEN_COST
     contribution = net - ai - PAID_INFRA
     return [gross, tax_amount, store, rc, ai, PAID_INFRA, contribution, contribution / net if net > 0 else float("-inf")]
+
+
+def monthly_load(source):
+    data = json.loads(source.read_text(encoding="utf-8"))
+    counts = {"freeReaders", "proReaders", "freeRequests", "proRequests", "freeCacheHits", "proCacheHits",
+              "freeRetries", "proRetries", "serviceAttempts", "peakDailyAttempts"}
+    charges = {"fixedUsd", "otherVariableUsd"}
+    if not isinstance(data, dict) or set(data) != counts | charges:
+        raise SystemExit("Expected exactly the fields in docs/q2-pricing/monthly-load.json")
+    for key in counts | charges:
+        value = data[key]
+        if type(value) not in (int, float) or not 0 <= value <= 1_000_000_000 or (key in counts and type(value) is not int):
+            raise SystemExit(f"Invalid {key}")
+    free, paid = data["freeReaders"], data["proReaders"]
+    if not free + paid:
+        raise SystemExit("At least one active reader is required")
+
+    def attempts(tier):
+        requests, hits = data[tier + "Requests"], data[tier + "CacheHits"]
+        retries = data[tier + "Retries"]
+        if hits > requests or (requests and not data[tier + "Readers"]) or (retries and requests == hits):
+            raise SystemExit(f"Inconsistent {tier} demand")
+        return requests - hits + retries
+
+    free_calls = attempts("free") + data["serviceAttempts"]
+    paid_calls = attempts("pro")
+    total = free_calls + paid_calls
+    peak = data["peakDailyAttempts"]
+    if not peak <= total <= 31 * peak:
+        raise SystemExit("Daily peak is inconsistent with the monthly attempts")
+    requests = data["freeRequests"] + data["proRequests"]
+    hits = data["freeCacheHits"] + data["proCacheHits"]
+    gross, tax, store, rc, *_ = economics(24.99, 12, 0.30, 0.25, 0)
+    net = gross - tax - store - rc
+    infrastructure = free * FREE_INFRA + paid * PAID_INFRA
+    ai = total * TOKEN_COST
+    costs = infrastructure + ai + data["fixedUsd"] + data["otherVariableUsd"]
+    limits = {"freeUsd": (free_calls * TOKEN_COST, 2), "allUsd": (ai, 10),
+              "monthAttempts": (total, 25000), "dayAttempts": (peak, 500)}
+    return {
+        "basis": "Q2 modeled annual plan, 30% fee, 25% included tax, 1% RevenueCat reserve",
+        "activeReaders": free + paid, "cacheHitFraction": hits / requests if requests else None,
+        "typicalAttemptUsd": TOKEN_COST, "attempts": total, "aiDemandUsd": round(ai, 6),
+        "infrastructureReserveUsd": round(infrastructure, 6), "fixedUsd": data["fixedUsd"],
+        "otherVariableUsd": data["otherVariableUsd"], "demandCostPerReaderUsd": round(costs / (free + paid), 6),
+        "monthlyNetProceedsUsd": round(net * paid, 6), "monthlySurplusUsd": round(net * paid - costs, 6),
+        "breakEvenProAtFixedLoad": math.ceil(costs / net),
+        "headroom": {key: round(cap - used, 6) for key, (used, cap) in limits.items()},
+        "atOrAboveWarning": [key for key, (used, cap) in limits.items() if used >= 0.8 * cap],
+        "overLimit": [key for key, (used, cap) in limits.items() if used > cap],
+        "billedUsageVerified": False,
+    }
+
+
+if args.monthly_load:
+    if args.regions or args.apple_export_dir:
+        raise SystemExit("Run regional pricing and monthly projections separately")
+    print(json.dumps(monthly_load(args.monthly_load), indent=2))
+    raise SystemExit(0)
 
 
 print("Assumptions: 2,000 input + 500 output tokens, $0.000400/new generation;")

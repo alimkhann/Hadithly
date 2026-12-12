@@ -1,0 +1,14 @@
+{
+  "freeReaders": 980,
+  "proReaders": 20,
+  "freeRequests": 9800,
+  "proRequests": 2000,
+  "freeCacheHits": 5880,
+  "proCacheHits": 400,
+  "freeRetries": 120,
+  "proRetries": 40,
+  "serviceAttempts": 0,
+  "peakDailyAttempts": 300,
+  "fixedUsd": 10,
+  "otherVariableUsd": 5
+}
