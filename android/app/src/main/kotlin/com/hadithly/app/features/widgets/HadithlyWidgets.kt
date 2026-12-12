@@ -5,7 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -30,6 +30,8 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.ProgressEntry
+import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.ThemeColors
 import com.hadithly.app.core.widgets.ContinueWidgetPresentation
 import com.hadithly.app.core.widgets.DailyWidgetSnapshot
 import com.hadithly.app.core.widgets.WidgetCopy
@@ -39,10 +41,9 @@ import com.hadithly.app.features.reader.ReaderOpenTarget
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-
-private val background = ColorProvider(Color(0xFF1A1A1A))
-private val foreground = ColorProvider(Color(0xFFF2F2F2))
-private val secondary = ColorProvider(Color(0xFF98989E))
+private val background = ColorProvider(ThemeColors.Surface)
+private val foreground = ColorProvider(ThemeColors.TextPrimary)
+private val secondary = ColorProvider(ThemeColors.TextSecondary)
 private fun isLocked(context: Context): Boolean =
     context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
@@ -71,7 +72,10 @@ class DailyHadithWidget : GlanceAppWidget() {
             val locale = snapshot?.locale ?: fallbackLocale
             val alignment = if (com.hadithly.app.core.preferences.LocaleFallback.isRTL(locale)) TextAlign.Right else TextAlign.Left
             val size = dailyWidgetSize(LocalSize.current)
-            Column(modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp), verticalAlignment = Alignment.Top) {
+            Column(
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
+                verticalAlignment = Alignment.Top
+            ) {
                 Text(WidgetCopy.text(WidgetCopy.Key.dailyTitle, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))
                 if (snapshot == null) {
                     Text(WidgetCopy.text(if (locked) WidgetCopy.Key.dailyLocked else WidgetCopy.Key.dailyEmpty, locale), modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = foreground, textAlign = alignment))
@@ -115,6 +119,8 @@ private fun dailyMetadata(snapshot: DailyWidgetSnapshot): String = buildString {
 class DailyHadithWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = DailyHadithWidget() }
 
 class ContinueReadingWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val locked = isLocked(context)
         val store = WidgetSnapshotStore(context)
@@ -135,8 +141,9 @@ class ContinueReadingWidget : GlanceAppWidget() {
                     locale = cached?.locale ?: fallbackLocale
                 )
             val alignment = if (copy.isRightToLeft) TextAlign.Right else TextAlign.Left
+            val size = continueWidgetSize(LocalSize.current)
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(background).padding(14.dp),
+                modifier = GlanceModifier.fillMaxSize().background(background).padding(Spacing.md),
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(copy.title, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, fontWeight = FontWeight.Medium, textAlign = alignment))
@@ -145,10 +152,31 @@ class ContinueReadingWidget : GlanceAppWidget() {
                 } else {
                     val presentation = ContinueWidgetPresentation(snapshot.reference, snapshot.progressFraction, snapshot.progressOrdinal, snapshot.progressTotal, snapshot.locale)
                     Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity(ComponentName(context, ContinueWidgetEntryActivity::class.java)))) {
-                        Text(presentation.reference, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = foreground, fontWeight = FontWeight.Bold, textAlign = alignment), maxLines = 2)
-                        Text(presentation.progressLabel, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, textAlign = alignment), maxLines = 2)
+                        Text(
+                            presentation.reference,
+                            modifier = GlanceModifier.fillMaxWidth(),
+                            style = TextStyle(
+                                color = foreground,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = alignment
+                            ),
+                            maxLines = size.referenceLines
+                        )
+                        presentation.progressLabel?.let { progress ->
+                            Text(
+                                progress,
+                                modifier = GlanceModifier.fillMaxWidth(),
+                                style = TextStyle(color = secondary, textAlign = alignment),
+                                maxLines = size.detailLines
+                            )
+                        }
                         if (WidgetRefreshPolicy.isStale(snapshot.updatedAt)) {
-                            Text(presentation.staleMessage, modifier = GlanceModifier.fillMaxWidth(), style = TextStyle(color = secondary, textAlign = alignment), maxLines = 2)
+                            Text(
+                                presentation.staleMessage,
+                                modifier = GlanceModifier.fillMaxWidth(),
+                                style = TextStyle(color = secondary, textAlign = alignment),
+                                maxLines = size.detailLines
+                            )
                         }
                     }
                 }
@@ -157,11 +185,15 @@ class ContinueReadingWidget : GlanceAppWidget() {
     }
 }
 
-enum class ContinueWidgetSize { COMPACT, MEDIUM, LARGE }
+internal enum class ContinueWidgetSize(val referenceLines: Int, val detailLines: Int) {
+    COMPACT(1, 1),
+    MEDIUM(2, 2),
+    LARGE(4, 2)
+}
 
-fun continueWidgetSize(size: androidx.compose.ui.unit.DpSize): ContinueWidgetSize = when {
-    size.height >= 250.dp || size.width >= 320.dp -> ContinueWidgetSize.LARGE
-    size.width >= 220.dp || size.height >= 160.dp -> ContinueWidgetSize.MEDIUM
+internal fun continueWidgetSize(size: DpSize): ContinueWidgetSize = when {
+    size.height >= 250.dp -> ContinueWidgetSize.LARGE
+    size.height >= 160.dp -> ContinueWidgetSize.MEDIUM
     else -> ContinueWidgetSize.COMPACT
 }
 

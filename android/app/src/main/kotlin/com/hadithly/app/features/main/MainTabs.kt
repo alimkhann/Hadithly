@@ -14,6 +14,8 @@ import androidx.compose.runtime.withFrameNanos
 import com.hadithly.app.core.session.currentLibrarySession
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.features.saved.SavedUndoBanner
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,13 +28,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.features.library.LibraryScreen
 import com.hadithly.app.features.reader.ReaderEntry
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.readerEntryBackdrop
 import com.hadithly.app.features.settings.SettingsScreen
+import com.hadithly.app.features.saved.SavedFilter
+import com.hadithly.app.features.saved.SavedFilterAccessory
 import com.hadithly.app.features.saved.SavedScreen
+import com.hadithly.app.features.saved.useSavedFilterAccessory
 import com.hadithly.app.features.today.TodayScreen
 import com.hadithly.app.features.widgets.continueWidgetTarget
 
@@ -57,6 +63,7 @@ fun MainTabs(
     val promptPending by app.settings.onboardingNotificationPromptPending.collectAsState()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var libraryShowsGrid by rememberSaveable { mutableStateOf(true) }
+    var savedFilter by rememberSaveable { mutableStateOf(SavedFilter.All) }
     var readerTarget by remember { mutableStateOf<ReaderOpenTarget?>(null) }
     var consumedCanonicalTarget by remember { mutableStateOf<Long?>(null) }
     var consumedContinueRequest by remember { mutableStateOf<Long?>(null) }
@@ -133,27 +140,39 @@ fun MainTabs(
         } else app.session.acceptOnboardingNotificationGrant()
     }
 
-    RootTabScaffold(
-        selected = tab,
-        onSelect = { tab = it },
-        modifier = Modifier.readerEntryBackdrop(readerTarget != null),
-        aboveDock = { SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-    ) {
-        when (tab) {
-            0 -> TodayScreen(onOpenTarget = { readerTarget = it })
-            1 -> LibraryScreen(
-                showsGrid = libraryShowsGrid,
-                onShowsGridChange = { libraryShowsGrid = it }
-            ) { slug, name, origin ->
-                readerTarget = ReaderOpenTarget.collection(
-                    slug,
-                    name,
-                    app.library.progress.value,
-                    origin
-                )
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val savedFilterInDock = tab == 2 && useSavedFilterAccessory(maxWidth, maxHeight, fontScale)
+        RootTabScaffold(
+            selected = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.readerEntryBackdrop(readerTarget != null),
+            aboveDock = {
+                SavedUndoBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                if (savedFilterInDock) SavedFilterAccessory(savedFilter) { savedFilter = it }
             }
-            2 -> SavedScreen(onOpenTarget = { readerTarget = it })
-            else -> SettingsScreen(onShowSignIn = onShowSignIn)
+        ) {
+            when (tab) {
+                0 -> TodayScreen(onOpenTarget = { readerTarget = it })
+                1 -> LibraryScreen(
+                    showsGrid = libraryShowsGrid,
+                    onShowsGridChange = { libraryShowsGrid = it }
+                ) { slug, name, origin ->
+                    readerTarget = ReaderOpenTarget.collection(
+                        slug,
+                        name,
+                        app.library.progress.value,
+                        origin
+                    )
+                }
+                2 -> SavedScreen(
+                    filter = savedFilter,
+                    onFilterSelect = { savedFilter = it },
+                    filterInDock = savedFilterInDock,
+                    onOpenTarget = { readerTarget = it }
+                )
+                else -> SettingsScreen(onShowSignIn = onShowSignIn)
+            }
         }
     }
 
@@ -161,6 +180,8 @@ fun MainTabs(
         ReaderEntry(target, onClose = { readerTarget = null }, onOpenSaved = {
             readerTarget = null
             tab = 2
+        }, onOpenReferenceEdition = { slug, name ->
+            readerTarget = ReaderOpenTarget(slug, name)
         })
     }
 }

@@ -1,0 +1,65 @@
+package com.hadithly.app.features.library
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import com.hadithly.app.core.preferences.ReaderTheme
+import com.hadithly.app.core.theme.LocalizedPreview
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class LibraryEditionChooserTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun ordinaryTapOpensOriginalAndSecondaryChooserPreservesAlternativeRoute() {
+        val catalog = mutableStateOf(listOf("fawaz-ara-bukhari" to "Sahih al Bukhari"))
+        val cursor = mutableStateOf<String?>("page-one")
+        val requested = mutableListOf<String>()
+        var opened: Pair<String, String>? = null
+        compose.setContent {
+            LocalizedPreview(ReaderTheme.DARK, "en") {
+                LibraryContent(
+                    progress = emptyList(),
+                    summaries = emptyMap(),
+                    loading = false,
+                    showsGrid = false,
+                    onShowsGridChange = {},
+                    curatedCollections = catalog.value,
+                    publishedCursor = cursor.value,
+                    onPublishedContinuation = {
+                        requested += it
+                        if (it == "page-one") {
+                            catalog.value += "fawaz-ara-bukhari1" to "Sahih al Bukhari"
+                            cursor.value = "page-two"
+                        } else {
+                            cursor.value = null
+                        }
+                    },
+                    layeredCursor = "layered-cursor",
+                    onLayeredContinuation = { requested += it },
+                    onOpenCollection = { slug, name, _ -> opened = slug to name }
+                )
+            }
+        }
+        val list = compose.onNodeWithTag("library.list")
+        list.performScrollToKey("mishkat-al-masabih")
+        compose.runOnIdle {
+            assertEquals(setOf("page-one", "page-two", "layered-cursor"), requested.toSet())
+        }
+
+        list.performScrollToKey("bukhari")
+        compose.onNodeWithTag("library.collection.bukhari").performClick()
+        compose.runOnIdle { assertEquals("fawaz-ara-bukhari" to "Sahih al Bukhari", opened) }
+        compose.onNodeWithTag("library.editions").assertDoesNotExist()
+
+        compose.onNodeWithTag("library.editions.open.bukhari").performClick()
+        compose.onNodeWithTag("library.editions").assertIsDisplayed()
+        compose.onNodeWithTag("library.edition.fawaz-ara-bukhari1").performClick()
+        compose.runOnIdle { assertEquals("fawaz-ara-bukhari1" to "Sahih al Bukhari", opened) }
+    }
+}

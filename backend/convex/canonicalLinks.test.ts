@@ -279,8 +279,6 @@ describe("resolveCanonicalLink query", () => {
     expect(result.text.visible).toBe(false);
     if (result.text.visible) return;
     expect("arabicText" in result.text).toBe(false);
-    // The fixture row carries no authenticity claim, so the legacy
-    // migration degrades it to the explicit unverified claim.
     expect(result.authenticity.kind).toBe("unverified");
   });
 
@@ -403,7 +401,6 @@ describe("formatCanonicalHadithUrl", () => {
     expect(formatCanonicalHadithUrl("bukhari", "57", { locale: "pt_BR" })).toBe(
       "https://hadithly.app/hadith/bukhari/57?locale=pt-BR",
     );
-    // An unsupported locale is dropped, never shared silently.
     expect(
       formatCanonicalHadithUrl("bukhari", "57", { locale: "not a locale" }),
     ).toBe("https://hadithly.app/hadith/bukhari/57");

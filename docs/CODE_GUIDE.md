@@ -25,8 +25,8 @@
 
 ## Run the quality checks
 
-Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.0
-(build 27A266a), `jq`, and `rg`. Run `npm ci --prefix backend` to install the
+Use Python 3.12, uv 0.7.21, Node 22, JDK 21, Android SDK 36, Xcode 27.2
+(build 27B52), `jq`, and `rg`. Run `npm ci --prefix backend` to install the
 versions in the lockfile. Use the checked-in Xcode project. Regenerate it with
 XcodeGen when sources or `ios/project.yml` change.
 
@@ -55,9 +55,27 @@ generated code, vendored assets, and historical evidence out of lint scope.
 The style comparison defaults to the merge base with `origin/main`. Use
 `--base HEAD` for just local changes or pass the branch's review base. Older
 ancestors of the first cleanup checkpoint use that checkpoint as the earliest
-style comparison. The launch site's source check validates the Android link
+style comparison.
+
+The launch site's source check validates the Android link
 template while the Play signing fingerprint is pending. Run
 `bash scripts/check-launch-site.sh` to require the release association file.
+
+Run the dependency-free design checks before a UI review:
+
+```sh
+python3 scripts/check-design-tokens.py --base origin/main
+python3 scripts/check-native-palette.py
+```
+
+The token lint rejects new inline web styles, new literal values in monitored
+CSS properties, and new hard-coded native colors outside the shared theme
+owners. Existing occurrences can be removed without resolving unrelated
+legacy values. The native palette check compares all twelve appearances and
+measures text contrast against each preset's three surfaces. These checks run
+in every quality group. They catch repeatable mistakes, not whether a layout
+reads well. Record rendered light, dark, large-text and RTL checks as relevant
+on the issue before merging a visual change.
 
 See the [architecture map](ARCHITECTURE.md) for the current owners.
 
@@ -101,6 +119,20 @@ One required `Hadithly local quality` status reports the checks that ran and
 why other suites were skipped. It applies to the exact pushed head and current
 main. Repeat it after a head or base change. For behavior changes, run the
 focused regression at the affected entry point and record the result in Linear.
+
+## Review without PR comments
+
+The required local quality check is the default review signal. It rejects changed
+backend npm lockfiles that add non-registry sources or lack SHA-512 integrity
+before any dependency is installed. This is an offline provenance check, not
+an advisory database. For a separate advisory lookup, run
+`npm audit --prefix backend --omit=dev`; this queries the configured npm registry
+and publishes nothing to GitHub.
+
+CodeRabbit is manual-only. When a real review is worth an inline discussion
+and the existing free eligibility allows it, request `@coderabbitai full review`
+on that PR. Do not automate that command or turn on a paid plan. Keep routine
+findings in the local quality result rather than starting a second review bot.
 
 ## Integration pitfalls
 

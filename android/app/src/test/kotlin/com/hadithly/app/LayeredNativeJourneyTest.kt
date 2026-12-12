@@ -4,6 +4,7 @@ import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.LayeredInstallation
 import com.hadithly.app.core.offline.LayeredInstalledAccess
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
 import com.sun.net.httpserver.HttpServer
@@ -14,7 +15,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -112,7 +115,7 @@ class LayeredNativeJourneyTest {
                 LayeredInstallation(root, "0.1.0"),
                 disconnected,
                 "0.1.0",
-                installed = true
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
             )
             val address = mapOf("canonicalId" to read.canonicalId)
             val target = reopened.location(address, volumeHint = read.volumeId)
@@ -203,6 +206,7 @@ class LayeredNativeJourneyTest {
             assertNull(lowSpace.active(slug, "en"))
 
             val downloaded = mutableListOf<String>()
+            val installProgress = mutableListOf<OfflineCollectionStatus>()
             var downloadedBytes = 0L
             suspend fun installEnglish() = installation.install(english, "en", {
                     receipt,
@@ -210,12 +214,22 @@ class LayeredNativeJourneyTest {
                     layer
                 ->
                 client.artifact(receipt, base, layer).also {
-                    downloaded += layer.manifestSHA256
-                    downloadedBytes += it.size
+                    synchronized(downloaded) {
+                        downloaded += layer.manifestSHA256
+                        downloadedBytes += it.size
+                    }
                 }
-            }, client::check, client::reviewedAliases)
+            }, client::check, client::reviewedAliases, report = { installProgress.add(it) })
             val firstInstallTime = measureTimeMillis { installEnglish() }
             assertEquals(66, downloaded.size)
+            val fractions = installProgress
+                .filterIsInstance<OfflineCollectionStatus.Downloading>()
+                .map { it.progress }
+            assertEquals(downloaded.size + 1, fractions.size)
+            assertEquals(0.0, fractions.first(), 0.0)
+            assertEquals(1.0, fractions.last(), 0.0)
+            assertTrue(fractions.zipWithNext().all { (before, after) -> after > before })
+            assertEquals(OfflineCollectionStatus.Verifying, installProgress.last())
             val firstInstallBytes = downloadedBytes
 
             val russian = checkNotNull(client.selection(slug, "ru", english.arabicContentSHA256))
@@ -240,23 +254,57 @@ class LayeredNativeJourneyTest {
                 installation.active(slug, "en")?.translation?.access
             )
 
+            val firstRussianShard = checkNotNull(russian.translation).manifest.shards.first()
+            val retainedPack = root.resolve("objects/${firstRussianShard.pack.sha256}")
+            assertFalse(retainedPack.exists())
+            val interruptedIndex = runCatching {
+                installation.install(russian, "ru", { receipt, base, layer ->
+                    if (receipt == firstRussianShard.index) {
+                        withTimeout(5_000) {
+                            while (!retainedPack.isFile) delay(10)
+                        }
+                        throw IOException("Fixture interrupted the paired index")
+                    }
+                    assertEquals(firstRussianShard.pack, receipt)
+                    client.artifact(receipt, base, layer)
+                }, client::check)
+            }
+            assertEquals(
+                "Fixture interrupted the paired index",
+                interruptedIndex.exceptionOrNull()?.message
+            )
+            firstRussianShard.pack.verify(retainedPack.readBytes())
+            assertEquals(
+                english.translation?.access,
+                installation.active(slug, "en")?.translation?.access
+            )
+            assertNull(installation.active(slug, "ru")?.translation)
+
             downloaded.clear()
             downloadedBytes = 0
             val russianInstallTime = measureTimeMillis {
                 installation.install(russian, "ru", { receipt, base, layer ->
+                    assertFalse(receipt == firstRussianShard.pack)
                     client.artifact(receipt, base, layer).also {
-                        downloaded += layer.manifestSHA256
-                        downloadedBytes += it.size
+                        synchronized(downloaded) {
+                            downloaded += layer.manifestSHA256
+                            downloadedBytes += it.size
+                        }
                     }
                 }, client::check)
             }
-            assertEquals(32, downloaded.size)
+            assertEquals(31, downloaded.size)
             assertFalse(downloaded.contains(english.arabic.access.manifestSHA256))
             val reopened = LayeredInstallation(root, "0.1.0")
             val disconnected = checkNotNull(LayeredContentClient.local("http://127.0.0.1:65534"))
             val installed = checkNotNull(reopened.active(slug, "ru"))
-            val local =
-                LayeredReaderSession(installed, reopened, disconnected, "0.1.0", installed = true)
+            val local = LayeredReaderSession(
+                installed,
+                reopened,
+                disconnected,
+                "0.1.0",
+                source = LayeredReaderSession.Source.OFFLINE_RECEIPT
+            )
             val offlineStarted = System.nanoTime()
             local.outline()
             val firstOffline = local.page("volume-1", 0)
@@ -324,7 +372,7 @@ class LayeredNativeJourneyTest {
             val filtered = reopened.active(slug, "ru")
             assertTrue(filtered != null)
             assertNull(filtered?.translation)
-            assertTrue(reopened.rollback(slug, "en", client::check))
+            assertTrue(reopened.rollback(slug, "en", check = client::check))
             val afterRollback = reopened.active(slug, "ru")
             assertTrue(afterRollback != null)
             assertNull(afterRollback?.translation)

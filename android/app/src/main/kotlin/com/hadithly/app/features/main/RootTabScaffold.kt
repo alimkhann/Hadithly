@@ -1,7 +1,11 @@
 package com.hadithly.app.features.main
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
@@ -40,27 +44,39 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
-
-private val DockCornerRadius = 28.dp
+import com.hadithly.app.core.theme.rememberMotionAllowed
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+private val DockCornerRadius = 30.dp
+private val DockCellHeight = 62.dp
 private val DockSelectionInset = 3.dp
 private val NoTabDock = PaddingValues(0.dp)
 private val LocalTabDock = staticCompositionLocalOf { NoTabDock }
@@ -86,6 +102,20 @@ internal fun mainTabContentPadding(content: PaddingValues = NoTabDock): PaddingV
     val dock = LocalTabDock.current
     return remember(content, dock) {
         if (dock === NoTabDock) content else TabContentPadding(content, dock)
+    }
+}
+
+@Composable
+internal fun RootTabHeading(title: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.heightIn(min = 44.dp).semantics { heading() },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            title,
+            style = ChromeType.rootHeading,
+            color = LocalHadithlyColors.current.textPrimary
+        )
     }
 }
 
@@ -140,7 +170,7 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         RootDestination(stringResource(R.string.app_today), Icons.Filled.WbSunny, "tabs.today"),
         RootDestination(
             stringResource(R.string.app_library),
-            Icons.Filled.CollectionsBookmark,
+            ImageVector.vectorResource(R.drawable.ic_tab_library),
             "tabs.library"
         ),
         RootDestination(
@@ -159,12 +189,17 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
     val selectTab by rememberUpdatedState(onSelect)
     val hitTargets = remember { RootDockHitTargets(destinations.size) }
     var preview by remember { mutableStateOf<Int?>(null) }
+    var pillX by remember { mutableFloatStateOf(0f) }
+    var pillMoving by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val allowMotion by rememberUpdatedState(rememberMotionAllowed())
     val dark = colors.surface.luminance() < 0.5f
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         // Keep real type size. On a wide short window there is room for the
@@ -178,34 +213,80 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         Surface(
             modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
-            color = colors.surface.copy(alpha = if (dark) 0.92f else 0.94f),
+            color = colors.surfaceElevated.copy(alpha = if (dark) 0.80f else 0.76f),
             border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.55f))
         ) {
-            Column(
-                with(hitTargets) {
-                    Modifier
-                        .selectableGroup()
-                        .rootTabDrag(
-                            columns,
-                            DockCornerRadius,
-                            { actualSelection },
-                            { preview = it },
-                            { selectTab(it) }
-                        )
+            Box {
+                val travelling = singleRow && pillMoving
+                if (travelling) {
+                    TravellingDockPill(
+                        hitTargets,
+                        preview ?: selected,
+                        { pillX },
+                        dockCapsuleColor(dark),
+                        colors.textPrimary.copy(alpha = 0.15f),
+                        Modifier.matchParentSize()
+                    )
                 }
-            ) {
-                destinations.chunked(columns).forEachIndexed { rowIndex, row ->
-                    Row(Modifier.fillMaxWidth()) {
-                        row.forEachIndexed { column, destination ->
-                            val index = rowIndex * columns + column
-                            RootTabCell(
-                                destination = destination,
-                                leadingIcon = largeText,
-                                selected = selected == index,
-                                highlighted = (preview ?: selected) == index,
-                                onSelect = { onSelect(index) },
-                                modifier = with(hitTargets) { Modifier.weight(1f).recordTab(index) }
+                Column(
+                    with(hitTargets) {
+                        Modifier
+                            .selectableGroup()
+                            .rootTabDrag(
+                                columns,
+                                DockCornerRadius,
+                                { actualSelection },
+                                { preview = it },
+                                onTrack = { x ->
+                                    settleJob?.cancel()
+                                    pillX = x
+                                    pillMoving = true
+                                },
+                                onRelease = { destination, velocity ->
+                                    settleJob?.cancel()
+                                    val end = hitTargets.boundsFor(destination)?.center?.x
+                                    if (!allowMotion || end == null || !pillMoving) {
+                                        pillMoving = false
+                                    } else {
+                                        settleJob = scope.launch {
+                                            animate(
+                                                initialValue = pillX,
+                                                targetValue = end,
+                                                initialVelocity = velocity.coerceIn(-2600f, 2600f),
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.82f,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            ) { x, _ -> pillX = x }
+                                            pillMoving = false
+                                        }
+                                    }
+                                },
+                                onCommit = { selectTab(it) }
                             )
+                    }
+                ) {
+                    destinations.chunked(columns).forEachIndexed { rowIndex, row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEachIndexed { column, destination ->
+                                val index = rowIndex * columns + column
+                                RootTabCell(
+                                    destination = destination,
+                                    leadingIcon = largeText,
+                                    darkDock = dark,
+                                    selected = selected == index,
+                                    highlighted = (preview ?: selected) == index,
+                                    paintPill = !travelling,
+                                    onSelect = {
+                                        settleJob?.cancel()
+                                        pillMoving = false
+                                        onSelect(index)
+                                    },
+                                    modifier = with(hitTargets) {
+                                        Modifier.weight(1f).recordTab(index)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -215,24 +296,66 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
+private fun dockCapsuleColor(dark: Boolean): Color {
+    val colors = LocalHadithlyColors.current
+    return if (dark) colors.background.copy(alpha = 0.86f) else colors.interactiveSoft
+}
+
+@Composable
+private fun TravellingDockPill(
+    targets: RootDockHitTargets,
+    tab: Int,
+    centerX: () -> Float,
+    color: Color,
+    rim: Color,
+    modifier: Modifier
+) {
+    val density = LocalDensity.current
+    val bounds = targets.boundsFor(tab) ?: return
+    val inset = with(density) { DockSelectionInset.toPx() }
+    val width = bounds.width - inset * 2
+    val height = bounds.height - inset * 2
+    if (width <= 0f || height <= 0f) return
+    Box(modifier) {
+        Box(
+            Modifier.absoluteOffset {
+                val left = (centerX() - width / 2).coerceIn(
+                    inset,
+                    (targets.dockWidth() - width - inset).coerceAtLeast(inset)
+                )
+                IntOffset(left.roundToInt(), (bounds.top + inset).roundToInt())
+            }.size(
+                with(density) { width.toDp() },
+                with(density) { height.toDp() }
+            ).background(color, CircleShape)
+                .border(0.5.dp, rim, CircleShape)
+                .testTag("tabs.travellingPill")
+        )
+    }
+}
+
+@Composable
 private fun RootTabCell(
     destination: RootDestination,
     leadingIcon: Boolean,
+    darkDock: Boolean,
     selected: Boolean,
     highlighted: Boolean,
+    paintPill: Boolean,
     onSelect: () -> Unit,
     modifier: Modifier
 ) {
     val colors = LocalHadithlyColors.current
-    val cellClip = RoundedCornerShape(24.dp)
+    val cellClip = RoundedCornerShape(DockCornerRadius)
     val labelStyle = MaterialTheme.typography.labelSmall.copy(
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
     )
-    val tint = if (highlighted) colors.textPrimary else colors.textSecondary
+    val tint = if (highlighted) colors.textPrimary else colors.textPrimary.copy(alpha = 0.87f)
+    val capsule = dockCapsuleColor(darkDock)
     Box(
         modifier
             .sizeIn(minWidth = 48.dp)
-            .heightIn(min = 64.dp)
+            .heightIn(min = DockCellHeight)
             .clip(cellClip)
             .selectable(
                 selected = selected,
@@ -245,12 +368,11 @@ private fun RootTabCell(
         contentAlignment = Alignment.Center
     ) {
         // Paint the measured cell, without letting the highlight change layout or touch bounds.
-        // Color follows the finger without a travelling animation, including Reduce Motion.
-        if (highlighted) {
+        if (highlighted && paintPill) {
             Box(Modifier.matchParentSize().padding(DockSelectionInset)) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(colors.interactiveSoft, CircleShape)
+                        .background(capsule, CircleShape)
                         .testTag("${destination.tag}.pill")
                 )
             }
@@ -259,7 +381,7 @@ private fun RootTabCell(
             Icon(
                 destination.icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp).testTag("${destination.tag}.icon"),
+                modifier = Modifier.size(27.dp).testTag("${destination.tag}.icon"),
                 tint = tint
             )
         }
@@ -284,7 +406,7 @@ private fun RootTabCell(
             }
         } else {
             Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

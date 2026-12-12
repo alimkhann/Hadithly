@@ -44,6 +44,11 @@ const outlineShard = v.object({
   object: artifactReceipt,
 });
 
+const translatedOutlineShard = v.object({
+  ...outlineShard.fields,
+  arabicOutlineSHA256: v.string(),
+});
+
 const manifestFields = {
   format: v.literal(OFFLINE_MANIFEST_FORMAT),
   schemaVersion: v.literal(LAYERED_CONTENT_VERSION),
@@ -67,6 +72,7 @@ export const layerManifestValidator = v.union(
     ...manifestFields,
     kind: v.literal("pack"),
     arabicContentSHA256: v.string(),
+    translatedOutline: v.optional(v.array(translatedOutlineShard)),
     shards: v.array(translationShard),
   }),
 );
@@ -83,6 +89,8 @@ export const outlineRows = v.array(
     }),
   ),
 );
+
+export const translatedOutlineRows = v.array(v.object({ headingId: v.string(), title: v.string() }));
 
 const publisherDetails = v.object({
   title: v.string(),

@@ -35,6 +35,8 @@ targets:
     platform: iOS
     sources:
       - Hadithly
+      - path: ../testdata/unified-reading-work-catalog.json
+        buildPhase: resources
     dependencies:
       - sdk: libsqlite3.tbd
       - sdk: AppIntents.framework
@@ -131,6 +133,8 @@ targets:
     sources:
       - path: Hadithly
         excludes: [Info.plist, Hadithly.entitlements]
+      - path: ../testdata/unified-reading-work-catalog.json
+        buildPhase: resources
       - path: FawazPreview/App
         includes: ["*.swift"]
     dependencies:
@@ -227,6 +231,8 @@ targets:
     platform: iOS
     sources:
       - HadithlyTests
+      - path: ../testdata/unified-reading-selection.json
+        buildPhase: resources
     dependencies:
       - target: Hadithly
       - sdk: AppIntents.framework

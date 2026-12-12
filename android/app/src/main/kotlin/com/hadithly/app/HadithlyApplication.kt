@@ -13,6 +13,7 @@ import com.hadithly.app.core.data.SavedSafetyPreferences
 import com.hadithly.app.core.data.UserLibraryModel
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.InstalledContentAccess
+import com.hadithly.app.core.offline.LayeredContentClient
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.OfflineStore
 import com.hadithly.app.core.offline.OfflineTranslationOverlayResponse
@@ -268,6 +269,15 @@ class HadithlyApplication : Application() {
             ioScope = appScope,
             layeredLocalApi = BuildConfig.CONVEX_URL.takeIf { BuildConfig.DEBUG },
             layeredHostedApi = BuildConfig.CONVEX_URL.takeIf { it.startsWith("https://") },
+            layeredDevelopmentAccountApi = BuildConfig.CONVEX_URL.takeIf {
+                LayeredContentClient.permitsDevelopmentAccount(
+                    it,
+                    BuildConfig.DEBUG,
+                    BuildConfig.AUTOMATION,
+                    BuildConfig.PROTECTED_CORPUS_ENABLED,
+                    BuildConfig.CLERK_PUBLISHABLE_KEY
+                )
+            },
             currentLayeredSession = ::currentLibrarySession,
             layeredToken = { subject ->
                 val session = currentLibrarySession()

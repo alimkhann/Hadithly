@@ -48,6 +48,7 @@ final class OfflineStore {
     private var catalogCursor: String?
     private var catalogRequest: (id: UUID, account: String?)?
     private var publishedManifests: [String: OfflineManifest] = [:]
+    private var publisherManifestsRefreshedSinceCatalog: Set<String> = []
     private var deniedVersions: Set<String> = []
     private var publishedRefreshGenerations: [String: Int] = [:]
     var publishedAnchorProvider: ((String) -> Set<String>)?
@@ -62,8 +63,17 @@ final class OfflineStore {
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
-    private var layeredRuns: [String: Task<Void, Never>] = [:]
+    private struct LayeredRun {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    private var layeredRuns: [String: LayeredRun] = [:]
+    private var retiringLayeredRuns: [String: LayeredRun] = [:]
+    private var layeredMutations: Set<String?> = []
+    private var layeredProgress: [String: OfflineCollectionStatus] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
+    private var translationSlots: [String: [LayeredInstallation.TranslationSlot]] = [:]
     private var layeredRollback = Set<String>()
     private(set) var retainedLayeredCollections: [(slug: String, name: String)] = []
     /// Base URL for the pool-independent reachability probe (see
@@ -150,18 +160,25 @@ final class OfflineStore {
     func layeredAccountChanged() -> Bool {
         guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
         let account = layeredHostedAccount()
+        let previousSession = layeredSession
         layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
         installedLayered.removeAll()
         layeredRollback.removeAll()
+        translationSlots.removeAll()
         retainedLayeredCollections = []
-        for task in layeredRuns.values { task.cancel() }
+        if let subject = previousSession?.subject, let run = layeredRuns.values.first {
+            retiringLayeredRuns[subject] = run
+        }
+        for run in layeredRuns.values { run.task.cancel() }
+        layeredRuns.removeAll()
+        layeredProgress.removeAll()
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
-        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return true }
+        guard let account, let client = LayeredContentClient(accountAPI: api, account: account) else { return true }
         let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
         let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
             .appendingPathComponent(namespace, isDirectory: true)
@@ -172,7 +189,7 @@ final class OfflineStore {
         if let bytes = try? Data(contentsOf: catalog), bytes.count <= 256 * 1024,
             let items = try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)
         {
-            layeredCatalog = items.filter { $0.protectedAccountSubject == account.subject }
+            layeredCatalog = items.filter { client.permits(subject: $0.protectedAccountSubject) }
         }
         return true
     }
@@ -367,6 +384,7 @@ final class OfflineStore {
     }
 
     func publishedAccountChanged() {
+        publisherManifestsRefreshedSinceCatalog.removeAll()
         let foreignDownloads = registry.collections.filter { _, record in
             record.download?.protectedAccountSubject.map { $0 != publishedAccountSubject } ?? false
         }
@@ -438,10 +456,58 @@ final class OfflineStore {
         }
     }
 
-    func openLayeredReader(_ slug: String, locale: String) async throws -> LayeredReaderSession? {
+    struct ReaderCoverage {
+        let translated: Int?
+        let total: Int
+        let downloaded: Bool
+    }
+
+    func readingInstallIdentity(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent, let install = installedLayered[slug] else { return nil }
+        return
+            ([install.arabic.access.manifestSHA256]
+            + installedTranslationSlots(slug).flatMap { slot in
+                [slot.current, slot.previous].compactMap { $0?.access.manifestSHA256 }
+            }).joined(separator: ":")
+    }
+
+    func readingCatalogDigest(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent else { return nil }
+        return layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }?.manifestSHA256
+    }
+
+    /// Read metadata for one visible card. Never opens a Reader or downloads text or indexes.
+    func readingCoverage(_ slug: String, language: String, preferred: PublishedLayerChoice?) async -> ReaderCoverage? {
+        guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent else {
+            return nil
+        }
+        let session = layeredSession
+        let installed = try? await installation.active(
+            collection: slug, locale: language, translationDigest: preferred?.digest)
+        let active = installed.flatMap { client.permits($0.arabic.access) ? $0 : nil }
+        let catalog = layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }
+        guard let total = active?.arabic.manifest.passageCount ?? catalog?.passageCount,
+            !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession
+        else { return nil }
+        if language == "ar" { return .init(translated: total, total: total, downloaded: active != nil) }
+        if let pack = active?.translation, client.permits(pack.access), preferred?.accepts(pack) != false {
+            return .init(translated: pack.manifest.passageCount, total: total, downloaded: true)
+        }
+        // Catalog pages do not include per-language counts. Unknown is not zero or unavailable.
+        return .init(translated: nil, total: total, downloaded: false)
+    }
+
+    func openLayeredReader(
+        _ slug: String, locale: String, installedOnly: Bool = false
+    ) async throws -> LayeredReaderSession? {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
         let installed = try await layeredInstallation.active(collection: slug, locale: locale)
+        if installedOnly, installed == nil { return nil }
         let authorized: LayeredSelection?
         var usingOfflineReceipt = false
         if let installed {
@@ -462,6 +528,8 @@ final class OfflineStore {
         let selection: LayeredSelection?
         if let authorized {
             selection = authorized
+        } else if installedOnly {
+            return nil
         } else {
             selection = try await layeredClient.selection(collection: slug, locale: locale)
         }
@@ -469,25 +537,37 @@ final class OfflineStore {
         try selection.validate(collection: slug, locale: locale, appVersion: appVersion, now: Date())
         try await layeredClient.requireCurrentAccount()
         guard layeredClient.permits(selection.arabic.access) else { return nil }
+        let source: LayeredReaderSession.Source
+        if usingOfflineReceipt {
+            source = .offlineReceipt
+        } else {
+            source = authorized == nil ? .remote : .reauthorizedInstall
+        }
         return LayeredReaderSession(
             selection: selection, installation: layeredInstallation, client: layeredClient, appVersion: appVersion,
-            installed: usingOfflineReceipt)
+            source: source)
     }
 
     private func refreshRetainedLayeredCollections() async {
         layeredAccountChanged()
         let session = layeredSession
-        let collections = await layeredInstallation?.retainedCollections() ?? []
-        if session == layeredSession, layeredScopeIsCurrent { retainedLayeredCollections = collections }
+        let installer = layeredInstallation
+        let collections = await installer?.retainedCollections() ?? []
+        if session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent {
+            retainedLayeredCollections = collections
+        }
     }
 
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
         layeredAccountChanged()
         let session = layeredSession
-        let active = try? await layeredInstallation?.active(collection: slug, locale: locale)
-        let previous = await layeredInstallation?.hasPrevious(collection: slug) == true
-        guard session == layeredSession, layeredScopeIsCurrent else { return }
+        let installer = layeredInstallation
+        let active = try? await installer?.active(collection: slug, locale: locale)
+        let previous = await installer?.hasPrevious(collection: slug) == true
+        let slots = (try? await installer?.translationSlots(collection: slug)) ?? []
+        guard session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent else { return }
         installedLayered[slug] = active
+        translationSlots[slug] = slots
         if previous {
             layeredRollback.insert(slug)
         } else {
@@ -497,70 +577,190 @@ final class OfflineStore {
 
     func canRollbackLayered(_ slug: String) -> Bool { layeredScopeIsCurrent && layeredRollback.contains(slug) }
 
+    func installedTranslationSlots(_ slug: String) -> [LayeredInstallation.TranslationSlot] {
+        guard layeredScopeIsCurrent, let layeredClient else { return [] }
+        return (translationSlots[slug] ?? []).filter { layeredClient.permits($0.layer.access) }
+    }
+
+    private func beginLayeredMutation(for subject: String?) -> Bool {
+        guard layeredRuns.isEmpty, subject.flatMap({ retiringLayeredRuns[$0] }) == nil,
+            layeredMutations.insert(subject).inserted
+        else {
+            lastError = "Another collection is downloading."
+            return false
+        }
+        return true
+    }
+
+    func manageTranslation(_ slug: String, slot: LayeredInstallation.TranslationSlot, locale: String, rollback: Bool)
+        async
+    {
+        layeredAccountChanged()
+        guard layeredScopeIsCurrent, let layeredInstallation, let layeredClient,
+            slot.installation === layeredInstallation, layeredClient.permits(slot.layer.access)
+        else { return }
+        let subject = layeredSession?.subject
+        guard beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
+        do {
+            if rollback, let previous = slot.previous, layeredClient.permits(previous.access) {
+                guard
+                    try await layeredInstallation.rollbackTranslation(
+                        collection: slug, arabicDigest: slot.arabicDigest,
+                        currentDigest: slot.current?.access.manifestSHA256,
+                        previousDigest: previous.access.manifestSHA256, check: layeredClient.check)
+                else { throw OfflineDownloadError.changedRevision }
+            } else if !rollback {
+                try await layeredInstallation.removeTranslation(
+                    collection: slug, arabicDigest: slot.arabicDigest,
+                    currentDigest: slot.current?.access.manifestSHA256,
+                    previousDigest: slot.previous?.access.manifestSHA256)
+            }
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            await updateLayeredInstallStatus(slug, locale: locale)
+        } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            lastError = "Could not update the selected edition."
+        }
+    }
+
     func rollbackLayered(_ slug: String, locale: String) async {
         layeredAccountChanged()
-        guard let layeredClient, let layeredInstallation else { return }
+        let subject = layeredSession?.subject
+        guard let layeredClient, let layeredInstallation, beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
         do {
             guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
             else { throw OfflineDownloadError.changedRevision }
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug, locale: locale)
         } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "The previous edition is unavailable."
         }
     }
 
     func removeLayered(_ slug: String, locale: String) async {
         layeredAccountChanged()
+        let subject = layeredSession?.subject
+        guard let layeredInstallation, beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
         do {
-            try await layeredInstallation?.remove(collection: slug)
+            try await layeredInstallation.remove(collection: slug)
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await refreshRetainedLayeredCollections()
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug, locale: locale)
         } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "Could not remove the selected edition."
         }
     }
 
     @discardableResult
-    func downloadLayered(_ slug: String, locale: String?) -> OfflineEnqueueResult {
+    func downloadLayered(_ slug: String, locale: String?, pinned: LayeredSelection? = nil) -> OfflineEnqueueResult {
         layeredAccountChanged()
-        guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
+        let subject = layeredSession?.subject
+        guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty,
+            !layeredMutations.contains(subject)
+        else {
             return .blocked(reason: "Another collection is downloading.")
         }
-        let key = Self.progressKey(slug: slug, kind: "base", locale: nil)
-        progress[key] = 0
         lastError = nil
-        layeredRuns[slug] = Task {
+        let id = UUID()
+        let prior = subject.flatMap { retiringLayeredRuns[$0]?.task }
+        let task = Task {
             defer {
-                layeredRuns[slug] = nil
-                progress[key] = nil
+                if layeredRuns[slug]?.id == id {
+                    layeredProgress[slug] = nil
+                    layeredRuns[slug] = nil
+                }
+                if let subject, retiringLayeredRuns[subject]?.id == id {
+                    retiringLayeredRuns[subject] = nil
+                }
             }
+            await prior?.value
             do {
+                try Task.checkCancellation()
                 let old = try await layeredInstallation.active(collection: slug, locale: nil)
                 let expected = locale != nil ? old?.arabicContentSHA256 : nil
-                guard
-                    let selection = try await layeredClient.selection(
+                let selection: LayeredSelection
+                if let pinned {
+                    guard pinned.arabic.manifest.collectionId == slug, layeredClient.permits(pinned.arabic.access),
+                        pinned.translation.map({ layeredClient.permits($0.access) }) != false,
+                        old?.arabic.access.manifestSHA256 == nil
+                            || old?.arabic.access.manifestSHA256 == pinned.arabic.access.manifestSHA256
+                    else { throw OfflineDownloadError.changedRevision }
+                    guard pinned.translation.map({ $0.manifest.locale == locale }) != false,
+                        old.map({ $0.arabicContentSHA256 == pinned.arabicContentSHA256 }) != false
+                    else { throw OfflineDownloadError.changedRevision }
+                    selection = pinned
+                } else {
+                    guard
+                        let current = try await layeredClient.selection(
                         collection: slug, locale: locale, expectedArabicDigest: expected)
-                else { throw OfflineDownloadError.changedRevision }
+                    else { throw OfflineDownloadError.changedRevision }
+                    selection = current
+                }
                 if let locale, locale != "ar", selection.translation == nil {
                     throw OfflineDownloadError.noData
                 }
                 try await layeredInstallation.install(
                     selection, locale: locale, fetch: layeredClient.artifact, check: layeredClient.check,
                     reviews: layeredClient.reviewedAliases
-                )
+                ) { [weak self] status in
+                    await self?.recordLayeredProgress(status, slug: slug, installation: layeredInstallation)
+                }
+                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
                 await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
             } catch is CancellationError {
                 return
             } catch {
+                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
                 lastError =
                     error is LayeredContentError
                     ? "Could not verify the selected edition." : "Could not download the selected edition."
             }
         }
+        layeredRuns[slug] = LayeredRun(id: id, task: task)
         return .started
     }
 
-    func pauseLayered(_ slug: String) { layeredRuns[slug]?.cancel() }
+    func downloadFromReader(_ selection: LayeredSelection) async throws {
+        let slug = selection.arabic.manifest.collectionId
+        let locale = selection.translation?.manifest.locale ?? "ar"
+        guard let installer = layeredInstallation, layeredScopeIsCurrent else {
+            throw LayeredInstallation.Failure.denied
+        }
+        if let active = try await installer.active(collection: slug, locale: nil) {
+            guard active.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+                active.arabicContentSHA256 == selection.arabicContentSHA256
+            else { throw OfflineDownloadError.changedRevision }
+        }
+        try Task.checkCancellation()
+        guard installer === layeredInstallation, layeredScopeIsCurrent, let client = layeredClient,
+            client.permits(selection.arabic.access), selection.translation.map({ client.permits($0.access) }) != false
+        else { throw LayeredInstallation.Failure.denied }
+        guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
+            let task = layeredRuns[slug]?.task
+        else { throw LayeredInstallation.Failure.busy }
+        await task.value
+        let retained = try await installer.active(
+            collection: slug, locale: locale, translationDigest: selection.translation?.access.manifestSHA256)
+        guard layeredScopeIsCurrent, installer === layeredInstallation,
+            retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            retained?.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256
+        else { throw OfflineDownloadError.noData }
+    }
+
+    private func recordLayeredProgress(
+        _ status: OfflineCollectionStatus, slug: String, installation: LayeredInstallation
+    ) {
+        guard layeredInstallation === installation, layeredScopeIsCurrent else { return }
+        layeredProgress[slug] = status
+    }
+
+    func pauseLayered(_ slug: String) { layeredRuns[slug]?.task.cancel() }
 
     func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
         guard layeredScopeIsCurrent, let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale
@@ -570,7 +770,7 @@ final class OfflineStore {
 
     func layeredStatus(_ slug: String) -> OfflineCollectionStatus {
         guard layeredScopeIsCurrent else { return .notInstalled }
-        if layeredRuns[slug] != nil { return .downloading(progress: 0) }
+        if layeredRuns[slug] != nil { return layeredProgress[slug] ?? .verifying }
         guard let installed = installedLayered[slug], installed.arabic.access.allowsReading(at: Date()) else {
             return .notInstalled
         }
@@ -627,9 +827,14 @@ final class OfflineStore {
         do {
             let page = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.catalog(after) }
             guard !Task.isCancelled, catalogRequest?.id == id, publishedAccountSubject == account else { return }
-            if after == nil { publishedCollections = [] }
+            if after == nil {
+                publishedCollections = []
+                publisherManifestsRefreshedSinceCatalog.removeAll()
+            }
             let existing = Set(publishedCollections.map(\.collectionSlug))
-            publishedCollections += page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }
+            let incoming = page.items.filter { $0.isAvailable && !existing.contains($0.collectionSlug) }
+            publisherManifestsRefreshedSinceCatalog.subtract(incoming.map(\.collectionSlug))
+            publishedCollections += incoming
             catalogCursor = page.next
             try JSONEncoder().encode(publishedCollections).write(to: publishedCatalogURL, options: .atomic)
         } catch {
@@ -650,32 +855,37 @@ final class OfflineStore {
         return manifest
     }
 
-    func refreshPublishedManifest(_ slug: String) async {
-        guard let provider = publishedContentProvider, OfflineDumpValidation.validCollectionSlug(slug) else { return }
+    @discardableResult
+    func refreshPublishedManifest(_ slug: String) async -> Bool {
+        guard let provider = publishedContentProvider, OfflineDumpValidation.validCollectionSlug(slug)
+        else { return false }
         let generation = (publishedRefreshGenerations[slug] ?? 0) + 1
         publishedRefreshGenerations[slug] = generation
         let cached = readPublishedManifest(slug)
         do {
             let requestedAccount = publishedAccountSubject
             let response = try await OfflineModels.withFetchTimeout(seconds: 3) { try await provider.manifest(slug) }
-            guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation else { return }
-            guard publishedAccountSubject == requestedAccount else { return }
+            guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
+                publishedAccountSubject == requestedAccount
+            else { return false }
             let path = publishedManifestURL(for: slug)
             guard var manifest = response else {
                 if (try? Data("null".utf8).write(to: path, options: .atomic)) == nil {
                     try? fileManager.removeItem(at: path)
                 }
                 publishedManifests[slug] = nil
+                publisherManifestsRefreshedSinceCatalog.insert(slug)
                 bases[slug] = nil
-                return
+                return false
             }
             guard manifest.collectionSlug == slug, manifest.offlineAccessUntil != nil,
                 manifest.isWithinOfflineAccessWindow(), allowsPublishedAccount(manifest), let index = manifest.index
-            else { return }
+            else { return false }
             if let cached, cached.matchesDevelopmentAuthorization(manifest) {
                 publishedManifests[slug] = cached
+                publisherManifestsRefreshedSinceCatalog.insert(slug)
                 bases[slug] = cached
-                return
+                return true
             }
             let indexAuthorization = try await protectedAuthorization(
                 manifest,
@@ -686,17 +896,20 @@ final class OfflineStore {
             try manifest.attachDevelopmentIndex(indexBytes, referenceBytes: references)
             let known = Dictionary(uniqueKeysWithValues: (cached?.chunks ?? []).map { ($0.number, $0) })
             guard !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
+                publishedAccountSubject == requestedAccount,
                 manifest.isWithinOfflineAccessWindow(), allowsPublishedAccount(manifest),
                 manifest.chunks.allSatisfy({ entry in
                     guard let prior = known[entry.number] else { return true }
                     return prior.canonicalId == entry.canonicalId
                         && (prior.savedHadithId == nil || prior.savedHadithId == entry.savedHadithId)
                 })
-            else { return }
+            else { return false }
             try fileManager.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(manifest).write(to: path, options: .atomic)
             publishedManifests[slug] = manifest
+            publisherManifestsRefreshedSinceCatalog.insert(slug)
             bases[slug] = manifest
+            return true
         } catch {
             if !Task.isCancelled, publishedRefreshGenerations[slug] == generation,
                 let cached, cached.isWithinOfflineAccessWindow(), allowsPublishedAccount(cached)
@@ -704,6 +917,7 @@ final class OfflineStore {
                 publishedManifests[slug] = cached
                 bases[slug] = cached
             }
+            return false
         }
     }
 
@@ -739,10 +953,22 @@ final class OfflineStore {
         }
     }
 
-    private func refreshInstalledAccess(_ manifest: OfflineManifest) async -> Bool {
+    private func currentInstalledAuthorization(_ manifest: OfflineManifest) -> OfflineManifest {
+        guard let selected = publishedManifests[manifest.collectionSlug],
+            selected.contentVersion == manifest.contentVersion,
+            selected.protectedAccountSubject == manifest.protectedAccountSubject,
+            (selected.offlineAccessUntil ?? 0) > (manifest.offlineAccessUntil ?? 0)
+        else { return manifest }
+        return selected
+    }
+
+    private func refreshInstalledAccess(
+        _ manifest: OfflineManifest, requirePublisherSelection: Bool = false
+    ) async -> Bool {
         guard let provider = publishedContentProvider, manifest.isWithinOfflineAccessWindow(),
             allowsPublishedAccount(manifest)
         else { return false }
+        let requested = currentInstalledAuthorization(manifest)
         do {
             let access = try await OfflineModels.withFetchTimeout(seconds: 3) {
                 for try await access in provider.installedAccess(manifest.collectionSlug, manifest.contentVersion) {
@@ -750,8 +976,15 @@ final class OfflineStore {
                 }
                 throw OfflineDownloadError.noData
             }
-            guard !Task.isCancelled, allowsPublishedAccount(manifest) else { return false }
-            noteInstalledAccess(access, for: manifest)
+            guard !Task.isCancelled, allowsPublishedAccount(manifest),
+                currentInstalledAuthorization(manifest) == requested
+            else { return false }
+            if requirePublisherSelection,
+                publishedManifests[manifest.collectionSlug] != manifest || access?.matches(manifest) != true
+            {
+                return false
+            }
+            noteInstalledAccess(access, for: requested)
         } catch {
             // A transport failure retains a still-current prior decision.
         }
@@ -761,11 +994,17 @@ final class OfflineStore {
     func awaitPublishedDenial(_ manifest: OfflineManifest) async -> Bool {
         guard let provider = publishedContentProvider, manifest.offlineAccessUntil != nil else { return false }
         if !allowsPublishedAccount(manifest) { return true }
+        let requested = currentInstalledAuthorization(manifest)
         do {
             for try await access in provider.installedAccess(manifest.collectionSlug, manifest.contentVersion) {
                 guard !Task.isCancelled else { return false }
                 if !allowsPublishedAccount(manifest) { return true }
-                noteInstalledAccess(access, for: manifest)
+                let current = currentInstalledAuthorization(manifest)
+                if current != requested {
+                    _ = await refreshInstalledAccess(current)
+                    return true
+                }
+                noteInstalledAccess(access, for: requested)
                 if access?.matches(manifest) != true { return true }
             }
         } catch {
@@ -1193,19 +1432,20 @@ final class OfflineStore {
             case .failed: return .failed(reason: download.reason ?? "Download failed.")
             }
         }
-        if let manifest = bases[slug],
-           !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion)
+        let published = publishedCollections.first {
+            !publisherManifestsRefreshedSinceCatalog.contains(slug) && $0.collectionSlug == slug && $0.isAvailable
+                && ($0.protectedAccountSubject == nil || $0.protectedAccountSubject == publishedAccountSubject)
+        }
+        let manifest = bases[slug]
+        if let manifest, published == nil || published?.contentVersion == manifest.contentVersion,
+            !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion)
         {
             return .appUpdateRequired(minVersion: manifest.minAppVersion)
         }
         guard let active = record.activeBase else { return .notInstalled }
-        guard let manifest = bases[slug] else {
-            let published = publishedCollections.first { $0.collectionSlug == slug && $0.isAvailable }
-            return .active(
-                version: active, updateAvailable: published.map { $0.contentVersion != active } ?? false,
-                stalePack: false)
-        }
-        let updateAvailable = manifest.contentVersion != active
+        let offeredVersion = published?.contentVersion ?? manifest?.contentVersion
+        let updateAvailable = offeredVersion.map { $0 != active } ?? false
+        if manifest == nil { return .active(version: active, updateAvailable: updateAvailable, stalePack: false) }
         var stalePack = false
         if let locale = translationLocale,
            let activePack = record.activePacks[locale],
@@ -1268,6 +1508,12 @@ final class OfflineStore {
 
     @discardableResult
     func enqueue(slug: String, kind: String, locale: String?) -> OfflineEnqueueResult {
+        enqueue(slug: slug, kind: kind, locale: locale, publisherSelectionVerified: false)
+    }
+
+    private func enqueue(
+        slug: String, kind: String, locale: String?, publisherSelectionVerified: Bool
+    ) -> OfflineEnqueueResult {
         let record = registry.record(for: slug)
         if let download = record.download {
             if let account = download.protectedAccountSubject, account != publishedAccountSubject {
@@ -1292,12 +1538,11 @@ final class OfflineStore {
         if !OfflineModels.appVersion(appVersion, satisfiesMinimum: manifest.minAppVersion) {
             return .blocked(reason: "Update Hadithly to download this collection.")
         }
-        if let active = record.activeBase, kind == "base",
-           manifest.contentVersion != active,
-           let activeAt = record.activeBaseGeneratedAt,
-           manifest.generatedAt < activeAt
+        if kind == "base",
+            let reason = baseUpdateBlock(
+                manifest, record: record, publisherSelectionVerified: publisherSelectionVerified)
         {
-            return .blocked(reason: "The server offers an older file than your installed copy. Your copy stays active.")
+            return .blocked(reason: reason)
         }
         if let storageReason = storageError(for: manifest) {
             return .blocked(reason: storageReason)
@@ -1322,7 +1567,7 @@ final class OfflineStore {
         guard registry.record(for: slug).download != nil else { return }
         invalidateRun(slug: slug)
         setRecord(slug) {
-            if $0.download?.state == .downloading || $0.download?.state == .queued {
+            if $0.download?.state == .downloading || $0.download?.state == .queued || $0.download?.state == .verifying {
                 $0.download?.state = .paused
             }
         }
@@ -1373,11 +1618,51 @@ final class OfflineStore {
         saveRegistry()
     }
 
-    /// Queues a base update and remembers the translation locale so the
-    /// runner chains the matching pack update once the base is staged.
-    func update(slug: String, translationLocale: String?) {
-        guard registry.record(for: slug).download == nil else { return }
-        enqueue(slug: slug, kind: "base", locale: translationLocale)
+    private func isRetainedProtectedVersion(_ manifest: OfflineManifest, record: OfflineCollectionRecord) -> Bool {
+        manifest.schemaVersion == 2 && manifest.restrictedToAccount == true
+            && manifest.protectedAccountSubject != nil && manifest.contentVersion == record.previousBase
+    }
+
+    private func restoreRetainedVersionAccess(_ manifest: OfflineManifest) async -> Bool {
+        let slug = manifest.collectionSlug
+        let generation = publishedRefreshGenerations[slug]
+        guard publishedManifests[slug] == manifest else { return false }
+        if !hasPublishedAccess(manifest) {
+            _ = await refreshInstalledAccess(manifest, requirePublisherSelection: true)
+        }
+        return !Task.isCancelled && generation == publishedRefreshGenerations[slug]
+            && publishedManifests[slug] == manifest && hasPublishedAccess(manifest)
+    }
+
+    private func baseUpdateBlock(
+        _ manifest: OfflineManifest, record: OfflineCollectionRecord, publisherSelectionVerified: Bool
+    ) -> String? {
+        guard let activeAt = record.activeBaseGeneratedAt, record.activeBase != nil, manifest.generatedAt < activeAt
+        else { return nil }
+        guard isRetainedProtectedVersion(manifest, record: record) else {
+            return "The server offers an older file than your installed copy. Your copy stays active."
+        }
+        return publisherSelectionVerified && hasPublishedAccess(manifest)
+            ? nil : "This file's license could not be verified."
+    }
+
+    func update(slug: String, translationLocale: String?) async -> OfflineEnqueueResult {
+        let publisherSelectionVerified =
+            if isPublishedCollection(slug) {
+                await refreshPublishedManifest(slug)
+            } else {
+                false
+            }
+        if publisherSelectionVerified, let selected = publishedManifests[slug],
+            isRetainedProtectedVersion(selected, record: registry.record(for: slug))
+        {
+            guard await restoreRetainedVersionAccess(selected) else {
+                return .blocked(reason: "The publisher's selected release could not be verified.")
+            }
+        }
+        return enqueue(
+            slug: slug, kind: "base", locale: translationLocale,
+            publisherSelectionVerified: publisherSelectionVerified)
     }
 
     // MARK: - Download runner (idempotent)
@@ -1437,21 +1722,42 @@ final class OfflineStore {
             // getOfflineManifests returns every base plus the packs for one
             // locale, so a single call serves both kinds. Bounded: a hung
             // subscription fails the run instead of queueing forever.
+            let publisherSelectionVerified: Bool
             if download.kind == "base", isPublishedCollection(slug) {
                 let expectedRefresh = (publishedRefreshGenerations[slug] ?? 0) + 1
-                await refreshPublishedManifest(slug)
+                publisherSelectionVerified = await refreshPublishedManifest(slug)
                 guard isCurrentRun(slug: slug, generation: generation) else { return }
                 if publishedRefreshGenerations[slug] != expectedRefresh {
                     setRecord(slug) { $0.download?.state = .paused }
                     return
                 }
             } else {
+                publisherSelectionVerified = false
                 guard await refreshDownloadManifests(download: download, slug: slug, generation: generation)
                 else { return }
             }
             guard isCurrentRun(slug: slug, generation: generation) else { return }
-            guard let manifest = currentManifest(for: slug, download: download),
-                manifest.offlineAccessUntil == nil || hasPublishedAccess(manifest)
+            let record = registry.record(for: slug)
+            let selectedManifest = currentManifest(for: slug, download: download)
+            if download.kind == "base", download.protectedAccountSubject != nil,
+                download.contentVersion == record.previousBase
+            {
+                var canRestore = false
+                if publisherSelectionVerified, let selectedManifest,
+                    isRetainedProtectedVersion(selectedManifest, record: record)
+                {
+                    canRestore = await restoreRetainedVersionAccess(selectedManifest)
+                }
+                guard isCurrentRun(slug: slug, generation: generation) else { return }
+                guard canRestore else {
+                    setRecord(slug) {
+                        $0.download?.state = .failed
+                        $0.download?.reason = "The publisher's selected release could not be verified."
+                    }
+                    return
+                }
+            }
+            guard let manifest = selectedManifest, manifest.offlineAccessUntil == nil || hasPublishedAccess(manifest)
             else {
                 setRecord(slug) {
                     $0.download?.state = .failed
@@ -1459,7 +1765,6 @@ final class OfflineStore {
                 }
                 return
             }
-            let record = registry.record(for: slug)
             let installed =
                 download.kind == "base" ? record.activeBase : download.locale.flatMap { record.activePacks[$0] }
             if installed == manifest.contentVersion {
@@ -1473,11 +1778,14 @@ final class OfflineStore {
                 }
                 return
             }
-            if download.kind == "base", let activeAt = record.activeBaseGeneratedAt, manifest.generatedAt < activeAt {
+            let selectionIsCurrent = publisherSelectionVerified && download.contentVersion == manifest.contentVersion
+            if download.kind == "base",
+                let reason = baseUpdateBlock(
+                    manifest, record: record, publisherSelectionVerified: selectionIsCurrent)
+            {
                 setRecord(slug) {
                     $0.download?.state = .failed
-                    $0.download?.reason =
-                        "The server offers an older file than your installed copy. Your copy stays active."
+                    $0.download?.reason = reason
                 }
                 return
             }
@@ -1697,6 +2005,18 @@ final class OfflineStore {
                         $0.stagedBase = nil
                     }
                     try? fileManager.removeItem(at: tmp)
+                    return
+                }
+            }
+            if download.kind == "base", isRetainedProtectedVersion(manifest, record: record) {
+                let refreshed = await refreshPublishedManifest(slug)
+                let current = registry.record(for: slug)
+                guard !Task.isCancelled, current.download == record.download else { return }
+                guard refreshed, publishedManifests[slug] == manifest, hasPublishedAccess(manifest) else {
+                    setRecord(slug) {
+                        $0.download?.state = .failed
+                        $0.download?.reason = "The publisher's selected release could not be verified."
+                    }
                     return
                 }
             }

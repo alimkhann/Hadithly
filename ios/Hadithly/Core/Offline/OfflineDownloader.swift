@@ -12,6 +12,7 @@ protocol OfflineDownloadTransport: Sendable {
 enum OfflineDownloadError: Error, Equatable {
     case noData
     case httpStatus(Int)
+    case convexFunctionFailure(Data)
     case invalidRange
     case changedRevision
 }
@@ -55,14 +56,17 @@ struct URLSessionOfflineTransport: OfflineDownloadTransport {
         return try await fetchBounded(request, limit: decodedSize, exactLength: true)
     }
 
-    static func fetchBounded(_ request: URLRequest, limit: Int, exactLength: Bool) async throws -> Data {
-        try await OfflineDownloadOperation().run(request, destination: .memory(limit, exactLength: exactLength)) { _ in
-        }
+    static func fetchBounded(
+        _ request: URLRequest, limit: Int, exactLength: Bool, capturesConvexFailure: Bool = false
+    ) async throws -> Data {
+        try await OfflineDownloadOperation().run(
+            request, destination: .memory(limit, exactLength: exactLength, capturesConvexFailure: capturesConvexFailure)
+        ) { _ in }
     }
 }
 
 private enum OfflineDownloadDestination: Sendable {
-    case memory(Int, exactLength: Bool)
+    case memory(Int, exactLength: Bool, capturesConvexFailure: Bool)
     case file(URL, size: Int64, offset: Int64, etag: String?)
 
     var permitsRedirect: Bool {
@@ -114,6 +118,7 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
     private let progress: @Sendable (Double) -> Void
     // URLSession serializes response, data and completion callbacks.
     private var bytes = Data()
+    private var capturedConvexFailure = false
     private var handle: FileHandle?
     private var written: Int64 = 0
     private var reportedPercent = -1
@@ -142,8 +147,11 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
         do {
             guard let response = response as? HTTPURLResponse else { throw OfflineDownloadError.noData }
             switch destination {
-            case .memory:
-                guard response.statusCode == 200, response.url == dataTask.originalRequest?.url else {
+            case .memory(_, _, let capturesConvexFailure):
+                capturedConvexFailure = capturesConvexFailure && response.statusCode == 560
+                guard response.statusCode == 200 || capturedConvexFailure,
+                    response.url == dataTask.originalRequest?.url
+                else {
                     throw OfflineDownloadError.httpStatus(response.statusCode)
                 }
             case .file(let file, let size, let offset, let etag):
@@ -200,8 +208,9 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
         guard failure == nil else { return }
         do {
             switch destination {
-            case .memory(let size, _):
-                guard data.count <= size - bytes.count else { throw OfflineDownloadError.noData }
+            case .memory(let size, _, _):
+                let limit = capturedConvexFailure ? min(size, 8192) : size
+                guard data.count <= limit - bytes.count else { throw OfflineDownloadError.noData }
                 bytes.append(data)
             case .file(_, let size, _, _):
                 guard let handle, Int64(data.count) <= size - written else { throw OfflineDownloadError.noData }
@@ -227,7 +236,8 @@ private final class OfflineDownloadDelegate: NSObject, URLSessionDataDelegate, @
             if (error as? URLError)?.code == .cancelled { throw CancellationError() }
             if let error { throw error }
             switch destination {
-            case .memory(let size, let exactLength):
+            case .memory(let size, let exactLength, _):
+                if capturedConvexFailure { throw OfflineDownloadError.convexFunctionFailure(bytes) }
                 guard !exactLength || bytes.count == size else { throw OfflineDownloadError.noData }
             case .file(_, let size, _, _):
                 guard written == size else { throw OfflineDownloadError.noData }

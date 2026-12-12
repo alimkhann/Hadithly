@@ -42,60 +42,123 @@ class ContentsNavigationTest {
     @Test fun openingOutlineFailureCanRetryAndClose() = openingRecovery(true)
     @Test fun openingPageFailureCanRetryAndClose() = openingRecovery(false)
 
-    @Test fun systemBackKeepsReaderOpenUntilExplicitClose() {
+    @Test fun systemBackDismissesReaderOverlaysThenClosesAndSaves() {
         val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
-        val owner = object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
-        var closeCount = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val directory = kotlin.io.path.createTempDirectory(
+            app.cacheDir.toPath(),
+            "reader-back"
+        ).toFile()
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val library = UserLibraryModel(GuestDataStore(context), scope)
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val readerOpen = mutableStateOf(true)
+        val source = page("1")
+        val longPage = source.copy(
+            items = listOf(
+                source.items.single().copy(
+                    arabicText = "نَصّ الحديث الأول ".repeat(128),
+                    englishText = "Read and return to the same position. ".repeat(80)
+                )
+            )
+        )
         val model = ReaderViewModel(
             app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
-            outlineLoader = { CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 100.0))) },
-            pageLoader = { _, _, target -> page(target ?: "1") },
-            translationReads = ReaderTranslationReads(defaults = { _, _ -> emptyList() },
-                publications = { kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() } }),
+            library = library,
+            outlineLoader = {
+                CollectionOutlineResult(listOf(OutlineVolume("1", "Volume 1", hadithCount = 1.0)))
+            },
+            pageLoader = { _, _, _ -> longPage },
+            translationReads = ReaderTranslationReads(
+                defaults = { _, _ -> emptyList() },
+                publications = {
+                    kotlinx.coroutines.flow.flow { kotlinx.coroutines.awaitCancellation() }
+                }
+            )
         )
         owner.viewModelStore.put("reader-57", model)
         try {
             compose.setContent {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     com.hadithly.app.core.theme.LocalizedPreview(ReaderTheme.DARK, "en") {
-                        ReaderScreen("bukhari", "Bukhari", null, null, null, ReaderTargetSource.COLLECTION, 57L, { closeCount++ })
+                        if (readerOpen.value) {
+                            ReaderScreen(
+                                collectionSlug = "bukhari",
+                                collectionName = "Bukhari",
+                                openVolumeId = null,
+                                openHadithNumber = null,
+                                openPosition = null,
+                                targetSource = ReaderTargetSource.COLLECTION,
+                                instanceKey = 57L,
+                                onClose = { readerOpen.value = false }
+                            )
+                        } else {
+                            androidx.compose.material3.Text("Returned to Library")
+                        }
                     }
                 }
             }
-            compose.waitUntil(10_000) { model.currentPageHadiths().isNotEmpty() }
-            compose.onNodeWithContentDescription("Back").assertIsDisplayed()
-            fun pressSystemBack() {
-                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-                    .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(10_000) {
+                model.currentPageHadiths().isNotEmpty() &&
+                    model.state.value.verticalLanding == null
             }
-            compose.onNodeWithContentDescription("Open reader menu").performClick()
+            val menu = compose.onNodeWithContentDescription("Open reader menu")
+            menu.assertIsDisplayed()
+            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst()
+                .performTouchInput { longClick(center) }
+            compose.onNodeWithTag("reader.bookmark").assertIsDisplayed()
+            pressSystemBack()
+            compose.onNodeWithTag("reader.bookmark").assertDoesNotExist()
+            menu.assertIsDisplayed()
+
+            menu.performClick()
             compose.onNodeWithTag("reader.menu.contents").performClick()
             compose.onNodeWithTag("reader.contents.sheet").assertIsDisplayed()
             pressSystemBack()
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithTag("reader.contents.sheet").fetchSemanticsNodes().isEmpty()
             }
-            compose.runOnIdle { assertEquals("Closing Contents must not close the reader", 0, closeCount) }
-            if (compose.onAllNodesWithTag("reader.menu.contents").fetchSemanticsNodes().isEmpty()) {
-                compose.onNodeWithContentDescription("Open reader menu").performClick()
-            }
-            compose.onNodeWithTag("reader.menu.contents").performClick()
-            compose.onNodeWithTag("reader.contents.sheet").performTouchInput { swipeDown() }
-            compose.waitUntil(5_000) {
-                compose.onAllNodesWithTag("reader.contents.sheet").fetchSemanticsNodes().isEmpty()
-            }
-            compose.runOnIdle { assertEquals("Dragging Contents must not close the reader", 0, closeCount) }
+            menu.assertIsDisplayed()
+
+            menu.performClick()
+            compose.onNodeWithTag("reader.menu.contents").assertIsDisplayed()
             pressSystemBack()
-            compose.runOnIdle { assertEquals("System Back must not close the reader", 0, closeCount) }
-            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
-            compose.runOnIdle { assertFalse("Tap enters focused reading", model.state.value.chromeVisible) }
-            compose.onAllNodesWithTag("reader.arabic", useUnmergedTree = true).onFirst().performTouchInput { click(center) }
-            compose.runOnIdle { assertTrue("Tap reveals reader controls", model.state.value.chromeVisible) }
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.runOnIdle { assertEquals(1, closeCount) }
+            menu.assertIsDisplayed()
+
+            compose.onNodeWithTag("reader.pageViewport").performTouchInput { swipeUp() }
+            compose.waitUntil(5_000) {
+                (
+                    library.progressFor("bukhari")?.position?.rawPageOffset
+                        ?: 0.0
+                    ) >
+                    40
+            }
+            val savedBeforeBack = checkNotNull(library.progressFor("bukhari")?.position)
+            pressSystemBack()
+            compose.onNodeWithText("Returned to Library").assertIsDisplayed()
+            compose.waitUntil(5_000) {
+                (library.progressFor("bukhari")?.position?.updatedAt ?: 0.0) >
+                    savedBeforeBack.updatedAt
+            }
+            val position = checkNotNull(library.progressFor("bukhari")?.position)
+            assertEquals("1", position.anchor.providerHadithId)
+            assertTrue(position.rawPageOffset >= savedBeforeBack.rawPageOffset)
         } finally {
-            compose.runOnUiThread { owner.viewModelStore.clear() }
+            compose.runOnUiThread {
+                owner.viewModelStore.clear()
+                scope.cancel()
+            }
+            directory.deleteRecursively()
         }
+    }
+
+    private fun pressSystemBack() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+            .sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     }
 
     @Test fun stalledOpeningCanCloseAndReopen() {
@@ -144,7 +207,7 @@ class ContentsNavigationTest {
             compose.onNodeWithText("Open stalled").performClick()
             compose.onNodeWithTag("reader.loading").assertIsDisplayed()
             compose.onNodeWithText("Bukhari").assertIsDisplayed()
-            compose.onNodeWithTag("reader.opening.close").performClick()
+            pressSystemBack()
             compose.waitUntil(2_000) { stalledRequestEnded.isCompleted }
             compose.onNodeWithText("Open ready").performClick()
             stalledOutline.complete(outline)

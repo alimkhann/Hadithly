@@ -6,7 +6,8 @@ import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import schema from "./schema";
-import type { AuthenticityClaim } from "./lib/contentPolicy";
+import { authenticityForProviderHadith, type AuthenticityClaim } from "./lib/contentPolicy";
+import { DAILY_CANDIDATE_PAGE_SIZE } from "./lib/dailyEligibility";
 
 const modules = import.meta.glob("./**/*.ts");
 
@@ -140,6 +141,51 @@ describe("persisted daily selection", () => {
         claimScope: "collection",
       },
     });
+  });
+
+  test("finds an eligible passage past a full page of ineligible cached records", async () => {
+    const t = convexTest(schema, modules);
+    const eligibleId = await t.run(async (ctx) => {
+      const row = {
+        provider: "sunnah_now",
+        collectionSlug: "bukhari",
+        collectionName: "Sahih al-Bukhari",
+        arabicText: "نص",
+        englishText: "Provider English",
+        referenceDisplay: "Sahih al-Bukhari",
+        authenticity: authenticityForProviderHadith("tirmidhi"),
+        createdAt: 1_000,
+      } as const;
+      for (let number = 1; number <= DAILY_CANDIDATE_PAGE_SIZE; number++) {
+        await ctx.db.insert("hadiths", {
+          ...row,
+          canonicalId: `sunnah_now:bukhari:${number}`,
+          providerHadithId: String(number),
+        });
+      }
+      return await ctx.db.insert("hadiths", {
+        ...row,
+        canonicalId: "sunnah_now:bukhari:2000",
+        providerHadithId: "2000",
+        authenticity: authenticityForProviderHadith("bukhari"),
+      });
+    });
+
+    const first = await t.query(internal.hadiths.listDailyCandidates, {
+      collectionSlug: "bukhari", cursor: null, pageSize: DAILY_CANDIDATE_PAGE_SIZE,
+    });
+    expect(first).toEqual({ kind: "page", cursor: expect.any(String), candidates: [] });
+    if (first.kind !== "page") throw new Error("First page unavailable");
+    await expect(t.query(internal.hadiths.listDailyCandidates, {
+      collectionSlug: "bukhari", cursor: first.cursor, pageSize: DAILY_CANDIDATE_PAGE_SIZE,
+    })).resolves.toMatchObject({
+      kind: "page",
+      candidates: [{ _id: eligibleId, canonicalId: "sunnah_now:bukhari:2000", providerHadithId: "2000" }],
+    });
+
+    await expect(t.action(api.actions.daily.getDailyHadith, {
+      timezone: "UTC", translationLocale: "en",
+    })).resolves.toMatchObject({ _id: eligibleId, canonicalId: "sunnah_now:bukhari:2000" });
   });
 
   test("uses only an exact cached selected-language translation", async () => {

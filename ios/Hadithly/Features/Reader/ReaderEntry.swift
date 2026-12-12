@@ -1,5 +1,11 @@
 import SwiftUI
 
+struct ReviewedReferenceLanding: Equatable {
+    let manifestDigest: String
+    let sourceAddress: [String: String]
+    let canonicalID: String
+}
+
 struct ReaderOpenTarget: Identifiable, Equatable {
     let id = UUID()
     let slug: String
@@ -9,6 +15,7 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     var source: ReaderTargetSource = .collection
     var position: ReadingPosition?
     var entrySource: ReaderEntrySource?
+    var reviewedLanding: ReviewedReferenceLanding?
 
     static func collection(slug: String, name: String, progress: ProgressEntry?, origin: ReaderEntrySource) -> Self {
         guard let progress, progress.collectionSlug == slug, progress.position != nil, let hadith = progress.hadith
@@ -47,6 +54,16 @@ struct ReaderOpenTarget: Identifiable, Equatable {
     }
 }
 
+private struct ChangeReferenceEdition: EnvironmentKey {
+    static let defaultValue: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? = nil
+}
+extension EnvironmentValues {
+    var changeReaderReference: ((LibraryEditionGroup.Edition, ReviewedReferenceLanding?) -> Void)? {
+        get { self[ChangeReferenceEdition.self] }
+        set { self[ChangeReferenceEdition.self] = newValue }
+    }
+}
+
 enum ReaderEntrySource: Hashable {
     case todayCollection(String)
     case libraryCollection(String)
@@ -76,7 +93,7 @@ extension View {
             ReaderView(
                 collectionSlug: target.slug, collectionName: target.name,
                 openVolumeId: target.volumeId, openHadithNumber: target.hadithNumber,
-                openPosition: target.position, targetSource: target.source
+                openPosition: target.position, targetSource: target.source, reviewedLanding: target.reviewedLanding
             )
         }
     }
@@ -143,6 +160,13 @@ private struct PresentedReader<Destination: View>: View {
     var body: some View {
         if let target = item {
             destination(target).id(target.id)
+                .environment(
+                    \.changeReaderReference,
+                    { edition, landing in
+                        item = .init(
+                            slug: edition.slug, name: edition.name, entrySource: target.entrySource,
+                            reviewedLanding: landing)
+                    })
         }
     }
 

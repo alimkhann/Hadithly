@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.core.data.CollectionOutlineResult
+import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedGenerationStatus
 import com.hadithly.app.core.data.CuratedGenerationTarget
-import com.hadithly.app.core.data.CuratedCorrectionTarget
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.LayeredGenerationTarget
+import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.PublicationAvailability
@@ -34,19 +36,27 @@ import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.offline.DevelopmentContent
 import com.hadithly.app.core.offline.LayeredPassageLocation
 import com.hadithly.app.core.offline.LayeredReaderSession
+import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredTranslationOption
 import com.hadithly.app.core.offline.OfflineDumps
 import com.hadithly.app.core.offline.OfflineManifest
 import com.hadithly.app.core.offline.isLayeredNetworkUnavailable
+import com.hadithly.app.core.preferences.PublishedReadingSource
 import com.hadithly.app.core.preferences.ReaderPageTurn
+import com.hadithly.app.core.preferences.UnifiedReadingProfile
+import com.hadithly.app.core.session.currentLibrarySession
+import com.hadithly.app.features.library.libraryWorkIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
@@ -121,37 +131,96 @@ class ReaderViewModel(
     private var developmentManifest: OfflineManifest? = null
     private val isLayeredCandidate: Boolean get() = offlineStore.isLayeredCollection(collectionSlug)
     private var layeredSession: LayeredReaderSession? = null
+    private val layeredAccount = LayeredReaderAccountBinding(currentLibrarySession())
+    private var openingLayeredBinding: LayeredReaderAccountBinding.Snapshot? = null
+    private var layeredSessionBinding: LayeredReaderAccountBinding.Snapshot? = null
+    private var layerRebound = false
+    private class LayeredAccountChanged : CancellationException("Reader account changed")
+    private var layeredPages: ReaderPageContentStore? = null
     private var firstLayeredTarget: LayeredPassageLocation? = null
     val isLayeredReading: Boolean get() = layeredSession != null
     private val _layeredSearchRevision = MutableStateFlow(0)
     internal val layeredSearchRevision = _layeredSearchRevision.asStateFlow()
 
+    private val readingWorkId = libraryWorkIdentity(collectionSlug)
+    private var readingProfileSubject: String? = null
+    private var searchSelection: LayeredSearchSelection? = null
+    private var loadedTranslationChoices = false
+    private val layeredAi = LayeredAiReader(viewModelScope, app.repository.layeredGeneration())
+    internal val layeredAiState = layeredAi.state
+    private var layeredAiPassage: ReaderHadith? = null
+
+    data class LayeredSearchSelection(
+        val canonicalId: String,
+        val locale: String,
+        val digest: String
+    )
+
+    private fun observeLayeredReaderAccount(current: LibrarySyncSession?) {
+        if (!layeredAccount.observe(current)) return
+        if (openingLayeredBinding != null || layeredSession != null) {
+            layerRebound = true
+            closeCuratedReading(accountChanged = true)
+        }
+    }
+
+    private fun isLiveLayeredSession(): Boolean {
+        val binding = layeredSessionBinding ?: return false
+        return layeredAccount.isCurrent(binding, currentLibrarySession()) &&
+            layeredSession?.isCurrentAccount() == true
+    }
+
     fun refreshLayeredAuthorization() {
+        observeLayeredReaderAccount(currentLibrarySession())
         val session = layeredSession ?: return
-        val locale = _state.value.language
+        if (!isLiveLayeredSession()) {
+            closeCuratedReading()
+            return
+        }
+        if (!hasDefaultNetwork()) return
+        val current = _state.value
+        val visible = current.publishedPassages.values.flatMap { listOf(it.primary, it.comparison) }
+            .filterIsInstance<LayeredReadingTranslation.Available>().groupBy { it.option.locale }
+        val locales = (
+            visible.keys + listOfNotNull(
+                current.language,
+                current.readingProfile.comparison?.locale,
+                searchSelection?.locale
+            )
+            ).distinct()
         curatedAccessJob?.cancel()
         curatedAccessJob = viewModelScope.launch {
-            try {
-                session.refreshAccess(locale) { denial ->
-                    if (layeredSession !== session) return@refreshAccess
-                    if (denial == LayeredReaderSession.Denial.ARABIC) {
-                        closeCuratedReading()
-                    } else if (_state.value.language == locale) {
-                        _layeredSearchRevision.update { it + 1 }
-                        if (denial == LayeredReaderSession.Denial.TRANSLATION) {
-                            translationJob?.cancel()
-                            _state.update { it.copy(translations = emptyMap()) }
+            for (locale in locales) {
+                try {
+                    session.refreshAccess(
+                        locale,
+                        visibleDigests = visible[locale].orEmpty().map {
+                            it.option.manifestDigest
+                        }.toSet(),
+                        onTranslationDenial = { digest ->
+                            if (layeredSession === session) {
+                                _state.update { clearUnavailableDigest(it, digest) }
+                            }
+                        }
+                    ) { denial ->
+                        if (layeredSession === session) {
+                            if (denial == LayeredReaderSession.Denial.ARABIC) {
+                                closeCuratedReading()
+                            } else {
+                                _layeredSearchRevision.update { it + 1 }
+                            }
                         }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (layeredSession === session &&
+                        !session.isCurrentAccount()
+                    ) {
+                        closeCuratedReading()
+                    }
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                if (layeredSession === session &&
-                    !isLayeredNetworkUnavailable(error)
-                ) {
-                    closeCuratedReading()
-                }
+                if (layeredSession !== session) break
             }
         }
     }
@@ -198,8 +267,124 @@ class ReaderViewModel(
     }
     suspend fun loadLayeredLocales() {
         val session = layeredSession ?: return
-        val locales = session.availableLocales()
-        if (layeredSession === session) _state.update { it.copy(layeredLocales = locales) }
+        val choices = session.translationChoices(hasDefaultNetwork())
+        if (layeredSession !== session || !isLiveLayeredSession()) return
+        loadedTranslationChoices = true
+        _state.update {
+            it.copy(layeredLocales = choices.locales, translationOptions = choices.options)
+        }
+    }
+
+    fun choosePublishedSource(option: LayeredTranslationOption?) {
+        val current = _state.value
+        if (option != null && option !in current.translationOptions) return
+        if (option != null && option.locale != current.language) return
+        changeReadingProfile {
+            it.copy(
+                preferredSource = option?.let { source ->
+                    PublishedReadingSource(source.locale, source.manifestDigest)
+                },
+                fillsMissing = false
+            )
+        }
+    }
+
+    internal suspend fun downloadEstimate(source: PublishedReadingSource?): Long? {
+        val session = layeredSession ?: return null
+        if (!hasDefaultNetwork()) return null
+        return try {
+            session.downloadBytes(source?.locale, source?.manifestDigest)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun downloadReference(source: PublishedReadingSource?) = layeredSession?.let {
+        offlineStore.downloadLayered(
+            collectionSlug,
+            source?.locale,
+            it.referenceDigest,
+            source?.manifestDigest
+        )
+    }
+
+    fun setPublishedFallback(enabled: Boolean) = changeReadingProfile {
+        it.copy(fillsMissing = enabled)
+    }
+
+    fun chooseComparison(option: LayeredTranslationOption?) {
+        val current = _state.value
+        val preferredDigest = current.readingProfile.preferredSource?.manifestDigest
+        val defaultDigest = current.translationOptions.singleOrNull {
+            it.locale == current.language && it.isDefault != false
+        }?.manifestDigest
+        val excluded = preferredDigest ?: defaultDigest
+        if (option != null &&
+            (
+                option !in current.translationOptions ||
+                    option.manifestDigest == excluded ||
+                    (option.locale == current.language && excluded == null)
+                )
+        ) {
+            return
+        }
+        changeReadingProfile {
+            it.copy(
+                comparison = option?.let { source ->
+                    PublishedReadingSource(source.locale, source.manifestDigest)
+                }
+            )
+        }
+    }
+
+    private fun changeReadingProfile(transform: (UnifiedReadingProfile) -> UnifiedReadingProfile) {
+        if (layeredSession == null) return
+        val current = _state.value
+        val updated = transform(current.readingProfile)
+        if (updated == current.readingProfile && searchSelection == null) return
+        if (!persistReadingProfile(updated)) return
+        searchSelection = null
+        cancelTranslationRun()
+        _layeredSearchRevision.update { it + 1 }
+        _state.update {
+            it.copy(
+                readingProfile = updated,
+                publishedPassages = emptyMap(),
+                translations = emptyMap(),
+                searchSelection = null
+            )
+        }
+        scheduleTranslationsForCurrentPage()
+    }
+
+    internal fun rememberReferenceEdition(slug: String): Boolean {
+        if (libraryWorkIdentity(slug) != readingWorkId || slug == collectionSlug) return false
+        val profile = _state.value.readingProfile.copy(referenceEdition = slug)
+        return persistReadingProfile(profile.forReference(slug))
+    }
+
+    internal fun setLayeredTextVisibility(arabic: Boolean?, translation: Boolean?): Boolean {
+        val current = _state.value.readingProfile
+        val legacy = app.preferences.preferences.value
+        val nextArabic = arabic ?: current.arabicVisible ?: legacy.arabicVisible
+        val nextTranslation = translation ?: current.translationVisible ?: legacy.translationVisible
+        if (!nextArabic && !nextTranslation) return false
+        val next = current.copy(arabicVisible = nextArabic, translationVisible = nextTranslation)
+        if (!persistReadingProfile(next)) return false
+        _state.update { it.copy(readingProfile = next) }
+        return true
+    }
+
+    private fun persistReadingProfile(profile: UnifiedReadingProfile): Boolean {
+        if (!isLiveLayeredSession() ||
+            currentLibrarySession()?.subject != readingProfileSubject
+        ) {
+            return false
+        }
+        app.preferences.setReadingProfile(readingWorkId, readingProfileSubject, profile)
+        return true
     }
 
     val publishedTranslationLocales: List<String>?
@@ -212,18 +397,10 @@ class ReaderViewModel(
                 it.offlineAccessUntil == null
             }?.locales?.map { it.locale }
         }
-    private val pageStore =
+    private val entryPages =
         pageStore?.takeUnless { isDevelopmentContent || isLayeredCandidate }
             ?: ReaderPageContentStore { request ->
-                val layered = layeredSession
-                if (layered != null) {
-                    val target = request.target?.let { number ->
-                        firstLayeredTarget?.takeIf { it.canonicalId == number }
-                            ?: layered.location(mapOf("canonicalId" to number))
-                            ?: throw java.io.IOException("Layered passage unavailable")
-                    }
-                    layered.page(request.volume, request.index, target)
-                } else if (isDevelopmentContent) {
+                if (isDevelopmentContent) {
                     val manifest =
                         developmentManifest
                             ?: throw java.io.IOException("Content manifest unavailable")
@@ -237,6 +414,7 @@ class ReaderViewModel(
                     pageLoader(request.volume, request.index, request.target)
                 }
             }.also { it.beginReading() }
+    private val pageStore: ReaderPageContentStore get() = layeredPages ?: entryPages
 
     private val measurement = com.hadithly.app.core.analytics.ReaderMeasurement()
     private var usedOfflineForEntry = false
@@ -249,8 +427,15 @@ class ReaderViewModel(
     fun endMeasurement() { emitMeasurement(measurement.close()); app.analytics.flush() }
     private fun readable(hadith: ReaderHadith): Boolean {
         val preferences = app.preferences.preferences.value
-        if (preferences.arabicVisible && hadith.arabicText.isNotEmpty()) return true
-        if (!preferences.translationVisible) return false
+        val state = _state.value
+        val profile = state.readingProfile.takeIf { layeredSession != null }
+        val showArabic = profile?.arabicVisible ?: preferences.arabicVisible
+        if (publishedArabicVisible(hadith.provider == "layered", state.language, showArabic) &&
+            hadith.arabicText.isNotEmpty()
+        ) {
+            return true
+        }
+        if (!(profile?.translationVisible ?: preferences.translationVisible)) return false
         val translation = (_state.value.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
         if (_state.value.curatedTranslations[hadith.internalId]?.translation != null ||
             _state.value.curatedGeneration[hadith.internalId]?.result != null
@@ -305,6 +490,11 @@ class ReaderViewModel(
         val translations: Map<String, TranslationUiState> = emptyMap(),
         val curatedTranslations: Map<String, CuratedTranslationState> = emptyMap(),
         val layeredLocales: List<String> = listOf("ar"),
+        val readingProfile: UnifiedReadingProfile = UnifiedReadingProfile(),
+        val publishedPassages: Map<String, LayeredPublishedPassage> = emptyMap(),
+        val translationOptions: List<LayeredTranslationOption> = emptyList(),
+        val referenceSubtitle: String? = null,
+        val searchSelection: LayeredSearchSelection? = null,
         val curatedGeneration: Map<String, CuratedGenerationStatus> = emptyMap(),
         val startingCuratedGeneration: Set<String> = emptySet(),
         val translationAllowances: Map<String, com.hadithly.app.core.data.TranslationAllowance> =
@@ -701,6 +891,7 @@ class ReaderViewModel(
     fun hasKnownVolumeRange(volume: String) = pageStore.hasCompleteVolume(collectionSlug, volume)
 
     fun closeReaderSession() {
+        closeLayeredAi()
         outlineJob?.cancel()
         cancelPendingTurn()
         saveCurrentProgress()
@@ -793,6 +984,16 @@ class ReaderViewModel(
 
     init {
         viewModelScope.launch { _state.collect { if (it.phase is Phase.Failed) emitMeasurement(measurement.failure()) } }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            combine(Clerk.sessionFlow, Clerk.isInitialized) { session, initialized ->
+                val active = session?.takeIf {
+                    initialized && it.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
+                }
+                if (active == null) return@combine null
+                val subject = active.user?.id ?: return@combine null
+                LibrarySyncSession(active.id, subject)
+            }.collect { observeLayeredReaderAccount(it) }
+        }
         loadOutline()
     }
 
@@ -985,20 +1186,35 @@ class ReaderViewModel(
         }
     }
 
-    private fun closeCuratedReading() {
+    private fun closeCuratedReading(accountChanged: Boolean = false) {
         outlineJob?.cancel()
-        pageJob?.cancel()
+        cancelPageLoad()
+        pageLoadOperation = null
         cancelPendingTurn()
         cancelTranslationRun()
         curatedAccessDeadlineJob?.cancel()
         curatedAccessJob?.cancel()
         curatedAccountJob?.cancel()
-        if (layeredSession != null) {
+        if (layeredSession != null || openingLayeredBinding != null) {
             _layeredSearchRevision.update { it + 1 }
-            pageStore.clear()
         }
+        layeredPages?.clear()
+        layeredPages = null
         layeredSession = null
+        layeredSessionBinding = null
+        openingLayeredBinding = null
         firstLayeredTarget = null
+        searchSelection = null
+        loadedTranslationChoices = false
+        if (accountChanged) {
+            preparedEpoch++
+            recentPositions.clear()
+            restoredPosition = null
+            landingHadithNumber = null
+            lastStableAnchor = null
+            lastCapturedAnchor = null
+            readingProfileSubject = null
+        }
         _state.update { state ->
             state.copy(
                 phase = Phase.Failed(OpeningFailure.Connection),
@@ -1008,57 +1224,162 @@ class ReaderViewModel(
                 translations = emptyMap(),
                 curatedTranslations = emptyMap(),
                 layeredLocales = listOf("ar"),
-                verticalLanding = null
+                publishedPassages = emptyMap(),
+                translationOptions = emptyList(),
+                referenceSubtitle = null,
+                searchSelection = null,
+                verticalLanding = null,
+                readingProfile = if (accountChanged) {
+                    UnifiedReadingProfile()
+                } else {
+                    state.readingProfile
+                },
+                language = if (accountChanged) {
+                    app.preferences.preferences.value.translationLocale
+                } else {
+                    state.language
+                }
             )
         }
     }
 
+    private val canResumeLayeredEntry: Boolean
+        get() = !layerRebound ||
+            targetSource != ReaderTargetSource.CONTINUE_READING &&
+            targetSource != ReaderTargetSource.SAVED
+
+    private val accountBoundEntryPosition: ReadingPosition?
+        get() = openPosition.takeUnless { layerRebound }
+
     private suspend fun openLayeredOutline(): CollectionOutlineResult? {
-        val anchor = openPosition?.anchor
-        val number = anchor?.providerHadithId ?: openHadithNumber
+        val position = accountBoundEntryPosition
+        val anchor = position?.anchor
+        val number = anchor?.providerHadithId ?: openHadithNumber.takeIf { canResumeLayeredEntry }
+        if (offlineStore.waitsForLayeredAccount && !Clerk.isInitialized.value &&
+            (
+                anchor?.provider == "layered" ||
+                    collectionSlug !in com.hadithly.app.core.data.Collections.all.map { it.first }
+                )
+        ) {
+            withTimeoutOrNull(2_000) { Clerk.isInitialized.first { it } }
+            offlineStore.layeredAccountChanged()
+        }
         val known = isLayeredCandidate
         if (!known && anchor?.provider != "layered" &&
             !(offlineStore.permitsLocalLayeredDiscovery && number != null)
         ) {
             return null
         }
-        val candidate = try {
-            offlineStore.openLayeredReader(collectionSlug, _state.value.language)
-        } catch (error: java.io.IOException) {
-            if (!known) return null
-            throw error
-        } ?: return null
-        if (number != null) {
-            val address = if (anchor?.provider == "layered") {
-                mapOf("canonicalId" to number)
+        observeLayeredReaderAccount(currentLibrarySession())
+        val binding = layeredAccount.current
+        openingLayeredBinding = binding
+        try {
+            val subject = binding.session?.subject
+            val profile = app.preferences.readingProfile(
+                readingWorkId,
+                subject
+            ).forReference(collectionSlug)
+            val language = profile.language ?: _state.value.language
+            val candidate = try {
+                offlineStore.openLayeredReader(
+                    collectionSlug,
+                    language,
+                    offlineOnly = !hasDefaultNetwork()
+                )
+            } catch (error: java.io.IOException) {
+                requireLayeredOpening(binding)
+                if (!known) return null
+                throw error
+            }
+            requireLayeredOpening(binding)
+            if (candidate == null) return null
+            val volumeHint = openVolumeId.takeIf { canResumeLayeredEntry }
+            val target = if (number != null) {
+                val address = if (anchor?.provider == "layered") {
+                    mapOf("canonicalId" to number)
+                } else {
+                    mapOf(
+                        "kind" to "legacy",
+                        "provider" to (anchor?.provider ?: "sunnah_now"),
+                        "collectionSlug" to (anchor?.collectionSlug ?: collectionSlug),
+                        "providerHadithId" to number
+                    )
+                }
+                val located = try {
+                    candidate.location(address, position?.volumeId ?: volumeHint)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: java.io.IOException) {
+                    requireLayeredOpening(binding)
+                    return null
+                }
+                requireLayeredOpening(binding)
+                located ?: return null
             } else {
-                mapOf(
-                    "kind" to "legacy",
-                    "provider" to (anchor?.provider ?: "sunnah_now"),
-                    "collectionSlug" to (anchor?.collectionSlug ?: collectionSlug),
-                    "providerHadithId" to number
+                null
+            }
+            val outline = try {
+                candidate.outline(target?.volumeId ?: volumeHint)
+            } catch (error: java.io.IOException) {
+                requireLayeredOpening(binding)
+                throw error
+            }
+            requireLayeredOpening(binding)
+            if (!candidate.isCurrentAccount()) {
+                layerRebound = true
+                closeCuratedReading(accountChanged = true)
+                throw LayeredAccountChanged()
+            }
+            firstLayeredTarget = target
+            layeredSession = candidate
+            layeredSessionBinding = binding
+            readingProfileSubject = subject
+            _state.update {
+                it.copy(
+                    language = language,
+                    readingProfile = profile,
+                    referenceSubtitle = candidate.referenceEdition.publisher
                 )
             }
-            firstLayeredTarget = try {
-                candidate.location(address, openPosition?.volumeId ?: openVolumeId) ?: return null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: java.io.IOException) {
-                return null
+            layeredPages = ReaderPageContentStore { request ->
+                val requested = request.target?.let { number ->
+                    firstLayeredTarget?.takeIf { it.canonicalId == number }
+                        ?: candidate.location(mapOf("canonicalId" to number))
+                        ?: throw java.io.IOException("Layered passage unavailable")
+                }
+                candidate.page(request.volume, request.index, requested)
+            }.also { it.beginReading() }
+            curatedAccessDeadlineJob?.cancel()
+            curatedAccessDeadlineJob = viewModelScope.launch {
+                delay((candidate.deadline - System.currentTimeMillis()).toLong().coerceAtLeast(0))
+                if (layeredSession === candidate) closeCuratedReading()
             }
+            return outline
+        } catch (error: Exception) {
+            requireLayeredOpening(binding)
+            throw error
+        } finally {
+            if (openingLayeredBinding === binding) openingLayeredBinding = null
         }
-        val outline = candidate.outline(firstLayeredTarget?.volumeId ?: openVolumeId)
-        layeredSession = candidate
-        curatedAccessDeadlineJob?.cancel()
-        curatedAccessDeadlineJob = viewModelScope.launch {
-            delay((candidate.deadline - System.currentTimeMillis()).toLong().coerceAtLeast(0))
-            if (layeredSession === candidate) closeCuratedReading()
+    }
+
+    private suspend fun requireLayeredOpening(binding: LayeredReaderAccountBinding.Snapshot) {
+        observeLayeredReaderAccount(currentLibrarySession())
+        currentCoroutineContext().ensureActive()
+        if (openingLayeredBinding !== binding ||
+            !layeredAccount.isCurrent(binding, currentLibrarySession())
+        ) {
+            throw LayeredAccountChanged()
         }
-        return outline
     }
 
     private fun loadOutline() {
         outlineJob = viewModelScope.launch {
+            layeredPages?.clear()
+            layeredPages = null
+            layeredSession = null
+            layeredSessionBinding = null
+            firstLayeredTarget = null
             if (!isDevelopmentContent && !isLayeredCandidate && !hasDefaultNetwork()) {
                 if (!useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Connection)) }
@@ -1066,8 +1387,6 @@ class ReaderViewModel(
                 return@launch
             }
             try {
-                layeredSession = null
-                firstLayeredTarget = null
                 val result = openLayeredOutline() ?: if (isDevelopmentContent) {
                     val published = offlineStore.publishedReaderManifest(collectionSlug)
                     val available = if (published != null ||
@@ -1091,7 +1410,12 @@ class ReaderViewModel(
                     withTimeout(FETCH_TIMEOUT_MS) { outlineLoader() }
                 }
                 val target = ReaderTargetResolver.resolve(
-                    ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition),
+                    ReaderTarget(
+                        targetSource,
+                        collectionSlug,
+                        openHadithNumber.takeIf { canResumeLayeredEntry },
+                        accountBoundEntryPosition
+                    )
                 )
                 restoredPosition = target.position
                 val landingNumber = firstLayeredTarget?.canonicalId ?: target.hadithNumber
@@ -1099,7 +1423,9 @@ class ReaderViewModel(
                 val targetVolume = target.hadithNumber?.let {
                     volumeIdForHadithNumber(it, result.volumes)
                 }
-                val requested = result.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
+                val requested = result.volumes.firstOrNull {
+                    canResumeLayeredEntry && it.volumeId == openVolumeId
+                }?.volumeId
                 val restoredVolume = result.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
                 val exactVolume = result.canonicalVolumeId
                     ?.takeIf { target.source == ReaderTargetSource.CANONICAL_LINK }
@@ -1117,6 +1443,8 @@ class ReaderViewModel(
                 } else {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.EmptyOutline)) }
                 }
+            } catch (changed: LayeredAccountChanged) {
+                throw changed
             } catch (error: Exception) {
                 if (currentCoroutineContext().isActive && !useOfflineOutline()) {
                     _state.update { it.copy(phase = Phase.Failed(OpeningFailure.Outline.resolving(error))) }
@@ -1131,14 +1459,21 @@ class ReaderViewModel(
         val outline = offlineStore.offlineOutline(collectionSlug) ?: return false
         val defaultVolume = outline.volumes.firstOrNull()?.volumeId ?: return false
         val target = ReaderTargetResolver.resolve(
-            ReaderTarget(targetSource, collectionSlug, openHadithNumber, openPosition),
+            ReaderTarget(
+                targetSource,
+                collectionSlug,
+                openHadithNumber.takeIf { canResumeLayeredEntry },
+                accountBoundEntryPosition
+            )
         )
         restoredPosition = target.position
         landingHadithNumber = target.hadithNumber
         val targetVolume = target.hadithNumber?.let { number ->
             offlineStore.offlineHadith("sunnah_now:$collectionSlug:$number", collectionSlug, null)?.let { it.volumeId ?: "1" }
         }
-        val requested = outline.volumes.firstOrNull { it.volumeId == openVolumeId }?.volumeId
+        val requested = outline.volumes.firstOrNull {
+            canResumeLayeredEntry && it.volumeId == openVolumeId
+        }?.volumeId
         val restoredVolume = outline.volumes.firstOrNull { it.volumeId == target.volumeId }?.volumeId
         val firstVolume = targetVolume ?: restoredVolume ?: requested ?: defaultVolume
         _state.update { it.copy(volumes = outline.volumes, selectedVolumeId = firstVolume) }
@@ -1303,16 +1638,22 @@ class ReaderViewModel(
 
     suspend fun jumpToLayeredReference(number: String): Boolean {
         val session = layeredSession ?: return false
-        if (!CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) return false
+        if (number.isBlank() || '\u0000' in number) return false
         val location = try {
-            session.location(
-                mapOf(
-                    "kind" to "legacy",
-                    "provider" to "sunnah_now",
-                    "collectionSlug" to collectionSlug,
-                    "providerHadithId" to number
+            val legacy = if (CanonicalHadithLink.isValidProviderHadithId(number, collectionSlug)) {
+                session.location(
+                    mapOf(
+                        "kind" to "legacy",
+                        "provider" to "sunnah_now",
+                        "collectionSlug" to collectionSlug,
+                        "providerHadithId" to number
+                    )
                 )
-            )
+            } else {
+                null
+            }
+            legacy ?: session.search(number, "ar", referencesOnly = true).singleOrNull()
+                ?.let { session.searchLocation(it, "ar") }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1392,13 +1733,36 @@ class ReaderViewModel(
     }
 
     fun setLanguage(code: String) {
-        if (code == _state.value.language) return
+        val current = _state.value
+        if (code == current.language) return
+        if (layeredSession != null && code !in current.layeredLocales) return
         preparedEpoch++
         cancelPendingTurn()
-        app.preferences.setTranslationLocale(code)
         cancelGenerationRequests()
         cancelTranslationRun()
-        _state.update { it.copy(language = code, translations = emptyMap(), translationAllowances = emptyMap()) }
+        val profile = current.readingProfile.copy(
+            language = code,
+            preferredSource = null,
+            fillsMissing = false,
+            comparison = current.readingProfile.comparison?.takeUnless { it.locale == code }
+        )
+        searchSelection = null
+        if (layeredSession != null) {
+            if (!persistReadingProfile(profile)) return
+            _layeredSearchRevision.update { it + 1 }
+        } else {
+            app.preferences.setTranslationLocale(code)
+        }
+        _state.update {
+            it.copy(
+                language = code,
+                readingProfile = profile,
+                translations = emptyMap(),
+                translationAllowances = emptyMap(),
+                publishedPassages = emptyMap(),
+                searchSelection = null
+            )
+        }
         scheduleTranslationsForCurrentPage()
     }
 
@@ -1527,6 +1891,7 @@ class ReaderViewModel(
             s.selectedVolumeId?.let { loadPage(index, it) }
         }
         prefetchForwardIfNeeded()
+        if (layeredSession != null) cacheAdjacentVolumes()
         saveCurrentProgress()
         scheduleTranslationsForCurrentPage()
     }
@@ -1545,24 +1910,49 @@ class ReaderViewModel(
         s.selectedVolumeId?.let { loadPage(s.pages.size, it) }
     }
 
-    /**
-     * R6 round 3: background-caches the adjacent volumes' first pages so
-     * volume switches never wait. Bounded (at most two), silent (no state
-     * change), offline-tolerant (guarded); runs on Dispatchers.IO inside
-     * the prefetch helper.
-     */
+    private val adjacentLayeredFlights = mutableSetOf<Pair<String, Int>>()
+
     private fun cacheAdjacentVolumes() {
         val state = _state.value
         if (state.phase != Phase.Reading) return
-        for (volume in ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId)) {
+        val session = layeredSession
+        val epoch = preparedEpoch
+        val targets = if (session != null) {
+            val page = state.pages.getOrNull(state.pageIndex)
+                ?.takeUnless { it.isPlaceholder } ?: return
+            buildList {
+                if (page.pageNumber <= 2) {
+                    previousVolume()?.let { add(it.volumeId to (it.hadithCount.toInt() - 1)) }
+                }
+                if (page.totalPagesInt - page.pageNumber <= 2) {
+                    nextVolume()?.let { add(it.volumeId to 0) }
+                }
+            }
+        } else {
+            ReaderPrefetch.adjacentVolumeIds(state.volumes, state.selectedVolumeId).map { it to 0 }
+        }
+        for ((volume, index) in targets) {
+            val key = volume to index
+            if (session != null) {
+                if (pageStore.peek(collectionSlug, volume, index) != null) continue
+                if (!adjacentLayeredFlights.add(key)) continue
+            }
             viewModelScope.launch {
                 try {
-                    fetchPage(volume, 0)
+                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
+                        return@launch
+                    }
+                    fetchPage(volume, index)
+                    if (session != null && (layeredSession !== session || preparedEpoch != epoch)) {
+                        return@launch
+                    }
                     _state.update { it.copy(preparedCacheRevision = it.preparedCacheRevision + 1) }
                     loadLayeredVolumeTitle(volume, cachedOnly = true)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
+                } finally {
+                    if (session != null) adjacentLayeredFlights.remove(key)
                 }
             }
         }
@@ -1593,12 +1983,33 @@ class ReaderViewModel(
         if (pages != state.pages) _state.update { it.copy(pages = pages) }
     }
 
-    internal suspend fun searchCoverage(): LayeredReaderSession.SearchCoverage =
-        layeredSession?.combinedSearchCoverage(_state.value.language)
-            ?: LayeredReaderSession.SearchCoverage(emptyList(), emptyList())
+    internal suspend fun searchCoverage(): LayeredReaderSession.SearchCoverage {
+        val state = _state.value
+        val preferred = state.readingProfile.preferredSource?.takeIf { it.locale == state.language }
+        val empty = LayeredReaderSession.SearchCoverage(emptyList(), emptyList())
+        val session = layeredSession ?: return empty
+        if (!isLiveLayeredSession()) return empty
+        val coverage = session.combinedSearchCoverage(
+            state.language,
+            hasDefaultNetwork(),
+            preferred?.manifestDigest
+        )
+        return coverage.takeIf { layeredSession === session && isLiveLayeredSession() } ?: empty
+    }
 
-    suspend fun searchEnglish(text: String): List<EnglishSearchResult> =
-        layeredSession?.search(text, _state.value.language) ?: searchLoader(text)
+    suspend fun searchEnglish(text: String): List<EnglishSearchResult> {
+        val state = _state.value
+        val preferred = state.readingProfile.preferredSource?.takeIf { it.locale == state.language }
+        val session = layeredSession ?: return searchLoader(text)
+        if (!isLiveLayeredSession()) return emptyList()
+        val matches = session.search(
+            text,
+            state.language,
+            networkAvailable = hasDefaultNetwork(),
+            preferredDigest = preferred?.manifestDigest
+        )
+        return matches.takeIf { layeredSession === session && isLiveLayeredSession() }.orEmpty()
+    }
 
     internal suspend fun openSearchResult(result: EnglishSearchResult): Boolean {
         val session = layeredSession
@@ -1607,11 +2018,19 @@ class ReaderViewModel(
         val revision = _layeredSearchRevision.value
         val locale = _state.value.language
         val location = session.searchLocation(result, locale) ?: return false
-        if (layeredSession !== session || _layeredSearchRevision.value != revision ||
-            _state.value.language != locale
+        if (layeredSession !== session || !isLiveLayeredSession() ||
+            _layeredSearchRevision.value != revision || _state.value.language != locale
         ) {
             return false
         }
+        val matchedLocale = result.searchLocale
+        val matchedDigest = result.searchDigest
+        searchSelection = if (matchedLocale != null && matchedDigest != null) {
+            LayeredSearchSelection(location.canonicalId, matchedLocale, matchedDigest)
+        } else {
+            null
+        }
+        _state.update { it.copy(searchSelection = searchSelection) }
         firstLayeredTarget = location
         jumpToHadith(location.volumeId, location.canonicalId)
         return true
@@ -1659,7 +2078,93 @@ class ReaderViewModel(
 
     // Translations
 
+    internal fun openLayeredAi(hadith: ReaderHadith, locale: String? = null) {
+        val session = layeredSession ?: return
+        val current = _state.value
+        val passage = currentPageHadiths().firstOrNull { it == hadith } ?: return
+        if (!isLiveLayeredSession() || session.deadline <= System.currentTimeMillis()) return
+        val preferredLanguage =
+            current.publishedPassages[passage.internalId]?.locale ?: current.language
+        val targetLanguage = (locale ?: preferredLanguage).takeIf { it in layeredAiLocales } ?: "en"
+        val account = currentLibrarySession()
+        layeredAiPassage = passage
+        if (account == null || !hasDefaultNetwork()) {
+            layeredAi.showUnavailable(
+                passage.referenceDisplay,
+                targetLanguage,
+                if (account == null) "sign_in_required" else "offline"
+            )
+            return
+        }
+        val target = LayeredGenerationTarget(
+            collectionId = session.referenceCollectionId,
+            editionId = session.referenceEdition.editionId,
+            arabicManifestSHA256 = session.referenceDigest,
+            canonicalId = passage.canonicalId,
+            locale = targetLanguage
+        )
+        val renderedPrimary =
+            current.publishedPassages[passage.internalId]?.takeIf { it.locale == targetLanguage }
+                ?.primary
+        val selectedTranslation = searchSelection?.takeIf {
+            it.canonicalId == passage.canonicalId && it.locale == targetLanguage
+        }?.digest ?: current.readingProfile.preferredSource?.takeIf {
+            it.locale == targetLanguage
+        }?.manifestDigest ?: current.readingProfile.comparison?.takeIf {
+            it.locale == targetLanguage && targetLanguage != current.language
+        }?.manifestDigest ?: when (renderedPrimary) {
+            is LayeredReadingTranslation.Available -> renderedPrimary.option.manifestDigest
+            is LayeredReadingTranslation.MissingText -> renderedPrimary.option.manifestDigest
+            else -> null
+        }
+        layeredAi.open(
+            LayeredAiSelection(
+                target = target,
+                subject = account.subject,
+                originalDigest = OfflineDumps.sha256Hex(passage.arabicText.encodeToByteArray()),
+                reference = passage.referenceDisplay,
+                translationDigest = selectedTranslation,
+                hasRenderedPublisher = {
+                    val published = _state.value.publishedPassages[passage.internalId]
+                    listOfNotNull(published?.primary, published?.comparison)
+                        .filterIsInstance<LayeredReadingTranslation.Available>()
+                        .any {
+                            it.option.locale == targetLanguage &&
+                                session.stillAllows(it.option.manifestDigest, it.expiresAt)
+                        }
+                },
+                isCurrent = {
+                    val now = _state.value
+                    layeredSession === session &&
+                        isLiveLayeredSession() &&
+                        currentLibrarySession() == account &&
+                        session.deadline > System.currentTimeMillis() &&
+                        now.language == current.language &&
+                        now.readingProfile == current.readingProfile &&
+                        now.searchSelection == current.searchSelection &&
+                        now.pageIndex == current.pageIndex &&
+                        now.selectedVolumeId == current.selectedVolumeId &&
+                        currentPageHadiths().any { it == passage }
+                }
+            )
+        )
+    }
+
+    internal fun checkLayeredAi(locale: String) {
+        layeredAiPassage?.let { openLayeredAi(it, locale) }
+    }
+
+    internal fun generateLayeredAi() = layeredAi.generate()
+
+    internal fun cancelLayeredAi() = layeredAi.cancel()
+
+    internal fun closeLayeredAi() {
+        layeredAiPassage = null
+        layeredAi.clear()
+    }
+
     private fun cancelTranslationRun() {
+        closeLayeredAi()
         translationJob?.cancel()
         translationJob = null
         translationGeneration += 1
@@ -1669,52 +2174,162 @@ class ReaderViewModel(
         }
     }
 
+    private fun schedulePublishedTranslations(
+        layered: LayeredReaderSession,
+        hadiths: List<ReaderHadith>
+    ) {
+        closeLayeredAi()
+        translationJob?.cancel()
+        publicationDeadlineJob?.cancel()
+        val current = _state.value
+        val generation = ++translationGeneration
+        val language = current.language
+        val profile = current.readingProfile
+        val match = searchSelection
+        val networkAvailable = hasDefaultNetwork()
+        _state.update { it.copy(translations = emptyMap(), publishedPassages = emptyMap()) }
+        translationJob = viewModelScope.launch {
+            if (profile.fillsMissing && !loadedTranslationChoices) loadLayeredLocales()
+            val options = _state.value.translationOptions
+            val blocks = linkedMapOf<String, LayeredPublishedPassage>()
+            for (passage in hadiths.take(4)) {
+                val hit = match?.takeIf { it.canonicalId == passage.canonicalId }
+                val preferred = profile.preferredSource.takeIf { it?.locale == language }
+                val matchedTranslation = hit?.takeUnless { it.locale == "ar" }
+                val primaryLocale = matchedTranslation?.locale ?: language
+                val primaryDigest = matchedTranslation?.digest ?: preferred?.manifestDigest
+                val primary = if (primaryLocale == "ar") {
+                    null
+                } else {
+                    resolvePublishedReading(
+                        locale = primaryLocale,
+                        preferred = primaryDigest,
+                        fillsMissing = profile.fillsMissing && hit == null,
+                        options = options
+                    ) { locale, digest ->
+                        layered.readingTranslation(passage, locale, digest, networkAvailable)
+                    }
+                }
+                val comparison = profile.comparison?.takeIf {
+                    it.locale != "ar" && it.manifestDigest != primary?.option?.manifestDigest
+                }?.let {
+                    layered.readingTranslation(
+                        passage,
+                        it.locale,
+                        it.manifestDigest,
+                        networkAvailable
+                    )
+                }
+                blocks[passage.internalId] = LayeredPublishedPassage(
+                    primaryLocale,
+                    primary?.result,
+                    profile.comparison?.locale,
+                    comparison,
+                    selectedBySearch = matchedTranslation != null,
+                    filledFromAlternative = primary?.filledFromAlternative == true
+                )
+            }
+            if (generation != translationGeneration || layeredSession !== layered ||
+                !isLiveLayeredSession()
+            ) {
+                return@launch
+            }
+            fun authorized(block: LayeredReadingTranslation?): LayeredReadingTranslation? =
+                if (block is LayeredReadingTranslation.Available &&
+                    !layered.stillAllows(block.option.manifestDigest, block.expiresAt)
+                ) {
+                    LayeredReadingTranslation.AccessUnavailable
+                } else {
+                    block
+                }
+            val ready = blocks.mapValues { (_, block) ->
+                block.copy(
+                    primary = authorized(block.primary),
+                    comparison = authorized(block.comparison)
+                )
+            }
+            _state.update {
+                it.copy(
+                    publishedPassages = ready,
+                    translations = ready.mapNotNull { (id, block) ->
+                        (block.primary as? LayeredReadingTranslation.Available)?.let {
+                            id to TranslationUiState.Loaded(it.text)
+                        }
+                    }.toMap()
+                )
+            }
+            schedulePublishedExpiry(generation, ready)
+        }
+    }
+
+    private fun schedulePublishedExpiry(
+        generation: Int,
+        blocks: Map<String, LayeredPublishedPassage>
+    ) {
+        val deadlines = blocks.values.flatMap { listOf(it.primary, it.comparison) }
+            .filterIsInstance<LayeredReadingTranslation.Available>().map {
+                it.expiresAt
+            }.distinct().sorted()
+        if (deadlines.isEmpty()) return
+        publicationDeadlineJob = viewModelScope.launch {
+            for (deadline in deadlines) {
+                delay((deadline - System.currentTimeMillis()).toLong().coerceAtLeast(0))
+                if (generation != translationGeneration) break
+                _state.update { state ->
+                    val expired = state.publishedPassages.mapValues { (_, block) ->
+                        block.copy(
+                            primary = expiredBlock(block.primary, deadline),
+                            comparison = expiredBlock(block.comparison, deadline)
+                        )
+                    }
+                    state.copy(
+                        publishedPassages = expired,
+                        translations = state.translations.filterKeys {
+                            expired[it]?.primary is LayeredReadingTranslation.Available
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun expiredBlock(
+        block: LayeredReadingTranslation?,
+        deadline: Double
+    ): LayeredReadingTranslation? =
+        if (block is LayeredReadingTranslation.Available && block.expiresAt <= deadline) {
+            LayeredReadingTranslation.AccessUnavailable
+        } else {
+            block
+        }
+
+    private fun clearUnavailableDigest(state: ReaderState, digest: String): ReaderState {
+        fun revoke(block: LayeredReadingTranslation?): LayeredReadingTranslation? =
+            if (block is LayeredReadingTranslation.Available &&
+                block.option.manifestDigest == digest
+            ) {
+                LayeredReadingTranslation.AccessUnavailable
+            } else {
+                block
+            }
+        val passages = state.publishedPassages.mapValues { (_, block) ->
+            block.copy(primary = revoke(block.primary), comparison = revoke(block.comparison))
+        }
+        return state.copy(
+            publishedPassages = passages,
+            translations = state.translations.filterKeys {
+                passages[it]?.primary is LayeredReadingTranslation.Available
+            }
+        )
+    }
+
     /** Page opening/paging reads one batch of existing exact-locale defaults. */
     private fun scheduleTranslationsForCurrentPage() {
         val hadiths = currentPageHadiths()
         if (hadiths.isEmpty()) return
         val layered = layeredSession
         if (layered != null) {
-            translationJob?.cancel()
-            val language = _state.value.language
-            publicationDeadlineJob?.cancel()
-            val generation = ++translationGeneration
-            val passage = hadiths.first()
-            _state.update { it.copy(translations = emptyMap()) }
-            translationJob = viewModelScope.launch {
-                val loaded = try {
-                    layered.translation(passage, language)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-                if (generation == translationGeneration && language == _state.value.language) {
-                    _state.update { state ->
-                        val translations = loaded?.let {
-                            mapOf(passage.internalId to TranslationUiState.Loaded(it))
-                        }.orEmpty()
-                        state.copy(translations = translations)
-                    }
-                    val deadline = if (loaded !=
-                        null
-                    ) {
-                        layered.translationDeadline(language)
-                    } else {
-                        null
-                    }
-                    if (deadline != null) {
-                        publicationDeadlineJob = viewModelScope.launch {
-                            delay((deadline - System.currentTimeMillis()).toLong().coerceAtLeast(0))
-                            if (generation ==
-                                translationGeneration
-                            ) {
-                                _state.update { it.copy(translations = emptyMap()) }
-                            }
-                        }
-                    }
-                }
-            }
+            schedulePublishedTranslations(layered, hadiths)
             return
         }
         if (isDevelopmentContent) {
@@ -2163,7 +2778,7 @@ class ReaderViewModel(
     fun isFavorite(hadith: ReaderHadith) = library.isFavorite(hadith._id)
 
     private fun maySave(hadith: ReaderHadith): Boolean =
-        hadith.provider != "layered" || hadith.layeredLegacyAnchor != null
+        hadith.provider != "layered" || isLiveLayeredSession() && hadith.layeredLegacyAnchor != null
 
     fun toggleBookmark(hadith: ReaderHadith) {
         if (maySave(hadith)) library.toggleBookmark(refFor(hadith))
@@ -2292,10 +2907,16 @@ class ReaderViewModel(
 
     private fun readingLayout(page: ReaderPageResult): ReadingLayout {
         val preferences = app.preferences.preferences.value
+        val state = _state.value
+        val profile = state.readingProfile.takeIf { layeredSession != null }
         return ReadingLayout(
-            locale = preferences.translationLocale,
-            arabicVisible = preferences.arabicVisible,
-            translationVisible = preferences.translationVisible,
+            locale = if (profile != null) state.language else preferences.translationLocale,
+            arabicVisible = publishedArabicVisible(
+                profile != null,
+                state.language,
+                profile?.arabicVisible ?: preferences.arabicVisible
+            ),
+            translationVisible = profile?.translationVisible ?: preferences.translationVisible,
             arabicFontId = preferences.arabicFont.wire,
             arabicFontSize = preferences.arabicFontSize.toDouble(),
             widthClass = readingWidthClass,
@@ -2321,6 +2942,7 @@ class ReaderViewModel(
         rawPageOffset: Double,
         normalizedOffset: Double,
     ) {
+        if (!maySave(anchor)) return
         val routeAnchor = anchor.legacyPositionAnchor() ?: return
         val s = _state.value
         val layout = readingLayout(page)

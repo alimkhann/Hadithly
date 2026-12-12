@@ -730,6 +730,7 @@ export default defineSchema({
   }),
   contentReleases: defineTable({
     ...contentReleaseFields,
+    renewedFromGrantId: v.optional(v.id("contentReleaseGrants")),
     publishedAt: v.optional(v.number()),
     withdrawnAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
@@ -766,6 +767,8 @@ export default defineSchema({
     arabicContentSHA256: v.string(),
     locale: v.string(),
     releaseId: v.optional(v.id("layeredContentReleases")),
+    translatedOutlineReleaseId: v.optional(v.id("layeredContentReleases")),
+    readingAlternativeIds: v.optional(v.array(v.id("layeredContentReleases"))),
   }).index("by_collection_arabic_locale", ["collectionId", "arabicContentSHA256", "locale"]),
   layeredContentSearchIndexes: defineTable({
     index: layeredSearchIndex, grantId: v.id("contentReleaseGrants"), permissionRef: v.string(),
@@ -799,7 +802,7 @@ export default defineSchema({
   }).index("by_sha256", ["sha256"]),
 
   v2TranslationSources: defineTable({
-    releaseId: v.id("contentReleases"),
+    releaseId: v.union(v.id("contentReleases"), v.id("layeredContentReleases")),
     ...translationSource.fields,
   }).index("by_release_and_canonical", ["releaseId", "canonicalId"]),
   v2TranslationComparisonReviews: defineTable({
@@ -820,7 +823,13 @@ export default defineSchema({
     comparison: v.optional(comparisonAuthorization),
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
-  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"]),
+    layeredAccount: v.optional(v.string()),
+    layeredOwnerId: v.optional(v.id("users")),
+    publisherDigests: v.optional(v.array(v.string())),
+  }).index("by_source_locale_model", ["sourceId", "locale", "processorModel"])
+    .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel"])
+    .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])
+    .index("by_layered_owner", ["layeredOwnerId"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
     correction: v.optional(v.object({

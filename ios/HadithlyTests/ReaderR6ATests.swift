@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Hadithly
 
@@ -103,6 +104,53 @@ final class ReaderR6ATests: XCTestCase {
                 ReaderGradeDot.hex(for: kind, dark: false),
                 "\(kind) dot must adapt to the theme"
             )
+        }
+    }
+
+    func testGradeDotsFollowTheResolvedSurfaceForEveryPreset() {
+        let grades: [ReaderGradeKind] = [.sahih, .hasan, .daif, .unverified]
+        for preset in ReaderPreset.allCases {
+            for appearance in ReaderAppearance.allCases {
+                for systemDark in [false, true] {
+                    var preferences = ReaderPreferences()
+                    preferences.appTheme = systemDark ? .light : .dark
+                    preferences.localAppearance = ReaderLocalAppearance(
+                        preset: preset, appearance: appearance, projectedTheme: preset.legacyTheme
+                    )
+                    let palette = ReaderPalette.resolved(preferences, systemDark: systemDark)
+                    let dark = appearance == .dark || (appearance == .device && systemDark)
+                    for grade in grades {
+                        let expected = Color(hex: ReaderGradeDot.hex(for: grade, dark: dark))
+                        XCTAssertEqual(ReaderGradeDot.color(for: grade, palette: palette), expected)
+                    }
+                }
+            }
+        }
+    }
+
+    func testReaderAndTodayStatusInksContrastWithEveryPresetSurface() {
+        func luminance(_ color: Color) -> Float {
+            let channels = color.resolve(in: EnvironmentValues())
+            return 0.2126 * channels.linearRed + 0.7152 * channels.linearGreen + 0.0722 * channels.linearBlue
+        }
+
+        let grades: [ReaderGradeKind] = [.sahih, .hasan, .daif, .unverified]
+        for preset in ReaderPreset.allCases {
+            for dark in [false, true] {
+                let palette = ReaderPalette.resolved(preset, dark: dark)
+                let markers =
+                    grades.map { ReaderGradeDot.color(for: $0, palette: palette) }
+                    + [palette.bookmark, palette.favorite]
+                let inks = markers.map { ($0, Float(3)) } + [(palette.destructive, Float(4.5))]
+                for surface in [palette.background, palette.surface, palette.surfaceElevated] {
+                    let background = luminance(surface)
+                    for (ink, minimum) in inks {
+                        let foreground = luminance(ink)
+                        let contrast = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+                        XCTAssertGreaterThanOrEqual(contrast, minimum, "\(preset) dark=\(dark)")
+                    }
+                }
+            }
         }
     }
 

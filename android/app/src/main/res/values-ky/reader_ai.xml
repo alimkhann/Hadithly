@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">ЖИ котормосунун параметрлери</string>
+    <string name="reader_ai_private">Жеке ЖИ котормосу</string>
+    <string name="reader_ai_publisher">Жарыяланган котормо бар. Аны «Текст жана котормолор» бөлүмүнөн окуй аласыз.</string>
+    <string name="reader_ai_private_note">Котормо сиз үчүн гана түзүлгөн. Ал жарыяланган эмес жана ката болушу мүмкүн.</string>
+    <string name="reader_ai_denied">Бул үзүндүнү тандалган тилге ЖИ менен которууга уруксат жок.</string>
+</resources>

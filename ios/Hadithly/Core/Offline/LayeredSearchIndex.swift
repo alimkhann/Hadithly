@@ -43,6 +43,13 @@ struct LayeredSearchIndex {
 
     func close() { sqlite3_close(db) }
 
+    func supportsPrintedReferences() throws -> Bool {
+        try statement("PRAGMA user_version") { query in
+            guard sqlite3_step(query) == SQLITE_ROW else { throw databaseFailure() }
+            return sqlite3_column_int(query, 0) == 2
+        }
+    }
+
     static func key(_ text: String) -> String {
         let folded = text.precomposedStringWithCompatibilityMapping.lowercased()
         return String(
@@ -81,12 +88,13 @@ struct LayeredSearchIndex {
             PRAGMA journal_mode=OFF;
             CREATE TABLE passages (ordinal INTEGER PRIMARY KEY, id TEXT UNIQUE, shard INTEGER, row INTEGER,
                 reference TEXT, preview TEXT);
-            CREATE TABLE aliases (label TEXT, ordinal INTEGER, PRIMARY KEY(label, ordinal)) WITHOUT ROWID;
+            CREATE TABLE aliases (printed INTEGER, label TEXT, ordinal INTEGER,
+                PRIMARY KEY(printed, label, ordinal)) WITHOUT ROWID;
             CREATE VIRTUAL TABLE lexical USING fts4(terms, content='', tokenize=unicode61);
             BEGIN;
             """)
         let passageSQL = "INSERT INTO passages VALUES (?, ?, ?, ?, ?, ?)"
-        let aliasSQL = "INSERT OR IGNORE INTO aliases VALUES (?, ?)"
+        let aliasSQL = "INSERT OR IGNORE INTO aliases VALUES (?, ?, ?)"
         let lexicalSQL = "INSERT INTO lexical(docid, terms) VALUES (?, ?)"
         try statement(passageSQL) { insert in
             try statement(aliasSQL) { alias in
@@ -110,27 +118,31 @@ struct LayeredSearchIndex {
                                 ])
                             try execute(lexical, [.integer(ordinal), .text(Self.terms(passage.text))])
                             for number in passage.printedNumbers {
+                                try execute(alias, [.integer(1), .text(number.label), .integer(ordinal)])
                                 var labels = [number.label, number.scheme + ":" + number.label]
                                 if let book = passage.bookId { labels.append(book + ":" + number.label) }
-                                for label in labels { try execute(alias, [.text(Self.key(label)), .integer(ordinal)]) }
+                                for label in labels {
+                                    try execute(alias, [.integer(0), .text(Self.key(label)), .integer(ordinal)])
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        try run("COMMIT")
+        try run("PRAGMA user_version=2; COMMIT")
     }
 
     static let maxQueryBytes = 1024
 
-    func exact(_ text: String, limit: Int) throws -> [Hit] {
+    func exact(_ text: String, limit: Int, referencesOnly: Bool = false) throws -> [Hit] {
         guard text.utf8.count <= Self.maxQueryBytes else { return [] }
+        let label = referencesOnly ? text.trimmingCharacters(in: .whitespacesAndNewlines) : Self.key(text)
         return try hits(
             """
             SELECT id, shard, row, reference, preview FROM aliases
-            JOIN passages USING (ordinal) WHERE label = ? ORDER BY ordinal LIMIT ?
-            """, [.text(Self.key(text)), .integer(limit)])
+            JOIN passages USING (ordinal) WHERE printed = ? AND label = ? ORDER BY ordinal LIMIT ?
+            """, [.integer(referencesOnly ? 1 : 0), .text(label), .integer(limit)])
     }
 
     func lexical(_ text: String, limit: Int) throws -> [Hit] {
@@ -144,18 +156,25 @@ struct LayeredSearchIndex {
             """, [.text("\"\(terms)\""), .integer(limit)])
     }
 
-    func portableMatches(_ text: String, locale: String, limit: Int) throws -> [(id: String, reference: String)] {
-        let normalized = text.precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+    func portableMatches(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) throws
+        -> [(id: String, reference: String)]
+    {
+        let input = referencesOnly ? text : text.precomposedStringWithCompatibilityMapping
+        let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty, normalized.utf8.count <= Self.maxQueryBytes, normalized.unicodeScalars.count <= 256
         else { return [] }
         let resultColumns = "id.canonicalId, COALESCE((SELECT min(label) FROM aliases WHERE ordinal=id.ordinal), '')"
-        let explicit = normalized.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        let explicit =
+            referencesOnly
+            ? [normalized[...]]
+            : normalized.split(
+                separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         let label = explicit.count == 2 ? String(explicit[1]) : normalized
         let aliases = try portableRows(
             "SELECT \(resultColumns) FROM passages id JOIN aliases a USING(ordinal) WHERE a.label=? "
                 + (explicit.count == 2 ? "AND a.scheme=? " : "") + "GROUP BY id.ordinal ORDER BY id.ordinal LIMIT ?",
             [.text(label)] + (explicit.count == 2 ? [.text(String(explicit[0]))] : []) + [.integer(limit)])
-        if !aliases.isEmpty { return aliases }
+        if referencesOnly || !aliases.isEmpty { return aliases }
         let language = locale.split(separator: "-").first ?? ""
         let cjk = language == "ja" || language == "zh"
         let lowered = normalized.lowercased()

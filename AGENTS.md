@@ -5,8 +5,8 @@
   unblocked issue. Use the same issue from claim through verified integration.
 - Use the approved GPT model and one primary agent. Delegate only when requested
   or required. Isolate writers and device runs, then verify their work personally.
-- Read the [code guide](docs/CODE_GUIDE.md) before changing code and the
-  [design contract](DESIGN.md) before changing UI. Update the
+- Use the [code guide](docs/CODE_GUIDE.md) for project conventions and checks.
+  Read the [design contract](DESIGN.md) before changing UI. Update the
   [architecture map](docs/ARCHITECTURE.md) when ownership or call flow changes.
 - Keep core corpus reading and downloads free, including for signed-out
   readers. Optional subscriptions cover additional features. Private reading time,
@@ -27,9 +27,17 @@
   changes, destructive operations, spending, or production deployment.
 - Keep routine HAD updates within the private workspace. Send external
   messages only when authorized.
-- Keep payloads platform-neutral. Verify affected journeys and platforms.
-  Run targeted regressions for routine changes and both apps for shared behavior.
-  Use the [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request).
-  Reproduce defects before editing and repeat the same journey for performance
-  or cost changes.
+- Apply Poteto mode and its relevant playbooks. Set the outcome, scope, and
+  acceptance evidence first. Resolve testable choices with small probes;
+  escalate only real product or approval decisions. Model the domain in types
+  and enforce invariants at boundaries. Remove dead paths before adding layers.
+  Keep changes reversible, checkpoint long work, and verify each slice.
+- No explanatory code comments. Remove them and express constraints in names,
+  types, lints, or tests. Keep only required legal notices, generated markers,
+  and directives with verified tool or runtime effects.
+- Keep payloads platform-neutral. Reproduce defects, trace the cause, and
+  verify the fix through the real entry point on affected platforms. Use the
+  same workload for performance or cost comparisons. Run the
+  [diff-based local gate](docs/CODE_GUIDE.md#run-local-ci-for-a-pull-request);
+  report observed results and open checks. Review the exact diff before merge.
 - Keep Relay out of Hadithly work.

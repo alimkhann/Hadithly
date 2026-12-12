@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">Chaguo za tafsiri ya AI</string>
+    <string name="reader_ai_private">Tafsiri binafsi ya AI</string>
+    <string name="reader_ai_publisher">Tafsiri iliyochapishwa inapatikana. Isome katika sehemu ya Maandishi na tafsiri.</string>
+    <string name="reader_ai_private_note">Imetengenezwa kwa ajili yako tu. Si tafsiri iliyochapishwa na inaweza kuwa na makosa.</string>
+    <string name="reader_ai_denied">Tafsiri ya AI hairuhusiwi kwa kifungu hiki katika lugha hii.</string>
+</resources>

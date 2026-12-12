@@ -120,6 +120,7 @@ class ReaderR6AQuietTest {
         translationState: TranslationUiState? = null,
         preferences: ReaderPreferences = ReaderPreferences(),
         onShowSource: () -> Unit = {},
+        onOpenLayeredAi: (() -> Unit)? = null
     ) {
         HadithlyTheme {
             HadithBlock(
@@ -132,6 +133,7 @@ class ReaderR6AQuietTest {
                 onTap = {},
                 onRetry = {},
                 onShowSource = onShowSource,
+                onOpenLayeredAi = onOpenLayeredAi,
                 onEditNote = {},
                 onSuggest = {},
                 onReport = {},
@@ -393,6 +395,53 @@ class ReaderR6AQuietTest {
 
         compose.onNodeWithTag("reader.savedBookmark", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("reader.savedFavorite", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun layeredAssessmentsRenderTheirAuthorityAndNeverReplaceMissingWithLegacyClaims() {
+        val first = com.hadithly.app.core.offline.LayeredPassageGrade(
+            "unknown",
+            "Original label A",
+            "Test authority A",
+            "https://example.org/assessment-a"
+        )
+        val second = first.copy(
+            label = "Original label B",
+            authority = "Test authority B",
+            sourceUrl = "https://example.org/assessment-b"
+        )
+        val grades = mutableStateOf(listOf(first))
+        val showingSource = mutableStateOf(false)
+        compose.setContent {
+            val passage = hadith().copy(provider = "layered", layeredGrades = grades.value)
+            HadithlyTheme {
+                if (showingSource.value) {
+                    HadithSourceSheet(hadith = passage)
+                } else {
+                    HadithHeader(passage, false, false, { showingSource.value = true })
+                }
+            }
+        }
+
+        val label = compose.onNodeWithTag("reader.scholarlyAssessment", useUnmergedTree = true)
+        label.assertTextEquals("Test authority A: Original label A").assertIsDisplayed()
+        compose.runOnIdle { grades.value = listOf(first, second) }
+        label.assertTextEquals("Multiple assessments").assertIsDisplayed()
+        compose.onNodeWithTag("reader.hadithLabel").performClick()
+        for (index in 0..1) {
+            compose.onNodeWithTag(
+                "reader.sourceSheet.grade.$index",
+                useUnmergedTree = true
+            ).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Test authority A", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Original label B", useUnmergedTree = true).assertIsDisplayed()
+
+        compose.runOnIdle { grades.value = emptyList() }
+        compose.onNodeWithTag("reader.sourceSheet.noAssessment", useUnmergedTree = true)
+            .assertTextEquals("No assessment supplied").assertIsDisplayed()
+        compose.onNodeWithText("Sahih hadith · Sunnah.now", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     @Test
@@ -781,6 +830,43 @@ class ReaderR6AQuietTest {
         )) {
             compose.onNodeWithTag(tag).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun layeredAiOptionsOpenOnlyFromThePassageMenu() {
+        var opened by mutableStateOf(false)
+        val published = hadith().copy(provider = "layered")
+        compose.setContent {
+            block(hadith = published, onOpenLayeredAi = { opened = true })
+            if (opened) {
+                HadithlyTheme {
+                    LayeredAiSheet(
+                        panel = LayeredAiPanel(
+                            published.referenceDisplay,
+                            "en",
+                            LayeredAiStage.Publisher
+                        ),
+                        onLocale = { error("Unexpected locale change") },
+                        onGenerate = { error("Unexpected generation") },
+                        onCancel = { error("Unexpected cancellation") },
+                        onDismiss = { opened = false }
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("reader.ai.sheet").assertDoesNotExist()
+        compose.onNodeWithTag("reader.hadithBlock").performTouchInput {
+            down(0, center)
+            move()
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis)
+            up(0)
+        }
+        compose.onNodeWithTag("reader.ai.sheet").assertDoesNotExist()
+        compose.onNodeWithTag("reader.ai.options").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("reader.ai.sheet").assertIsDisplayed()
+        compose.onNodeWithTag("reader.ai.generate").assertDoesNotExist()
+        compose.onNodeWithTag("reader.ai.privateResult").assertDoesNotExist()
     }
 
     // TalkBack custom actions ride on the same seven-action list as the

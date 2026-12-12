@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import com.hadithly.app.core.data.AuthenticityClaim
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.OutlineChapter
+import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.SavedEntry
 import com.hadithly.app.core.preferences.PageDirection
@@ -587,6 +590,45 @@ class ReaderR6Round3Test {
         compose.onNodeWithTag("reader.contents.jump").assertIsDisplayed()
         compose.onNodeWithTag("reader.contents.close").performClick()
         compose.runOnIdle { assertEquals(true, dismissed) }
+    }
+
+    @Test
+    fun largeContentsComposesVisibleChaptersAndOpensExactAnchor() {
+        val chapters = List(5_358) { index ->
+            OutlineChapter(
+                chapterId = "section-$index",
+                title = "Repeated publisher heading",
+                firstProviderHadithId = "passage-${index / 2}",
+                isLayeredHeading = true
+            )
+        }
+        val volume = OutlineVolume("volume", "Volume", hadithCount = 37_943.0, chapters = chapters)
+        var opened: Pair<String, OutlineChapter>? = null
+        compose.setContent {
+            HadithlyTheme {
+                ContentsSheet(
+                    volumes = listOf(volume),
+                    selectedVolumeId = volume.volumeId,
+                    arabicVisible = true,
+                    onSelect = {},
+                    onSelectChapter = { id, chapter -> opened = id to chapter },
+                    onJumpToReference = { false },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        val sheet = compose.onNodeWithTag("reader.contents.sheet")
+        val last = chapters.lastIndex
+        val lastRow = compose.onNodeWithTag("reader.contents.chapter.volume.section-$last")
+        lastRow.assertDoesNotExist()
+        val first = compose.onNodeWithTag("reader.contents.chapter.volume.section-0")
+        sheet.performScrollToKey("chapter:volume:section-0")
+        first.assertIsDisplayed()
+        sheet.performScrollToKey("chapter:volume:section-$last")
+        first.assertDoesNotExist()
+        lastRow.assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(volume.volumeId to chapters.last(), opened) }
     }
 
     @Test

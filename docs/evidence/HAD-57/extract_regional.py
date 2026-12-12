@@ -7,8 +7,9 @@ from zipfile import ZipFile
 
 WORD = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 RIYADH_LABEL = re.compile(r"^\s*(\d{1,4})(?:[.]\s*|\s+(?=Хабар\s+бойынша,))(?=\S)")
-RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s+ТАРАУ\s*$")
-RIYADH_BOOK = re.compile(r"^\s*[А-ЯӘІҢҒҮҰҚӨҺ ]+\s+КІТАБЫ\s*$")
+RIYADH_CHAPTER = re.compile(r"^\s*\d{1,3}\s*ТАРАУ\s*$")
+RIYADH_BOOK_END = re.compile(r"(?:^|\s)КІТА(?:П|Б[ЫІ])(?:\s*\([^()]+\))?\.?$")
+RIYADH_TITLE_BLESSING = ", оған Аллаһтың игілігі мен сәлемі болсын,"
 
 HTML_BLOCK = re.compile(
     r'<(h[12]|p)\b[^>]+id="p(\d+)"[^>]*>(.*?)</\1>', re.DOTALL
@@ -69,15 +70,25 @@ def nawawi_records(root):
         }
 
 
+def word_inline_layout(node):
+    if node.tag == WORD + "tab" and not node.attrib:
+        return "\t"
+    if node.tag == WORD + "br" and node.get(WORD + "type") in (None, "textWrapping"):
+        return "\n"
+    return ""
+
+
 def word_paragraphs(path):
     with ZipFile(path) as archive:
         document = ElementTree.fromstring(archive.read("word/document.xml"))
     for paragraph in document.findall(f"./{WORD}body/{WORD}p"):
-        yield "".join(run.text or "" for run in paragraph.iter(f"{WORD}t")).strip()
+        yield "".join(
+            (node.text or "") if node.tag == WORD + "t" else word_inline_layout(node)
+            for node in paragraph.iter()
+        ).strip()
 
 
-def riyadh_records(root):
-    paragraphs = list(word_paragraphs(root / "raw/islamcontent-riyadh.docx"))
+def riyadh_spans(paragraphs):
     matches = []
     for index, paragraph in enumerate(paragraphs):
         if match := RIYADH_LABEL.match(paragraph):
@@ -86,6 +97,18 @@ def riyadh_records(root):
         raise ValueError("Unexpected count for the 2015 Riyadh edition")
     if matches[-1][1] != "1896":
         raise ValueError("Unexpected final Riyadh entry")
+
+    book_starts = set()
+    for index, paragraph in enumerate(paragraphs):
+        title_words = paragraph.replace(RIYADH_TITLE_BLESSING, ",")
+        if not RIYADH_BOOK_END.search(paragraph) or not title_words.isupper():
+            continue
+        start = index
+        if index > 0:
+            preceding = paragraphs[index - 1]
+            if preceding.isupper() and not RIYADH_CHAPTER.fullmatch(preceding):
+                start -= 1
+        book_starts.add(start)
 
     chapter = ""
     previous_end = 0
@@ -98,9 +121,16 @@ def riyadh_records(root):
         end = index + 1
         while end < limit:
             paragraph = paragraphs[end]
-            if RIYADH_CHAPTER.fullmatch(paragraph) or RIYADH_BOOK.fullmatch(paragraph):
+            if end in book_starts or RIYADH_CHAPTER.fullmatch(paragraph):
                 break
             end += 1
+        yield index, label, body_start, end, chapter
+        previous_end = end
+
+
+def riyadh_records(root):
+    paragraphs = list(word_paragraphs(root / "raw/islamcontent-riyadh.docx"))
+    for position, (index, label, body_start, end, chapter) in enumerate(riyadh_spans(paragraphs)):
         body = "\n".join(
             paragraph for paragraph in [paragraphs[index][body_start:], *paragraphs[index + 1:end]]
             if paragraph
@@ -122,7 +152,6 @@ def riyadh_records(root):
             "scope": "partial",
             "version": "IslamHouse item 2777936 / IslamContent item 499, 2015 DOCX",
         }
-        previous_end = end
 
 
 QASIM_HEADING = re.compile(r"[А-ЯӘІҢҒҮҰҚӨҺ ]+ ХАДИС")

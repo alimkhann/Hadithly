@@ -268,7 +268,7 @@ struct LayeredPassage: Decodable, Sendable {
         let label: String
     }
 
-    struct Grade: Decodable, Sendable {
+    struct Grade: Decodable, Equatable, Sendable {
         let grade: String
         let label: String
         let authority: String
@@ -381,7 +381,10 @@ struct LayeredCatalogPage: Codable, Sendable {
 }
 
 struct LayeredLocalePage: Decodable, Sendable {
-    struct Coverage: Decodable, Sendable {
+    struct Coverage: Codable, Sendable, Hashable, Identifiable {
+        var id: String { manifestSHA256 ?? "\(locale):\(editionId):\(revision)" }
+        var manifestSHA256: String? = nil
+        var isDefault: Bool? = nil
         let locale: String
         let editionId: String
         let publisher: String
@@ -490,23 +493,62 @@ struct LayeredContentClient: Sendable {
         account = nil
     }
 
-    init?(hostedAPI: URL?, account: Account) {
-        guard let hostedAPI, var origin = URLComponents(url: hostedAPI, resolvingAgainstBaseURL: false),
-            origin.scheme == "https", let host = origin.host,
-            host.range(of: #"^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$"#, options: .regularExpression) != nil,
-            origin.port == nil, origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
-            origin.path.isEmpty || origin.path == "/", !account.subject.isEmpty
-        else { return nil }
-        origin.path = ""
-        guard let api = origin.url else { return nil }
-        origin.host = String(host.dropLast(".cloud".count)) + ".site"
-        guard let site = origin.url else { return nil }
-        apiOrigin = api
-        siteOrigin = site
+    init?(accountAPI: URL?, account: Account) {
+        guard !account.subject.isEmpty, let origins = Self.accountOrigins(for: accountAPI) else { return nil }
+        apiOrigin = origins.api
+        siteOrigin = origins.site
         self.account = account
     }
 
-    func permits(_ access: LayeredAccess) -> Bool { access.protectedAccountSubject == account?.subject }
+    static func accountOrigins(for endpoint: URL?) -> (api: URL, site: URL)? {
+        guard let endpoint, var origin = URLComponents(url: endpoint, resolvingAgainstBaseURL: false),
+            let host = origin.host, origin.user == nil, origin.password == nil,
+            origin.query == nil, origin.fragment == nil, origin.path.isEmpty || origin.path == "/"
+        else { return nil }
+        origin.path = ""
+        guard let api = origin.url else { return nil }
+        if origin.scheme == "https" {
+            guard origin.port == nil,
+                host.range(of: #"^[a-z0-9-]+(?:\.[a-z0-9-]+)?\.convex\.cloud$"#, options: .regularExpression) != nil
+            else { return nil }
+            origin.host = String(host.dropLast(".cloud".count)) + ".site"
+        } else {
+            #if DEBUG
+            // Only the build-configured private LAN endpoint may carry a development session.
+            guard origin.scheme == "http", origin.percentEncodedHost == host, isPrivateIPv4(host),
+                let port = origin.port, (1024..<65535).contains(port)
+            else { return nil }
+            origin.port = port + 1
+            #else
+            return nil
+            #endif
+        }
+        guard let site = origin.url else { return nil }
+        return (api, site)
+    }
+
+    #if DEBUG
+    private static func isPrivateIPv4(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = parts.compactMap { UInt8($0) }
+        guard parts.count == 4, octets.count == 4, octets.map(String.init).joined(separator: ".") == host
+        else { return false }
+        return octets[0] == 10 || (octets[0] == 172 && (16...31).contains(octets[1]))
+            || (octets[0] == 192 && octets[1] == 168)
+    }
+    #endif
+
+    func permits(subject: String?) -> Bool {
+        if subject == account?.subject { return true }
+        #if DEBUG
+        // Account caches stay isolated even when a local signed-in registry also serves public text.
+        return subject == nil && account != nil && apiOrigin.scheme == "http"
+        #else
+        return false
+        #endif
+    }
+
+    func permits(_ access: LayeredAccess) -> Bool { permits(subject: access.protectedAccountSubject) }
 
     func requireCurrentAccount() async throws {
         if let account, !(await account.isCurrent()) { throw LayeredInstallation.Failure.denied }
@@ -530,7 +572,7 @@ struct LayeredContentClient: Sendable {
         var arguments = argumentsForVersion
         if let after { arguments["after"] = after }
         let page: LayeredCatalogPage = try await query("listLayeredCatalog", arguments: arguments, limit: 32 * 1024)
-        guard page.items.allSatisfy({ $0.protectedAccountSubject == account?.subject }) else {
+        guard page.items.allSatisfy({ permits(subject: $0.protectedAccountSubject) }) else {
             throw LayeredInstallation.Failure.denied
         }
         return page
@@ -551,6 +593,33 @@ struct LayeredContentClient: Sendable {
             }
         }
         return selection
+    }
+
+    func readingTranslation(
+        arabic: AuthorizedLayer, contentDigest: String, locale: String, expectedDigest: String?, appVersion: String
+    ) async throws -> AuthorizedLayer {
+        struct Response: Decodable {
+            let status: String
+            let translation: AuthorizedLayer?
+            let artifactPath: String?
+        }
+        var args = argumentsForVersion
+        args["arabicManifestSHA256"] = arabic.access.manifestSHA256
+        args["locale"] = locale
+        if let expectedDigest { args["expectedTranslationManifestSHA256"] = expectedDigest }
+        let response: Response = try await query("getLayeredReadingTranslation", arguments: args, limit: 140 * 1024)
+        if response.status == "accessUnavailable" { throw PublishedReadingFailure.accessUnavailable }
+        if response.status == "unavailable" { throw PublishedReadingFailure.unavailable }
+        guard response.status == "ready", let layer = response.translation,
+            response.artifactPath == "/content/layered/",
+            permits(layer.access), expectedDigest.map({ $0 == layer.access.manifestSHA256 }) != false
+        else { throw LayeredContentError.invalidArtifact }
+        let selected = LayeredSelection(
+            arabic: arabic, arabicContentSHA256: contentDigest, translation: layer, artifactPath: "/content/layered/")
+        try selected.validate(
+            collection: arabic.manifest.collectionId, locale: locale, appVersion: appVersion, now: .now)
+        try await requireCurrentAccount()
+        return layer
     }
 
     func check(arabicDigest: String, translationDigest: String?) async throws -> LayeredInstalledAccess? {
@@ -592,10 +661,21 @@ struct LayeredContentClient: Sendable {
         return rows
     }
 
-    func localeCoverage(arabicDigest: String, after: String?) async throws -> LayeredLocalePage {
+    func localeCoverage(arabicDigest: String, after: String?, includeAlternatives: Bool = false) async throws
+        -> LayeredLocalePage
+    {
         var arguments = argumentsForVersion
         arguments["arabicManifestSHA256"] = arabicDigest
         if let after { arguments["after"] = after }
+        if includeAlternatives {
+            arguments["includeAlternatives"] = true
+            do {
+                return try await query(
+                    "listLayeredLocales", arguments: arguments, limit: 96 * 1024, capturesFailure: true)
+            } catch OfflineDownloadError.convexFunctionFailure(let bytes) where Self.unsupportedAlternatives(bytes) {
+                arguments.removeValue(forKey: "includeAlternatives")
+            }
+        }
         return try await query("listLayeredLocales", arguments: arguments, limit: 32 * 1024)
     }
 
@@ -651,7 +731,21 @@ struct LayeredContentClient: Sendable {
         let value: Value
     }
 
-    private func query<Value: Decodable>(_ name: String, arguments: [String: Any], limit: Int) async throws -> Value {
+    private static func unsupportedAlternatives(_ data: Data) -> Bool {
+        struct Failure: Decodable {
+            let status: String
+            let errorMessage: String
+        }
+        guard let failure = try? JSONDecoder().decode(Failure.self, from: data), failure.status == "error" else {
+            return false
+        }
+        return failure.errorMessage.contains(
+            "ArgumentValidationError: Object contains extra field `includeAlternatives` that is not in the validator.")
+    }
+
+    private func query<Value: Decodable>(
+        _ name: String, arguments: [String: Any], limit: Int, capturesFailure: Bool = false
+    ) async throws -> Value {
         var request = URLRequest(
             url: apiOrigin.appendingPathComponent("api/query"), cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = "POST"
@@ -660,7 +754,7 @@ struct LayeredContentClient: Sendable {
             "path": "layeredContent:" + name, "format": "convex_encoded_json", "args": arguments,
         ])
         let bytes = try await URLSessionOfflineTransport.fetchBounded(
-            authorize(request), limit: limit, exactLength: false)
+            authorize(request), limit: limit, exactLength: false, capturesConvexFailure: capturesFailure)
         try await requireCurrentAccount()
         let reply = try JSONDecoder().decode(Reply<Value>.self, from: bytes)
         guard reply.status == "success" else { throw OfflineDownloadError.noData }

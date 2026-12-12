@@ -1,8 +1,5 @@
 package com.hadithly.app.features.reader
 
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.preferences.runtimeNoticeText
-
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,11 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,13 +20,13 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,47 +39,49 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.clerk.api.Clerk
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
-import com.hadithly.app.core.data.EvidenceCitation
-import com.hadithly.app.core.data.EvidenceAppealState
-import com.clerk.api.Clerk
 import com.hadithly.app.core.data.CuratedCorrectionTarget
-import com.hadithly.app.core.data.EvidenceDraftView
+import com.hadithly.app.core.data.EvidenceAppealState
+import com.hadithly.app.core.data.EvidenceCitation
 import com.hadithly.app.core.data.EvidenceClientPolicy
+import com.hadithly.app.core.data.EvidenceDraftView
 import com.hadithly.app.core.data.EvidenceLocalDrafts
 import com.hadithly.app.core.data.LocalEvidenceChoice
 import com.hadithly.app.core.data.LocalEvidenceDraft
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderTranslation
 import com.hadithly.app.core.data.SupportedLanguages
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.preferences.runtimeNoticeText
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
-import kotlinx.coroutines.Dispatchers
+import com.hadithly.app.core.theme.Spacing
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.File
-import java.security.MessageDigest
-import java.util.UUID
-
 private fun evidenceError(failure: Throwable): String {
     val message = failure.message.orEmpty()
     if ("Unauthenticated" in message) return "Sign-in is reconnecting. Retry in a moment."
@@ -108,8 +107,16 @@ internal fun evidenceItemStatusKey(state: String): String = when (state) {
 internal fun EvidenceItemStatusLine(name: String?, state: String, modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     Column(modifier.testTag("submission.itemStatus.$state")) {
-        Text(name ?: nativeText("Evidence"), color = colors.textSecondary, fontSize = 12.sp)
-        Text(nativeText(evidenceItemStatusKey(state)), color = colors.textSecondary, fontSize = 12.sp)
+        Text(
+            name ?: nativeText("Evidence"),
+            color = colors.textSecondary,
+            style = ChromeType.caption
+        )
+        Text(
+            nativeText(evidenceItemStatusKey(state)),
+            color = colors.textSecondary,
+            style = ChromeType.caption
+        )
     }
 }
 
@@ -131,10 +138,14 @@ internal fun EvidenceProcessingStatusContent(status: String, retryItems: List<St
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
     val processingLabel = nativeText("Processing evidence")
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         if (status == "awaiting_processing") {
             CircularProgressIndicator(modifier = Modifier.testTag("submission.processing").semantics { contentDescription = processingLabel })
-            Text(nativeText("Evidence received; awaiting checks."), color = colors.textPrimary, fontSize = 18.sp)
+            Text(
+                nativeText("Evidence received; awaiting checks."),
+                color = colors.textPrimary,
+                style = ChromeType.section
+            )
             Text(nativeText("Processing evidence. Your suggestion stays private and has not been reviewed or published."), color = colors.textSecondary)
         } else if (status in setOf("under_review", "approved", "held", "rejected", "review_unavailable", "revoked")) {
             val title = when (status) {
@@ -153,14 +164,35 @@ internal fun EvidenceProcessingStatusContent(status: String, retryItems: List<St
                 "revoked" -> R.string.e4_revoked_message
                 else -> R.string.e3_unavailable_message
             }
-            Text(stringResource(title), color = colors.textPrimary, fontSize = 18.sp, modifier = Modifier.testTag("submission.$status"))
+            Text(
+                stringResource(title),
+                color = colors.textPrimary,
+                style = ChromeType.section,
+                modifier = Modifier.testTag("submission.$status")
+            )
             Text(stringResource(message), color = colors.textSecondary)
             if (status == "under_review") CircularProgressIndicator()
         } else if (status == "evidence_ready") {
-            Text(nativeText("Evidence checks complete"), color = colors.textPrimary, fontSize = 18.sp, modifier = Modifier.testTag("submission.ready"))
+            Text(
+                nativeText("Evidence checks complete"),
+                color = colors.textPrimary,
+                style = ChromeType.section,
+                modifier = Modifier.testTag("submission.ready")
+            )
             Text(stringResource(R.string.e3_waiting), color = colors.textSecondary)
         } else {
-            Text(nativeText(if (status == "infected") "Evidence cannot be used" else "Evidence processing failed"), color = colors.textPrimary, fontSize = 18.sp,
+            Text(
+                nativeText(
+                    if (status ==
+                        "infected"
+                    ) {
+                        "Evidence cannot be used"
+                    } else {
+                        "Evidence processing failed"
+                    }
+                ),
+                color = colors.textPrimary,
+                style = ChromeType.section,
                 modifier = Modifier.testTag(if (status == "infected") "submission.infected" else "submission.failed"))
             Text(nativeText("Your suggestion remains private. Withdraw it and submit different evidence if needed."), color = colors.textSecondary)
         }
@@ -208,7 +240,7 @@ internal fun EvidenceSubmissionFeedback(uploading: Boolean, progress: Double, er
 @Composable
 internal fun EvidenceSubmitButton(enabled: Boolean, uploading: Boolean, retrying: Boolean, onSubmit: () -> Unit) {
     Button(enabled = enabled, onClick = onSubmit, modifier = Modifier.fillMaxWidth().testTag("submission.submit")) {
-        if (uploading) CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp))
+        if (uploading) CircularProgressIndicator(modifier = Modifier.padding(end = Spacing.sm))
         Text(nativeText(if (retrying) "Retry evidence upload" else "Submit with evidence"))
     }
 }
@@ -221,12 +253,23 @@ internal fun TranslationSubmissionFields(
     onAddFile: () -> Unit, onRemove: (LocalEvidenceChoice) -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Surface(color = colors.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.padding(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
+        Surface(
+            color = colors.surface,
+            shape = ChromeShapes.panel,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(Spacing.lg)
+            ) {
                 Text(reference, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary, modifier = Modifier.weight(1f))
                 Text(SupportedLanguages.all.firstOrNull { it.first == language }?.second ?: language,
-                    style = MaterialTheme.typography.labelLarge, color = colors.textSecondary, modifier = Modifier.padding(start = 12.dp).testTag("submission.language"))
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(start = Spacing.md).testTag("submission.language")
+                )
             }
         }
         OutlinedTextField(
@@ -235,7 +278,7 @@ internal fun TranslationSubmissionFields(
             minLines = 5, maxLines = 10,
             modifier = Modifier.fillMaxWidth().testTag("submission.editor"),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text(nativeText("Evidence"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Text(nativeText("Add one to three source links or files. Evidence stays private while checked."), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         }
@@ -249,13 +292,30 @@ internal fun TranslationSubmissionFields(
         }
         OutlinedButton(onClick = onAddFile, enabled = editable && choices.size < 3, modifier = Modifier.fillMaxWidth().testTag("submission.evidence.file")) {
             Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(nativeText("Add image or PDF"), modifier = Modifier.padding(start = 8.dp))
+            Text(nativeText("Add image or PDF"), modifier = Modifier.padding(start = Spacing.sm))
         }
         choices.forEach { choice ->
-            Surface(color = colors.surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+            Surface(
+                color = colors.surface,
+                shape = ChromeShapes.control,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(
+                        start = Spacing.lg,
+                        end = Spacing.xs,
+                        top = Spacing.xs,
+                        bottom = Spacing.xs
+                    )
+                ) {
                     Icon(if (choice.kind == "url") Icons.Default.Link else Icons.Default.Description, contentDescription = null, tint = colors.interactive, modifier = Modifier.size(20.dp))
-                    Text(choice.label, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    Text(
+                        choice.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f).padding(start = Spacing.md)
+                    )
                     if (canRemove) {
                         val removeLabel = nativeText("Remove %1$@", choice.label)
                         TextButton(onClick = { onRemove(choice) }, modifier = Modifier.semantics { contentDescription = removeLabel }) { Text(nativeText("Remove")) }
@@ -460,8 +520,10 @@ fun TranslationSubmissionSheet(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().verticalScroll(
+            rememberScrollState()
+        ).padding(horizontal = Spacing.xl, vertical = Spacing.lg)
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Text(nativeText("Suggest a translation"), style = MaterialTheme.typography.titleLarge, color = colors.textPrimary, modifier = Modifier.weight(1f))
@@ -469,8 +531,15 @@ fun TranslationSubmissionSheet(
         }
         when {
             !viewModel.canContribute || accountId == null -> Text(nativeText("Sign in from Settings to suggest a translation with evidence."), color = colors.textSecondary, modifier = Modifier.testTag("submission.signInRequired"))
-            draft?.status == "expired" -> Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("submission.expired")) {
-                Text(nativeText("Evidence expired"), color = colors.textPrimary, fontSize = 18.sp)
+            draft?.status == "expired" -> Column(
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                modifier = Modifier.testTag("submission.expired")
+            ) {
+                Text(
+                    nativeText("Evidence expired"),
+                    color = colors.textPrimary,
+                    style = ChromeType.section
+                )
                 Text(nativeText("The private files were removed before processing. You can start a new suggestion."), color = colors.textSecondary)
                 TextButton(onClick = {
                     draft?.submissionId?.let { id -> scope.launch {
@@ -482,7 +551,22 @@ fun TranslationSubmissionSheet(
                     } }
                 }) { Text(nativeText("Start a new suggestion")) }
             }
-            draft?.status in setOf("awaiting_processing", "evidence_ready", "processing_failed", "infected", "under_review", "approved", "held", "rejected", "review_unavailable", "revoked") -> Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("submission.confirmation")) {
+            draft?.status in
+                setOf(
+                    "awaiting_processing",
+                    "evidence_ready",
+                    "processing_failed",
+                    "infected",
+                    "under_review",
+                    "approved",
+                    "held",
+                    "rejected",
+                    "review_unavailable",
+                    "revoked"
+                ) -> Column(
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                modifier = Modifier.testTag("submission.confirmation")
+            ) {
                 EvidenceProcessingStatusContent(
                     status = draft?.status ?: "processing_failed",
                     retryItems = draft?.items?.filter { it.state == "failed" && it.retryable }?.map { it.itemId }.orEmpty(),

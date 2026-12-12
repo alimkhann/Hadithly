@@ -26,22 +26,20 @@ See [the product boundaries](CONTEXT.md#product-boundaries).
 
 ## Quickstart
 
+Run the backend check from the repository root with Node 22. It uses synthetic
+Reader data and needs no Convex deployment, sign-in, or provider keys.
+
 ```sh
-# backend
-cd backend && npm install
-npx convex dev
-npm run typecheck
-
-# iOS (regenerate after changing project.yml)
-cd ios && xcodegen generate
-xcodebuild -project Hadithly.xcodeproj -scheme Hadithly \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
-
-# Android (JDK 21)
-cd android && ./gradlew assembleDebug
+npm ci --prefix backend
+node scripts/generate-convex-api-local.mjs --bootstrap
+npm --prefix backend run typecheck
+npm --prefix backend test -- convex/readerVolumePage.test.ts
 ```
 
-Copy `.env.local.example` to `.env.local` and fill in your own keys. Secrets live in Convex env vars and local config files only. They never go into git.
+For a running backend, follow the [local Convex setup](backend/README.md#local-development).
+For iOS and Android, see the [native tools and build checks](docs/CODE_GUIDE.md#run-the-quality-checks).
+The [architecture map](docs/ARCHITECTURE.md#where-to-start) points to the Reader entry
+points and fixtures.
 
 ## Product principles
 

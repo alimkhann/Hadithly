@@ -102,12 +102,12 @@ data class ContinueWidgetPresentation(
 ) {
     val title: String get() = WidgetCopy.text(WidgetCopy.Key.continueTitle, locale)
     val resumeText: String get() = WidgetCopy.text(WidgetCopy.Key.continueResume, locale)
-    val progressLabel: String get() = when {
-        progressOrdinal == null -> resumeText
+    val progressLabel: String? get() = when {
+        progressOrdinal == null -> null
         progressTotal == null || progressTotal <= 0 -> WidgetCopy.format(WidgetCopy.Key.continueProgressPartial, locale, progressOrdinal)
         else -> WidgetCopy.format(WidgetCopy.Key.continueProgressTotal, locale, progressOrdinal, progressTotal)
     }
-    val compactLines: List<String> get() = listOf(reference, progressLabel)
+    val compactLines: List<String> get() = listOfNotNull(reference, progressLabel)
     val accessoryInlineText: String get() = resumeText
     val isRightToLeft: Boolean get() = com.hadithly.app.core.preferences.LocaleFallback.isRTL(locale)
     val emptyMessage: String get() = WidgetCopy.text(WidgetCopy.Key.continueEmpty, locale)

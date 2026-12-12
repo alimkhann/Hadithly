@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// The horizontally scrollable Continue Reading rail shared by Today and
-/// Library. Today shows up to three recent positions; Library shows only the
-/// most recent one. Rows reuse the Today card geometry.
+/// Today shows up to three Continue Reading positions, newest first.
 struct ContinueReadingRail: View {
     let entries: [ProgressEntry]
     let showsTitle: Bool
@@ -10,15 +8,15 @@ struct ContinueReadingRail: View {
     let onOpen: (ProgressEntry, HadithRef) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             if showsTitle {
                 Text("Continue reading")
                     .font(.headline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(entries.filter { $0.hadith != nil }.sorted { $0.updatedAt > $1.updatedAt }) { entry in
+                HStack(spacing: Theme.Spacing.md) {
+                    ForEach(recentEntries) { entry in
                         if let hadith = entry.hadith {
                             Button {
                                 onOpen(entry, hadith)
@@ -37,6 +35,10 @@ struct ContinueReadingRail: View {
         }
     }
 
+    private var recentEntries: ArraySlice<ProgressEntry> {
+        entries.filter { $0.hadith != nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(3)
+    }
+
     private func collectionPosition(_ slug: String) -> Int {
         ReaderModels.collections.firstIndex(where: { $0.slug == slug }).map { $0 + 1 } ?? 0
     }
@@ -46,16 +48,16 @@ private struct ContinueReadingCard: View {
     let hadith: HadithRef
     let position: Int
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.md) {
             CollectionCover(position: position).frame(width: 52, height: 76)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(hadith.collectionName).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2)
                 Text(hadith.referenceDisplay).font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
             }
         }
         .frame(width: 218, alignment: .leading)
-        .padding(10)
+        .padding(Theme.Spacing.sm)
         .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(Theme.Shape.panel)
     }
 }

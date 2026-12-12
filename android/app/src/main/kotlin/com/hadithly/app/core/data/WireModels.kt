@@ -1,5 +1,6 @@
 package com.hadithly.app.core.data
 
+import com.hadithly.app.core.offline.LayeredPassageGrade
 import com.hadithly.app.core.preferences.ReaderPreferences
 import kotlinx.serialization.Serializable
 
@@ -52,7 +53,8 @@ data class ReaderHadith(
     val layeredArabicIndexSHA256: String? = null,
     val layeredArabicEdition: com.hadithly.app.core.offline.LayeredEdition? = null,
     val layeredLegacyAnchor: ReadingPositionAnchor? = null,
-    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
+    val layeredGrades: List<LayeredPassageGrade>? = null
 ) {
     /** Internal id used by actions/ai:translateHadith. */
     val internalId: String
@@ -161,7 +163,8 @@ data class ReaderTranslation(
     val citations: List<ReaderCitation> = emptyList(),
     val sourceReferenceUrl: String? = null,
     val cached: Boolean = false,
-    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null
+    val layeredPublisherDetails: com.hadithly.app.core.offline.LayeredPublisherDetails? = null,
+    val layeredOriginalReference: String? = null
 )
 
 @Serializable
@@ -377,6 +380,7 @@ data class EnglishSearchResult(
     @kotlinx.serialization.Transient internal val layeredLocation:
     com.hadithly.app.core.offline.LayeredPassageLocation? = null,
     @kotlinx.serialization.Transient internal val searchSource: String? = null,
+    @kotlinx.serialization.Transient internal val searchLocale: String? = null,
     @kotlinx.serialization.Transient internal val searchDigest: String? = null,
     @kotlinx.serialization.Transient internal val searchDeadline: Double? = null
 )

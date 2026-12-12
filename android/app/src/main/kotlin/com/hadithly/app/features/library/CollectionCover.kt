@@ -1,5 +1,6 @@
 package com.hadithly.app.features.library
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Image
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,8 +20,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.ThemeColors
 
-/** Wordless, code-native collection cover shared by Home and Library. */
 @androidx.compose.runtime.Composable
 fun CollectionCover(
     position: Int,
@@ -35,7 +35,7 @@ fun CollectionCover(
         modifier = modifier
             .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.32f), spotColor = Color.Black.copy(alpha = 0.46f))
             .clip(shape)
-            .background(if (artwork == null) colors.surfaceElevated else Color(0xFF1A1A1A))
+            .background(if (artwork == null) colors.surfaceElevated else ThemeColors.Surface)
     ) {
         if (artwork != null) {
             Image(

@@ -32,7 +32,7 @@ struct SettingsView: View {
             if clerk.session != nil {
                 Section {
                     NavigationLink(value: SettingsDestination.profile) {
-                        HStack(spacing: 12) {
+                            HStack(spacing: Theme.Spacing.md) {
                             profileBadge
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(accountName)
@@ -51,16 +51,18 @@ struct SettingsView: View {
             } else {
                 Section {
                     Button { showSignIn = true } label: {
-                        HStack(spacing: 12) {
+                            HStack(spacing: Theme.Spacing.md) {
                             Image(systemName: "person.crop.circle").font(.system(size: 32, weight: .light))
                                 .foregroundStyle(palette.textSecondary).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                                 Text("Sign in").font(.headline).foregroundStyle(palette.textPrimary)
                                 Text("Sync bookmarks and notes across devices.").font(.subheadline).foregroundStyle(palette.textSecondary)
                             }
                             Spacer(minLength: 4)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.textSecondary).accessibilityHidden(true)
-                        }.padding(.vertical, 6).contentShape(Rectangle())
+                                Image(systemName: "chevron.right").font(Theme.Typography.captionLabel).foregroundStyle(
+                                    palette.textSecondary
+                                ).accessibilityHidden(true)
+                            }.padding(.vertical, Theme.Spacing.sm).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.signin")
@@ -211,7 +213,7 @@ private struct SettingsLinkRow: View {
 
     var body: some View {
         NavigationLink(value: destination) {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: destination.systemImage)
                     .font(.body)
                     .foregroundStyle(Theme.textPrimary)

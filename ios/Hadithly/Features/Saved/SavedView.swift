@@ -51,7 +51,7 @@ struct SavedView: View {
                 if !library.folders.isEmpty { folders }
                 if library.savedItems.isEmpty && currentLoadState == .loading {
                     ContentSkeleton(kind: .rows, label: "Loading saved items")
-                        .padding(.top, 20)
+                        .padding(.top, Theme.Spacing.lg)
                     Spacer()
                 } else if library.savedItems.isEmpty && currentLoadState == .failed {
                     ContentUnavailableView {
@@ -91,7 +91,8 @@ struct SavedView: View {
                             .readerEntrySource(.saved(item.hadithId), in: readerEntry.namespace)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                            .listRowInsets(
+                                EdgeInsets(top: Theme.Spacing.sm, leading: 0, bottom: Theme.Spacing.sm, trailing: 0))
                         }
                     }
                 }
@@ -101,7 +102,7 @@ struct SavedView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            SavedFilterBar(selection: $filter).padding(.vertical, 8)
+            SavedFilterBar(selection: $filter).padding(.vertical, Theme.Spacing.sm)
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.reveal), value: currentLoadState)
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.quick), value: filter)
@@ -161,7 +162,7 @@ struct SavedView: View {
             showNewFolder = true
         } label: {
             Image(systemName: "folder.badge.plus")
-                .font(.system(size: 18, weight: .medium))
+                .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .readerControlSurface(in: Circle())
@@ -174,7 +175,7 @@ struct SavedView: View {
 
     private var folders: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.sm) {
                 Button("All folders") { folderId = nil }
                     .buttonStyle(.bordered)
                     .tint(folderId == nil ? Theme.accent : Theme.textSecondary)

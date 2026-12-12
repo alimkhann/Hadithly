@@ -48,7 +48,6 @@ describe("users:exportCurrentUserData", () => {
     expect(aliceExport.account?.subscriptionTier).toBe("free");
     expect(aliceExport.readerPreferences).toMatchObject({ translationLocale: "en" });
     expect(aliceExport.notificationPreferences).toEqual({ enabled: true, dailyTime: "07:15" });
-    // No push tokens, audit rows, or other users leak into the payload.
     expect(JSON.stringify(aliceExport)).not.toContain("pushTokens");
     expect(JSON.stringify(aliceExport)).not.toContain("PRIVATE_TOKEN_CANARY");
     expect(JSON.stringify(aliceExport)).not.toContain("adminAuditLog");

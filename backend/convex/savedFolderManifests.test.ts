@@ -16,7 +16,6 @@ async function fixture(count = 501) {
   const userId = await owner.mutation(api.users.ensureCurrentUser, {});
   const otherId = await other.mutation(api.users.ensureCurrentUser, {});
   const folderId = await owner.mutation(api.library.createSavedFolder, { name: "Manifest fixture" });
-  // Use older imported metadata, with no membership epoch on installed-style rows.
   await t.run(ctx => ctx.db.patch(folderId, { updatedAt: 1_000 }));
   const ids: Id<"hadiths">[] = [];
   for (let start = 0; start < count; start += 100) await t.run(async ctx => {
