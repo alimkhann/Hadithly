@@ -81,6 +81,19 @@ describe("E3 actual Convex publication boundary", () => {
     expect((await owner.query(api.evidence.getOwnEvidenceDraft, { submissionId: draft.submissionId })).status).toBe("review_unavailable");
     expect(await t.mutation(internal.evidenceReview.finish, { submissionId: draft.submissionId, token: claim.token, passes: passes(claim.packet) })).toBe(false);
   });
+  test("duplicate verdict fields cannot hide reviewer dissent", async () => {
+    const { t, draft } = await fixture();
+    const claim = await t.mutation(internal.evidenceReview.claim, { submissionId: draft.submissionId, reviewEnabled: true });
+    if (!claim) throw new Error("Missing claim");
+    vi.stubGlobal("fetch", async (url: string) => {
+      const index = url.includes(REVIEW_MODELS[0]) ? 0 : 1;
+      const verdict = JSON.stringify(passes(claim.packet)[index]!.verdict);
+      const text = index ? verdict.replace("{", '{"contradiction":true,') : verdict;
+      return Response.json({ modelVersion: REVIEW_MODELS[index], responseId: "test-" + index,
+        candidates: [{ finishReason: "STOP", content: { parts: [{ text }] } }] });
+    });
+    await expect(independentReviews(claim.packet, "private-test-key")).rejects.toThrow("Ambiguous provider JSON");
+  });
   test("two no-tool independent model calls receive only the structured packet", async () => {
     const { t, draft } = await fixture();
     const claim = await t.mutation(internal.evidenceReview.claim, { submissionId: draft.submissionId, reviewEnabled: true }); if (!claim) throw new Error("Missing claim");
