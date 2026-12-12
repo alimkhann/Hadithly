@@ -31,8 +31,9 @@ catalog purchases. `subscriptions.ts` owns user refresh revisions, receipt
 replay, erasable retry bindings, and effective access. Node action
 `actions/subscriptions.ts` owns the bounded RevenueCat GET and durable retry.
 HTTP authorization precedes parsing, then atomically stores a receipt and
-schedules processing. Native callers never provide identity, tier or products
-to backend refresh.
+schedules processing. The server derives the subscriber from the authenticated token. Native callers
+supply the expected account only to reject a mismatch during a session change.
+Deploy the backend before updating clients. Older clients can omit the guard.
 
 ```ts
 type PurchaseAccess = {
@@ -43,8 +44,7 @@ subscriptionAccess(user, now): PurchaseAccess | FiniteLegacyAccess | null;
 parseRevenueCatSnapshot(wire, clerkId, policy): {
   observedAt: number; purchases: PurchaseAccess[]; ownershipConflict: boolean;
 };
-// Identity-derived, no client arguments.
-actions/subscriptions:refresh(): Promise<boolean>;
+actions/subscriptions:refresh(args: { expectedAccountId?: string }): Promise<boolean>;
 subscriptions:getStatus(): EffectiveSubscriptionStatus;
 ```
 
