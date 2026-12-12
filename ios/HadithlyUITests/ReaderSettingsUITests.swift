@@ -4,6 +4,22 @@ import UIKit
 final class ReaderSettingsUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    func testReadingLanguageIsAvailableWithoutScrolling() {
+        let app = launch(context: "reader", locale: "ar", isolated: true)
+        let language = app.buttons["reader.translationLanguages"]
+        XCTAssertTrue(language.isHittable)
+        XCTAssertEqual(language.label, "لغة القراءة")
+        XCTAssertEqual(language.value as? String, "English")
+        language.tap()
+        let russian = app.buttons["reader.language.ru"]
+        XCTAssertTrue(russian.waitForExistence(timeout: 3))
+        russian.tap()
+        XCTAssertTrue(russian.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(language.value as? String, "Русский")
+        XCTAssertEqual(language.label, "لغة القراءة")
+        XCTAssertTrue(app.buttons["reader.settings.close"].isHittable)
+    }
+
     func testReaderBrightnessSliderResponds() {
         let app = launch(context: "reader", isolated: true)
         let slider = app.sliders["reader.brightness"]

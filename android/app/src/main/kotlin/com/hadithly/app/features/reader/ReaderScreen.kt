@@ -2882,11 +2882,14 @@ private fun ReaderPage(
                 containerColor = rememberReaderSheetSurface(),
                 contentColor = colors.textPrimary
             ) {
-                val translation = (state.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
-                HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = {
-                    sourceHadith =
-                        null
-                })
+                val loaded = state.translations[hadith.internalId] as? TranslationUiState.Loaded
+                HadithSourceSheet(
+                    hadith = hadith,
+                    translation = loaded?.translation,
+                    primary = state.publishedPassages[hadith.internalId]?.primary
+                        as? LayeredReadingTranslation.Available,
+                    onDismiss = { sourceHadith = null }
+                )
             }
         }
 
@@ -4110,6 +4113,7 @@ internal fun HadithHeader(
 internal fun HadithSourceSheet(
     hadith: ReaderHadith,
     translation: ReaderTranslation? = null,
+    primary: LayeredReadingTranslation.Available? = null,
     onDismiss: (() -> Unit)? = null
 ) {
     val colors = LocalHadithlyColors.current
@@ -4131,15 +4135,6 @@ internal fun HadithSourceSheet(
                 )
             }
             ReaderSheetHeader(heading, onDismiss, "reader.sourceSheet.close")
-        }
-        hadith.layeredArabicEdition?.let { edition ->
-            Text(
-                "${edition.publisher} ${edition.editionId} · ${edition.revision}",
-                style = ChromeType.section,
-                color = colors.textPrimary,
-                modifier = Modifier.testTag("reader.arabicEdition")
-            )
-            LayeredSourceCitation(edition.sourceUrl)
         }
         val grades = hadith.layeredGrades.orEmpty()
         if (hadith.layeredGrades != null && grades.isEmpty()) {
@@ -4181,12 +4176,38 @@ internal fun HadithSourceSheet(
                     )
                     Text(grade.label, style = ChromeType.label, color = colors.textSecondary)
                     if (grade.sourceUrl != hadith.layeredArabicEdition?.sourceUrl) {
-                        LayeredSourceCitation(grade.sourceUrl)
+                        LayeredSourceCitation(
+                            grade.sourceUrl,
+                            "reader.sourceSheet.gradeURL.$index",
+                            "${nativeText("Sources")}: ${grade.authority}, ${grade.label}"
+                        )
                     }
                 }
             }
         }
-        hadith.layeredPublisherDetails?.let { LayeredPublisherSourceDetails(it) }
+        hadith.layeredPublisherDetails?.let {
+            PublisherCredit(it, omitGrade = repeatsPublisherGrade(hadith))
+            publisherCitation(
+                it.sourceUrl,
+                hadith.layeredArabicEdition?.sourceUrl,
+                grades.map { grade -> grade.sourceUrl }
+            )?.let { citation ->
+                LayeredSourceCitation(
+                    citation,
+                    "reader.sourceSheet.publisherURL",
+                    nativeText("Original source")
+                )
+            }
+        }
+        hadith.layeredArabicEdition?.let { edition ->
+            Text(
+                edition.publisher,
+                style = ChromeType.caption,
+                color = colors.textSecondary,
+                modifier = Modifier.testTag("reader.arabicEdition")
+            )
+            if (!isEditionArchive(edition.sourceUrl)) EditionLink(edition)
+        }
         translation?.let {
             HorizontalDivider(
                 color = colors.divider,
@@ -4197,48 +4218,229 @@ internal fun HadithSourceSheet(
                 style = ChromeType.section,
                 color = colors.textPrimary
             )
-            TranslationSourceDetails(it, showsTranslation = false)
-            it.layeredPublisherDetails?.let { details -> LayeredPublisherSourceDetails(details) }
+            val reference = it.sourceReferenceUrl
+            it.layeredPublisherDetails?.let { details ->
+                PublisherCredit(details, omitAttribution = repeatsTranslationCredit(it, primary))
+                publisherCitation(details.sourceUrl, reference)?.let { citation ->
+                    LayeredSourceCitation(
+                        citation,
+                        "reader.sourceSheet.translationPublisherURL",
+                        "${nativeText("Translation source")}: ${details.attribution}"
+                    )
+                }
+            }
+            if (it.layeredPublisherDetails != null && reference != null &&
+                isPublicSourceUrl(reference) &&
+                com.hadithly.app.core.offline.LayeredContent.isSourceUrl(reference)
+            ) {
+                TranslationSourceDetails(
+                    it.copy(sourceReferenceUrl = null),
+                    showsTranslation = false
+                )
+                LayeredSourceCitation(
+                    reference,
+                    "reader.sourceSheet.translationURL",
+                    nativeText("Translation source")
+                )
+            } else {
+                TranslationSourceDetails(it, showsTranslation = false)
+            }
+        }
+        val original = stringResource(R.string.la2_source)
+        val translated = nativeText("Translation source")
+        hadith.layeredArabicEdition?.let { edition ->
+            SourceDisclosure(
+                nativeText("Source edition"),
+                "reader.sourceSheet.editionDetails",
+                edition
+            ) {
+                Text(
+                    "${edition.editionId} · ${edition.revision}",
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+                if (isEditionArchive(edition.sourceUrl)) EditionLink(edition)
+            }
+        }
+        hadith.layeredPublisherDetails?.let { PublisherReference(it, original) }
+        translation?.layeredPublisherDetails?.let { PublisherReference(it, translated) }
+        hadith.layeredPublisherDetails?.let {
+            PublisherNotes(it, original, "reader.sourceSheet.arabicNotes")
+        }
+        translation?.layeredPublisherDetails?.let {
+            PublisherNotes(it, translated, "reader.sourceSheet.translationNotes")
         }
     }
 }
 
+private fun repeatsPublisherGrade(hadith: ReaderHadith): Boolean {
+    val edition = hadith.layeredArabicEdition ?: return false
+    val details = hadith.layeredPublisherDetails ?: return false
+    val citation = details.sourceUrl ?: return false
+    if (hadith.provider != "layered" || hadith.canonicalId.isEmpty() ||
+        edition.publisher.isBlank() || details.gradeLabel.isBlank() ||
+        !com.hadithly.app.core.offline.LayeredContent.isSourceUrl(citation)
+    ) {
+        return false
+    }
+    return hadith.layeredGrades.orEmpty().any {
+        it.label == details.gradeLabel &&
+            it.authority == edition.publisher &&
+            it.sourceUrl == citation
+    }
+}
+
+private fun publisherCitation(
+    source: String?,
+    reference: String?,
+    gradeSources: List<String> = emptyList()
+): String? = source?.takeIf {
+    it != reference && it !in gradeSources &&
+        com.hadithly.app.core.offline.LayeredContent.isSourceUrl(it)
+}
+
+private fun repeatsTranslationCredit(
+    translation: ReaderTranslation,
+    primary: LayeredReadingTranslation.Available?
+): Boolean {
+    val details = translation.layeredPublisherDetails ?: return false
+    val citation = details.sourceUrl ?: return false
+    if (primary == null || primary.text !== translation || translation.source != "official" ||
+        citation != translation.sourceReferenceUrl || details.attribution.isBlank() ||
+        !com.hadithly.app.core.offline.LayeredContent.isSourceUrl(citation)
+    ) {
+        return false
+    }
+    val publisher = primary.option.publisher
+    return publisher.isNotBlank() && publisher != details.attribution &&
+        translation.sourceLabel == "$publisher · ${details.attribution}"
+}
+
+private fun isEditionArchive(url: String): Boolean =
+    com.hadithly.app.core.offline.LayeredContent.isSourceUrl(url) &&
+        java.net.URI(url).rawPath.endsWith(".zip", ignoreCase = true)
+
 @Composable
-private fun LayeredSourceCitation(sourceUrl: String) {
+private fun EditionLink(edition: com.hadithly.app.core.offline.LayeredEdition) {
+    LayeredSourceCitation(
+        edition.sourceUrl,
+        "reader.sourceSheet.editionURL",
+        "${nativeText("Source edition")}: ${edition.publisher}"
+    )
+}
+
+@Composable
+private fun LayeredSourceCitation(sourceUrl: String, tag: String, purpose: String) {
     val colors = LocalHadithlyColors.current
     if (com.hadithly.app.core.offline.LayeredContent.isSourceUrl(sourceUrl)) {
         val uriHandler = LocalUriHandler.current
-        Text(
-            text = sourceUrl,
-            style = ChromeType.caption,
-            color = colors.interactive,
-            modifier = Modifier.clickable { runCatching { uriHandler.openUri(sourceUrl) } }
-        )
+        val uri = java.net.URI(sourceUrl)
+        val file = uri.rawPath.substringAfterLast('/')
+        val label = if (file.endsWith(".zip", ignoreCase = true)) {
+            "${uri.host} · $file"
+        } else {
+            uri.host
+        }
+        Box(
+            modifier = Modifier.testTag(tag)
+                .semantics { contentDescription = "$purpose, $label" }
+                .clickable(role = Role.Button) {
+                    runCatching { uriHandler.openUri(sourceUrl) }
+                }
+                .heightIn(min = 48.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(label, style = ChromeType.caption, color = colors.interactive)
+        }
     } else {
         Text(sourceUrl, style = ChromeType.caption, color = colors.textSecondary)
     }
 }
 
 @Composable
-private fun LayeredPublisherSourceDetails(
-    details: com.hadithly.app.core.offline.LayeredPublisherDetails
+private fun PublisherCredit(
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
+    omitGrade: Boolean = false,
+    omitAttribution: Boolean = false
 ) {
     val colors = LocalHadithlyColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         modifier = Modifier.testTag("reader.publisherDetails")
     ) {
-        if (details.title.isNotBlank()) {
-            Text(
-                details.title,
-                style = ChromeType.section,
-                color = colors.textPrimary
-            )
+        if (!omitGrade && details.gradeLabel.isNotBlank()) {
+            Text(details.gradeLabel, style = ChromeType.label, color = colors.textPrimary)
         }
-        details.sourceLines.forEach { line ->
-            Text(line, style = ChromeType.label, color = colors.textPrimary)
+        if (!omitAttribution && details.attribution.isNotBlank()) {
+            Text(details.attribution, style = ChromeType.label, color = colors.textPrimary)
         }
     }
+}
+
+@Composable
+private fun PublisherReference(
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
+    scope: String
+) {
+    val lines = listOfNotNull(details.title, details.reference).filter(String::isNotBlank)
+    if (lines.isEmpty()) return
+    val colors = LocalHadithlyColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(scope, style = ChromeType.section, color = colors.textPrimary)
+        lines.forEach { Text(it, style = ChromeType.label, color = colors.textPrimary) }
+    }
+}
+
+@Composable
+private fun PublisherNotes(
+    details: com.hadithly.app.core.offline.LayeredPublisherDetails,
+    scope: String,
+    tag: String
+) {
+    val notes = remember(details) {
+        details.copy(gradeLabel = "", attribution = "", reference = null).sourceLines
+    }
+    if (notes.isEmpty()) return
+    val colors = LocalHadithlyColors.current
+    SourceDisclosure(scope, tag, details, showAction = true) {
+        notes.forEach { Text(it, style = ChromeType.label, color = colors.textPrimary) }
+    }
+}
+
+@Composable
+private fun SourceDisclosure(
+    label: String,
+    tag: String,
+    identity: Any,
+    showAction: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val colors = LocalHadithlyColors.current
+    var expanded by rememberSaveable(identity, tag) { mutableStateOf(false) }
+    val state = if (expanded) nativeText("Expanded") else nativeText("Collapsed")
+    val action = if (expanded) nativeText("Show less") else nativeText("Read more")
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .testTag(tag)
+            .clickable(role = Role.Button) { expanded = !expanded }
+            .semantics { stateDescription = state }
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        Text(
+            if (showAction) "$action: $label" else label,
+            style = ChromeType.label,
+            color = colors.interactive,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = colors.interactive
+        )
+    }
+    if (expanded) content()
 }
 
 private data class ReaderEvidenceSelection(

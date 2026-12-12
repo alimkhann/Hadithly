@@ -317,7 +317,22 @@ internal fun ReaderPreferenceContent(
                 }
             }
             panel == null -> {
-                if (prefix == "reader" && panel == null) {
+                    if (prefix == "reader") {
+                        PreferenceSection(null) {
+                            val locales = publishedLocales ?: if (layeredTextSettings == null) {
+                                SupportedLanguages.all.map { it.first }
+                            } else {
+                                emptyList()
+                            }
+                            ReadingLanguageChoices(
+                                preferences.translationLocale,
+                                locales,
+                                prefix,
+                                languagesExpanded,
+                                onToggle = { languagesExpanded = !languagesExpanded },
+                                onLanguage = onLanguage
+                            )
+                        }
                         Row(
                             Modifier.fillMaxWidth().padding(top = Spacing.sm),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.md)
