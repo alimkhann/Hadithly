@@ -83,9 +83,11 @@ final class UsageStatistics {
     private(set) var sharing: Bool
     private(set) var clipped = 0
 
-    init(cloudURL: String, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
-         session: URLSession? = nil,
-         sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+    init(
+        cloudURL: String, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
+        session: URLSession? = nil,
+        sleep: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) {
         self.sleep = sleep
         self.defaults = defaults; self.now = now
         if let choice = defaults.object(forKey: "analytics.sharing") {
