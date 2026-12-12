@@ -114,6 +114,7 @@ import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.push.PushNotificationManager
 import com.hadithly.app.core.push.PushRegistrationState
+import com.hadithly.app.core.session.currentLibrarySession
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyColors
@@ -184,7 +185,7 @@ private fun SettingsDestinationScreen(
             Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
         }
         when (destination) {
-            SettingsDestination.PROFILE -> ProfileDestination()
+            SettingsDestination.PROFILE -> ProfileDestination(onBack)
             SettingsDestination.APPEARANCE -> AppearanceDestination()
             SettingsDestination.APP_LANGUAGE -> AppLanguageDestination()
             SettingsDestination.HADITH_TRANSLATION -> TranslationLanguageDestination()
@@ -406,13 +407,22 @@ private fun ProfileBadge(modifier: Modifier = Modifier) {
 // ── Profile ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun ProfileDestination() {
+private fun ProfileDestination(onBack: () -> Unit) {
+    val session = Clerk.sessionFlow.collectAsStateWithLifecycle().value
+    val owner = remember { currentLibrarySession() }
+    val user = session?.user
+    if (owner == null || user == null || session.id != owner.id || user.id != owner.subject ||
+        session.status != com.clerk.api.session.Session.SessionStatus.ACTIVE
+    ) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
     val colors = LocalHadithlyColors.current
     val scope = rememberCoroutineScope()
-    var firstName by remember { mutableStateOf(Clerk.user?.firstName.orEmpty()) }
-    var lastName by remember { mutableStateOf(Clerk.user?.lastName.orEmpty()) }
+    var firstName by remember { mutableStateOf(user.firstName.orEmpty()) }
+    var lastName by remember { mutableStateOf(user.lastName.orEmpty()) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
 
     ScrollColumn {
         CardColumn {
@@ -423,11 +433,11 @@ private fun ProfileDestination() {
                 ProfileBadge(Modifier.size(56.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
+                    val email = user.emailAddresses?.firstOrNull { it.id == user.primaryEmailAddressId }?.emailAddress
                     email?.let {
                         Text(it, style = ChromeType.caption, color = colors.textSecondary)
                     }
-                    if (Clerk.user?.hasImage != true) {
+                    if (!user.hasImage) {
                         Text(
                             nativeText("Avatar is set by your sign-in method."),
                             style = ChromeType.caption,
@@ -439,15 +449,18 @@ private fun ProfileDestination() {
         }
         CardColumn {
             Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !saving)
-            OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !saving)
+            OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !busy)
             Button(
-                enabled = !saving,
+                enabled = !busy,
                 onClick = {
-                    saving = true
+                    busy = true
+                    notice = null
                     scope.launch {
-                        val result = Clerk.user?.update(User.UpdateParams(firstName = firstName.trim(), lastName = lastName.trim()))
-                        saving = false
+                        if (currentLibrarySession() != owner) return@launch
+                        val result = user.update(User.UpdateParams(firstName = firstName.trim(), lastName = lastName.trim()))
+                        if (currentLibrarySession() != owner) return@launch
+                        busy = false
                         notice = if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
                     }
                 },
@@ -455,7 +468,19 @@ private fun ProfileDestination() {
             ) { Text(nativeText("Save name")) }
         }
         TextButton(
-            onClick = { scope.launch { Clerk.auth.signOut() } },
+            enabled = !busy,
+            onClick = {
+                busy = true
+                notice = null
+                scope.launch {
+                    if (currentLibrarySession() != owner) return@launch
+                    Clerk.auth.signOut(sessionId = owner.id)
+                    if (currentLibrarySession() == owner) {
+                        busy = false
+                        notice = ProfileNotice.RETRY.source
+                    }
+                }
+            },
             modifier = Modifier.testTag("settings.signout")
         ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
         notice?.let { ProfileStatusNotice(it) }

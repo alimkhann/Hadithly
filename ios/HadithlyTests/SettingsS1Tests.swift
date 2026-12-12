@@ -1,9 +1,75 @@
+import ClerkKit
 import XCTest
 @testable import Hadithly
 
 /// S1 gate: every Settings row resolves to a finished destination, deletion
 /// keeps its separate subscription warning, and export filenames stay stable.
 final class SettingsS1Tests: XCTestCase {
+    @MainActor
+    func testProfilePhotoCannotFollowAnAccountSwitchDuringLoading() async throws {
+        let owner = LibrarySyncSession(id: "first", subject: "reader-a")
+        var current: LibrarySyncSession? = owner
+        var uploads = 0
+        for replacement in [nil, LibrarySyncSession(id: "second", subject: "reader-b"),
+                            LibrarySyncSession(id: "third", subject: owner.subject), owner] {
+            current = owner
+            let result = try await ProfilePhotoChange.upload(owner: owner, current: { current }, load: {
+                current = replacement
+                return Data([42])
+            }, send: { _ in uploads += 1 })
+            XCTAssertEqual(result, replacement == owner ? "Profile photo updated." : nil)
+        }
+        XCTAssertEqual(uploads, 1)
+    }
+
+    @MainActor
+    func testPasswordRecoveryRetriesPasswordWithoutReusingTheCode() async throws {
+        enum Rejection: Error { case weak }
+        let recovery = PasswordRecovery(attemptID: "first")
+        var current = SignIn(id: "first", status: .needsFirstFactor)
+        var verifications = 0
+        var resets = 0
+        func submit() async throws -> SignIn {
+            try await recovery.submit(current: { current }, verify: { attempt in
+                verifications += 1
+                current = SignIn(id: attempt.id, status: .needsNewPassword)
+                return current
+            }, reset: { attempt in
+                resets += 1
+                if resets == 1 { throw Rejection.weak }
+                return SignIn(id: attempt.id, status: .complete, createdSessionId: "session")
+            })
+        }
+        do {
+            _ = try await submit()
+            XCTFail("The first password must be rejected.")
+        } catch Rejection.weak {}
+        let result = try await submit()
+        XCTAssertEqual(result.createdSessionId, "session")
+        XCTAssertEqual(verifications, 1)
+        XCTAssertEqual(resets, 2)
+    }
+
+    @MainActor
+    func testPasswordRecoveryRejectsReplacedAttemptsAndAdditionalFactors() async throws {
+        let recovery = PasswordRecovery(attemptID: "first")
+        for status in [SignIn.Status.needsNewPassword, .needsSecondFactor] {
+            var current = SignIn(id: "first", status: .needsFirstFactor)
+            do {
+                _ = try await recovery.submit(current: { current }, verify: { attempt in
+                    current = SignIn(id: status == .needsNewPassword ? "second" : attempt.id, status: status)
+                    return SignIn(id: attempt.id, status: status)
+                }, reset: { attempt in
+                    XCTFail("Password reset must not be attempted.")
+                    return attempt
+                })
+                XCTFail("Expected recovery to stop.")
+            } catch let error as AuthFailureMessage {
+                XCTAssertEqual(error, status == .needsNewPassword ? .session : .step)
+            }
+        }
+    }
+
     func testOfflineNoticeBoundaryKeepsArgumentsAndBoundsDiagnostics() {
         let locale = Locale(identifier: "en")
         let opaque = "Original %lld %@ اسم"

@@ -116,7 +116,22 @@ private struct SettingsLinkRow: View {
     }
 }
 
-// MARK: - Profile
+enum ProfilePhotoChange {
+    @MainActor
+    static func upload(
+        owner: LibrarySyncSession,
+        current: () -> LibrarySyncSession?,
+        load: () async throws -> Data?,
+        send: (Data) async throws -> Void
+    ) async throws -> String? {
+        guard current() == owner else { return nil }
+        let data = try await load()
+        guard current() == owner else { return nil }
+        guard let data else { return "Could not read that photo." }
+        try await send(data)
+        return current() == owner ? "Profile photo updated." : nil
+    }
+}
 
 struct ProfileView: View {
     @Environment(\.locale) private var uiLocale
@@ -124,6 +139,7 @@ struct ProfileView: View {
     @Environment(Clerk.self) private var clerk
 
     @Environment(\.dismiss) private var dismiss
+    @State private var owner: LibrarySyncSession?
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var isSigningOut = false
@@ -233,10 +249,12 @@ struct ProfileView: View {
             }
         }
         .task {
+            owner = currentLibrarySession()
             firstName = clerk.user?.firstName ?? ""
             lastName = clerk.user?.lastName ?? ""
         }
         .onChange(of: clerk.session?.id) { _, _ in
+            owner = nil
             showDeleteConfirmation = false
             pendingDeletionSession = nil
             deletionError = nil
@@ -329,32 +347,33 @@ struct ProfileView: View {
     }
 
     private func saveName() async {
+        guard let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            _ = try await clerk.user?.update(.init(
+            _ = try await user.update(.init(
                 firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
                 lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
             ))
-            notice = ProfileNotice.nameSaved.rawValue
+            if currentLibrarySession() == owner { notice = ProfileNotice.nameSaved.rawValue }
         } catch {
-            notice = ProfileNotice.nameFailed.rawValue
+            if currentLibrarySession() == owner { notice = ProfileNotice.nameFailed.rawValue }
         }
     }
 
     private func uploadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
+        guard let item, let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
         isUploadingPhoto = true
         defer { isUploadingPhoto = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                notice = "Could not read that photo."
-                return
-            }
-            _ = try await clerk.user?.setProfileImage(imageData: data)
-            notice = "Profile photo updated."
+            notice = try await ProfilePhotoChange.upload(
+                owner: owner,
+                current: currentLibrarySession,
+                load: { try await item.loadTransferable(type: Data.self) },
+                send: { _ = try await user.setProfileImage(imageData: $0) }
+            )
         } catch {
-            notice = "Could not update your photo. Please try again."
+            if currentLibrarySession() == owner { notice = "Could not update your photo. Please try again." }
         }
     }
 }

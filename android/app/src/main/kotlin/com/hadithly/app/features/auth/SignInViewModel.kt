@@ -1,10 +1,9 @@
 package com.hadithly.app.features.auth
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
 import com.clerk.api.auth.HostedAuthMode
 import com.clerk.api.auth.types.VerificationType
+import com.clerk.api.hostedauth.HostedAuthCancellationException
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.network.serialization.errorMessage
 import com.clerk.api.network.serialization.flatMap
@@ -18,6 +17,8 @@ import com.clerk.api.signin.verifyCode
 import com.clerk.api.signup.SignUp
 import com.clerk.api.signup.sendCode
 import com.clerk.api.signup.verifyCode
+import com.hadithly.app.core.session.currentLibrarySession
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -89,36 +90,23 @@ data class SignInUiState(
     val isSignUp: Boolean = false,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
-    val flowComplete: Boolean = false,
+    val completedSessionId: String? = null,
     val completedCreation: Boolean? = null,
 )
 
-/**
- * Standard email + password auth with Apple/Google parity where the platform
- * supports it. Sign-up requires an email address (verified with a one-time
- * code) and a password; a username is generated from the email address and
- * can be changed later in Settings. Sign-in accepts the email address or the
- * username with the password; email-code sign-in stays as a fallback and
- * password reset uses the emailed code. Every path ends in flowComplete,
- * which runs the post-sign-in sync and dismisses.
- */
-class SignInViewModel : ViewModel() {
-
+class SignInViewModel(
+    private val scope: CoroutineScope,
+    private val currentSessionId: () -> String? = { currentLibrarySession()?.id },
+) {
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state
+    private var recoveryId: String? = null
 
-    /** The screen reacts to completion once, then resets the flag. */
-    fun consumeCompletion() {
-        _state.update { it.copy(flowComplete = false) }
-    }
-
-    /**
-     * Starts every presentation from the method list. The ViewModel is scoped
-     * to the Activity, so without this a reopened sheet would resume a stale
-     * mid-flow state (e.g. the code screen) after sign-out.
-     */
-    fun resetForPresentation() {
-        _state.value = SignInUiState()
+    fun consumeCompletion(): Boolean {
+        val completed = _state.value.completedSessionId ?: return false
+        val active = currentSessionId() == completed
+        _state.value = if (active) SignInUiState() else SignInUiState(errorMessage = AuthFailureMessage.SESSION.source)
+        return active
     }
 
     fun setIdentifier(identifier: String) =
@@ -172,6 +160,7 @@ class SignInViewModel : ViewModel() {
         _state.update { it.copy(mode = SignInMode.FORGOT_PASSWORD_ENTRY, errorMessage = null) }
 
     fun goBack() {
+        recoveryId = null
         _state.update { state ->
             val destination = when (state.mode) {
                 SignInMode.CODE_ENTRY -> if (state.isSignUp) SignInMode.SIGN_UP else SignInMode.EMAIL_ENTRY
@@ -179,7 +168,7 @@ class SignInViewModel : ViewModel() {
                 SignInMode.RESET_PASSWORD -> SignInMode.FORGOT_PASSWORD_ENTRY
                 else -> SignInMode.METHODS
             }
-            state.copy(mode = destination, errorMessage = null)
+            state.copy(mode = destination, errorMessage = null, code = "", newPassword = "")
         }
     }
 
@@ -197,28 +186,28 @@ class SignInViewModel : ViewModel() {
             )
         }
 
-    /**
-     * Google runs through Clerk hosted authentication (Account Portal). The
-     * browser-based OAuth redirect handshake loses the rotating-token nonce
-     * on the callback, so the custom flow cannot complete; hosted auth
-     * returns the activated session directly.
-     */
     fun signInWithGoogle() {
-        viewModelScope.launch {
-            _state.update { it.copy(isBusy = true, errorMessage = null) }
+        if (_state.value.isBusy) return
+        _state.update { it.copy(isBusy = true, errorMessage = null) }
+        scope.launch {
             Clerk.auth.startHostedAuth(HostedAuthMode.SIGN_IN)
-                .onSuccess {
-                    _state.update { it.copy(isBusy = false, flowComplete = true, completedCreation = null) }
+                .onSuccess { session -> finishActivation(session.id, created = null) }
+                .onFailure { failure ->
+                    val cancelled = failure.throwable is HostedAuthCancellationException
+                    finishHostedFailure(if (cancelled) null else AuthFailureMessage.from(failure))
                 }
-                .onFailure(::presentError)
         }
+    }
+
+    internal fun finishHostedFailure(error: AuthFailureMessage?) {
+        _state.value = SignInUiState(errorMessage = error?.source)
     }
 
     fun signInWithPassword() {
         val current = _state.value
         val identifier = current.identifier.trim().lowercase()
         if (identifier.isEmpty() || current.password.isEmpty()) return
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             Clerk.auth.signInWithPassword {
                 this.identifier = identifier
@@ -248,19 +237,14 @@ class SignInViewModel : ViewModel() {
             _state.update { it.copy(errorMessage = "Passwords do not match.") }
             return
         }
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             createSignUp(email = email, password = current.password, username = generatedUsername(email))
         }
     }
 
-    /**
-     * Creates the sign-up with a generated username (Clerk usernames must be
-     * unique), appending a numeric suffix and retrying once if the derived
-     * name is already taken, then moves to the email-code step.
-     */
     private fun createSignUp(email: String, password: String, username: String, retried: Boolean = false) {
-        viewModelScope.launch {
+        scope.launch {
             Clerk.auth.signUp {
                 this.email = email
                 this.username = username
@@ -288,11 +272,6 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    /**
-     * The user never types a username: it is derived from the email local
-     * part (letters and digits only, at least 3 characters) so OAuth-created
-     * and password-created accounts stay consistent. Changeable in Settings.
-     */
     private fun generatedUsername(email: String): String {
         val base = email.substringBefore('@')
             .filter { it.isLetterOrDigit() }
@@ -303,7 +282,7 @@ class SignInViewModel : ViewModel() {
 
     fun startEmailFlow() {
         val email = _state.value.email.trim().lowercase()
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             Clerk.auth.signInWithOtp { this.email = email }
                 .onSuccess {
@@ -328,12 +307,13 @@ class SignInViewModel : ViewModel() {
     fun startPasswordReset() {
         val email = _state.value.email.trim().lowercase()
         if (email.isEmpty()) return
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             Clerk.auth.signIn { this.email = email }
                 .flatMap { signIn -> signIn.sendResetPasswordCode { this.email = email } }
-                .onSuccess {
-                    _state.update { it.copy(isBusy = false, mode = SignInMode.RESET_PASSWORD) }
+                .onSuccess { prepared ->
+                    recoveryId = prepared.id
+                    _state.update { it.copy(isBusy = false, mode = SignInMode.RESET_PASSWORD, code = "", newPassword = "") }
                 }
                 .onFailure(::presentError)
         }
@@ -342,36 +322,43 @@ class SignInViewModel : ViewModel() {
     fun submitPasswordReset() {
         val current = _state.value
         if (current.code.length < 6 || current.newPassword.length < 8) return
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             val signIn = Clerk.auth.currentSignIn
-            if (signIn == null) {
-                _state.update {
-                    it.copy(isBusy = false, errorMessage = "The reset session expired. Please start again.")
-                }
+            if (signIn == null || signIn.id != recoveryId) {
+                _state.update { it.copy(isBusy = false, errorMessage = AuthFailureMessage.SESSION.source) }
                 return@launch
             }
-            signIn.verifyCode(current.code)
-                .flatMap { updated -> updated.resetPassword(current.newPassword) }
-                .onSuccess { updated ->
-                    if (updated.status == SignIn.Status.COMPLETE) {
-                        setActiveAndFinish(updated.createdSessionId)
-                    } else {
-                        _state.update {
-                            it.copy(isBusy = false, errorMessage = "Could not reset the password. Please try again.")
-                        }
-                    }
-                }
-                .onFailure(::presentError)
+            when (signIn.status) {
+                SignIn.Status.NEEDS_FIRST_FACTOR -> signIn.verifyCode(current.code)
+                    .onSuccess { resetVerifiedPassword(it, current.newPassword) }
+                    .onFailure(::presentError)
+                SignIn.Status.NEEDS_NEW_PASSWORD -> resetVerifiedPassword(signIn, current.newPassword)
+                else -> _state.update { it.copy(errorMessage = AuthFailureMessage.STEP.source) }
+            }
             _state.update { it.copy(isBusy = false) }
         }
+    }
+
+    private suspend fun resetVerifiedPassword(attempt: SignIn, password: String) {
+        if (attempt.id != recoveryId || Clerk.auth.currentSignIn?.id != recoveryId) {
+            _state.update { it.copy(errorMessage = AuthFailureMessage.SESSION.source) }
+            return
+        }
+        if (attempt.status != SignIn.Status.NEEDS_NEW_PASSWORD) {
+            _state.update { it.copy(errorMessage = AuthFailureMessage.STEP.source) }
+            return
+        }
+        attempt.resetPassword(password)
+            .onSuccess { finishSignIn(it) }
+            .onFailure(::presentError)
     }
 
     fun submitCode() {
         val current = _state.value
         val code = current.code
         if (code.length < 6) return
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             if (current.isSignUp) {
                 val signUp = Clerk.auth.currentSignUp
@@ -407,11 +394,7 @@ class SignInViewModel : ViewModel() {
                     return@launch
                 }
                 signIn.verifyCode(code)
-                    .onSuccess { updated ->
-                        if (updated.status == SignIn.Status.COMPLETE) {
-                            setActiveAndFinish(updated.createdSessionId)
-                        }
-                    }
+                    .onSuccess { finishSignIn(it) }
                     .onFailure { failure ->
                         if (failure.isAlreadyVerified()) {
                             handleAlreadyVerified(isSignUp = false)
@@ -426,7 +409,7 @@ class SignInViewModel : ViewModel() {
 
     fun resendCode() {
         val email = _state.value.email.trim().lowercase()
-        viewModelScope.launch {
+        scope.launch {
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             if (_state.value.isSignUp) {
                 Clerk.auth.currentSignUp?.sendCode { this.email = email }
@@ -439,7 +422,7 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    private fun finishSignIn(signIn: SignIn) {
+    private suspend fun finishSignIn(signIn: SignIn) {
         if (signIn.status == SignIn.Status.COMPLETE) {
             setActiveAndFinish(signIn.createdSessionId)
         } else {
@@ -449,25 +432,25 @@ class SignInViewModel : ViewModel() {
         }
     }
 
-    private fun setActiveAndFinish(createdSessionId: String?, created: Boolean = false) {
-        if (createdSessionId == null) {
-            _state.update { it.copy(isBusy = false, flowComplete = true, completedCreation = created) }
+    private suspend fun setActiveAndFinish(createdSessionId: String?, created: Boolean = false) {
+        if (createdSessionId == null || currentSessionId() != null) {
+            finishActivation(createdSessionId, created)
             return
         }
-        viewModelScope.launch {
-            Clerk.auth.setActive(sessionId = createdSessionId)
-                .onSuccess { _state.update { it.copy(isBusy = false, flowComplete = true, completedCreation = created) } }
-                .onFailure { failure ->
-                    _state.update { it.copy(isBusy = false, errorMessage = AuthFailureMessage.from(failure).source) }
-                }
+        Clerk.auth.setActive(sessionId = createdSessionId)
+            .onSuccess { finishActivation(createdSessionId, created) }
+            .onFailure(::presentError)
+    }
+
+    internal fun finishActivation(sessionId: String?, created: Boolean?) {
+        _state.value = if (sessionId != null && sessionId == currentSessionId()) {
+            SignInUiState(completedSessionId = sessionId, completedCreation = created)
+        } else {
+            SignInUiState(errorMessage = AuthFailureMessage.SESSION.source)
         }
     }
 
-    /**
-     * A retry after the verification already succeeded (e.g. the completion
-     * step was interrupted). If the flow is complete, finish it.
-     */
-    private fun handleAlreadyVerified(isSignUp: Boolean) {
+    private suspend fun handleAlreadyVerified(isSignUp: Boolean) {
         if (isSignUp) {
             val signUp = Clerk.auth.currentSignUp
             if (signUp?.status == SignUp.Status.COMPLETE) {

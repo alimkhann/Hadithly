@@ -11,7 +11,7 @@ extension Error {
     }
 }
 
-enum AuthFailureMessage: String, CaseIterable {
+enum AuthFailureMessage: String, CaseIterable, Error {
     case action = "This action could not be completed. Please try again."
     case password = "The password is incorrect. Try again or reset it."
     case code = "That code is incorrect. Try again."
@@ -60,6 +60,23 @@ enum AuthFailureMessage: String, CaseIterable {
     }
 }
 
+struct PasswordRecovery {
+    let attemptID: String
+
+    @MainActor
+    func submit(
+        current: () -> SignIn?,
+        verify: (SignIn) async throws -> SignIn,
+        reset: (SignIn) async throws -> SignIn
+    ) async throws -> SignIn {
+        guard let attempt = current(), attempt.id == attemptID else { throw AuthFailureMessage.session }
+        let verified = attempt.status == .needsFirstFactor ? try await verify(attempt) : attempt
+        guard verified.id == attemptID, current()?.id == attemptID else { throw AuthFailureMessage.session }
+        guard verified.status == .needsNewPassword else { throw AuthFailureMessage.step }
+        return try await reset(verified)
+    }
+}
+
 struct SignInView: View {
     @Environment(\.readerPalette) private var palette
     var onAuthenticated: () async -> Void
@@ -89,6 +106,7 @@ struct SignInView: View {
     private let providersOnly: Bool
     @State private var mode: Mode
     @State private var email = ""
+    @State private var recovery: PasswordRecovery?
     @State private var newPassword = ""
     @State private var code = ""
     @State private var isBusy = false
@@ -183,6 +201,7 @@ struct SignInView: View {
         switch mode {
         case .methods, .forgotPasswordEntry: onDismiss()
         case .resetPassword:
+            recovery = nil
             code = ""
             newPassword = ""
             mode = .forgotPasswordEntry
@@ -258,6 +277,9 @@ struct SignInView: View {
             )
             .padding(.top, Theme.Spacing.xs)
         }
+        .task(id: activeProvider) {
+            if let activeProvider { await authenticate(activeProvider) }
+        }
     }
 
     private func providerButton(_ provider: Provider, title: LocalizedStringKey) -> some View {
@@ -266,7 +288,6 @@ struct SignInView: View {
             isBusy = true
             activeProvider = provider
             errorMessage = nil
-            Task { await authenticate(provider) }
         } label: {
             HStack(spacing: Theme.Spacing.sm) {
                 if provider == .apple {
@@ -299,19 +320,19 @@ struct SignInView: View {
                 let result = try await Clerk.shared.auth.signInWithApple(transferable: true)
                 switch result {
                 case .signIn(let attempt) where attempt.status == .complete:
-                    await finishAuthentication(created: false)
+                    await finishAuthentication(sessionID: attempt.createdSessionId, created: false)
                 case .signUp(let attempt) where attempt.status == .complete:
-                    await finishAuthentication(created: true)
+                    await finishAuthentication(sessionID: attempt.createdSessionId, created: true)
                 default:
                     onAuthenticationFailure?()
                     errorMessage = AuthFailureMessage.step.rawValue
                 }
             case .google:
-                _ = try await Clerk.shared.auth.startHostedAuth()
-                await finishAuthentication()
+                let session = try await Clerk.shared.auth.startHostedAuth()
+                await finishAuthentication(sessionID: session.id)
             }
         } catch {
-            if !error.isCancellation { present(error) }
+            if !Task.isCancelled && !error.isCancellation { present(error) }
         }
     }
 
@@ -720,7 +741,7 @@ struct SignInView: View {
                 password: password
             )
             if signIn.status == .complete {
-                await finishAuthentication(created: false)
+                await finishAuthentication(sessionID: signIn.createdSessionId, created: false)
             } else {
                 errorMessage = "Sign-in needs another step. Please try again."
             }
@@ -749,8 +770,6 @@ struct SignInView: View {
             mode = .codeEntry(isSignUp: true)
         } catch let error as ClerkAPIError
         where ["form_username_in_use", "form_param_format_invalid"].contains(error.code) && !generatedUsername.hasSuffix("0") {
-            // The derived username was taken or malformed — retry once with
-            // a numeric suffix before surfacing the error.
             isBusy = true
             defer { isBusy = false }
             do {
@@ -810,7 +829,7 @@ struct SignInView: View {
                 }
                 let updated = try await signUp.verifyEmailCode(code)
                 if updated.status == .complete {
-                    await finishAuthentication(created: isSignUp)
+                    await finishAuthentication(sessionID: updated.createdSessionId, created: true)
                 } else {
                     errorMessage = "Sign-up could not be completed. Please try again."
                 }
@@ -821,7 +840,9 @@ struct SignInView: View {
                 }
                 let updated = try await signIn.verifyCode(code)
                 if updated.status == .complete {
-                    await finishAuthentication(created: false)
+                    await finishAuthentication(sessionID: updated.createdSessionId, created: false)
+                } else {
+                    errorMessage = AuthFailureMessage.step.rawValue
                 }
             }
         } catch let error as ClerkAPIError where error.code == "verification_already_verified" {
@@ -831,13 +852,11 @@ struct SignInView: View {
         }
     }
 
-    /// A retry after the verification already succeeded (e.g. the completion
-    /// step was interrupted). If the flow is complete, finish it.
     private func handleAlreadyVerified(isSignUp: Bool) async {
         if isSignUp, let signUp = Clerk.shared.auth.currentSignUp, signUp.status == .complete {
-            await finishAuthentication(created: true)
-        } else if let signIn = Clerk.shared.auth.currentSignIn, signIn.status == .complete {
-            await finishAuthentication(created: false)
+            await finishAuthentication(sessionID: signUp.createdSessionId, created: true)
+        } else if !isSignUp, let signIn = Clerk.shared.auth.currentSignIn, signIn.status == .complete {
+            await finishAuthentication(sessionID: signIn.createdSessionId, created: false)
         } else {
             errorMessage = "This code was already used. Please request a new one."
         }
@@ -851,7 +870,8 @@ struct SignInView: View {
         defer { isBusy = false }
         do {
             let signIn = try await Clerk.shared.auth.signIn(normalizedEmail)
-            _ = try await signIn.sendResetPasswordEmailCode()
+            let prepared = try await signIn.sendResetPasswordEmailCode()
+            recovery = PasswordRecovery(attemptID: prepared.id)
             mode = .resetPassword
         } catch {
             present(error)
@@ -863,17 +883,16 @@ struct SignInView: View {
         errorMessage = nil
         defer { isBusy = false }
         do {
-            guard let signIn = Clerk.shared.auth.currentSignIn else {
-                errorMessage = "The reset session expired. Please start again."
-                return
-            }
-            let updated = try await signIn.verifyCode(code)
-            let reset = try await updated.resetPassword(newPassword: newPassword)
-            if reset.status == .complete {
-                await finishAuthentication(created: false)
-            } else {
-                errorMessage = "Could not reset the password. Please try again."
-            }
+            guard let recovery else { throw AuthFailureMessage.session }
+            let reset = try await recovery.submit(
+                current: { Clerk.shared.auth.currentSignIn },
+                verify: { try await $0.verifyCode(code) },
+                reset: { try await $0.resetPassword(newPassword: newPassword) }
+            )
+            guard reset.status == .complete else { throw AuthFailureMessage.step }
+            await finishAuthentication(sessionID: reset.createdSessionId, created: false)
+        } catch let failure as AuthFailureMessage {
+            errorMessage = failure.rawValue
         } catch {
             present(error)
         }
@@ -911,7 +930,13 @@ struct SignInView: View {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private func finishAuthentication(created: Bool? = nil) async {
+    private func finishAuthentication(sessionID: String?, created: Bool? = nil) async {
+        guard !Task.isCancelled else { return }
+        guard let sessionID, currentLibrarySession()?.id == sessionID else {
+            onAuthenticationFailure?()
+            errorMessage = AuthFailureMessage.session.rawValue
+            return
+        }
         onCreationResult?(created)
         await onAuthenticated()
     }
