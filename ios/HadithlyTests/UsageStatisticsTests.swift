@@ -181,7 +181,6 @@ import XCTest
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [AnalyticsProtocol.self]
         let first = expectation(description: "Only the original request reaches the transport")
-        first.assertForOverFulfill = true
         let retry = expectation(description: "A 503 schedules a retry")
         AnalyticsProtocol.status = 503
         AnalyticsProtocol.receive = { _ in first.fulfill() }
@@ -191,6 +190,7 @@ import XCTest
             sleep: { delay in
                 XCTAssertTrue((Duration.seconds(10)...Duration.seconds(12)).contains(delay))
                 time.addTimeInterval(86_400)
+                AnalyticsProtocol.receive = { _ in XCTFail("The expired batch reached the transport") }
                 retry.fulfill()
             }
         )
