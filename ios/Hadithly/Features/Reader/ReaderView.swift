@@ -447,7 +447,7 @@ environment.readerExperience.pageTransition == .fastFade
         // as an overlay in readingView — not a bottom sheet.
         .sheet(isPresented: $showQuotaPaywall) {
             readerSheet {
-                QuotaPaywallView {
+                QuotaPaywallView(isReaderSheet: true) {
                     Task {
                         try? await Task.sleep(for: .seconds(1))
                         model?.retryTranslationsAfterPurchase()

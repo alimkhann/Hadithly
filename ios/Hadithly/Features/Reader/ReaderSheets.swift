@@ -9,12 +9,11 @@ struct ReaderSheetMaterial: View {
     var body: some View {
         if reduceTransparency || contrast == .increased {
             palette.background
-        } else if #available(iOS 26, *) {
-            Rectangle().fill(.clear)
-                .glassEffect(.regular.tint(palette.background.opacity(palette.isDark ? 0.30 : 0.42)), in: Rectangle())
         } else {
-            Rectangle().fill(.regularMaterial)
-                .overlay(palette.background.opacity(0.30))
+            Rectangle()
+                .fill(.thinMaterial)
+                .overlay(palette.background.opacity(palette.isDark ? 0.86 : 0.92))
+                .environment(\.colorScheme, palette.isDark ? .dark : .light)
         }
     }
 }
@@ -44,7 +43,7 @@ struct ReaderSheetRow: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        palette.surfaceElevated.opacity(reduceTransparency || contrast == .increased ? 1 : 0.48)
+        palette.surfaceElevated.opacity(reduceTransparency || contrast == .increased ? 1 : 0.64)
     }
 }
 
@@ -459,7 +458,7 @@ struct CollectionOutlineSheet: View {
                                 }
                                 .multilineTextAlignment(.leading)
                                 .environment(\.layoutDirection, .leftToRight)
-                                .listRowBackground(DashboardGlass(groupedRow: true))
+                                .listRowBackground(ReaderSheetRow())
                                 .listRowSeparatorTint(palette.textPrimary.opacity(0.14))
                                 .task(id: volume.volumeId) { await model.loadLayeredVolumeTitle(volume.volumeId) }
                             }

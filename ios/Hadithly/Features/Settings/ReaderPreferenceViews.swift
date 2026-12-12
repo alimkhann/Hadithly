@@ -891,7 +891,7 @@ struct ReaderSettingsFixtureView: View {
                 .environment(\.readerSystemDark, systemScheme == .dark)
                 .environment(\.readerPalette, palette)
                 .preferredColorScheme(ReaderPalette.preferredColorScheme(for: preferences))
-                .presentationBackground(.regularMaterial)
+                .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
         }
         .task {
             let values = ProcessInfo.processInfo.environment

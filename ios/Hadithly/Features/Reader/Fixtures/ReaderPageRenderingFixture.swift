@@ -642,7 +642,11 @@ struct ReaderPageRenderingFixture: View {
                     allowance: TranslationAllowance(limit: 5, remaining: 0, retryAt: Double(retryAt) + 86_400_000))
             } catch { return }
         }
-        .sheet(isPresented: $showQuotaPaywallFixture) { QuotaPaywallView {} }
+        .sheet(isPresented: $showQuotaPaywallFixture) {
+            QuotaPaywallView(isReaderSheet: true) {}
+                .environment(\.readerPalette, palette)
+                .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
+        }
         .transformEnvironment(\.locale) { locale in
             if let code = ProcessInfo.processInfo.environment["Q1_UI_LOCALE"] { locale = Locale(identifier: code) }
         }

@@ -416,7 +416,6 @@ private final class EvidenceUploadProgress: NSObject, URLSessionTaskDelegate {
 struct TranslationSubmissionSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerTheme) private var readerTheme
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
 
@@ -530,7 +529,7 @@ struct TranslationSubmissionSheet: View {
             }
         }
         .presentationBackground { ReaderSheetMaterial() }
-        .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
+        .preferredColorScheme(palette.isDark ? .dark : .light)
     }
 
     private var form: some View {

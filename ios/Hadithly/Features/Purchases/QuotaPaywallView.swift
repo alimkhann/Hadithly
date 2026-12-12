@@ -12,7 +12,14 @@ struct QuotaPaywallView: View {
     @State private var attemptedUnlock = false
     @State private var didUnlock = false
     @State private var restoring = false
+    var isReaderSheet = false
     let onUnlocked: () -> Void
+
+    private var paywallScheme: ColorScheme? {
+        if isReaderSheet { return palette.isDark ? .dark : .light }
+        return ReaderPalette.preferredColorScheme(for: readerTheme)
+    }
+
     private var displayedPackages: [Package] {
         environment.purchases.packages.filter { option in
             option.packageType != .annual || localizedMonthlyEquivalent(for: option) != nil
@@ -77,7 +84,10 @@ struct QuotaPaywallView: View {
                     Text("q2.devices").font(.footnote).foregroundStyle(palette.textSecondary).multilineTextAlignment(
                         .center)
                 }.padding(Theme.Spacing.xl).foregroundStyle(palette.textPrimary)
-            }.background { EntryArtworkBackdrop() }
+            }
+            .background {
+                if !isReaderSheet { EntryArtworkBackdrop() }
+            }
                 .toolbar { ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button("la2.restore", action: restorePurchases)
@@ -100,9 +110,9 @@ struct QuotaPaywallView: View {
         }.task { environment.analytics.record(.paywallResultShown); await loadPlans() }
         .onChange(of: environment.purchases.hasProEntitlement) { _, active in if active { completeUnlock() } }
         .onDisappear { environment.analytics.record(.paywallResultDismissed) }
-            .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme))
-            .interactiveDismissDisabled(environment.purchases.isPurchasing)
-            .accessibilityIdentifier("paywall.quota")
+        .preferredColorScheme(paywallScheme)
+        .interactiveDismissDisabled(environment.purchases.isPurchasing)
+        .accessibilityIdentifier("paywall.quota")
     }
     @ViewBuilder private var outcomeNotice: some View {
         switch environment.purchases.outcome {
