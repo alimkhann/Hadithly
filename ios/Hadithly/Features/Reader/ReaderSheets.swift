@@ -389,6 +389,23 @@ struct ReaderSheetSectionLabel: View {
     }
 }
 
+private func presentsFawazBooks(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> Bool {
+    guard let source, source.provider == "layered", source.volumeId == "edition",
+        let edition = source.layeredArabicEdition, edition.publisher == "Fawaz Hadith API",
+        edition.editionId.hasPrefix("ara-"), source.collectionSlug == "fawaz-" + edition.editionId,
+        !edition.revision.isEmpty,
+        edition.sourceUrl == "https://github.com/fawazahmed0/hadith-api/blob/"
+            + "\(edition.revision)/editions/\(edition.editionId).min.json",
+        volumes.count == 1, let volume = volumes.first, volume.volumeId == "edition",
+        volume.title == "Fawaz edition", volume.hadithCount > 0,
+        let books = volume.chapters, !books.isEmpty
+    else { return false }
+    return books.allSatisfy {
+        $0.isBookHeading && $0.isLayeredHeading && $0.chapterId?.hasPrefix("book-") == true
+            && ($0.hadithCount == 0 || !$0.firstProviderHadithId.isEmpty)
+    } && books.reduce(0) { $0 + $1.hadithCount } == volume.hadithCount
+}
+
 /// Volume index for the current collection, served from the cached outline.
 /// Volumes expand to their source-provided chapters (R5, Sajda contents
 /// sheet); outlines cached before R5 carry no chapters and keep rendering
@@ -405,6 +422,7 @@ struct CollectionOutlineSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var contentsDirection
     @State private var expandedVolumes: Set<String> = []
     @State private var jumpText = ""
     @State private var jumpError: String?
@@ -417,6 +435,8 @@ struct CollectionOutlineSheet: View {
     }
 
     var body: some View {
+        let booksOnly =
+            model.isLayeredReading && presentsFawazBooks(model.currentPageHadiths.first, volumes: model.volumes)
         ReaderSheetChrome(
             title: "Contents",
             subtitle: model.collectionName,
@@ -449,7 +469,7 @@ struct CollectionOutlineSheet: View {
                             ForEach(model.volumes) { volume in
                                 Group {
                                     if model.isLayeredReading {
-                                        volumeDisclosure(volume, chapters: volume.chapters ?? [])
+                                        volumeDisclosure(volume, chapters: volume.chapters ?? [], booksOnly: booksOnly)
                                     } else if let chapters = volume.chapters, !chapters.isEmpty {
                                         volumeDisclosure(volume, chapters: chapters)
                                     } else {
@@ -457,14 +477,16 @@ struct CollectionOutlineSheet: View {
                                     }
                                 }
                                 .multilineTextAlignment(.leading)
-                                .environment(\.layoutDirection, .leftToRight)
+                                .environment(\.layoutDirection, booksOnly ? contentsDirection : .leftToRight)
                                 .listRowBackground(ReaderSheetRow())
                                 .listRowSeparatorTint(palette.textPrimary.opacity(0.14))
                                 .task(id: volume.volumeId) { await model.loadLayeredVolumeTitle(volume.volumeId) }
                             }
                         } header: {
-                            Text(LocalizedStringKey(model.isLocalPreview ? "Books" : "Volumes"))
-                                .foregroundStyle(palette.textPrimary)
+                            if !booksOnly {
+                                Text(LocalizedStringKey(model.isLocalPreview ? "Books" : "Volumes"))
+                                    .foregroundStyle(palette.textPrimary)
+                            }
                         }
                     }
                     .listStyle(.insetGrouped)
@@ -568,11 +590,23 @@ struct CollectionOutlineSheet: View {
     }
 
     @ViewBuilder
-    private func volumeDisclosure(_ volume: OutlineVolume, chapters: [OutlineChapter]) -> some View {
+    private func volumeDisclosure(
+        _ volume: OutlineVolume, chapters: [OutlineChapter], booksOnly: Bool = false
+    ) -> some View {
         let expansion = expansionBinding(for: volume.volumeId)
         Button { expansion.wrappedValue.toggle() } label: {
             HStack(spacing: Theme.Spacing.sm) {
-                volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
+                if booksOnly {
+                    Text("Books", tableName: "ReaderContents")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(volume.hadithCount.formatted(.number.locale(locale)))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(outlineSecondary)
+                } else {
+                    volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
+                }
                 Image(systemName: expansion.wrappedValue ? "chevron.up" : "chevron.down")
                     .font(Theme.Typography.captionLabel)
                     .foregroundStyle(outlineSecondary)
@@ -585,7 +619,7 @@ struct CollectionOutlineSheet: View {
         .accessibilityValue(Text(LocalizedStringKey(expansion.wrappedValue ? "Expanded" : "Collapsed")))
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
-            if volume.hadithCount > 0 { volumeStartRow(volume) }
+            if !booksOnly && volume.hadithCount > 0 { volumeStartRow(volume) }
             ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
         }
     }

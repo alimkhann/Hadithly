@@ -478,6 +478,11 @@ fun ReaderScreen(
                         val layered = viewModel.isLayeredReading
                         ContentsSheet(
                             volumes = state.volumes,
+                            source = if (layered) {
+                                viewModel.currentPageHadiths().firstOrNull()
+                            } else {
+                                null
+                            },
                             selectedVolumeId = state.selectedVolumeId,
                             collectionName = collectionName,
                             arabicVisible = preferences.arabicVisible,
@@ -5101,6 +5106,22 @@ internal fun ReaderSheetHeader(
     }
 }
 
+private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolume>): Boolean {
+    val edition = source?.layeredArabicEdition ?: return false
+    val volume = volumes.singleOrNull() ?: return false
+    val origin = "https://github.com/fawazahmed0/hadith-api/blob/${edition.revision}"
+    return source.provider == "layered" && source.volumeId == "edition" &&
+        edition.publisher == "Fawaz Hadith API" && edition.editionId.startsWith("ara-") &&
+        source.collectionSlug == "fawaz-${edition.editionId}" && edition.revision.isNotEmpty() &&
+        edition.sourceUrl == "$origin/editions/${edition.editionId}.min.json" &&
+        volume.volumeId == "edition" && volume.title == "Fawaz edition" &&
+        volume.hadithCount > 0 && volume.chapters.isNotEmpty() &&
+        volume.chapters.all {
+            it.isBookHeading && it.isLayeredHeading && it.chapterId?.startsWith("book-") == true &&
+                (it.hadithCount == 0.0 || it.firstProviderHadithId.isNotEmpty())
+        } && volume.chapters.sumOf { it.hadithCount } == volume.hadithCount
+}
+
 @Composable
 internal fun ContentsSheet(
     volumes: List<com.hadithly.app.core.data.OutlineVolume>,
@@ -5113,9 +5134,12 @@ internal fun ContentsSheet(
     onDismiss: () -> Unit,
     loadVolumeContents: (suspend (String) -> Unit)? = null,
     loadVolumeTitle: (suspend (String) -> Unit)? = null,
-    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null
+    onJumpToLayeredReference: (suspend (String) -> Boolean)? = null,
+    source: ReaderHadith? = null
 ) {
     val colors = LocalHadithlyColors.current
+    val booksOnly = presentsFawazBooks(source, volumes)
+    val rowDirection = if (booksOnly) LocalLayoutDirection.current else LayoutDirection.Ltr
     var expandedVolumeId by remember(selectedVolumeId) { mutableStateOf(selectedVolumeId) }
     val locale = LocalConfiguration.current.locales[0]
     val numbers = remember(locale) { java.text.NumberFormat.getIntegerInstance(locale) }
@@ -5227,14 +5251,16 @@ internal fun ContentsSheet(
                 )
             }
         }
-        item(key = "contents-volumes-label") {
-            Text(
-                nativeText("VOLUMES"),
-                style = ChromeType.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.xs)
-            )
+        if (!booksOnly) {
+            item(key = "contents-volumes-label") {
+                Text(
+                    nativeText("VOLUMES"),
+                    style = ChromeType.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(top = Spacing.lg, bottom = Spacing.xs)
+                )
+            }
         }
         volumes.forEach { volume ->
             val expanded = expandedVolumeId == volume.volumeId
@@ -5245,14 +5271,16 @@ internal fun ContentsSheet(
                 val selected = volume.volumeId == selectedVolumeId
                 val hasChapters = loadVolumeContents != null || volume.chapters.isNotEmpty()
                 val expansionState = nativeText(if (expanded) "Expanded" else "Collapsed")
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                CompositionLocalProvider(LocalLayoutDirection provides rowDirection) {
                     Column(modifier = Modifier.fillMaxWidth().wadiGlass(ChromeShapes.control)) {
                         val titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                         val titleColor = if (selected) colors.interactive else colors.textPrimary
                         val background = if (selected) colors.interactiveSoft else Color.Transparent
                         val name = volumeHeaderTitle(volume)
                         val number = volumeHeaderNumber(volume)?.takeIf { it > 0 }
-                        val title = if (ReaderViewModel.volumeTitleNumber(name) != null ||
+                        val title = if (booksOnly) {
+                            stringResource(R.string.reader_contents_books)
+                        } else if (ReaderViewModel.volumeTitleNumber(name) != null ||
                             number == null
                         ) {
                             name
@@ -5266,7 +5294,7 @@ internal fun ContentsSheet(
                                     style = LocalTextStyle.current.merge(contentsLabelStyle),
                                     fontWeight = titleWeight,
                                     color = titleColor,
-                                    maxLines = 2,
+                                    maxLines = if (booksOnly) Int.MAX_VALUE else 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
@@ -5310,7 +5338,7 @@ internal fun ContentsSheet(
                                     }
                                 }
                         )
-                        if (expanded && hasChapters &&
+                        if (!booksOnly && expanded && hasChapters &&
                             (volume.hadithCount > 0 || loadVolumeContents == null)
                         ) {
                             ListItem(
@@ -5356,7 +5384,7 @@ internal fun ContentsSheet(
                     contentType = { "chapter" }
                 ) { index ->
                     val chapter = volume.chapters[index]
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    CompositionLocalProvider(LocalLayoutDirection provides rowDirection) {
                         val chapterIdentity =
                             chapter.chapterId.takeIf { chapter.isLayeredHeading }
                                 ?: chapter.firstProviderHadithId
@@ -5375,7 +5403,7 @@ internal fun ContentsSheet(
                                     chapter.title,
                                     style = LocalTextStyle.current.merge(contentsLabelStyle),
                                     color = colors.textPrimary,
-                                    maxLines = 2,
+                                    maxLines = if (booksOnly) Int.MAX_VALUE else 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             },
@@ -5394,7 +5422,11 @@ internal fun ContentsSheet(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         if (chapter.isLayeredHeading) {
-                                            chapter.hadithCount.toInt().toString()
+                                            if (booksOnly) {
+                                                numbers.format(chapter.hadithCount.toInt())
+                                            } else {
+                                                chapter.hadithCount.toInt().toString()
+                                            }
                                         } else {
                                             chapter.firstProviderHadithId
                                         },
