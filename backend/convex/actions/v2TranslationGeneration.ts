@@ -5,7 +5,7 @@ import { action, internalAction } from "../_generated/server";
 import { integrityProof } from "../generationIntegrity";
 import { optionalIdentity } from "../lib/identity";
 import { parseTranslationPayload, untrustedProviderDataBlock } from "../lib/grounding";
-import { LEASE_MS, generationFailureReason } from "../lib/generationPolicy";
+import { LEASE_MS, generationFailureReason, generationUsage } from "../lib/generationPolicy";
 import { v2GenerationTarget } from "../lib/v2Generation";
 import { translationComparison, translationTextDigest } from "../lib/v2Translation";
 import { generationReferenceBlock } from "../lib/generationReferences";
@@ -57,7 +57,7 @@ export const run = internalAction({
     if (!claim) return null;
     const startedAt = Date.now();
     let failureReason: Infer<typeof generationFailureReason> = "service_unavailable";
-    let usage = { inputTokens: 0, outputTokens: 0, thinkingTokens: 0, tokenUsageKnown: false };
+    let usage = generationUsage();
     let result: string | undefined;
     let usedComparison = false;
     try {
@@ -94,9 +94,7 @@ export const run = internalAction({
           : "Return the translation, confidence, riskFlags, glossaryNotes and an empty usedReferenceIds list.",
         source, ...(comparisonBlock ? [comparisonBlock] : []),
       ]);
-      usage = { inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0,
-        thinkingTokens: response.usageMetadata?.thoughtsTokenCount ?? 0, tokenUsageKnown: response.usageMetadata !== undefined };
+      usage = generationUsage(response.usageMetadata);
       failureReason = "invalid_response";
       const payload = response.candidates?.length === 1 && response.candidates[0]?.finishReason === "STOP"
         ? parseTranslationPayload(response.text ?? "", { requireComplete: true })
