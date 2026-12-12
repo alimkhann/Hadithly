@@ -72,6 +72,12 @@ class ReaderPageContentStore(
         return entry.page
     }
 
+    internal fun discardPage(collection: String, volume: String, index: Int) {
+        if (entries.remove(Slot(collection, volume, index)) != null) {
+            coverage[Volume(collection, volume)]?.loaded?.clear(index)
+        }
+    }
+
     fun peekLast(collection: String, volume: String): ReaderPageResult? {
         val slot = entries.filter { (slot, entry) -> slot.collection == collection && slot.volume == volume &&
             slot.index == entry.page.totalPagesInt - 1 }.maxByOrNull { it.value.sequence }?.key ?: return null

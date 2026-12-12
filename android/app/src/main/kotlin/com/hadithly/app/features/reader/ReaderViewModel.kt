@@ -682,10 +682,19 @@ class ReaderViewModel(
         requestTurn(target)
     }
 
+    private suspend fun loadLiveJumpPage(destination: JumpDestination): ReaderPageResult {
+        val (volume, index, count) = destination
+        val cached = pageStore.peek(collectionSlug, volume, index)
+        if (cached != null && livePageCountForJump(cached) != count) {
+            pageStore.discardPage(collectionSlug, volume, index)
+        }
+        return fetchPage(volume, index)
+    }
+
     private suspend fun refreshedJumpDestination(destination: JumpDestination): JumpDestination {
         val count = when (destination.pageCount.source) {
             is JumpPageSource.Live -> {
-                val page = fetchPage(destination.volumeId, destination.pageIndex)
+                val page = loadLiveJumpPage(destination)
                 if (page.pageNumber != destination.pageIndex + 1) throw java.io.IOException("Page unavailable")
                 livePageCountForJump(page) ?: throw java.io.IOException("Page unavailable")
             }
@@ -762,7 +771,7 @@ class ReaderViewModel(
             require(destination.pageIndex >= 0 && destination.pageIndex < destination.pageCount.count)
             val page = when (val source = destination.pageCount.source) {
                 is JumpPageSource.Live -> {
-                    val loaded = fetchPage(destination.volumeId, destination.pageIndex)
+                    val loaded = loadLiveJumpPage(destination)
                     if (livePageCountForJump(loaded) != destination.pageCount) throw java.io.IOException("Page changed")
                     loaded
                 }

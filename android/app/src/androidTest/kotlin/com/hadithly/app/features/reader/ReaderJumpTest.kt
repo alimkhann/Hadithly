@@ -6,6 +6,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -71,6 +72,94 @@ class ReaderJumpTest {
             Thread.sleep(200)
         }
         fail("Jump did not land: state=${model.state.value}")
+    }
+
+    @Test
+    fun jumpAfterReconnectRejectsWarmPageFromPreviousVolumeRevision() {
+        val app = ApplicationProvider.getApplicationContext<HadithlyApplication>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val directory = File(app.cacheDir, "jump-retry-${System.nanoTime()}").apply { mkdirs() }
+        val context = object : android.content.ContextWrapper(app) {
+            override fun getFilesDir() = directory
+        }
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore = ViewModelStore()
+        }
+        val target = ReaderPageContentStore.Request("bukhari", "2", 1)
+        var warming = true
+        var connected = false
+        val store = ReaderPageContentStore { request ->
+            when {
+                request != target -> fixturePage(request.volume, request.index, "cv1:current")
+                warming -> fixturePage("2", 1, "cv1:previous")
+                !connected -> throw java.io.IOException("Offline")
+                else -> fixturePage("2", 1, "cv1:current")
+            }
+        }
+        lateinit var model: ReaderViewModel
+        try {
+            runBlocking {
+                store.load(target)
+                store.load(target.copy(index = 0))
+            }
+            compose.runOnUiThread {
+                warming = false
+                model = ReaderViewModel(
+                    app, "bukhari", null, null, null, ReaderTargetSource.COLLECTION,
+                    translationReads = noTranslationReads,
+                    library = UserLibraryModel(GuestDataStore(context), scope),
+                    outlineLoader = {
+                        CollectionOutlineResult(
+                            listOf(
+                                OutlineVolume("1", "Volume 1", hadithCount = 2.0),
+                                OutlineVolume("2", "Volume 2", hadithCount = 2.0)
+                            )
+                        )
+                    },
+                    pageStore = store
+                )
+                owner.viewModelStore.put("reader-784", model)
+            }
+            compose.setContent {
+                CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                    LocalizedPreview(ReaderTheme.DARK, "en") {
+                        ReaderScreen(
+                            "bukhari",
+                            "Fixture",
+                            null,
+                            null,
+                            null,
+                            ReaderTargetSource.COLLECTION,
+                            784L,
+                            {}
+                        )
+                    }
+                }
+            }
+            compose.waitUntil(10_000) {
+                model.state.value.pages.firstOrNull()?.isPlaceholder == false
+            }
+            compose.runOnIdle {
+                val count = requireNotNull(model.knownPageCountForJump("2"))
+                val source = count.source as ReaderViewModel.JumpPageSource.Live
+                assertEquals("cv1:current", source.contentVersion)
+                model.jumpToPage(ReaderViewModel.JumpDestination("2", 1, count))
+            }
+            compose.waitUntil(10_000) {
+                model.state.value.pendingTurn?.status == ReaderViewModel.TurnStatus.FAILED
+            }
+            assertEquals("1", model.state.value.selectedVolumeId)
+            compose.runOnIdle { connected = true }
+            compose.onNodeWithText("Retry").performClick()
+            awaitJump(model, "2", 1)
+            assertEquals("cv1:current", model.state.value.pages[1].contentVersion)
+        } finally {
+            compose.runOnUiThread {
+                owner.viewModelStore.clear()
+                scope.cancel()
+            }
+            directory.deleteRecursively()
+        }
     }
 
     @Test fun progressPillOpensAndClosesTheJumpSheet() {
