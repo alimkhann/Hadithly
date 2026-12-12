@@ -61,6 +61,21 @@ terms.url = https://hadithly.app/terms
                 self.check_files(1)
                 path.write_text(source)
 
+    def test_reject_overrides_and_ambiguous_settings(self):
+        for platform, override in [
+            (ANDROID, "revenuecat.apiKey: test_confidential"),
+            (ANDROID, "revenuecat.apiKey test_confidential"),
+            (ANDROID, r"revenuecat.\u0061piKey = test_confidential"),
+            (IOS, "REVENUECAT_API_KEY[sdk=iphoneos*] = test_confidential"),
+            (IOS, '#include "confidential.xcconfig"'),
+        ]:
+            with self.subTest(platform=platform):
+                path = self.root / platform
+                source = path.read_text()
+                path.write_text(source + override + "\n")
+                self.check_files(1)
+                path.write_text(source)
+
     def test_missing_input_reports_which_file(self):
         (self.root / IOS).unlink()
         self.assertIn(IOS, self.check_files(1))

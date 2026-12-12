@@ -14,8 +14,12 @@ KEYS = {
 def client_values(path, platform):
     values = {}
     for line in path.read_text(encoding="utf-8").splitlines():
-        name, _, value = line.partition("=")
+        if not line.strip() or line.lstrip().startswith(("//",) if platform == IOS else ("#", "!")):
+            continue
+        name, separator, value = line.partition("=")
         name = name.strip()
+        if not separator or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or line.endswith("\\"):
+            raise ValueError("Unsupported setting syntax")
         if name not in KEYS[platform]:
             continue
         if name in values:
