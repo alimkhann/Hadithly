@@ -271,6 +271,13 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
     expect(provider).toHaveBeenCalledTimes(1);
   });
+  test("a stale session cannot confirm a purchase for the switched client", async () => {
+    const f = await fixture();
+    await expect(f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_other" }))
+      .rejects.toThrow("SUBSCRIPTION_ACCOUNT_CHANGED");
+    expect(provider).not.toHaveBeenCalled();
+    expect(await f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_owner" })).toBe(true);
+  });
   test("public refresh derives identity and is bounded", async () => {
     const f = await fixture();
     await expect(f.t.action(api.actions.subscriptions.refresh, {})).rejects.toThrow("Unauthenticated");

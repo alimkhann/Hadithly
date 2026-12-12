@@ -1,4 +1,5 @@
 import Foundation
+public enum ErrorCode: Int { case paymentPendingError = 20 }
 public enum LogLevel { case warn }
 public enum PackageType { case monthly, annual, weekly }
 public struct StoreProduct { public var productIdentifier: String; public init(_ id: String) { productIdentifier = id } }

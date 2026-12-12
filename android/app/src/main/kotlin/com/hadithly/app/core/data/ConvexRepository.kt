@@ -663,8 +663,8 @@ class ConvexRepository internal constructor(
             subscribe<SubscriptionStatusResult>("subscriptions:getStatus").firstOrNull()
         }
 
-    suspend fun refreshSubscriptionAccess(): Boolean = withContext(Dispatchers.IO) {
-        convex.action<Boolean>("actions/subscriptions:refresh", emptyMap())
+    suspend fun refreshSubscriptionAccess(expectedAccountId: String): Boolean = withContext(Dispatchers.IO) {
+        convex.action<Boolean>("actions/subscriptions:refresh", mapOf("expectedAccountId" to expectedAccountId))
     }
 
     /**

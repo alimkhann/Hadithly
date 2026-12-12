@@ -58,7 +58,7 @@ function makeTokens() {
   return { configuration, signFor(subject, aud = "convex") {
     const now = Math.floor(Date.now() / 1000);
     const header = encode({ kid: jwk.kid, alg: "RS256", typ: "JWT" }).toString("base64url");
-    const claims = encode({ sub: subject, aud, iss: issuer, iat: now, exp: now + 600 }).toString("base64url");
+    const claims = encode({ sub: subject, jti: randomUUID(), aud, iss: issuer, iat: now, exp: now + 600 }).toString("base64url");
     const material = header + "." + claims;
     return material + "." + sign("RSA-SHA256", Buffer.from(material), key.privateKey).toString("base64url");
   } };
@@ -216,6 +216,7 @@ try {
   const event = type => ({ id: randomUUID(), type, app_id: "app_fixture", environment: "PRODUCTION",
     app_user_id: subjects[1], event_timestamp_ms: Date.now() });
   const deviceB = tokens.signFor(subjects[1]);
+  assert.notEqual(deviceB, pro);
   const status = token => rpc("query", "subscriptions:getStatus", {}, token);
   const deliver = async (delivery, row, phase) => {
     setSubscription(row);
@@ -246,7 +247,8 @@ try {
   await deliver({ ...event("EXPIRATION"), event_timestamp_ms: initial.event_timestamp_ms }, paid, "paid");
   await deliver({ ...event("CANCELLATION"), cancel_reason: "CUSTOMER_SUPPORT" }, { ...paid, refunded_at: past }, "free");
   setSubscription(paid);
-  assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, deviceB), true);
+  await rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[0] }, deviceB, true);
+  assert.equal(await rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[1] }, deviceB), true);
   assert.equal((await allowance(pro)).remaining, 100);
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, pro)).subscriptionTier, "pro");
   assert.equal((await allowance(free)).remaining, 5);

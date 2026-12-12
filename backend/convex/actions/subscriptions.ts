@@ -44,8 +44,9 @@ export const processDelivery = internalAction({
   },
 });
 export const refresh = action({
-  args: {}, handler: async (ctx): Promise<boolean> => {
+  args: { expectedAccountId: v.optional(v.string()) }, handler: async (ctx, args): Promise<boolean> => {
     const { clerkId } = await requireIdentity(ctx);
+    if (args.expectedAccountId !== undefined && args.expectedAccountId !== clerkId) throw new Error("SUBSCRIPTION_ACCOUNT_CHANGED");
     return reconcile(ctx, { clerkId, deny: false, ownershipConflict: false });
   },
 });

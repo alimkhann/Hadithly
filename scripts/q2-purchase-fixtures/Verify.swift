@@ -8,7 +8,7 @@ import RevenueCat
   let defaults = UserDefaults(suiteName: domain)!
   defer { defaults.removePersistentDomain(forName: domain) }
   let manager = PurchaseManager(apiKey: "appl_test_review", pendingStore: PendingPurchaseStore(defaults: defaults))
-  manager.verifyBackendAccess = { true }
+  manager.verifyBackendAccess = { _ in true }
   Clerk.shared.user = ClerkUser(id: "a")
   await manager.logIn(appUserID: "a")
   precondition(manager.hasProEntitlement)
@@ -41,10 +41,33 @@ import RevenueCat
   precondition(!unlocked, "Late purchase callback must not unlock a different account")
   print("PASS: SDK login c waits until b store operation completes")
   print("PASS: real PurchaseManager rejects late b callback and never returns unlocked for c")
-  manager.verifyBackendAccess = { false }
+  manager.verifyBackendAccess = { _ in false }
   let restored = await manager.restore()
   precondition(!restored && !manager.isPurchasing && !manager.hasProEntitlement)
   print("PASS: successful SDK restore with denied backend terminates spinner and does not unlock")
+  manager.verifyBackendAccess = { _ in throw URLError(.notConnectedToInternet) }
+  let unavailable = await manager.restore()
+  guard !unavailable, manager.outcome == .failed, !manager.isPurchasing else {
+    print("FAIL: unavailable entitlement check misreported as empty restore")
+    exit(1)
+  }
+  manager.verifyBackendAccess = { _ in true }
+  let retried = await manager.restore()
+  precondition(retried && manager.outcome == .confirmed && manager.errorMessage == nil)
+  print("PASS: backend outage remains retryable and a second restore confirms access")
+  var delayed: CheckedContinuation<Bool, Never>?
+  manager.verifyBackendAccess = { _ in await withCheckedContinuation { delayed = $0 } }
+  let lateLogin = Task { await manager.logIn(appUserID: "c") }
+  while delayed == nil { await Task.yield() }
+  manager.verifyBackendAccess = { _ in true }
+  let confirmed = await manager.restore()
+  delayed?.resume(returning: false)
+  await lateLogin.value
+  guard confirmed, manager.hasProEntitlement else {
+    print("FAIL: late login erased a more recent successful restore")
+    exit(1)
+  }
+  print("PASS: a late login cannot overwrite a newer restore")
   let stored = PendingPurchaseStore(defaults: defaults)
   precondition(stored.begin(ownerID: "original", productID: "com.hadithly.app.pro.monthly", kind: .purchase))
   Purchases.shared.currentID = "anonymous"
@@ -54,9 +77,28 @@ import RevenueCat
   precondition(Purchases.shared.currentID == "original")
   precondition(!restarted.hasProEntitlement)
   precondition(restarted.errorMessage?.contains("pending for another") == true)
+  Clerk.shared.user = ClerkUser(id: "original")
+  restarted.verifyBackendAccess = { _ in false }
+  await restarted.logIn(appUserID: "original")
+  Purchases.shared.offeringCallback = nil
+  let reload = Task { await restarted.loadOffering() }
+  while Purchases.shared.offeringCallback == nil { await Task.yield() }
+  Purchases.shared.offeringCallback?(Offerings([package]), nil)
+  await reload.value
+  Purchases.shared.purchaseCallback = nil
+  let retry = Task { await restarted.purchase(package) }
+  while Purchases.shared.purchaseCallback == nil { await Task.yield() }
+  Purchases.shared.purchaseCallback?(nil, CustomerInfo(), nil, true)
+  let cancelled = await retry.value
+  guard !cancelled, restarted.outcome == .cancelled, stored.blocks("other") else {
+    print("FAIL: cancelled retry released a previous pending purchase")
+    exit(1)
+  }
+  print("PASS: cancelling a retry retains the original purchase owner")
   stored.clear(ownerID: "original")
+  Clerk.shared.user = ClerkUser(id: "other")
   let accountOnly = PurchaseManager(apiKey: "", pendingStore: stored)
-  accountOnly.verifyBackendAccess = { true }
+  accountOnly.verifyBackendAccess = { _ in true }
   await accountOnly.logIn(appUserID: "other")
   precondition(!accountOnly.isConfigured && accountOnly.hasProEntitlement)
   let crossPlatformRestored = await accountOnly.restore()

@@ -174,7 +174,9 @@ final class AppEnvironment {
         #endif
         self.readerPages = ReaderPageContentStore(convex: self.convex)
         let purchaseClient = self.convex
-        purchases.verifyBackendAccess = { try await purchaseClient.action("actions/subscriptions:refresh", with: [:]) }
+        purchases.verifyBackendAccess = { owner in
+            try await purchaseClient.action("actions/subscriptions:refresh", with: ["expectedAccountId": owner])
+        }
         let libraryClient = self.convex
         self.librarySync = LibrarySync(store: self.guestData, transport: .init(namespace: dataURL, open: {
             let _: String? = try await libraryClient.mutation("users:ensureCurrentUser", with: [:])
@@ -477,6 +479,7 @@ final class AppEnvironment {
     }
 
     func accountSessionChanged() {
+        purchases.clearAccount()
         notificationSyncFailed = false
         SettingsExport.clearTemporaryFiles()
         librarySync.deactivate()
@@ -491,8 +494,7 @@ final class AppEnvironment {
         librarySync.deactivate()
         analytics.clearPending()
         library.refresh()
-        purchases.clearAccount()
-        Task { await purchases.logOut() }
+        purchases.logOut()
     }
 
     /// Durable phases allow a retry even after the backend account is gone.
