@@ -100,8 +100,6 @@ private struct LaunchArtwork: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: size.width, height: size.height)
-                        .scaleEffect(1.04 + 0.022 * (1 - progress))
-                        .offset(x: size.width * (breeze - 0.5) * 0.025, y: size.height * (0.5 - progress) * 0.016)
                     if !reduceMotion { atmosphere(size) }
                     LinearGradient(
                         colors: [.black.opacity(0.06), .black.opacity(0.31), .black.opacity(0.10)],

@@ -124,13 +124,7 @@ internal fun WadiLaunch(skip: Boolean) {
                     texture,
                     null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize().graphicsLayer {
-                        val t = phase.value
-                        scaleX = 1.04f + .022f * (1f - t)
-                        scaleY = scaleX
-                        translationX = size.width * (t.breeze() - .5f) * .025f
-                        translationY = size.height * (.5f - t) * .016f
-                    }
+                    modifier = Modifier.matchParentSize()
                 )
             }
             if (motion) {
