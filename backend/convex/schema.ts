@@ -93,6 +93,7 @@ export default defineSchema({
     subscriptionPurchases: v.optional(v.array(purchaseAccess)),
     subscriptionRefreshRevision: v.optional(v.number()),
     subscriptionSnapshotAt: v.optional(v.number()),
+    subscriptionExpiryJob: v.optional(v.id("_scheduled_functions")),
     subscriptionOwnershipConflict: v.optional(v.boolean()),
     // Read-only legacy fields until the bounded Q1 migration erases them.
     aiGenerationsThisMonth: v.optional(v.number()),

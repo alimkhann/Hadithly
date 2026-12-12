@@ -1,4 +1,4 @@
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v, type Infer } from "convex/values";
@@ -18,14 +18,22 @@ export async function allowanceFor(ctx: QueryCtx | MutationCtx, user: Doc<"users
     reservations: pending.map(row => row.expiresAt) });
 }
 
+async function currentAllowance(ctx: QueryCtx, expectedAccountId?: string) {
+  const { clerkId } = await requireIdentity(ctx);
+  if (expectedAccountId !== undefined && expectedAccountId !== clerkId) throw new Error("SUBSCRIPTION_ACCOUNT_CHANGED");
+  const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", clerkId)).unique();
+  if (!user) throw new Error("Unauthenticated: account no longer exists");
+  return allowanceFor(ctx, user, Date.now());
+}
+
 export const getTranslationAllowance = query({
   args: {},
-  handler: async ctx => {
-    const identity = await requireIdentity(ctx);
-    const user = await ctx.db.query("users").withIndex("by_clerk_id", q => q.eq("clerkId", identity.clerkId)).unique();
-    if (!user) throw new Error("Unauthenticated: account no longer exists");
-    return allowanceFor(ctx, user, Date.now());
-  },
+  handler: ctx => currentAllowance(ctx),
+});
+
+export const readTranslationAllowance = mutation({
+  args: { expectedAccountId: v.string() },
+  handler: (ctx, { expectedAccountId }) => currentAllowance(ctx, expectedAccountId),
 });
 
 /** Fixed one-minute abuse buckets; they are not usage or entitlement counters. */

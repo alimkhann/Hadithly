@@ -1,3 +1,4 @@
+import { scheduleExpiry } from "./subscriptions";
 import { subscriptionAccess } from "./lib/revenueCat";
 import { requireAccountNotDeleting, prepareAccountDeletion as prepareDeletion, authorizeAccountDeletion } from "./lib/accountDeletion";
 import { syncDeletionAuthorization, syncDeletionResult, type SyncDeletionResult } from "./lib/librarySyncPolicy";
@@ -82,7 +83,10 @@ export const ensureCurrentUser = mutation({
         readerPreferences = incomingPreferences;
       }
 
+      const access = subscriptionAccess(existing, now);
       await ctx.db.patch(existing._id, {
+        subscriptionExpiryJob: await scheduleExpiry(ctx, existing, access?.until),
+        entitlementExpiresAt: access?.until,
         email: existing.email ?? identity.email,
         displayName: existing.displayName ?? identity.name,
         avatarUrl: existing.avatarUrl ?? identity.pictureUrl,
@@ -185,7 +189,7 @@ export const getCurrentUser = query({
       .unique();
     if (!user) return null;
     const access = subscriptionAccess(user, Date.now());
-    return { ...user, subscriptionTier: access ? user.subscriptionTier : "free" as const, entitlementExpiresAt: access?.until };
+    return { ...user, subscriptionExpiryJob: undefined, subscriptionTier: access ? user.subscriptionTier : "free" as const, entitlementExpiresAt: access?.until };
   },
 });
 
@@ -462,6 +466,7 @@ export const deleteCurrentUser = mutation({
       for (const row of rows) await ctx.db.delete(row._id);
     }
 
+    await scheduleExpiry(ctx, user);
     await ctx.db.delete(user._id);
     await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
     await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });

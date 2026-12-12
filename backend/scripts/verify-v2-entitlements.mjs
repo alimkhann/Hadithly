@@ -204,7 +204,9 @@ try {
   await rpc("query", "quotas:getTranslationAllowance", {}, undefined, true);
   await rpc("query", "quotas:getTranslationAllowance", {}, tokens.signFor(subjects[0], "wrong-audience"), true);
   for (const token of [free, pro]) await rpc("mutation", "users:ensureCurrentUser", {}, token);
-  const allowance = token => rpc("query", "quotas:getTranslationAllowance", {}, token);
+  const allowance = token => rpc("mutation", "quotas:readTranslationAllowance",
+    { expectedAccountId: token === free ? subjects[0] : subjects[1] }, token);
+  await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[1] }, free, true);
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await allowance(pro)).remaining, 5);
   stage = "webhook ownership and lifecycle";
@@ -262,6 +264,20 @@ try {
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, pro)).subscriptionTier, "pro");
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, free)).subscriptionTier, "free");
+
+  stage = "expiry without webhook";
+  const deadline = Date.now() + 3500;
+  setSubscription({ ...paid, expires_date: new Date(deadline).toISOString() });
+  const refresh = () => rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[1] }, deviceB);
+  assert.equal(await refresh(), true);
+  assert.equal((await status(pro)).subscriptionTier, "pro");
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 100);
+  await delay(Math.max(0, deadline - Date.now()));
+  assert.equal((await allowance(pro)).limit, 5);
+  await waitFor(async () => (await status(pro)).subscriptionTier === "free", "Cached Pro did not expire", 3);
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 5);
+  setSubscription(paid);
+  assert.equal(await refresh(), true);
 
   stage = "synthetic v2 release";
   const collectionSlug = "had49-fixture";
@@ -451,7 +467,7 @@ try {
     restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
       erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
   }
-  console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, crossSessionRestore: true, deletionReplay: true,
+  console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, expiryWithoutWebhook: true, crossSessionRestore: true, deletionReplay: true,
     webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
     guestAndWrongAudienceDenied: true, freeCompleted: 5, sixthFreeDenied: true, proLimit: 100, proAtLimitDenied: true, proSeededHistory: 98,
     ownerIsolation: true, guestAndExhaustedClientCacheReuse: true, proAfterDowngradeUsed: 100,
