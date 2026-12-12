@@ -298,6 +298,15 @@ final class LayeredSearchTests: XCTestCase {
         try await expectSearch(a1, "ambermarker")
         try await expectSearch(a2, "olivemarker")
         try await expectSearch(b, "violetmarker")
+        let indexes = root.appendingPathComponent("search-v1/\(slug)")
+        let otherIndex = indexes.appendingPathComponent(a2.access.manifestSHA256 + ".sqlite")
+        let selectedIndex = indexes.appendingPathComponent(b.access.manifestSHA256 + ".sqlite")
+        try Data(contentsOf: otherIndex).write(to: selectedIndex, options: .atomic)
+        let wrongPublisher = try await store.search(
+            collection: slug, arabicDigest: base, locale: "en",
+            translationDigest: b.access.manifestSHA256, text: "olivemarker", limit: 10)
+        XCTAssertTrue(wrongPublisher.isEmpty)
+        try await expectSearch(b, "violetmarker")
         let defaultPack = try await store.active(collection: slug, locale: "en")
         XCTAssertEqual(defaultPack?.translation?.access.manifestSHA256, a2.access.manifestSHA256)
         let session = LayeredReaderSession(
@@ -447,7 +456,7 @@ final class LayeredSearchTests: XCTestCase {
         let printed = try await reader.search("6857", locale: "ar", limit: 2, referencesOnly: true)
         XCTAssertEqual(printed.map(\.canonicalId), [hit.canonicalId])
         let migrated = try LayeredSearchIndex(file: arabicIndex)
-        XCTAssertTrue(try migrated.supportsPrintedReferences())
+        XCTAssertTrue(try migrated.matches(manifestDigest: base.manifestSHA256))
         migrated.close()
         try Data("Corrupt derived search database".utf8).write(to: translationIndex)
         let recovered = try await reader.search("intentions", locale: "en", limit: 25)
