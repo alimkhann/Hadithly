@@ -982,8 +982,9 @@ final class ReaderR5UITests: XCTestCase {
         func viewport(_ label: String) -> (provider: Substring, fraction: Double)? {
             let fields = label.split(separator: "|", omittingEmptySubsequences: false)
             guard fields.count == 5, fields.allSatisfy({ !$0.isEmpty }),
-                  let y = Double(fields[1]), y.isFinite,
-                  let height = Double(fields[2]), height.isFinite, height > 0 else { return nil }
+                let y = Double(fields[1]), y.isFinite,
+                let height = Double(fields[2]), height.isFinite, height > 0
+            else { return nil }
             let fraction = max(0, -y / height)
             guard fraction.isFinite, fraction < 1 else { return nil }
             return (fields[0], fraction)
@@ -1007,7 +1008,9 @@ final class ReaderR5UITests: XCTestCase {
             let partialRow = XCTNSPredicateExpectation(predicate: scrolled, object: geometry)
             XCTAssertEqual(XCTWaiter.wait(for: [partialRow], timeout: 5), .completed, geometry.label)
             let close = app.buttons["reader.close"]
-            if !close.exists || !close.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap() }
+            if !close.exists || !close.isHittable {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+            }
             XCTAssertTrue(close.waitForExistence(timeout: 5))
             close.tap()
             let resume = app.buttons["paging.continue"]
@@ -1018,7 +1021,8 @@ final class ReaderR5UITests: XCTestCase {
             let savedLabel = persisted.label
             let saved = savedLabel.split(separator: "|", omittingEmptySubsequences: false)
             guard saved.count >= 3, !saved[0].isEmpty, !saved[2].isEmpty,
-                  let fraction = Double(saved[1]), fraction.isFinite, fraction < 1 else {
+                let fraction = Double(saved[1]), fraction.isFinite, fraction < 1
+            else {
                 XCTFail("Invalid persisted position for tall=\(tall): \(savedLabel)")
                 continue
             }
