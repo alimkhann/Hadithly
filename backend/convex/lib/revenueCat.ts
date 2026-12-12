@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 export function authorizeRevenueCatWebhook(args: { expected: string | undefined; provided: string | null }) {
-  if (!args.expected) return { kind: "misconfigured" } as const;
+  if (!args.expected?.trim()) return { kind: "misconfigured" } as const;
   if (args.provided !== args.expected && args.provided !== `Bearer ${args.expected}`) return { kind: "unauthorized" } as const;
   return { kind: "authorized" } as const;
 }
@@ -17,7 +17,6 @@ export function subscriptionAccess(user: SubscriptionFields, now: number) {
   if (user.subscriptionOwnershipConflict) return null;
   if (user.subscriptionPurchases !== undefined)
     return user.subscriptionPurchases.filter(p => p.until > now).sort((a, b) => b.until - a.until)[0] ?? null;
-  // Legacy finite grants survive rollout; absent expiry never creates indefinite Pro.
   if (user.subscriptionTier !== "free" && user.entitlementExpiresAt !== undefined && user.entitlementExpiresAt > now)
     return { until: user.entitlementExpiresAt, phase: "paid" as const, store: null };
   return null;
@@ -29,30 +28,32 @@ export function revenueCatPolicy() {
   const appIds = (process.env.REVENUECAT_APP_IDS ?? "").split(",").map(s => s.trim()).filter(Boolean);
   const playProducts = (process.env.REVENUECAT_PLAY_PRODUCTS ?? "").split(",").map(s => s.trim()).filter(Boolean);
   const appleProducts = ["com.hadithly.app.pro.monthly", "com.hadithly.app.pro.annual"];
-  if (playProducts.some(p => appleProducts.includes(p)) || playProducts.length > 2) throw new Error("SUBSCRIPTIONS_NOT_CONFIGURED");
+  if (!appIds.length || appIds.includes("*") || playProducts.some(p => appleProducts.includes(p)) || playProducts.length > 2) throw new Error("SUBSCRIPTIONS_NOT_CONFIGURED");
   return { environment, appIds, appleProducts, playProducts };
 }
 type Policy = ReturnType<typeof revenueCatPolicy>;
-type Delivery = { id: string; accountIds: string[]; deny: boolean; transferDestinations: string[] };
+type Delivery = { id: string; eventAt?: number; accountIds: string[]; deny: boolean; transferDestinations: string[] };
 type ParseDelivery = { kind: "invalid" } | { kind: "ignored" } | { kind: "valid"; delivery: Delivery };
 const clerkAccount = (id: unknown): id is string => typeof id === "string" && /^user_[A-Za-z0-9_-]{1,160}$/.test(id);
 export function parseRevenueCatEvent(body: unknown, policy: Policy): ParseDelivery {
   if (!isRecord(body) || !isRecord(body.event)) return { kind: "invalid" };
   const event = body.event;
   if (typeof event.id !== "string" || !event.id || event.id.length > 200 || typeof event.type !== "string") return { kind: "invalid" };
-  // Dashboard tests can use the project's Test Store app, never an access grant.
   if (event.type === "TEST") return { kind: "ignored" };
   if (typeof event.app_id !== "string" || !policy.appIds.includes(event.app_id)) return { kind: "invalid" };
   if (event.environment !== policy.environment) return { kind: "ignored" };
+  const eventAt = event.event_timestamp_ms;
+  if (eventAt !== undefined && (typeof eventAt !== "number" || !Number.isSafeInteger(eventAt) ||
+      eventAt <= 0 || eventAt > Date.now() + 300_000)) return { kind: "invalid" };
   if (event.type === "TRANSFER") {
     if (!Array.isArray(event.transferred_from) || !Array.isArray(event.transferred_to) ||
         event.transferred_from.length + event.transferred_to.length > 100) return { kind: "invalid" };
     const sources = event.transferred_from.filter(clerkAccount), destinations = event.transferred_to.filter(clerkAccount);
-    return { kind: "valid", delivery: { id: event.id, accountIds: [...new Set([...sources, ...destinations])], deny: true, transferDestinations: destinations } };
+    return { kind: "valid", delivery: { id: event.id, eventAt, accountIds: [...new Set([...sources, ...destinations])], deny: true, transferDestinations: destinations } };
   }
   if (!clerkAccount(event.app_user_id)) return { kind: "ignored" };
   const deny = event.type === "EXPIRATION" || (event.type === "CANCELLATION" && event.cancel_reason === "CUSTOMER_SUPPORT");
-  return { kind: "valid", delivery: { id: event.id, accountIds: [event.app_user_id], deny, transferDestinations: [] } };
+  return { kind: "valid", delivery: { id: event.id, eventAt, accountIds: [event.app_user_id], deny, transferDestinations: [] } };
 }
 function dateMs(value: unknown): number | null {
   if (typeof value !== "string") return null;
@@ -68,6 +69,7 @@ function subscriptionProductId(rawId: string, wire: Record<string, unknown>): st
 
 export function parseRevenueCatSnapshot(body: unknown, accountId: string, policy: Policy) {
   if (!isRecord(body) || !Number.isSafeInteger(body.request_date_ms) || typeof body.request_date_ms !== "number" ||
+      body.request_date_ms <= 0 || body.request_date_ms > Date.now() + 300_000 ||
       !isRecord(body.subscriber) || !isRecord(body.subscriber.entitlements) || !isRecord(body.subscriber.subscriptions))
     throw new Error("INVALID_SUBSCRIPTION_SNAPSHOT");
   const subscriber = body.subscriber, original = subscriber.original_app_user_id;
@@ -81,7 +83,6 @@ export function parseRevenueCatSnapshot(body: unknown, accountId: string, policy
     const entitledProduct = typeof rawEntitledProduct === "string" && isRecord(entitledWire)
       ? subscriptionProductId(rawEntitledProduct, entitledWire) : null;
     const catalog = [...policy.appleProducts, ...policy.playProducts];
-    // A sole exact pro entitlement plus the verified catalog binds both store products.
     if (typeof entitledProduct === "string" && catalog.includes(entitledProduct)) {
       for (const [rawProductId, wire] of Object.entries(subscriber.subscriptions)) {
         if (!isRecord(wire)) throw new Error("INVALID_SUBSCRIPTION_SNAPSHOT");

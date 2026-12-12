@@ -2,21 +2,24 @@
 import { reportFailure } from "../lib/reportFailure";
 import { v } from "convex/values";
 import { action, internalAction } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { requireIdentity } from "../lib/identity";
 import { parseRevenueCatSnapshot, revenueCatPolicy } from "../lib/revenueCat";
 
-async function reconcile(ctx: ActionCtx, clerkId: string, deny: boolean, ownershipConflict: boolean, userInitiated = false): Promise<boolean> {
-  const ticket = await ctx.runMutation(internal.subscriptions.beginRefresh, { clerkId, deny, ownershipConflict, userInitiated });
+async function reconcile(ctx: ActionCtx, target: { clerkId: string; targetUserId?: Id<"users">; deny: boolean; ownershipConflict: boolean }): Promise<boolean> {
+  const { clerkId } = target;
+  const ticket = await ctx.runMutation(internal.subscriptions.beginRefresh, { ...target, userInitiated: !target.targetUserId });
   if (!ticket) return false;
   const key = process.env.REVENUECAT_REST_API_KEY;
-  if (!key) throw new Error("SUBSCRIPTIONS_NOT_CONFIGURED");
+  const policy = revenueCatPolicy();
+  if (!key?.trim()) throw new Error("SUBSCRIPTIONS_NOT_CONFIGURED");
   const response = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(clerkId)}`, {
-    headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) throw new Error("SUBSCRIPTION_REFRESH_UNAVAILABLE");
-  const snapshot = parseRevenueCatSnapshot(await response.json(), clerkId, revenueCatPolicy());
+  const snapshot = parseRevenueCatSnapshot(await response.json(), clerkId, policy);
   const result = await ctx.runMutation(internal.subscriptions.applySnapshot, { ...ticket, ...snapshot });
   if (result === false) throw new Error("SUBSCRIPTION_REFRESH_SUPERSEDED");
   return result.pro;
@@ -29,7 +32,7 @@ export const processDelivery = internalAction({
       const targets = await ctx.runQuery(internal.subscriptions.deliveryTargets, { eventId: args.eventId });
       for (let i = 0; i < targets.length; i += 5) {
         await Promise.all(targets.slice(i, i + 5).map(target =>
-          reconcile(ctx, target.clerkId, target.deny, target.ownershipConflict)));
+          reconcile(ctx, target)));
       }
       await ctx.runMutation(internal.subscriptions.completeDelivery, { eventId: args.eventId });
     } catch {
@@ -43,6 +46,6 @@ export const processDelivery = internalAction({
 export const refresh = action({
   args: {}, handler: async (ctx): Promise<boolean> => {
     const { clerkId } = await requireIdentity(ctx);
-    return reconcile(ctx, clerkId, false, false, true);
+    return reconcile(ctx, { clerkId, deny: false, ownershipConflict: false });
   },
 });
