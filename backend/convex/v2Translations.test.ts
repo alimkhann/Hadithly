@@ -972,6 +972,7 @@ test("requires a separate processing grant and rejects an original fetched after
 
 async function generationFixture(comparisonDigest?: string, russianText?: string) {
   vi.useFakeTimers();
+  vi.setSystemTime(Date.UTC(2026, 9, 14));
   vi.stubEnv("AI_ENABLE_V2_GENERATION", "true");
   vi.stubEnv("AI_ALLOW_UNATTESTED_DEV", "true");
   vi.stubEnv("CONVEX_CLOUD_URL", "https://festive-cobra-664.convex.cloud");
@@ -1018,6 +1019,45 @@ async function generationFixture(comparisonDigest?: string, russianText?: string
   }) as Awaited<ReturnType<typeof requestGeminiTranslation>>;
   return { db, release, source, target, grantId, review, reviewId, owner, other, begin, request, provider, result };
 }
+
+test.each(["expiry", "budget"] as const)("queued generation rechecks %s before dispatch and retries under the current tier", async reason => {
+  const { db, owner, request, provider, result } = await generationFixture();
+  const now = Date.now();
+  if (reason === "expiry") {
+    const userId = await owner.mutation(api.users.ensureCurrentUser, {});
+    await db.run(ctx => ctx.db.patch(userId, { subscriptionTier: "pro", entitlementExpiresAt: now + 1000 }));
+  }
+  const jobId = await request();
+  if (reason === "budget") vi.stubEnv("AI_FREE_MONTHLY_BUDGET_USD", "0");
+  vi.setSystemTime(now + 1001);
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(provider).not.toHaveBeenCalled();
+  expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5, reserved: 0, used: 0 });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 0 });
+  vi.stubEnv("AI_FREE_MONTHLY_BUDGET_USD", "2");
+  vi.setSystemTime(now + 32_000);
+  expect(await request()).toBe(jobId);
+  provider.mockResolvedValueOnce(result());
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 2 });
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5, reserved: 0, used: 1 });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique()))
+    .toMatchObject({ committedMicroUsd: 500, freeCommittedMicroUsd: 500 });
+});
+
+test("partial usage keeps the full reservation and charges one private result across retries", async () => {
+  const { db, owner, request, provider, result } = await generationFixture();
+  const jobId = await request();
+  const response = result();
+  response.usageMetadata = { promptTokenCount: 3000 };
+  provider.mockResolvedValueOnce(response);
+  await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
+  expect(await request()).toBe(jobId);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ reserved: 0, used: 1 });
+  expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique()))
+    .toMatchObject({ committedMicroUsd: 20_000, freeCommittedMicroUsd: 20_000 });
+});
 
 test("runs an explicit owner-bound request with one provider attempt and a private result", async () => {
   const { db, source, target, owner, other, begin, request, provider, result } = await generationFixture();

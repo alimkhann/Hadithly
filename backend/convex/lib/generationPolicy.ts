@@ -25,15 +25,19 @@ export const RELATED_TRANSLATION_LANGUAGES: Readonly<Record<string, readonly str
   ur: ["fa", "hi"], fa: ["ur"], hi: ["ur", "bn"], bn: ["hi"], id: ["ms"], ms: ["id"], ru: ["uk"], uk: ["ru"], "es-419": ["pt-BR"], "pt-BR": ["es-419"],
 };
 
+function monthlyMicroUsd(value: string) {
+  if (!/^(?:\d+|\d*\.\d{1,6})$/.test(value)) return 0;
+  const amount = Number(value);
+  return amount <= 1000 ? Math.round(amount * 1_000_000) : 0;
+}
+
 export function monthlyGenerationSpendPolicy(now: number) {
   const date = new Date(now), start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
   const next = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-  const configured = Number(process.env.AI_MONTHLY_ATTEMPT_LIMIT ?? "25000");
-  const limit = Number.isSafeInteger(configured) && configured > 0 && configured <= 100_000 ? configured : 25000;
-  const configuredUsd = Number(process.env.AI_MONTHLY_BUDGET_USD ?? "10");
-  const budgetMicroUsd = Math.floor((Number.isFinite(configuredUsd) && configuredUsd >= 0.02 && configuredUsd <= 1000 ? configuredUsd : 10) * 1_000_000);
-  const configuredFreeUsd = Number(process.env.AI_FREE_MONTHLY_BUDGET_USD ?? "2");
-  const freeLimit = Math.min(budgetMicroUsd, Math.floor((Number.isFinite(configuredFreeUsd) && configuredFreeUsd >= 0 && configuredFreeUsd <= 1000 ? configuredFreeUsd : 2) * 1_000_000));
+  const configured = process.env.AI_MONTHLY_ATTEMPT_LIMIT ?? "25000";
+  const limit = /^\d+$/.test(configured) && Number(configured) <= 100_000 ? Number(configured) : 0;
+  const budgetMicroUsd = monthlyMicroUsd(process.env.AI_MONTHLY_BUDGET_USD ?? "10");
+  const freeLimit = Math.min(budgetMicroUsd, monthlyMicroUsd(process.env.AI_FREE_MONTHLY_BUDGET_USD ?? "2"));
   return { start, next, monthKey: String(start), limit, budgetMicroUsd, freeLimit };
 }
 
@@ -79,9 +83,27 @@ export const generationFailureReason = v.union(v.literal("service_unavailable"),
 export const telemetryValidator = v.object({ inputTokens: v.number(), outputTokens: v.number(), thinkingTokens: v.number(),
   tokenUsageKnown: v.boolean(), durationMs: v.number(), failureReason: v.optional(generationFailureReason) });
 
+function validTokenCount(count: unknown): count is number {
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 && count <= 2_000_000;
+}
+
+export function generationUsage(metadata?: {
+  promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number;
+}) {
+  const input = metadata?.promptTokenCount;
+  const output = metadata?.candidatesTokenCount;
+  const thinking = metadata?.thoughtsTokenCount === undefined ? 0 : metadata.thoughtsTokenCount;
+  return {
+    inputTokens: validTokenCount(input) ? input : 0,
+    outputTokens: validTokenCount(output) ? output : 0,
+    thinkingTokens: validTokenCount(thinking) ? thinking : 0,
+    tokenUsageKnown: validTokenCount(input) && input > 0 && validTokenCount(output) && output > 0 && validTokenCount(thinking),
+  };
+}
+
 export function tokenCostMicroUsd(input: { inputTokens: number; outputTokens: number; thinkingTokens: number }) {
   for (const count of [input.inputTokens, input.outputTokens, input.thinkingTokens]) {
-    if (!Number.isSafeInteger(count) || count < 0 || count > 2_000_000) throw new Error("INVALID_COST_TELEMETRY");
+    if (!validTokenCount(count)) throw new Error("INVALID_COST_TELEMETRY");
   }
   // $0.10/$0.40 per million = 0.10/0.40 microdollars per token.
   return Math.ceil(input.inputTokens * 0.1 + (input.outputTokens + input.thinkingTokens) * 0.4);
