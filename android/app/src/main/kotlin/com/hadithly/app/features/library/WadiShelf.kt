@@ -1,0 +1,147 @@
+package com.hadithly.app.features.library
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.rememberMotionAllowed
+import com.hadithly.app.core.theme.wadiGlass
+
+@Composable
+internal fun WadiShelf(
+    books: List<LibraryWorkCard>,
+    modifier: Modifier,
+    open: (LibraryWorkCard) -> Unit,
+    editions: (LibraryWorkCard) -> Unit,
+    catalogContinuation: @Composable () -> Unit,
+    unavailable: () -> Unit
+) {
+    if (books.isEmpty()) return
+    var selection by rememberSaveable { mutableIntStateOf(0) }
+    val selectedIndex = selection.coerceIn(books.indices)
+    if (selectedIndex == books.lastIndex) catalogContinuation()
+    val selectedBook = books[selectedIndex]
+    val titles = remember(books) { books.map { it.title }.toTypedArray() }
+    val covers =
+        remember(books.size) { IntArray(books.size) { collectionCoverResource(it + 1) ?: 0 } }
+    val latest by rememberUpdatedState(books)
+    val openBook by rememberUpdatedState(open)
+    val closeShelf by rememberUpdatedState(unavailable)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val motion = rememberMotionAllowed()
+    val colors = LocalHadithlyColors.current
+    var renderer by remember { mutableStateOf<ShelfView?>(null) }
+
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(Modifier.weight(.35f))
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().weight(
+                4f
+            ).heightIn(max = 490.dp).testTag("library.shelf"),
+            factory = { context ->
+                ShelfView(
+                    context,
+                    object : ShelfView.Listener {
+                        override fun selected(index: Int) {
+                            selection = index
+                        }
+                        override fun open(index: Int) {
+                            latest.getOrNull(index)?.let(openBook)
+                        }
+                        override fun unavailable() {
+                            closeShelf()
+                        }
+                    }
+                ).also { renderer = it }
+            },
+            update = { view ->
+                view.contentDescription = selectedBook.title
+                view.bind(titles, covers, selectedIndex, rtl, motion)
+            }
+        )
+        Row(
+            Modifier.widthIn(max = 580.dp).fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(onClick = {
+                renderer?.next(-1)
+            }, modifier = Modifier.size(48.dp).wadiGlass(CircleShape)) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    nativeText("Previous book"),
+                    tint = colors.textPrimary
+                )
+            }
+            Column(
+                Modifier.weight(1f).wadiGlass().padding(top = 14.dp, start = 8.dp, end = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    selectedBook.title,
+                    style = ChromeType.title,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { open(selectedBook) }) {
+                        Text(nativeText("Open in reader"), color = colors.textPrimary)
+                    }
+                    if (selectedBook.editions.size >
+                        1
+                    ) {
+                        TextButton(onClick = { editions(selectedBook) }) {
+                            Text(nativeText("Editions"), color = colors.textPrimary)
+                        }
+                    }
+                }
+            }
+            IconButton(onClick = {
+                renderer?.next(1)
+            }, modifier = Modifier.size(48.dp).wadiGlass(CircleShape)) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    nativeText("Next book"),
+                    tint = colors.textPrimary
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}

@@ -76,7 +76,9 @@ final class ReaderModel {
     private let targetSource: ReaderTargetSource
     private let currentPreferences: () -> ReaderPreferences
     private let widthClass: ReadingWidthClass
-    private let pageStore: ReaderPageContentStore
+    private var pageStore: ReaderPageContentStore
+    private var readerSnapshot: OfflineStore.ReaderSnapshot?
+    var isReadingPartialEdition: Bool { readerSnapshot != nil }
     private let localContent: LocalReaderContent?
     var isLocalPreview: Bool { localContent != nil }
 
@@ -573,8 +575,12 @@ final class ReaderModel {
             source: .live(contentVersion: page.contentVersion, paginationVersion: page.paginationVersion))
     }
 
+    private var offlineVersion: String? {
+        readerSnapshot?.version ?? offlineStore?.registry.record(for: collectionSlug).activeBase
+    }
+
     private func offlinePageCountForJump(volumeId: String) -> JumpPageCount? {
-        guard let version = offlineStore?.registry.record(for: collectionSlug).activeBase,
+        guard let version = offlineVersion,
               let page = offlinePayload(0, volumeId: volumeId, jumpToHadithNumber: nil),
               !page.items.isEmpty, page.totalPages > 0 else { return nil }
         return JumpPageCount(count: page.totalPages, source: .offline(contentVersion: version))
@@ -690,7 +696,7 @@ final class ReaderModel {
                     result = try await fetchTurnPage(index, volumeId: volume)
                     guard livePageCountForJump(result) == destination.pageCount else { throw OfflineFetchTimeout.timedOut }
                 case let .offline(version):
-                    guard offlineStore?.registry.record(for: collectionSlug).activeBase == version,
+                    guard offlineVersion == version,
                           let page = offlinePayload(index, volumeId: volume, jumpToHadithNumber: nil),
                           page.totalPages == destination.pageCount.count else { throw OfflineFetchTimeout.timedOut }
                     result = page
@@ -1109,7 +1115,7 @@ final class ReaderModel {
     /// URLSession's own threads, so it answers even when every Convex call
     /// would wedge the cooperative pool.
     private func backendUnreachable() async -> Bool {
-        guard !isLocalPreview, !isCuratedCollection, layeredSession == nil,
+        guard !isLocalPreview, !isCuratedCollection, layeredSession == nil, !isReadingPartialEdition,
             let probeURL = offlineProbeBaseURL
         else { return false }
         return await OfflineProbe.shared.isReachable(probeURL) == false
@@ -1330,10 +1336,58 @@ final class ReaderModel {
                 return
             }
             if !(await useOfflineOutline()) {
+                #if DEBUG
+                if await openDevelopmentSnapshot() || Task.isCancelled { return }
+                #endif
                 phase = .failed(OpeningFailure.outline.resolving(error))
             }
         }
     }
+
+    #if DEBUG
+    private func openDevelopmentSnapshot() async -> Bool {
+        guard case .loadingOutline = phase, pages.isEmpty, !Task.isCancelled,
+            !Self.forceOfflineReader, !isLocalPreview, !isCuratedCollection, readerSnapshot == nil,
+            layeredSession == nil, reviewedLanding == nil, !hasReboundReadingAccount,
+            entryPosition.map({ $0.anchor.provider == "sunnah_now" && $0.anchor.collectionSlug == collectionSlug })
+                ?? true,
+            let store = offlineStore
+        else { return false }
+        let generation = pageGeneration
+        let binding = readingBindingGeneration
+        guard let snapshot = try? await store.developmentReaderSnapshot(slug: collectionSlug),
+            !Task.isCancelled, generation == pageGeneration, binding == readingBindingGeneration,
+            !store.isLayeredCollection(collectionSlug), !store.isPublishedCollection(collectionSlug),
+            !store.isCollectionActive(collectionSlug),
+            let outline = store.offlineOutline(slug: collectionSlug, snapshot: snapshot)
+        else { return false }
+        let number = openPosition?.anchor.providerHadithId ?? openHadithNumber
+        let volume: String
+        if let number {
+            guard let exact = snapshot.volume(for: number) else { return false }
+            volume = exact
+        } else {
+            guard let first = openVolumeId ?? outline.volumes.first?.volumeId,
+                outline.volumes.contains(where: { $0.volumeId == first })
+            else { return false }
+            volume = first
+        }
+        readerSnapshot = snapshot
+        pageStore = ReaderPageContentStore { request in
+            guard
+                let page = store.offlinePage(
+                    slug: request.collection, volumeId: request.volume, page: request.index,
+                    locale: nil, targetHadith: request.target, snapshot: snapshot)
+            else { throw OfflineDownloadError.noData }
+            return page
+        }
+        volumes = outline.volumes
+        selectedVolumeId = volume
+        restoredPosition = openPosition
+        landingHadithNumber = number
+        return useOfflinePage(0, volumeId: volume, jumpToHadithNumber: number)
+    }
+    #endif
 
     /// O2: when the outline fetch fails (airplane mode, revoked session)
     /// and a verified dump is active, read the outline from disk. Volumes
@@ -1733,6 +1787,11 @@ final class ReaderModel {
         navigationTraceForUITest?("jump:" + number)
 #endif
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let readerSnapshot {
+            guard let volume = readerSnapshot.volume(for: trimmed) else { return false }
+            jumpToHadith(volumeId: volume, hadithNumber: trimmed)
+            return true
+        }
         if let localContent {
             guard let book = localContent.bookForReference(trimmed) else { return false }
             jumpToHadith(volumeId: book, hadithNumber: trimmed)
@@ -1768,7 +1827,9 @@ final class ReaderModel {
     /// volume is unknown or not in the outline.
     func jumpToHadith(volumeId: String?, hadithNumber: String) {
         let trimmed = hadithNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let localContent {
+        if let readerSnapshot {
+            guard readerSnapshot.volume(for: trimmed) == volumeId, volumeId != nil else { return }
+        } else if let localContent {
             guard localContent.bookForReference(trimmed) != nil else { return }
         } else {
             guard ReaderShare.isValidReferenceNumber(trimmed, collectionSlug: collectionSlug) else { return }
@@ -1835,6 +1896,7 @@ final class ReaderModel {
         guard !queryText.isEmpty, !isLayeredReading else { return [] }
         let clamped = max(1, min(25, limit))
         if let localContent { return localContent.search(queryText, clamped) }
+        if let readerSnapshot { return readerSnapshot.search(queryText, limit: clamped) }
 #if DEBUG
         if let searchForUITest { return EnglishSearchMapping.navigable(searchForUITest(queryText)) }
 #endif
@@ -2001,6 +2063,9 @@ final class ReaderModel {
             if !useOfflinePage(index, volumeId: volumeId, jumpToHadithNumber: jumpToHadithNumber),
                pages.isEmpty
             {
+                #if DEBUG
+                if await openDevelopmentSnapshot() || Task.isCancelled || generation != pageGeneration { return }
+                #endif
                 phase = .failed(OpeningFailure.page.resolving(error))
             }
         }
@@ -2043,7 +2108,7 @@ final class ReaderModel {
         guard !isCuratedCollection, let store = offlineStore else { return nil }
         return store.offlinePage(
             slug: collectionSlug, volumeId: volumeId, page: index, locale: offlineLocale,
-            targetHadith: jumpToHadithNumber)
+            targetHadith: jumpToHadithNumber, snapshot: readerSnapshot)
     }
 
     private func emptyPage() -> ReaderPageResult {
@@ -2081,7 +2146,7 @@ final class ReaderModel {
     }
 
     func warmAdjacentVolumes() {
-        guard warmingTask == nil else { return }
+        guard warmingTask == nil, !isReadingPartialEdition else { return }
         let session = layeredSession
         let targets: [(volume: String, index: Int)]
         if session != nil {

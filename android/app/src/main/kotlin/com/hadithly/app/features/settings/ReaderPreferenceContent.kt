@@ -1,6 +1,12 @@
 package com.hadithly.app.features.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxSize
+import com.hadithly.app.core.theme.ScenerySample
+import com.hadithly.app.core.theme.WadiScene
+import com.hadithly.app.core.theme.LocalEditScenery
+import com.hadithly.app.core.theme.LocalReaderScenery
+import com.hadithly.app.core.theme.wadiGlass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -234,7 +240,9 @@ internal fun ReaderPreferenceContent(
                                     Icon(if (fontsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = colors.textSecondary)
                                 }
                             },
-                            colors = ListItemDefaults.colors(containerColor = colors.surface),
+                                colors = ListItemDefaults.colors(
+                                    containerColor = androidx.compose.ui.graphics.Color.Transparent
+                                )
                         )
                     }
                     if (fontsExpanded) {
@@ -635,12 +643,12 @@ private fun CustomizeButton(onClick: () -> Unit) {
 @Composable
 private fun ReaderTypePreviewArea(panel: String?, preferences: ReaderPreferences, prefix: String, pinned: Boolean) {
     val colors = LocalHadithlyColors.current
-    Column {
+    Column(
+        Modifier.fillMaxWidth().padding(
+            Spacing.md
+        ).wadiGlass().background(colors.surface.copy(alpha = .48f))
+    ) {
         ReaderTypePreview(panel, preferences, prefix, pinned)
-        HorizontalDivider(color = colors.divider)
-        Spacer(Modifier.fillMaxWidth().height(5.dp).background(
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.10f), Color.Transparent)),
-        ))
     }
 }
 
@@ -708,23 +716,58 @@ private fun ReaderQuickThemes(preferences: ReaderPreferences, onPreset: (ReaderP
                 row.forEach { preset ->
                     val sample = ReaderPalettes.resolved(ReaderStyle(preset, appearance, current), current, systemDark, surroundings)
                     val selected = currentPreset == preset
+                    val scene = WadiScene.entries[preset.ordinal]
+                    val update = LocalEditScenery.current
+                    val readerScene = LocalReaderScenery.current
                     Surface(
                         color = sample.background,
                         shape = ChromeShapes.control,
                         border = androidx.compose.foundation.BorderStroke(if (selected) 2.dp else 1.dp, if (selected) colors.interactive else colors.divider),
-                        modifier = Modifier.weight(1f).selectable(selected, role = Role.RadioButton, onClick = { onPreset(preset) }).testTag("reader.quickTheme.${preset.name.lowercase()}"),
+                        modifier = Modifier.weight(
+                            1f
+                        ).selectable(selected, role = Role.RadioButton, onClick = {
+                            update(true, readerScene.copy(scene = scene))
+                            onPreset(preset)
+                        }).testTag("reader.quickTheme.${preset.name.lowercase()}")
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.heightIn(min = 84.dp).padding(Spacing.xs)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clearAndSetSemantics {}) {
-                                Text("Aa", fontSize = 21.sp, fontFamily = TranslationTypefaces.forFont(preset.translation), color = sample.textPrimary)
-                                Spacer(Modifier.width(4.dp))
-                                Text("ع", fontSize = 21.sp, fontFamily = ArabicTypefaces.forFont(preset.arabic), color = sample.textPrimary)
+                        Box {
+                            ScenerySample(scene, Modifier.matchParentSize())
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 84.dp)
+                                    .background(
+                                        sample.background.copy(alpha = .52f)
+                                    ).padding(Spacing.xs)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.clearAndSetSemantics {
+                                    }
+                                ) {
+                                    Text(
+                                        "Aa",
+                                        fontSize = 21.sp,
+                                        fontFamily = TranslationTypefaces.forFont(
+                                            preset.translation
+                                        ),
+                                        color = sample.textPrimary
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "ع",
+                                        fontSize = 21.sp,
+                                        fontFamily = ArabicTypefaces.forFont(preset.arabic),
+                                        color = sample.textPrimary
+                                    )
+                                }
+                                Text(
+                                    scene.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sample.textPrimary,
+                                    maxLines = if (largeText) Int.MAX_VALUE else 1
+                                )
                             }
-                            Text(nativeText(preset.title), style = MaterialTheme.typography.labelSmall, color = sample.textPrimary, maxLines = if (largeText) Int.MAX_VALUE else 1)
                         }
                     }
                 }
@@ -744,7 +787,7 @@ internal fun PreferenceSection(title: String?, content: @Composable ColumnScope.
             modifier = Modifier.padding(start = Spacing.lg, top = Spacing.xl, bottom = Spacing.sm)
         )
     }
-    Surface(color = colors.surface, shape = ChromeShapes.control) { Column(content = content) }
+    Column(Modifier.fillMaxWidth().wadiGlass(), content = content)
 }
 
 @Composable
@@ -753,7 +796,9 @@ internal fun PreferenceSwitch(title: String, checked: Boolean, tag: String, onCh
     ListItem(
         headlineContent = { Text(nativeText(title), color = colors.textPrimary) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, colors = paletteSwitchColors()) },
-        colors = ListItemDefaults.colors(containerColor = colors.surface),
+        colors = ListItemDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent
+        ),
         modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange).testTag(tag),
     )
 }
@@ -761,8 +806,25 @@ internal fun PreferenceSwitch(title: String, checked: Boolean, tag: String, onCh
 @Composable
 internal fun PreferenceLink(title: String, value: String, tag: String, onClick: () -> Unit) {
     val colors = LocalHadithlyColors.current
-    Surface(onClick = onClick, color = colors.surface, modifier = Modifier.testTag(tag)) {
-        ListItem(headlineContent = { Text(nativeText(title), color = colors.textPrimary) }, supportingContent = { Text(value, color = colors.textSecondary) }, trailingContent = { Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary) }, colors = ListItemDefaults.colors(containerColor = colors.surface))
+    Surface(
+        onClick = onClick,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.testTag(tag)
+    ) {
+        ListItem(
+            headlineContent = {
+                Text(nativeText(title), color = colors.textPrimary)
+            },
+            supportingContent = {
+                Text(value, color = colors.textSecondary)
+            },
+            trailingContent = {
+                Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = androidx.compose.ui.graphics.Color.Transparent
+            )
+        )
     }
 }
 
@@ -782,7 +844,9 @@ internal fun PreferenceDisclosure(
         trailingContent = {
             Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, tint = colors.textSecondary)
         },
-        colors = ListItemDefaults.colors(containerColor = colors.surface),
+        colors = ListItemDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent
+        ),
         modifier = Modifier.testTag(tag)
             .semantics { stateDescription = state }
             .clickable(role = Role.Button, onClick = onClick),
@@ -828,7 +892,9 @@ internal fun PreferenceChoice(
                 RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = colors.interactive, unselectedColor = colors.textSecondary))
             }
         },
-        colors = ListItemDefaults.colors(containerColor = colors.surface),
+        colors = ListItemDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent
+        ),
         modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).testTag(tag),
     )
 }
@@ -904,14 +970,52 @@ private fun PreferenceLineSpacing(value: Int, tag: String, onChange: (Int) -> Un
 }
 
 @Composable
-private fun PreferenceSize(value: Float, canDecrease: Boolean, canIncrease: Boolean, tag: String, decrease: () -> Unit, increase: () -> Unit) {
+private fun PreferenceSize(
+    value: Float,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    tag: String,
+    decrease: () -> Unit,
+    increase: () -> Unit
+) {
     val colors = LocalHadithlyColors.current
-    ListItem(headlineContent = { Text(nativeText("Text size"), color = colors.textPrimary) }, supportingContent = { Text(readerTypeSizeLabel(value), color = colors.textSecondary) }, trailingContent = {
-        Row {
-            IconButton(onClick = decrease, enabled = canDecrease, modifier = Modifier.testTag("$tag.smaller")) { Icon(Icons.Filled.Remove, nativeText("Smaller type"), tint = if (canDecrease) colors.textPrimary else colors.textSecondary) }
-            IconButton(onClick = increase, enabled = canIncrease, modifier = Modifier.testTag("$tag.larger")) { Icon(Icons.Filled.Add, nativeText("Larger type"), tint = if (canIncrease) colors.textPrimary else colors.textSecondary) }
-        }
-    }, colors = ListItemDefaults.colors(containerColor = colors.surface))
+    ListItem(
+        headlineContent = {
+            Text(nativeText("Text size"), color = colors.textPrimary)
+        },
+        supportingContent = {
+            Text(readerTypeSizeLabel(value), color = colors.textSecondary)
+        },
+        trailingContent = {
+            Row {
+                IconButton(
+                    onClick = decrease,
+                    enabled = canDecrease,
+                    modifier = Modifier.testTag("$tag.smaller")
+                ) {
+                    Icon(
+                        Icons.Filled.Remove,
+                        nativeText("Smaller type"),
+                        tint = if (canDecrease) colors.textPrimary else colors.textSecondary
+                    )
+                }
+                IconButton(
+                    onClick = increase,
+                    enabled = canIncrease,
+                    modifier = Modifier.testTag("$tag.larger")
+                ) {
+                    Icon(
+                        Icons.Filled.Add,
+                        nativeText("Larger type"),
+                        tint = if (canIncrease) colors.textPrimary else colors.textSecondary
+                    )
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent
+        )
+    )
 }
 
 @Composable

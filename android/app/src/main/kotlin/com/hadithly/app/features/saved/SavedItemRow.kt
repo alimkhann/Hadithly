@@ -53,6 +53,7 @@ import com.hadithly.app.core.theme.ReaderPalettes
 import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
 import com.hadithly.app.core.theme.rememberReaderSurroundings
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.reader.ReaderArabicText
 import com.hadithly.app.features.reader.TranslationText
 import kotlinx.coroutines.CancellationException
@@ -121,7 +122,7 @@ fun SharedSavedItemRow(
         }
     }
     Column(
-        Modifier.fillMaxWidth().clip(ChromeShapes.panel).background(colors.surface)
+        Modifier.fillMaxWidth().wadiGlass()
         .animateContentSize(if (motionAllowed) tween(InterfaceMotion.STEP) else snap())
             .padding(Spacing.md).testTag("saved.row.${item.hadithId}")
     ) {

@@ -16,11 +16,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Info
@@ -41,9 +45,15 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,12 +62,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -105,13 +117,22 @@ import com.hadithly.app.core.push.PushRegistrationState
 import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyColors
+import com.hadithly.app.core.theme.LocalAppScenery
+import com.hadithly.app.core.theme.LocalEditScenery
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.LocalReaderScenery
+import com.hadithly.app.core.theme.LocalWadiScene
+import com.hadithly.app.core.theme.LocalWadiSelect
 import com.hadithly.app.core.theme.SemanticInk
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.insetPanel
 import com.hadithly.app.core.theme.paletteSwitchColors
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
+import com.hadithly.app.features.onboarding.SceneryPicker
+import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.filter
@@ -149,7 +170,7 @@ private fun SettingsDestinationScreen(
     onShowSignIn: () -> Unit,
 ) {
     val colors = LocalHadithlyColors.current
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    Column(Modifier.fillMaxSize()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(
@@ -207,7 +228,6 @@ private fun SettingsRoot(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
     ) {
@@ -217,7 +237,7 @@ private fun SettingsRoot(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface, ChromeShapes.panel)
+                    .wadiGlass()
                     .clickable { onOpen(SettingsDestination.PROFILE) }
                     .testTag(SettingsDestination.PROFILE.testTag)
                     .padding(Spacing.lg)
@@ -269,7 +289,8 @@ private fun SettingsRoot(
         SettingsGroup(
             header = "Reading",
             rows = listOf(
-                SettingsDestination.APPEARANCE to null,
+                SettingsDestination.APPEARANCE to
+                    com.hadithly.app.core.theme.LocalWadiScene.current.title,
                 SettingsDestination.APP_LANGUAGE to languageName(preferences.uiLocale),
                 SettingsDestination.HADITH_TRANSLATION to languageName(preferences.translationLocale),
                 SettingsDestination.READING_AND_TYPE to null,
@@ -295,12 +316,6 @@ private fun SettingsRoot(
             onOpen,
         )
 
-        if (signedIn) {
-            TextButton(
-                onClick = { scope.launch { Clerk.auth.signOut() } },
-                modifier = Modifier.testTag("settings.signout"),
-            ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
-        }
         Spacer(Modifier.size(16.dp))
     }
 }
@@ -321,7 +336,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
     val colors = LocalHadithlyColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupHeader(header)
-        Column(modifier = Modifier.fillMaxWidth().background(colors.surface, ChromeShapes.panel)) {
+        Column(modifier = Modifier.fillMaxWidth().insetPanel()) {
             rows.forEachIndexed { index, (destination, detail) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -329,7 +344,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
                         .fillMaxWidth()
                         .clickable { onOpen(destination) }
                         .testTag(destination.testTag)
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = 68.dp)
                         .padding(horizontal = Spacing.lg, vertical = Spacing.md)
                 ) {
                     SettingsIcon(destination)
@@ -344,7 +359,11 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
                     Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                 }
                 if (index < rows.lastIndex) {
-                    HorizontalDivider(color = colors.surfaceElevated, thickness = 0.75.dp, modifier = Modifier.padding(start = 52.dp))
+                    HorizontalDivider(
+                        color = colors.textPrimary.copy(alpha = .14f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 52.dp)
+                    )
                 }
             }
         }
@@ -367,7 +386,12 @@ private fun SettingsIcon(destination: SettingsDestination) {
         SettingsDestination.HELP_AND_SUPPORT -> Icons.Filled.Help
         SettingsDestination.ABOUT_AND_LEGAL -> Icons.Filled.Info
     }
-    Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(22.dp))
+    Box(
+        Modifier.size(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, null, tint = colors.textPrimary, modifier = Modifier.size(20.dp))
+    }
 }
 
 @Composable
@@ -387,7 +411,6 @@ private fun ProfileDestination() {
     val scope = rememberCoroutineScope()
     var firstName by remember { mutableStateOf(Clerk.user?.firstName.orEmpty()) }
     var lastName by remember { mutableStateOf(Clerk.user?.lastName.orEmpty()) }
-    var username by remember { mutableStateOf(Clerk.user?.username.orEmpty()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
@@ -431,29 +454,10 @@ private fun ProfileDestination() {
                 modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveName"),
             ) { Text(nativeText("Save name")) }
         }
-        CardColumn {
-            Text(nativeText("Username"), style = ChromeType.section, color = colors.textPrimary)
-            Text(
-                nativeText(
-                    "Usernames start with a letter and use letters, numbers, and underscores."
-                ),
-                style = ChromeType.label,
-                color = colors.textSecondary
-            )
-            OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(nativeText("Username")) }, singleLine = true, enabled = !saving)
-            Button(
-                enabled = !saving && username.trim().length >= 3,
-                onClick = {
-                    saving = true
-                    scope.launch {
-                        val result = Clerk.user?.update(User.UpdateParams(username = username.trim()))
-                        saving = false
-                        notice = if (result is ClerkResult.Success<*>) ProfileNotice.USERNAME_SAVED.source else profileUsernameFailure(result as? ClerkResult.Failure<ClerkErrorResponse>).source
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().testTag("settings.profile.saveUsername"),
-            ) { Text(nativeText("Save username")) }
-        }
+        TextButton(
+            onClick = { scope.launch { Clerk.auth.signOut() } },
+            modifier = Modifier.testTag("settings.signout")
+        ) { Text(nativeText("Sign out"), color = colors.textPrimary) }
         notice?.let { ProfileStatusNotice(it) }
     }
 }
@@ -482,26 +486,7 @@ internal fun AppearanceOptions(
 ) {
     val colors = LocalHadithlyColors.current
     ScrollColumn {
-        CardColumn {
-            Text(
-                nativeText("App appearance"),
-                style = ChromeType.section,
-                color = colors.textPrimary
-            )
-            Text(
-                nativeText("Applies across the app. The reader previews each theme live."),
-                style = ChromeType.caption,
-                color = colors.textSecondary
-            )
-            ReaderTheme.entries.forEach { theme ->
-                SettingsSingleChoiceRow(
-                    label = nativeText(themeLabel(theme)),
-                    selected = theme == preferences.appTheme,
-                    onClick = { onAppTheme(theme) },
-                    modifier = Modifier.testTag("settings.appearance.${theme.wire}"),
-                )
-            }
-        }
+        SceneryControls(false, preferences.appTheme, onAppTheme)
         CardColumn {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -529,21 +514,56 @@ internal fun AppearanceOptions(
             }
         }
         if (preferences.usesSeparateReaderTheme) {
-            CardColumn {
-                Text(
-                    nativeText("Reader appearance"),
-                    style = ChromeType.section,
-                    color = colors.textPrimary
-                )
-                ReaderTheme.entries.forEach { theme ->
-                    SettingsSingleChoiceRow(
-                        label = nativeText(themeLabel(theme)),
-                        selected = theme == preferences.readerTheme,
-                        onClick = { onReaderTheme(theme) },
-                        modifier = Modifier.testTag("settings.appearance.reader.${theme.wire}"),
+            SceneryControls(true, preferences.readerTheme, onReaderTheme)
+        }
+    }
+}
+
+@Composable
+private fun SceneryControls(reader: Boolean, theme: ReaderTheme, onTheme: (ReaderTheme) -> Unit) {
+    val scenery = if (reader) LocalReaderScenery.current else LocalAppScenery.current
+    val update = LocalEditScenery.current
+    val store = rememberApp().preferences
+    val latest by androidx.compose.runtime.rememberUpdatedState(scenery)
+    val change = remember(reader, update, store) {
+        { scene: com.hadithly.app.core.theme.WadiScene ->
+            if (scene != latest.scene) {
+                update(reader, latest.copy(scene = scene))
+                if (reader) {
+                    store.setReaderPreset(
+                        com.hadithly.app.core.preferences.ReaderPreset.entries[scene.ordinal]
                     )
                 }
             }
+        }
+    }
+    Text(
+        nativeText(if (reader) "Reader appearance" else "App appearance"),
+        style = ChromeType.section
+    )
+    CompositionLocalProvider(
+        LocalWadiScene provides scenery.scene,
+        LocalWadiSelect provides change
+    ) {
+        Box(Modifier.fillMaxWidth().height(328.dp)) { SceneryPicker(theme, onTheme) }
+    }
+    CardColumn {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(nativeText("Background image"), modifier = Modifier.weight(1f))
+            Switch(scenery.visible, onCheckedChange = {
+                update(reader, scenery.copy(visible = it))
+            }, colors = paletteSwitchColors())
+        }
+        if (scenery.visible) {
+            var adjustment by remember(scenery.dim) {
+                androidx.compose.runtime.mutableFloatStateOf(scenery.dim)
+            }
+            Text(nativeText("Dimming"))
+            Slider(
+                value = adjustment,
+                onValueChange = { adjustment = it },
+                onValueChangeFinished = { update(reader, scenery.copy(dim = adjustment)) }
+            )
         }
     }
 }
@@ -559,36 +579,51 @@ private fun themeLabel(theme: ReaderTheme): String = when (theme) {
 private fun AppLanguageDestination() {
     val app = rememberApp()
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    LanguageList(title = stringResource(R.string.settings_app_language), selection = preferences.uiLocale, prefix = "settings.uiLanguage", onSelect = app.preferences::setUILocale)
+    LanguageList(
+        selection = preferences.uiLocale,
+        prefix = "settings.uiLanguage",
+        onSelect = app.preferences::setUILocale
+    )
 }
 
 @Composable
 private fun TranslationLanguageDestination() {
     val app = rememberApp()
     val preferences by app.preferences.preferences.collectAsStateWithLifecycle()
-    LanguageList(title = stringResource(R.string.settings_hadith_translation), selection = preferences.translationLocale, prefix = "settings.language", onSelect = app.preferences::setTranslationLocale)
+    LanguageList(
+        selection = preferences.translationLocale,
+        prefix = "settings.language",
+        onSelect = app.preferences::setTranslationLocale
+    )
 }
 
 @Composable
-private fun LanguageList(title: String, selection: String, prefix: String, onSelect: (String) -> Unit) {
+private fun LanguageList(selection: String, prefix: String, onSelect: (String) -> Unit) {
     val colors = LocalHadithlyColors.current
-    ScrollColumn {
-        CardColumn {
-            Text(title, style = ChromeType.section, color = colors.textPrimary)
-            SupportedLanguages.all.forEach { (code, name) ->
-                SettingsSingleChoiceRow(
-                    label = name,
-                    flag = SupportedLanguages.flag(code),
-                    selected = code == selection,
-                    onClick = { onSelect(code) },
-                    modifier = Modifier.testTag("$prefix.$code"),
+    SearchableLanguages(prefix, Spacing.lg, onSelect) { languages, _, choose ->
+        ScrollColumn {
+            CardColumn {
+                languages.forEach { (code, name) ->
+                    key(code) {
+                        SettingsSingleChoiceRow(
+                            label = name,
+                            flag = SupportedLanguages.flag(code),
+                            selected = code == selection,
+                            onClick = { choose(code) },
+                            modifier = Modifier.testTag("$prefix.$code")
+                        )
+                    }
+                }
+                Text(
+                    pluralStringResource(
+                        R.plurals.settings_languages_available,
+                        languages.size,
+                        languages.size
+                    ),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
                 )
             }
-            Text(
-                pluralStringResource(R.plurals.settings_languages_available, SupportedLanguages.all.size, SupportedLanguages.all.size),
-                style = ChromeType.caption,
-                color = colors.textSecondary,
-            )
         }
     }
 }
@@ -684,18 +719,40 @@ private fun OfflineStorageDestination() {
     }
     key(revision) {
         ScrollColumn(scrollState) {
-        CardColumn {
-                Text(
-                    nativeText("Offline collections"),
-                    style = ChromeType.section,
-                    color = colors.textPrimary
-                )
-            Text(
-                nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
-                    style = ChromeType.label,
-                color = colors.textSecondary,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            CardColumn {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(
+                            com.hadithly.app.R.drawable.entry_downloads
+                        ),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(68.dp)
+                    )
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        Text(
+                            nativeText("Offline collections"),
+                            style = ChromeType.section,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            nativeText(
+                                "Downloads: %1\$s · Free: %2\$s",
+                                OfflineModels.formatBytes(store.offlineBytes()),
+                                OfflineModels.formatBytes(store.freeBytes())
+                            ),
+                            style = ChromeType.label,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         nativeText("Wi-Fi only"),
                         style = ChromeType.label,
@@ -819,6 +876,19 @@ private fun OfflineStorageDestination() {
 }
 
 @Composable
+private fun OfflineActionLabel(icon: ImageVector, label: String, destructive: Boolean = false) {
+    val colors = LocalHadithlyColors.current
+    val tint = if (destructive) colors.destructive else colors.accent
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(label, color = tint)
+    }
+}
+
+@Composable
 private fun OfflineCollectionRow(
     slug: String,
     name: String,
@@ -875,32 +945,44 @@ private fun OfflineCollectionRow(
         if (layered && status is OfflineCollectionStatus.Active) {
             for (translation in store.managedLayeredTranslations(slug)) {
                 val edition = translation.layer.manifest.edition
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
                     Text(
                         "${edition.publisher} · ${translation.layer.manifest.locale} · ${edition.revision}",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
                         color = colors.textSecondary,
                         style = ChromeType.label
                     )
                     if (translation.canRollback) {
                         TextButton(onClick = {
                             scope.launch { store.rollbackLayered(slug, locale, translation) }
-                        }) { Text(nativeText("Roll back"), color = colors.accent) }
+                        }) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                     }
                     TextButton(onClick = {
                         scope.launch { store.removeLayered(slug, locale, translation) }
-                    }) { Text(nativeText("Remove"), color = colors.destructive) }
+                    }) {
+                        OfflineActionLabel(
+                            Icons.Filled.DeleteOutline,
+                            nativeText("Remove"),
+                            destructive = true
+                        )
+                    }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
             if (layered) {
                 when (status) {
                     is OfflineCollectionStatus.Downloading,
                     OfflineCollectionStatus.Verifying -> TextButton(
                         onClick = { store.pauseLayered(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.pause")
-                    ) { Text(nativeText("Pause"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Pause, nativeText("Pause")) }
                     else -> {
                         if (status !is OfflineCollectionStatus.Active || status.updateAvailable) {
                             TextButton(
@@ -912,7 +994,14 @@ private fun OfflineCollectionRow(
                                 } else {
                                     nativeText("Download Arabic")
                                 }
-                                Text(label, color = colors.accent)
+                                OfflineActionLabel(
+                                    if (status is OfflineCollectionStatus.Active) {
+                                        Icons.Filled.Sync
+                                    } else {
+                                        Icons.Filled.Download
+                                    },
+                                    label
+                                )
                             }
                         }
                         if (locale != "ar" &&
@@ -927,24 +1016,28 @@ private fun OfflineCollectionRow(
                                 } else {
                                     nativeText("Download translation")
                                 }
-                                Text(label, color = colors.accent)
+                                OfflineActionLabel(Icons.Filled.Translate, label)
                             }
                         }
                         if (store.canRollbackLayered(slug)) {
                             TextButton(
                                 onClick = { scope.launch { store.rollbackLayered(slug, locale) } }
-                            ) { Text(nativeText("Roll back"), color = colors.accent) }
+                            ) { OfflineActionLabel(Icons.Filled.Restore, nativeText("Roll back")) }
                         }
                         if (status is OfflineCollectionStatus.Active) {
                             TextButton(onClick = {
                                 scope.launch { store.removeLayered(slug, locale) }
                             }) {
-                                Text(nativeText("Remove"), color = colors.destructive)
+                                OfflineActionLabel(
+                                    Icons.Filled.DeleteOutline,
+                                    nativeText("Remove"),
+                                    destructive = true
+                                )
                             }
                         }
                     }
                 }
-                return@Row
+                return@FlowRow
             }
             when (status) {
                 is OfflineCollectionStatus.NotInstalled -> {
@@ -966,27 +1059,27 @@ private fun OfflineCollectionRow(
                             }
                         },
                         modifier = Modifier.testTag("settings.offline.$slug.download"),
-                    ) { Text(nativeText("Download"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Download, nativeText("Download")) }
                 }
                 is OfflineCollectionStatus.Queued, is OfflineCollectionStatus.Downloading -> {
                     TextButton(
                         onClick = { store.pause(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.pause"),
-                    ) { Text(nativeText("Pause"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Pause, nativeText("Pause")) }
                     TextButton(
                         onClick = { store.cancel(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.cancel"),
-                    ) { Text(nativeText("Cancel"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Close, nativeText("Cancel")) }
                 }
                 is OfflineCollectionStatus.Paused -> {
                     TextButton(
                         onClick = { store.retry(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.resume"),
-                    ) { Text(nativeText("Resume"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.PlayArrow, nativeText("Resume")) }
                     TextButton(
                         onClick = { store.cancel(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.cancel"),
-                    ) { Text(nativeText("Cancel"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Close, nativeText("Cancel")) }
                 }
                 is OfflineCollectionStatus.Verifying -> {
                     Text(
@@ -999,18 +1092,18 @@ private fun OfflineCollectionRow(
                     TextButton(
                         onClick = { store.retry(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.retry")
-                    ) { Text(nativeText("Retry"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Refresh, nativeText("Retry")) }
                     TextButton(
                         onClick = { store.cancel(slug) },
                         modifier = Modifier.testTag("settings.offline.$slug.cancel")
-                    ) { Text(nativeText("Cancel"), color = colors.accent) }
+                    ) { OfflineActionLabel(Icons.Filled.Close, nativeText("Cancel")) }
                 }
                 is OfflineCollectionStatus.Active -> {
                     if (status.updateAvailable) {
                         TextButton(
                             onClick = onUpdate,
                             modifier = Modifier.testTag("settings.offline.$slug.update")
-                        ) { Text(nativeText("Update"), color = colors.accent) }
+                        ) { OfflineActionLabel(Icons.Filled.Sync, nativeText("Update")) }
                     } else if (store.canSyncTranslationOverlay(slug, locale)) {
                         val downloaded = resources.nativeText("Downloaded")
                         val noTranslation = resources.nativeText(
@@ -1050,11 +1143,15 @@ private fun OfflineCollectionRow(
                             enabled = !syncingTranslation,
                             modifier = Modifier.testTag("settings.offline.$slug.downloadOverlay")
                         ) {
-                            Text(
+                            OfflineActionLabel(
+                                if (syncingTranslation) {
+                                    Icons.Filled.Sync
+                                } else {
+                                    Icons.Filled.Translate
+                                },
                                 nativeText(
                                     if (syncingTranslation) "Checking…" else "Download translation"
-                                ),
-                                color = colors.accent
+                                )
                             )
                         }
                     } else if (store.packManifest(slug, locale) != null &&
@@ -1068,7 +1165,12 @@ private fun OfflineCollectionRow(
                                 }
                             },
                             modifier = Modifier.testTag("settings.offline.$slug.downloadPack"),
-                        ) { Text(nativeText("Download translation"), color = colors.accent) }
+                        ) {
+                            OfflineActionLabel(
+                                Icons.Filled.Translate,
+                                nativeText("Download translation")
+                            )
+                        }
                     }
                     TextButton(
                         onClick = {
@@ -1076,7 +1178,13 @@ private fun OfflineCollectionRow(
                             onNotice(resources.nativeText("Deleted the %@ files. Your saved items and positions stay.", name))
                         },
                         modifier = Modifier.testTag("settings.offline.$slug.delete"),
-                    ) { Text(nativeText(if (status.updateAvailable) "Delete" else "Delete download"), color = colors.accent) }
+                    ) {
+                        OfflineActionLabel(
+                            Icons.Filled.DeleteOutline,
+                            nativeText(if (status.updateAvailable) "Delete" else "Delete download"),
+                            destructive = true
+                        )
+                    }
                 }
                 is OfflineCollectionStatus.AppUpdateRequired -> Unit
             }
@@ -1398,7 +1506,10 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
         deletionSession = null; showDeleteConfirmation = false; deletionError = null
     }
 
-    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val saveDocument =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
         val captured = exportScope
         exportScope = null
         if (uri == null || captured == null) {
@@ -1767,7 +1878,6 @@ private fun ScrollColumn(
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier.fillMaxSize()
-            .background(colors.background)
             .verticalScroll(scrollState)
             .padding(mainTabContentPadding(PaddingValues(Spacing.lg))),
         content = content,
@@ -1779,10 +1889,7 @@ private fun CardColumn(content: @Composable androidx.compose.foundation.layout.C
     val colors = LocalHadithlyColors.current
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
-        modifier = Modifier.fillMaxWidth().background(
-            colors.surface,
-            ChromeShapes.panel
-        ).padding(Spacing.lg),
+        modifier = Modifier.fillMaxWidth().wadiGlass().padding(Spacing.lg),
         content = content,
     )
 }

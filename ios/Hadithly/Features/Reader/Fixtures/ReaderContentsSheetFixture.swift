@@ -11,8 +11,6 @@ struct ReaderContentsSheetFixture: View {
     @State private var showSheet = true
 
     init() {
-        let sparse = ProcessInfo.processInfo.environment["R5_SPARSE_VOLUMES"] == "1"
-        let mixed = ProcessInfo.processInfo.environment["R5_MIXED_LABELS"] == "1"
         let provider = ClerkConvexAuthProvider()
         let convex = ConvexClientWithAuth(
             deploymentUrl: "https://example.invalid",
@@ -25,43 +23,46 @@ struct ReaderContentsSheetFixture: View {
             language: "en",
             isSignedIn: { false }
         )
-        seeded.seedForUITest(
-            volumes: [
-                OutlineVolume(
-                    volumeId: "1",
-                    title: "Volume 1",
-                    firstChapterTitle: mixed
-                        ? "Revelation الوحي (57) and the beginning of the message in a long volume title"
-                        : "Revelation",
-                    hadithCount: 7,
-                    chapters: [
-                        OutlineChapter(
-                            chapterId: "1",
-                            title: mixed
-                                ? "The first revelation (57) بدء الوحي and the opening chapter of the collection"
-                                : "Revelation",
-                            arabicTitle: mixed ? "كتاب بدء الوحي (Bukhari 57) وكيف بدأ نزول الوحي" : "كتاب بدء الوحي",
-                            hadithCount: 5,
-                            firstProviderHadithId: "1"
-                        ),
-                        OutlineChapter(
-                            chapterId: "2",
-                            title: "Belief",
-                            hadithCount: 2,
-                            firstProviderHadithId: "6"
-                        ),
-                    ]
-                ),
-                OutlineVolume(
-                    volumeId: sparse ? "3" : "2",
-                    title: sparse ? "Volume 3" : "Volume 2",
-                    firstChapterTitle: sparse ? "Prayer" : nil,
-                    hadithCount: 51
-                ),
-            ] + (sparse ? [OutlineVolume(volumeId: "7", title: "Volume 7", hadithCount: 12)] : []),
-            selectedVolumeId: "1"
-        )
+        seeded.seedForUITest(volumes: Self.volumes, selectedVolumeId: "1")
         _model = State(initialValue: seeded)
+    }
+
+    static var volumes: [OutlineVolume] {
+        let sparse = ProcessInfo.processInfo.environment["R5_SPARSE_VOLUMES"] == "1"
+        let mixed = ProcessInfo.processInfo.environment["R5_MIXED_LABELS"] == "1"
+        return [
+            OutlineVolume(
+                volumeId: "1",
+                title: "Volume 1",
+                firstChapterTitle: mixed
+                    ? "Revelation الوحي (57) and the beginning of the message in a long volume title"
+                    : "Revelation",
+                hadithCount: 7,
+                chapters: [
+                    OutlineChapter(
+                        chapterId: "1",
+                        title: mixed
+                            ? "The first revelation (57) بدء الوحي and the opening chapter of the collection"
+                            : "Revelation",
+                        arabicTitle: mixed ? "كتاب بدء الوحي (Bukhari 57) وكيف بدأ نزول الوحي" : "كتاب بدء الوحي",
+                        hadithCount: 5,
+                        firstProviderHadithId: "1"
+                    ),
+                    OutlineChapter(
+                        chapterId: "2",
+                        title: "Belief",
+                        hadithCount: 2,
+                        firstProviderHadithId: "6"
+                    ),
+                ]
+            ),
+            OutlineVolume(
+                volumeId: sparse ? "3" : "2",
+                title: sparse ? "Volume 3" : "Volume 2",
+                firstChapterTitle: sparse ? "Prayer" : nil,
+                hadithCount: 51
+            ),
+        ] + (sparse ? [OutlineVolume(volumeId: "7", title: "Volume 7", hadithCount: 12)] : [])
     }
 
     var body: some View {
@@ -83,6 +84,7 @@ struct ReaderContentsSheetFixture: View {
             let arabicOnly = ProcessInfo.processInfo.environment["R5_ARABIC_ONLY"] == "1"
             let testLocale = ProcessInfo.processInfo.environment["R5_LOCALE"].map { Locale(identifier: $0) }
             CollectionOutlineSheet(model: model, arabicVisible: true, translationVisible: !arabicOnly)
+                .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
                 .environment(\.locale, testLocale ?? (arabicOnly ? Locale(identifier: "ar") : locale))
                 .environment(
                     \.layoutDirection,

@@ -42,15 +42,12 @@ class FirstReadingContentTest {
         compose.setContent { HadithlyTheme { FirstReadingContent(phase.value, { phase.value = FirstReadingPhase.Result(fixture("starter-ru")) }, {}, { opened = it.canonicalId }) } }
         compose.onNodeWithTag("onboarding.dailyRetry").assertIsDisplayed().performClick()
         compose.onNodeWithText("Exact ru translation").assertIsDisplayed()
-        compose.onNodeWithTag("onboarding.readingOrigin").assertTextEquals(InstrumentationRegistry.getInstrumentation().targetContext.nativeText("A first reading"))
+        compose.onNodeWithTag("onboarding.readingReference").assertHasNoClickAction()
         compose.onNodeWithTag("onboarding.dailyRetry").assertDoesNotExist()
-        compose.onNodeWithTag("hadith.text.arabic").assertDoesNotExist()
-        compose.onNodeWithTag("onboarding.readingArabic").performScrollTo().performClick()
-        compose.onNodeWithTag("hadith.text.arabic").assertExists()
-        compose.onNodeWithTag("onboarding.readingArabic").performClick()
+        compose.onNodeWithTag("hadith.text.arabic").assertIsDisplayed()
         compose.onNodeWithTag("onboarding.readingCredits").performScrollTo().performClick()
         compose.onNodeWithText("Fixture display permission").assertExists()
-        compose.onNodeWithTag("onboarding.openReading").performClick()
+        compose.onNodeWithTag("onboarding.openReading").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("sunnah_now:bukhari:1", opened) }
     }
 

@@ -141,7 +141,6 @@ internal fun ReaderJumpSheet(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.background)
             .padding(horizontal = Spacing.xl, vertical = Spacing.sm)
             .testTag("reader.jump.sheet"),
     ) {

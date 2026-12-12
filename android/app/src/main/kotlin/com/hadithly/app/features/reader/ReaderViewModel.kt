@@ -834,9 +834,11 @@ class ReaderViewModel(
         data class Edge(val volume: String, val edge: VolumeEdge) : PageLoadOperation
     }
     private var pageLoadOperation: PageLoadOperation? = null
+    private var pendingPublicReference: PageLoadOperation.Page? = null
     private var pageGeneration = 0
 
     private fun cancelPageLoad() {
+        pendingPublicReference = null
         pageGeneration += 1
         pageJob?.cancel()
         pageJob = null
@@ -1140,7 +1142,16 @@ class ReaderViewModel(
         if (_state.value.phase !is Phase.Failed || _state.value.isLoadingPage) return
         usedOfflineForEntry = false
         _state.update { it.copy(phase = Phase.LoadingOutline) }
-        loadOutline()
+        val reference = pendingPublicReference
+        if (reference != null && reference.volume == _state.value.selectedVolumeId &&
+            reference.target == landingHadithNumber && layeredSession == null &&
+            !isDevelopmentContent && !isLayeredCandidate
+        ) {
+            loadPage(reference.index, reference.volume, reference.target)
+        } else {
+            pendingPublicReference = null
+            loadOutline()
+        }
     }
 
     /**
@@ -1688,7 +1699,7 @@ class ReaderViewModel(
         if (volumeId == null) {
             selectVolumeFallback(volumes.first().volumeId)
         } else {
-            jumpToHadith(volumeId, trimmed)
+            jumpToHadith(volumeId, trimmed, fromContents = true)
         }
         return true
     }
@@ -1713,10 +1724,19 @@ class ReaderViewModel(
     }
 
     /** Resets onto [volumeId] and lands the pager on the page holding [hadithNumber]. */
-    private fun jumpToHadith(volumeId: String, hadithNumber: String) {
+    private fun jumpToHadith(
+        volumeId: String,
+        hadithNumber: String,
+        fromContents: Boolean = false
+    ) {
         preparedEpoch++
         cancelPendingTurn()
         cancelPageLoad()
+        if (fromContents && layeredSession == null && !isDevelopmentContent &&
+            !isLayeredCandidate
+        ) {
+            pendingPublicReference = PageLoadOperation.Page(0, volumeId, hadithNumber)
+        }
         landingHadithNumber = hadithNumber
         restoredPosition = null
         cancelTranslationRun()
@@ -1825,6 +1845,7 @@ class ReaderViewModel(
             } finally {
                 if (generation == pageGeneration) {
                     pageLoadOperation = null
+                    if (_state.value.phase !is Phase.Failed) pendingPublicReference = null
                     _state.update { it.copy(isLoadingPage = false) }
                     if (shouldPrefetchNeighbor) prefetchForwardIfNeeded()
                 }

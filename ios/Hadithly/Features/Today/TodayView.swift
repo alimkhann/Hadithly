@@ -78,7 +78,90 @@ struct TodayGreetingText: View {
     }
 }
 
+private struct DailyPassageColumn: LayoutValueKey {
+    static let defaultValue = false
+}
+
+private struct TodayColumns: Layout {
+    let fold: ClosedRange<CGFloat>?
+    let minimumReadingWidth: CGFloat
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let gap = Theme.Spacing.xxl
+        let leadingEnd = (fold?.lowerBound ?? width / 2) - gap / 2
+        let trailingStart = (fold?.upperBound ?? width / 2) + gap / 2
+        let paired = min(leadingEnd, width - trailingStart) >= minimumReadingWidth
+        var nextRow: CGFloat = 0
+        return subviews.map { child in
+            let isDaily = paired && child[DailyPassageColumn.self]
+            let x = isDaily ? trailingStart : 0
+            let available = !paired ? width : (isDaily ? width - x : leadingEnd)
+            let height = child.sizeThatFits(.init(width: available, height: nil)).height
+            let frame = CGRect(x: x, y: isDaily ? 0 : nextRow, width: available, height: height)
+            if !isDaily { nextRow = frame.maxY + Theme.Spacing.xl }
+            return frame
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let height = frames(width: width, subviews: subviews).map(\.maxY).max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, rect) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            view.place(
+                at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY),
+                anchor: .topLeading, proposal: ProposedViewSize(rect.size))
+        }
+    }
+}
+
 struct TodayView: View {
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var fold: ClosedRange<CGFloat>?
+    @ScaledMetric(relativeTo: .body) private var minimumReadingWidth: CGFloat = 250
+
+    private func dashboard(in viewport: GeometryProxy) -> some View {
+        let regular = widthClass == .regular
+        let spread = ReadingStage.showsSpread(
+            size: viewport.size, regularWidth: regular,
+            accessibility: typeSize.isAccessibilitySize,
+            division: viewport.verticalReadingDivision)
+        let portrait = regular && !spread
+        let measure = ReadingStage.column - 2 * Theme.Spacing.xl
+        let width = min(measure, max(0, viewport.size.width - 2 * Theme.Spacing.lg))
+        let tileWidth = portrait ? max(142, (width - 2 * Theme.Spacing.md) / 3) : 142
+        let layout =
+            spread
+            ? AnyLayout(TodayColumns(fold: fold, minimumReadingWidth: minimumReadingWidth))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: portrait ? Theme.Spacing.xxl : Theme.Spacing.xl))
+        return ScrollView {
+            VStack(alignment: .leading, spacing: portrait ? Theme.Spacing.xl : TabHeading.contentGap) {
+                header
+                layout {
+                    if continueEntries.contains(where: { $0.hadith != nil }) {
+                        continueReadingSection(cardWidth: portrait ? max(234, (width - Theme.Spacing.md) / 2) : 234)
+                    }
+                    dailySection.layoutValue(key: DailyPassageColumn.self, value: true)
+                    libraryShelf(tileWidth: tileWidth)
+                }
+                .onGeometryChange(for: ClosedRange<CGFloat>?.self) { proxy in
+                    proxy.verticalReadingDivision
+                } action: {
+                    fold = $0
+                }
+            }
+            .frame(maxWidth: portrait ? measure : 1_160)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.lg)
+        }
+        .contentMargins(.top, portrait ? Theme.Spacing.xl : TabHeading.topInset, for: .scrollContent)
+    }
+
     let readerEntry: ReaderEntryPresentation
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
@@ -108,24 +191,23 @@ struct TodayView: View {
 
     private var preferences: ReaderPreferences { environment.preferences.preferences }
     private var readerPalette: ReaderPalette {
-        ReaderPalette.resolved(preferences.appTheme, systemDark: systemColorScheme == .dark)
+        ReaderPalette.resolvedApp(preferences, systemDark: systemColorScheme == .dark)
+    }
+
+    private var continueEntries: [ProgressEntry] {
+        #if DEBUG
+        if previewState == "wadi" {
+            let sample = NativeFinishingFixtureView.wadiDaily
+            return [ProgressEntry(collectionSlug: sample.collectionSlug, hadith: sample.ref, updatedAt: .now)]
+        }
+        #endif
+        return library.progress
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TabHeading.contentGap) {
-                TabHeading("Today")
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    header
-                    if library.continueReading != nil { continueReadingSection }
-                    dailySection
-                    libraryShelf
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.bottom, Theme.Spacing.lg)
+        GeometryReader { viewport in
+            dashboard(in: viewport)
         }
-        .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
         .safeAreaInset(edge: .bottom) {
             if let notice = undoNotice {
                 SavedUndoBanner(notice: notice, onExpire: { if undoNotice?.id == notice.id { undoNotice = nil } })
@@ -134,7 +216,7 @@ struct TodayView: View {
         .environment(\.presentSavedUndo) { notice in
             withAnimation(reducedMotion ? nil : .easeOut(duration: InterfaceMotion.step)) { undoNotice = notice }
         }
-        .background(Theme.background)
+        .background { DashboardBackdrop() }
         .appTabTitle("Today")
         .task(id: "\(preferences.translationLocale)|\(preferences.arabicVisible)|\(preferences.translationVisible)") {
             if AppMode.isPrivatePreview {
@@ -187,19 +269,36 @@ struct TodayView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            greeting.font(.title3.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-            Text(Date.now.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(locale))).font(.subheadline).foregroundStyle(Theme.textSecondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            TabHeading("Today")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    greeting
+                    Text(verbatim: "·")
+                    date
+                }.fixedSize()
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    greeting
+                    date
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(Theme.textPrimary.opacity(0.92))
         }
+        .shadow(color: Theme.background.opacity(0.40), radius: 4, y: 1)
+    }
+
+    private var date: some View {
+        Text(Date.now.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale)))
     }
 
     private var greeting: some View {
-        TodayGreetingText(name: clerk?.user?.username)
+        TodayGreetingText(name: clerk?.user?.firstName)
     }
 
-    private var continueReadingSection: some View {
+    private func continueReadingSection(cardWidth: CGFloat) -> some View {
         ContinueReadingRail(
-            entries: library.progress, showsTitle: true, readerEntry: readerEntry.namespace
+            entries: continueEntries, showsTitle: true, readerEntry: readerEntry.namespace, cardWidth: cardWidth
         ) { entry, hadith in
             readerEntry.open(.resume(entry, hadith: hadith, entrySource: .continueReading(entry.collectionSlug)))
         }
@@ -250,7 +349,7 @@ struct TodayView: View {
         #endif
     }
 
-    private var libraryShelf: some View {
+    private func libraryShelf(tileWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             sectionTitle("Library")
             ScrollView(.horizontal, showsIndicators: false) {
@@ -265,13 +364,21 @@ struct TodayView: View {
                                     origin: .todayCollection(collection.slug)))
                         } label: {
                             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                                CollectionCover.catalog(slug: collection.slug, position: index + 1)
-                                    .frame(width: 126, height: 164)
+                                Group {
+                                    if let position = ReaderModels.collections.firstIndex(where: {
+                                        $0.slug == collection.slug
+                                    }) {
+                                        WadiShelfBook(position: position + 1)
+                                    } else {
+                                        CollectionCover.catalog(slug: collection.slug, position: index + 1)
+                                    }
+                                }
+                                .frame(width: tileWidth * 126 / 142, height: tileWidth * 164 / 142)
                                     .readerEntrySource(.todayCollection(collection.slug), in: readerEntry.namespace)
                                 CollectionTitle(number: index + 1, name: collection.name)
                                 if !AppMode.isPrivatePreview { homeProgress(for: collection.slug) }
                             }
-                            .frame(width: 142, alignment: .leading)
+                            .frame(width: tileWidth, alignment: .leading)
                         }
                         .buttonStyle(QuietPressStyle()).accessibilityIdentifier("today.library.\(collection.slug)")
                     }
@@ -310,10 +417,15 @@ struct TodayView: View {
         }
     }
 
-    private func sectionTitle(_ title: LocalizedStringKey) -> some View { Text(title).font(.headline.weight(.semibold)).foregroundStyle(Theme.textPrimary) }
+    private func sectionTitle(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(Theme.textPrimary)
+            .shadow(color: Theme.background.opacity(0.65), radius: 4, y: 1)
+    }
     private func homeShell<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content().frame(maxWidth: .infinity, alignment: .leading).padding(Theme.Spacing.lg).background(Theme.surface)
-            .clipShape(Theme.Shape.panel)
+        content().frame(maxWidth: .infinity, alignment: .leading).padding(Theme.Spacing.lg)
+            .background { DashboardGlass() }
     }
     private func openDaily(_ hadith: DailyHadith, entrySource: ReaderEntrySource? = .daily) {
         readerEntry.open(
@@ -337,7 +449,10 @@ struct TodayView: View {
             if previewState == "loading" && previewRequests == 1 { isLoadingDaily = true; return }
             isLoadingDaily = false
             loadFailed = previewState == "failure" && previewRequests == 1
-            dailyHadith = !loadFailed && previewState != "empty" ? NativePolishFixtureView.dailyExample : nil
+            dailyHadith =
+                !loadFailed && previewState != "empty"
+                ? (previewState == "wadi" ? NativeFinishingFixtureView.wadiDaily : NativePolishFixtureView.dailyExample)
+                : nil
             return
         }
 #endif
@@ -418,7 +533,10 @@ private struct DailyHadithCard: View {
     var body: some View {
         Group { if expanded && shouldCollapse { ScrollView { readingUnit }.frame(maxHeight: TodayContentPolicy.expandedScrollHeight) } else { readingUnit } }
             .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: expanded)
-        .padding(Theme.Spacing.lg).background(palette.surface).clipShape(Theme.Shape.panel)
+        .padding(.horizontal, Theme.Spacing.lg)
+        .padding(.top, Theme.Spacing.xs)
+        .padding(.bottom, Theme.Spacing.lg)
+        .background { DashboardGlass() }
         .contentShape(Theme.Shape.panel).onTapGesture { onOpen() }.contextMenu { menuContents }
             .overlay(alignment: .bottom) { if presentSavedUndo == nil, let undoNotice { SavedUndoBanner(notice: undoNotice, onExpire: { self.undoNotice = nil }) } }
             .confirmationDialog("Remove saved item?", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
@@ -433,15 +551,26 @@ private struct DailyHadithCard: View {
             .accessibilityAction(named: "Copy") { onCopy() }
     }
     private var readingUnit: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Button(action: onSource) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    Circle().fill(ReaderGradeDot.color(for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade), palette: palette)).frame(width: 8, height: 8)
+                    Circle()
+                        .fill(
+                            ReaderGradeDot.color(
+                                for: ReaderGradeKind(normalizedGrade: hadith.authenticity.normalizedGrade),
+                                palette: palette)
+                        )
+                        .frame(width: 8, height: 8)
+                        .accessibilityHidden(true)
                     Text(hadith.referenceDisplay).font(Theme.Typography.captionLabel).foregroundStyle(
                         palette.textPrimary)
-                    Spacer()
-                    if offline { Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary) }
+                    Spacer(minLength: 0)
+                    if offline {
+                        Text("Offline").font(.caption2.weight(.medium)).foregroundStyle(palette.textSecondary)
+                    }
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("today.authenticity")
@@ -460,12 +589,22 @@ private struct DailyHadithCard: View {
                 Text("No \(preferences.translationLocale) translation is available yet.").font(.caption).foregroundStyle(palette.textSecondary)
             }
             if shouldCollapse {
-                Button(LocalizedStringKey(expanded ? "Show less" : "Read more")) { expanded.toggle() }.font(
-                    Theme.Typography.captionLabel
-                ).foregroundStyle(Theme.accent).accessibilityIdentifier("today.expand")
+                Button {
+                    expanded.toggle()
+                } label: {
+                    Text(LocalizedStringKey(expanded ? "Show less" : "Read more"))
+                        .font(Theme.Typography.captionLabel)
+                        .foregroundStyle(palette.interactive)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(QuietPressStyle())
+                .accessibilityIdentifier("today.expand")
             }
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+
     @ViewBuilder private var menuContents: some View {
         Button(action: requestBookmark) { Label(LocalizedStringKey(isBookmarked ? "Remove bookmark" : "Add bookmark"), systemImage: isBookmarked ? "bookmark.fill" : "bookmark") }
         Button(action: requestFavorite) { Label(LocalizedStringKey(isFavorited ? "Remove favorite" : "Add to favorites"), systemImage: isFavorited ? "heart.fill" : "heart") }

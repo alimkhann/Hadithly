@@ -29,6 +29,8 @@ import com.hadithly.app.core.widgets.WidgetCopy
 import com.hadithly.app.core.widgets.WidgetSnapshotStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +40,23 @@ import java.time.ZoneId
 
 class WidgetCopyHostTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun progressStripFollowsTheReadingLocaleAndClampsCounts() {
+        val empty = widgetProgressStrip(-0.25, false)
+        val full = widgetProgressStrip(1.25, false)
+        val forward = widgetProgressStrip(0.37, false)
+        val reverse = widgetProgressStrip(0.37, true)
+        val y = full.height / 2
+        val ink = full.getPixel(10, y)
+        val track = empty.getPixel(10, y)
+        assertNotEquals(ink, track)
+        assertEquals(ink, forward.getPixel(10, y))
+        assertEquals(track, reverse.getPixel(10, y))
+        assertEquals(track, forward.getPixel(forward.width - 10, y))
+        assertEquals(ink, reverse.getPixel(reverse.width - 10, y))
+        assertEquals(track, reverse.getPixel(reverse.width / 2, y))
+    }
 
     @Test fun realRemoteViewsRenderLocalizedCopyForEverySupportedLocale() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

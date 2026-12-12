@@ -382,6 +382,7 @@ def shared_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -
 def android_checks(files: list[str], changes: dict[str, list[tuple[int, int]]]) -> bool:
     passed = checks(
         [
+            (ROOT, [sys.executable, "scripts/test_android_ui_target.py"]),
             (
                 ROOT / "android",
                 [

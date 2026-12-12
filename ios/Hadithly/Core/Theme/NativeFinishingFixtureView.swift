@@ -6,12 +6,52 @@ struct NativeFinishingFixtureView: View {
     @State private var configured = false
     @State private var finished = false
     @State private var showingSignIn = false
+    @State private var savedPreview: UserLibraryModel?
     private let values = ProcessInfo.processInfo.environment
     private var screen: String { values["FINISH_SCREEN"] ?? "install" }
     @Environment(\.colorScheme) private var colorScheme
     private var locale: String { screen == "fresh-install" ? PreferencesStore.suggestedLanguage(Locale.preferredLanguages) : values["FINISH_LOCALE"] ?? "en" }
     private var theme: ReaderTheme { screen == "fresh-install" ? .system : ReaderTheme(rawValue: values["FINISH_THEME"] ?? "dark") ?? .dark }
     private var palette: ReaderPalette { ReaderPalette.resolved(theme, systemDark: colorScheme == .dark) }
+
+    private var wadiReadingSource: ((String) -> AsyncThrowingStream<FirstReadingResult, Error>)? {
+        guard AutomationContext.allows("-WadiFirstReadingDelay") else { return nil }
+        return { locale in
+            AsyncThrowingStream { continuation in
+                let name = locale == "en" ? "wadi-en" : "starter-ru"
+                if case .result(let result) = FirstReadingFixtureView.load(name) {
+                    continuation.yield(result)
+                } else {
+                    continuation.yield(.unavailable)
+                }
+                continuation.finish()
+            }
+        }
+    }
+
+    static var readerScreen: String? {
+        guard AutomationContext.allows("-NativeFinishingFixture"),
+            let screen = ProcessInfo.processInfo.environment["FINISH_SCREEN"],
+            screen == "wadi-reader" || screen.hasPrefix("reader-")
+        else { return nil }
+        return screen
+    }
+
+    static var wadiDaily: DailyHadith {
+        guard case .result(.ready(let ready)) = FirstReadingFixtureView.load("wadi-en") else {
+            return NativePolishFixtureView.dailyExample
+        }
+        let item = ready.reading
+        return DailyHadith(
+            _id: item.id, provider: item.provider, canonicalId: item.canonicalId,
+            providerHadithId: item.providerHadithId, collectionSlug: item.collectionSlug,
+            collectionName: item.collectionName, volumeId: item.volumeId,
+            arabicText: item.arabicText, englishText: nil,
+            translation: DailyTranslation(
+                text: item.text.text, language: item.text.language,
+                source: item.provider, sourceLabel: item.text.sourceLabel, isAI: false),
+            referenceDisplay: item.referenceDisplay, authenticity: item.authenticity)
+    }
 
     var body: some View {
         Group {
@@ -22,11 +62,18 @@ struct NativeFinishingFixtureView: View {
                     FirstReadingFixtureView(name: String(screen.dropFirst("first-reading-".count)))
                 } else {
                     switch screen {
-                    case "fresh-install", "install", "welcome", "language", "demo", "account":
+                    case "fresh-install", "install", "welcome", "language", "demo", "account", "appearance", "reminder",
+                        "goal":
                         if finished { Text("Reading is ready").accessibilityIdentifier("finishing.complete") }
-                        else { OnboardingFlowView { finished = true } }
-                    case "paywall": FinishingPaywallOptions()
-                    case "settings-auth": MainTabsView(showSignIn: $showingSignIn)
+                        else { OnboardingFlowView(firstReadingSource: wadiReadingSource) { finished = true } }
+                    case "paywall", "paywall-total": FinishingPaywallOptions(showTotal: screen == "paywall-total")
+                    case "wadi-saved-populated":
+                        if let savedPreview {
+                            MainTabsView(showSignIn: $showingSignIn).environment(savedPreview)
+                        }
+                    case "settings-auth", "wadi-today", "wadi-library", "wadi-library-list", "wadi-saved",
+                        "wadi-settings":
+                        MainTabsView(showSignIn: $showingSignIn)
                     case "contents":
                         FinishingSheet { ReaderContentsSheetFixture() }
                     case "search", "saved":
@@ -41,18 +88,55 @@ struct NativeFinishingFixtureView: View {
         }
         .environment(\.readerPalette, palette)
         .environment(\.readerTheme, theme)
-        .environment(\.locale, Locale(identifier: locale))
-        .environment(\.layoutDirection, LocaleFallback.isRTL(locale) ? .rightToLeft : .leftToRight)
+        .environment(\.locale, Locale(identifier: environment.preferences.preferences.uiLocale))
+        .environment(
+            \.layoutDirection,
+            LocaleFallback.isRTL(environment.preferences.preferences.uiLocale) ? .rightToLeft : .leftToRight
+        )
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))
         .task {
             environment.preferences.setTheme(theme)
             environment.preferences.setSeparateReaderTheme(false)
             environment.preferences.setUILocale(locale)
-            environment.preferences.setTranslationLocale(ProcessInfo.processInfo.environment["FINISH_TRANSLATION_LOCALE"] ?? "en")
+            environment.preferences.setTranslationLocale(
+                values["FINISH_TRANSLATION_LOCALE"] ?? (screen == "fresh-install" ? locale : "en"))
             environment.preferences.setReadingDirection(.ltr)
-            UserDefaults.standard.set(["language": 1, "demo": 2, "account": 3][screen] ?? 0, forKey: "onboarding.la2.step")
+            UserDefaults.standard.set(
+                ["language": 1, "demo": 2, "account": 3, "appearance": 4, "reminder": 5, "goal": 6][screen] ?? 0,
+                forKey: "onboarding.la2.step")
+            if screen == "wadi-saved-populated" { savedPreview = Self.previewLibrary() }
             configured = true
         }
+    }
+
+    private static func previewLibrary() -> UserLibraryModel {
+        let store = GuestDataStore(inMemory: true)
+        let study = store.createSavedFolder(name: "To revisit")
+        let daily = store.createSavedFolder(name: "Daily practice")
+        let now = Date.now
+        let first = "sunnah_now:bukhari:1"
+        store.saveNote(
+            hadithId: first, content: "What was my intention when I started today?",
+            collectionName: "Sahih al-Bukhari", referenceDisplay: "Sahih al-Bukhari · 1",
+            volumeId: "1", hadithNumber: "1")
+        store.assignSavedFolder(hadithId: first, folderLocalId: daily?.localId)
+        for (index, number) in ["57", "13", "59"].enumerated() {
+            let id = "sunnah_now:bukhari:\(number)"
+            store.addBookmark(
+                draft: .init(
+                    hadithId: id, createdAt: now.addingTimeInterval(-3600 * Double(index + 2)),
+                    collectionName: "Sahih al-Bukhari", referenceDisplay: "Sahih al-Bukhari · \(number)",
+                    hadithNumber: number))
+            if index != 1 { store.assignSavedFolder(hadithId: id, folderLocalId: study?.localId) }
+        }
+        store.addFavorite(
+            draft: .init(
+                hadithId: "sunnah_now:muslim:55", createdAt: now.addingTimeInterval(-1800),
+                collectionName: "Sahih Muslim", referenceDisplay: "Sahih Muslim · 55",
+                hadithNumber: "55"))
+        let library = UserLibraryModel(guestData: store)
+        library.refresh()
+        return library
     }
 }
 
@@ -127,7 +211,8 @@ private struct FinishingSheet<Content: View>: View {
             .sheet(isPresented: $presented) {
                 content().environment(\.readerPalette, palette).environment(\.readerTheme, theme)
                     .preferredColorScheme(ReaderPalette.preferredColorScheme(for: theme))
-                    .presentationDetents([.large]).presentationBackground(palette.background)
+                    .presentationDetents([.large])
+                    .presentationBackground { ReaderSheetMaterial().environment(\.readerPalette, palette) }
             }
             .task { presented = true }
     }
@@ -200,12 +285,16 @@ private struct FinishingSavedTabs: View {
     }
 }
 private struct FinishingPaywallOptions: View {
+    let showTotal: Bool
     @State private var annual = true
     @Environment(\.readerPalette) private var palette
     var body: some View {
         ScrollView { VStack(spacing: 20) {
             PaywallHeading()
-            PaywallPlanOption(annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30) { annual = true }
+                PaywallPlanOption(
+                    annual: true, isSelected: annual, price: "$2.08", savingsPercent: 30,
+                    annualTotal: showTotal ? "$24.99" : nil
+                ) { annual = true }
             PaywallPlanOption(annual: false, isSelected: !annual, price: "$2.99", savingsPercent: nil) { annual = false }
             OnboardingPrimaryButton(annual ? "la2.subscribe_annual" : "la2.subscribe_monthly") {}.disabled(true)
             PaywallRenewalNotice()

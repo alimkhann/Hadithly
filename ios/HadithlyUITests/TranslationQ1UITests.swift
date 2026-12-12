@@ -186,7 +186,11 @@ final class TranslationQ1UITests: XCTestCase {
         let plans = app.buttons["reader.quotaPaywall"]
         XCTAssertTrue(plans.waitForExistence(timeout: 10))
         plans.tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "5 free or 100 Pro new translations in a rolling 7 days. Approved and cached translations stay free.")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label == %@", "New AI translations per rolling 7 days."))
+                .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["5"].exists)
+        XCTAssertTrue(app.staticTexts["100"].exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", "Use Pro on your own iOS and Android devices with the same Hadithly account. Family Sharing is off.")).firstMatch.exists)
         app.buttons["paywall.more"].tap()
         XCTAssertTrue(app.buttons["paywall.restore"].waitForExistence(timeout: 5))

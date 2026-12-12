@@ -5,7 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hadithly.app.core.theme.HadithlyTheme
-import com.hadithly.app.features.onboarding.OnboardingFlow
+import com.hadithly.app.features.onboarding.orderedLanguages
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.*
@@ -29,11 +29,26 @@ class OnboardingLA2Test {
             val englishX = compose.onNodeWithText("English", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
             val backX = compose.onNodeWithTag("onboarding.back").fetchSemanticsNode().boundsInRoot.center.x
             val center = compose.onRoot().fetchSemanticsNode().boundsInRoot.center.x
+            compose.onNodeWithTag("onboarding.language.search").performTextInput("Қаз")
+            compose.onNodeWithTag("onboarding.language.kk").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.dial").assertDoesNotExist()
+            assertEquals("en", app.preferences.preferences.value.uiLocale)
+            compose.onNodeWithTag("onboarding.language.kk").performClick()
+            compose.onNodeWithTag("onboarding.dial").assertIsDisplayed()
+            assertEquals("kk", app.preferences.preferences.value.uiLocale)
+            compose.onNodeWithTag("onboarding.language.search").performTextInput("en")
+            compose.onNodeWithTag("onboarding.language.en").performClick()
+            val options = orderedLanguages()
             for (name in listOf("العربية", "اردو")) {
-                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(name))
+                val target = options.indexOfFirst { it.second == name }
+                compose.onNodeWithTag("onboarding.dial").performScrollToIndex(options.size + target)
                 compose.onNodeWithText(name).performClick()
                 assertTrue(compose.onNodeWithTag("onboarding.back").fetchSemanticsNode().boundsInRoot.center.x > center)
-                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("English"))
+                compose.onNodeWithTag("onboarding.dial").performScrollToIndex(
+                    options.size + options.indexOfFirst {
+                        it.first == "en"
+                    }
+                )
                 compose.onNodeWithText("English").performClick()
                 assertEquals(englishX, compose.onNodeWithText("English", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left, 1f)
                 assertEquals(backX, compose.onNodeWithTag("onboarding.back").fetchSemanticsNode().boundsInRoot.center.x, 1f)
@@ -65,6 +80,8 @@ class OnboardingLA2Test {
             val languageCtaTop = compose.onNodeWithTag("onboarding.continue").fetchSemanticsNode().boundsInRoot.top
             assertEquals(welcomeCtaTop, languageCtaTop, 1f)
             compose.onNodeWithTag("onboarding.continue").performClick()
+            compose.onNodeWithTag("onboarding.scenery").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.continue").performClick()
             compose.waitUntil(timeoutMillis = 30_000) {
                 compose.onAllNodesWithTag("onboarding.dailyText").fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithTag("onboarding.dailyRetry").fetchSemanticsNodes().isNotEmpty() ||
@@ -87,12 +104,19 @@ class OnboardingLA2Test {
                 File(directory, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             }
             compose.onNodeWithTag("onboarding.continue").performClick()
+            compose.onNodeWithTag("onboarding.minutes").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.continue").performClick()
+            compose.onNodeWithTag("onboarding.allow").assertIsDisplayed()
+            compose.onNodeWithTag("onboarding.notNow").performClick()
             compose.onNodeWithTag("onboarding.signIn").assertIsDisplayed().performClick()
             compose.onNodeWithTag("signin.close").performClick()
             compose.onNodeWithTag("onboarding.guest").assertIsDisplayed()
             compose.onRoot().captureToImage().asAndroidBitmap().let { bitmap -> File(directory, "account.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
             compose.onNodeWithTag("onboarding.guest").performClick()
-            compose.runOnIdle { assertTrue(app.settings.onboardingCompleted.value) }
+            compose.runOnIdle {
+                assertTrue(app.settings.onboardingCompleted.value)
+                assertFalse(app.settings.onboardingNotificationPromptPending.value)
+            }
             compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithTag("tabs.library").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("tabs.library").performClick()
             compose.onNodeWithTag("library.collection.bukhari").assertIsDisplayed()

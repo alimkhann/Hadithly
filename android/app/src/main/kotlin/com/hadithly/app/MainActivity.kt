@@ -26,6 +26,8 @@ import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.push.notificationHadithTarget
 import com.hadithly.app.core.theme.HadithlyTheme
+import com.hadithly.app.core.theme.WadiEnvironment
+import com.hadithly.app.core.theme.WadiLaunch
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.MainTabs
 import com.hadithly.app.features.onboarding.OnboardingFlow
@@ -143,16 +145,30 @@ private fun LocalizedRootApp(
     }
 
     CompositionLocalProvider(
+        com.hadithly.app.core.theme.LocalWadiFixtures provides (
+            BuildConfig.AUTOMATION &&
+                (baseContext as? MainActivity)?.intent?.getBooleanExtra("wadiFixtures", false) ==
+                true
+            ),
         LocalConfiguration provides localizedConfiguration,
         LocalResources provides localizedResources,
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
     ) {
         HadithlyTheme(theme = preferences.appTheme) {
-            RootApp(
-                canonicalTarget = canonicalTarget,
-                notificationTarget = notificationTarget,
-                continueWidgetRequest = continueWidgetRequest,
-            )
+            WadiEnvironment {
+                Box(Modifier.fillMaxSize()) {
+                    RootApp(
+                        canonicalTarget = canonicalTarget,
+                        notificationTarget = notificationTarget,
+                        continueWidgetRequest = continueWidgetRequest
+                    )
+                    WadiLaunch(
+                        skip =
+                        canonicalTarget != null || notificationTarget != null ||
+                            continueWidgetRequest != null
+                    )
+                }
+            }
         }
     }
 }
@@ -183,7 +199,7 @@ fun RootApp(
         OnboardingFlow(
             selectedLanguage = preferences.uiLocale,
             onSelectLanguage = { app.preferences.applyOnboardingLanguage(it) },
-            onComplete = { app.settings.finishOnboarding() },
+            onComplete = { app.settings.finishOnboarding(promptPending = false) }
         )
     }
 

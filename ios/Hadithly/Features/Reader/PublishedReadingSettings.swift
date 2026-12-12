@@ -3,14 +3,13 @@ import SwiftUI
 struct PublishedReadingSettings: View {
     let reader: ReaderModel
     @Environment(AppEnvironment.self) private var environment
-    @Environment(\.locale) private var locale
     @Environment(\.changeReaderReference) private var changeReference
     @State private var pending: LibraryEditionGroup.Edition?
     @State private var landing: ReviewedReferenceLanding?
     @State private var lookingUp = false
 
     private func language(_ code: String) -> String {
-        locale.localizedString(forLanguageCode: code) ?? code
+        SupportedLanguages.language(for: code).name
     }
 
     private func label(_ row: LayeredLocalePage.Coverage) -> String {
@@ -26,6 +25,8 @@ struct PublishedReadingSettings: View {
     }
 
     var body: some View {
+        let editions = Dictionary(grouping: choices, by: \.locale)
+        let languages = SupportedLanguages.ordered(available: Array(editions.keys) + ["ar", reader.language])
         List {
             Section {
                 Picker(
@@ -36,8 +37,10 @@ struct PublishedReadingSettings: View {
                             reader.selectPublishedLanguage(code)
                         })
                 ) {
-                    ForEach(Array(Set(choices.map(\.locale) + ["ar", reader.language])).sorted(), id: \.self) { code in
-                        Text(verbatim: language(code)).tag(code).accessibilityIdentifier("reader.language.\(code)")
+                    ForEach(languages) { language in
+                        Text(verbatim: language.name)
+                            .tag(language.code)
+                            .accessibilityIdentifier("reader.language.\(language.code)")
                     }
                 }
                 .accessibilityIdentifier("reader.translationLanguages")
@@ -64,10 +67,11 @@ struct PublishedReadingSettings: View {
                     "A fallback is used only for a verified gap, in the same language. A connection or access error never changes your source."
                 )
             }
+            .listRowBackground(ReaderSheetRow())
             Section("Compare") {
                 Menu {
                     Button("Off") { reader.comparePublished(nil) }
-                    ForEach(choices) { row in
+                    ForEach(languages.flatMap { editions[$0.code] ?? [] }) { row in
                         if row.locale != reader.language
                             || (reader.publishedProfile.preferred[reader.language]
                                 .map { $0 != PublishedLayerChoice(row) } ?? (row.id != defaultChoice?.id))
@@ -102,6 +106,7 @@ struct PublishedReadingSettings: View {
                             reader.setPublishedVisibility(arabic: arabic, translation: value)
                         }))
             }
+            .listRowBackground(ReaderSheetRow())
             Section {
                 DownloadReadingLayer(
                     reader: reader, locale: reader.language, choice: reader.publishedProfile.preferred[reader.language],
@@ -119,6 +124,7 @@ struct PublishedReadingSettings: View {
             } footer: {
                 Text("Includes the exact Arabic reference. Other languages are not downloaded.")
             }
+            .listRowBackground(ReaderSheetRow())
             DisclosureGroup("Reference edition") {
                 ForEach(reader.referenceEditions) { edition in
                     if edition.slug == reader.collectionSlug {
@@ -136,10 +142,13 @@ struct PublishedReadingSettings: View {
                 }
                 if reader.referenceEditions.isEmpty { Text(verbatim: reader.collectionSlug) }
             }
+            .listRowBackground(ReaderSheetRow())
             NavigationLink("Translation typography") {
                 ReaderPreferenceDetail(typographyOnly: true, panel: .translation, prefix: "reader")
             }
+            .listRowBackground(ReaderSheetRow())
         }
+        .scrollContentBackground(.hidden)
         .navigationTitle("Text and translations")
         .alert(
             "Open a different edition?",

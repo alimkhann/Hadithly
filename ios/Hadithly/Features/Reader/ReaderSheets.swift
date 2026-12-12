@@ -1,6 +1,52 @@
 import ClerkKit
 import SwiftUI
 
+struct ReaderSheetMaterial: View {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if reduceTransparency || contrast == .increased {
+            palette.background
+        } else {
+            Rectangle()
+                .fill(.thinMaterial)
+                .overlay(palette.background.opacity(palette.isDark ? 0.86 : 0.92))
+                .environment(\.colorScheme, palette.isDark ? .dark : .light)
+        }
+    }
+}
+
+struct ReaderSheetScenery: View {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Group {
+            if reduceTransparency || contrast == .increased || AppMode.isPrivatePreview {
+                palette.background
+            } else {
+                palette.background.opacity(palette.isDark ? 0.08 : 0.12)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ReaderSheetRow: View {
+    @Environment(\.readerPalette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        palette.surfaceElevated.opacity(reduceTransparency || contrast == .increased ? 1 : 0.64)
+    }
+}
+
 private struct ReaderJumpPosition: Hashable {
     let volumeId: String
     let pageIndex: Int
@@ -96,7 +142,6 @@ struct ReaderJumpSheet: View {
         .padding(.top, 0)
         .padding(.bottom, Theme.Spacing.md)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(palette.background)
         .task { loadInitialCount() }
         .onDisappear { loadTask?.cancel() }
     }
@@ -285,6 +330,7 @@ struct ReaderSheetChrome<Content: View>: View {
     let closeIdentifier: String
     let titleIdentifier: String?
     let onClose: () -> Void
+    var showsScenery = false
     var leadingActionTitle: String? = nil
     var leadingActionIdentifier: String? = nil
     var leadingAction: (() -> Void)? = nil
@@ -295,13 +341,17 @@ struct ReaderSheetChrome<Content: View>: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
+                    Text(subtitle).font(.caption)
+                        .foregroundStyle(showsScenery ? palette.textPrimary : palette.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.sm)
                 }
                 content().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(palette.background)
+            .background {
+                if showsScenery { ReaderSheetScenery() }
+            }
+            .toolbarBackground(showsScenery ? .hidden : .automatic, for: .navigationBar)
             .navigationTitle(AppLocalization.string(title, locale: locale))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -374,7 +424,8 @@ struct CollectionOutlineSheet: View {
 
             closeIdentifier: "reader.contents.close",
             titleIdentifier: "reader.contents.title",
-            onClose: { dismiss() }
+            onClose: { dismiss() },
+            showsScenery: true
         ) {
             Group {
                 if model.volumes.isEmpty {
@@ -391,9 +442,10 @@ struct CollectionOutlineSheet: View {
                                 model.isLocalPreview
                                 ? "Enter a Fawaz passage number." : "Jump to a hadith number, e.g. 57."
                             Text(LocalizedStringKey(jumpError ?? hint))
+                                .foregroundStyle(palette.textPrimary)
                                 .accessibilityIdentifier(jumpError == nil ? "reader.contents.jumpHint" : "reader.contents.jumpError")
                         }
-                        Section(model.isLocalPreview ? "Books" : "Volumes") {
+                        Section {
                             ForEach(model.volumes) { volume in
                                 Group {
                                     if model.isLayeredReading {
@@ -406,12 +458,17 @@ struct CollectionOutlineSheet: View {
                                 }
                                 .multilineTextAlignment(.leading)
                                 .environment(\.layoutDirection, .leftToRight)
-                                .listRowBackground(palette.surface)
+                                .listRowBackground(ReaderSheetRow())
+                                .listRowSeparatorTint(palette.textPrimary.opacity(0.14))
                                 .task(id: volume.volumeId) { await model.loadLayeredVolumeTitle(volume.volumeId) }
                             }
+                        } header: {
+                            Text(LocalizedStringKey(model.isLocalPreview ? "Books" : "Volumes"))
+                                .foregroundStyle(palette.textPrimary)
                         }
                     }
                     .listStyle(.insetGrouped)
+                    .contentMargins(.top, Theme.Spacing.sm, for: .scrollContent)
                     .scrollContentBackground(.hidden)
                 }
             }
@@ -429,6 +486,8 @@ struct CollectionOutlineSheet: View {
         }
     }
 
+    private var outlineSecondary: Color { palette.textPrimary.opacity(0.84) }
+
     /// Jump-to-reference: a well-formed hadith number dismisses and
     /// navigates through the same path as canonical links (stale numbers
     /// land on the first volume's start); malformed input shows a quiet
@@ -437,10 +496,11 @@ struct CollectionOutlineSheet: View {
         let canSubmit = !jumpText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(palette.textSecondary)
+                .foregroundStyle(outlineSecondary)
                 .accessibilityHidden(true)
             TextField("Hadith number", text: $jumpText,
-                      prompt: Text("Hadith number").foregroundStyle(palette.textSecondary))
+                prompt: Text("Hadith number").foregroundStyle(outlineSecondary)
+            )
                 .keyboardType(.numbersAndPunctuation)
                 .submitLabel(.go)
                 .accessibilityIdentifier("reader.contents.jump")
@@ -449,7 +509,7 @@ struct CollectionOutlineSheet: View {
                 .onChange(of: jumpText) { _, _ in jumpError = nil }
             Button("Go", action: submitJump)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(canSubmit ? palette.interactive : palette.textSecondary)
+                .foregroundStyle(canSubmit ? palette.interactive : outlineSecondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .buttonStyle(.borderless)
                 .disabled(!canSubmit)
@@ -515,7 +575,7 @@ struct CollectionOutlineSheet: View {
                 volumeLabel(volume, isSelected: volume.volumeId == model.selectedVolumeId)
                 Image(systemName: expansion.wrappedValue ? "chevron.up" : "chevron.down")
                     .font(Theme.Typography.captionLabel)
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(outlineSecondary)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
@@ -537,7 +597,7 @@ struct CollectionOutlineSheet: View {
         } label: {
             Label("Start of volume", systemImage: "arrow.up.to.line")
                 .font(.subheadline)
-                .foregroundStyle(palette.textSecondary)
+                .foregroundStyle(outlineSecondary)
                 .padding(.leading, Theme.Spacing.lg)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
@@ -559,12 +619,16 @@ struct CollectionOutlineSheet: View {
                     if let subtitle = ReaderChapterLine.arabicSubtitle(
                         title: display, arabicTitle: chapter.arabicTitle, arabicVisible: arabicVisible)
                     {
-                        Text(subtitle).font(.caption).foregroundStyle(palette.textSecondary)
+                        Text(subtitle)
+                            .font(.subheadline)
+                            .foregroundStyle(outlineSecondary)
+                            .environment(\.layoutDirection, .rightToLeft)
                     }
                 }
                 .padding(.leading, chapter.isLayeredHeading && !chapter.isBookHeading ? 32 : 16)
                 Spacer()
-                Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                Text(chapter.hadithCount.formatted(.number.locale(locale))).font(.subheadline.monospacedDigit())
+                    .foregroundStyle(outlineSecondary)
             }
             .frame(minHeight: 44).contentShape(Rectangle())
         }
@@ -611,7 +675,7 @@ struct CollectionOutlineSheet: View {
                 .environment(\.layoutDirection, hasArabicTitle ? .rightToLeft : .leftToRight)
             Text(volume.hadithCount.formatted(.number.locale(locale)))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(palette.textSecondary)
+                .foregroundStyle(outlineSecondary)
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(Theme.Typography.captionLabel)
@@ -619,7 +683,7 @@ struct CollectionOutlineSheet: View {
             } else if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(Theme.Typography.captionLabel)
-                    .foregroundStyle(palette.textSecondary)
+                    .foregroundStyle(outlineSecondary)
             }
         }
     }
@@ -635,7 +699,17 @@ struct ReaderSettingsSheet: View {
     @Environment(\.readerLocalAppearance) private var readerLocalAppearance
     @Environment(\.readerSystemDark) private var readerSystemDark
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var path: [ReaderPreferencePanel] = []
+    @State private var path: [ReaderPreferencePanel] = {
+        #if DEBUG
+        switch NativeFinishingFixtureView.readerScreen {
+        case "reader-arabic": return [.arabic]
+        case "reader-translation": return [.translation]
+        case "reader-appearance": return [.appearance]
+        default: break
+        }
+        #endif
+        return []
+    }()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -688,11 +762,11 @@ struct TranslationCitationsSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView { TranslationSourceDetails(translation: translation).padding(Theme.Spacing.lg) }
-                .background(palette.background)
                 .navigationTitle("Sources")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
+        .presentationBackground { ReaderSheetMaterial() }
     }
 }
 
@@ -895,7 +969,7 @@ struct TranslationReportSheet: View {
                             .scrollContentBackground(.hidden)
                             .padding(Theme.Spacing.sm)
                             .frame(minHeight: 130)
-                            .background(palette.surface)
+                            .background { ReaderSheetRow() }
                             .clipShape(Theme.Shape.control)
                             .accessibilityIdentifier("report.editor")
                         if let errorMessage {
@@ -928,7 +1002,6 @@ struct TranslationReportSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(palette.background)
             .navigationTitle("Report translation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -939,6 +1012,7 @@ struct TranslationReportSheet: View {
             }
         }
         .preferredColorScheme(ReaderPalette.preferredColorScheme(for: readerTheme, localAppearance: readerLocalAppearance, systemDark: readerSystemDark))
+        .presentationBackground { ReaderSheetMaterial() }
         .onAppear { isFocused = true }
         .onChange(of: clerk.user?.id) { _, _ in dismiss() }
     }
@@ -1238,15 +1312,7 @@ struct ReaderSavedShortcutSheet: View {
     @State private var undoNotice: SavedUndoNotice?
 
     private var entries: [SavedItemEntry] {
-        library.savedItems.filter { item in
-            let matches = switch tab {
-            case .all: true
-            case .bookmarks: item.bookmarkCreatedAt != nil
-            case .favorites: item.favoriteCreatedAt != nil
-            case .notes: item.noteContent != nil
-            }
-            return matches && (folderId == nil || item.folderId == folderId)
-        }.sorted { $0.sortDate > $1.sortDate }
+        tab.entries(in: library.savedItems, folderId: folderId)
     }
 
     var body: some View {
@@ -1263,6 +1329,7 @@ struct ReaderSavedShortcutSheet: View {
             leadingAction: onEdit
         ) {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                let visible = entries
                 if !library.folders.isEmpty { folderControl }
                 if library.savedItems.isEmpty && library.loadState == .loading {
                     ContentSkeleton(kind: .rows, label: "Loading saved items").padding(.top, Theme.Spacing.lg)
@@ -1271,12 +1338,12 @@ struct ReaderSavedShortcutSheet: View {
                         Text("Saved items could not load").font(.subheadline).foregroundStyle(palette.textSecondary)
                         Button("Retry") { library.refresh() }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if entries.isEmpty {
+                } else if visible.isEmpty {
                     emptyState
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 12) {
-                            ForEach(entries) { entry in
+                            ForEach(visible) { entry in
                                 SharedSavedItemRow(item: entry, folders: library.folders, folderName: library.folders.first(where: { $0.id == entry.folderId })?.name, showsFolder: folderId == nil, onOpen: onOpen, onRemove: { [scope = library.actionScope] in requestRemoval($0, scope: scope) }, onMove: { [scope = library.actionScope] in if library.isActionCurrent(scope) { library.assignFolder(hadithId: entry.hadithId, folderId: $0, scope: scope) } }, onSuggestTranslation: onOpen)
                             }
                         }
@@ -1305,6 +1372,11 @@ struct ReaderSavedShortcutSheet: View {
         .animation(reducedMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.reveal), value: undoNotice?.id)
         .animation(reducedMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: InterfaceMotion.reveal), value: library.lastFolderDeletion?.undoID)
         .onChange(of: library.actionScope) { _, _ in pendingRemoval = nil; pendingRemovalScope = nil; folderId = nil; undoNotice = nil }
+        .onChange(of: library.folders) { _, folders in
+            if let folderId, !folders.contains(where: { $0.id == folderId }) {
+                self.folderId = nil
+            }
+        }
         .confirmationDialog("Remove saved item?", isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } })) {
             if let removal = pendingRemoval {
             Button("Remove", role: .destructive) { performRemoval(removal); pendingRemoval = nil }
@@ -1335,9 +1407,12 @@ struct ReaderSavedShortcutSheet: View {
             }
         } label: {
             Label(savedFolderFilterTitle(library.folders.first(where: { $0.id == folderId })?.name, locale: locale), systemImage: "folder")
-                .font(.subheadline).frame(minHeight: 44)
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, Theme.Spacing.lg)
+            .frame(minHeight: 44)
+            .readerControlSurface(in: Capsule())
         }
-        .tint(palette.textSecondary)
+        .tint(palette.textPrimary)
     }
 
     /// Sajda bookmarks-tab rows: a tinted icon, the reference title with
@@ -1355,7 +1430,9 @@ struct ReaderSavedShortcutSheet: View {
     }
 
     private var emptyState: some View {
-        SavedEmptyState(filter: tab, isFolder: folderId != nil)
+        SavedEmptyState(
+            filter: tab, isFolder: folderId != nil && !library.savedItems.contains { $0.folderId == folderId }
+        )
             .accessibilityIdentifier("reader.savedShortcut.empty")
     }
 

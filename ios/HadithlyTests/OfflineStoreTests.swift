@@ -159,14 +159,15 @@ final class OfflineStoreTests: XCTestCase {
 
     private static func manifest(
         versionHex: String, bytes: Data, generatedAt: Int = 1_700_000_000_000,
-        minAppVersion: String = "0.1.0", slug: String = "bukhari"
+        minAppVersion: String = "0.1.0", slug: String = "bukhari",
+        downloadURL: String? = nil
     ) -> OfflineManifest {
         let json = """
             {"format":"hadithly-offline-manifest","schemaVersion":1,"kind":"base","collectionSlug":"\(slug)", \
             "contentVersion":"od1:\(versionHex)","byteSize":\(bytes.count), \
             "sha256":"\(OfflineDumpValidation.sha256Hex(bytes))","minAppVersion":"\(minAppVersion)", \
             "generatedAt":\(generatedAt),"license":\(license),"compatiblePacks":[], \
-            "downloadUrl":"https://example.invalid/\(slug).json"}
+            "downloadUrl":"\(downloadURL ?? "https://example.invalid/\(slug).json")"}
             """
         return try! JSONDecoder().decode(OfflineManifest.self, from: Data(json.utf8))
     }
@@ -227,6 +228,24 @@ final class OfflineStoreTests: XCTestCase {
         store.setAnchorProvider(for: "bukhari") { anchors }
         store.noteManifests(bases: manifests.bases, packs: manifests.packs)
         return (store, root)
+    }
+
+    func testOfflineBytesExcludesFolderEntriesAndMetadataButKeepsSmallPayloads() throws {
+        let (store, root) = makeStore(manifests: FakeManifests(bases: []))
+        defer { try? FileManager.default.removeItem(at: root) }
+        let version = root.appendingPathComponent("bukhari/base/v1", isDirectory: true)
+        try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+        try Data("[]".utf8).write(to: root.appendingPathComponent("published-catalog.json"))
+        let layered = root.appendingPathComponent("layered/test-origin", isDirectory: true)
+        try FileManager.default.createDirectory(at: layered, withIntermediateDirectories: true)
+        try Data("[]".utf8).write(to: layered.appendingPathComponent("catalog"))
+        try Data("{}".utf8).write(to: version.appendingPathComponent("published-manifest.json"))
+        try Data(count: 7).write(to: version.appendingPathComponent("partial.tmp"))
+        XCTAssertEqual(store.offlineBytes(), 0)
+        try Data(count: 4).write(to: version.appendingPathComponent("pack"))
+        XCTAssertEqual(store.offlineBytes(), 4)
+        try Data(count: 2048).write(to: version.appendingPathComponent("translation"))
+        XCTAssertEqual(store.offlineBytes(), 2052)
     }
 
     private func waitUntil(
@@ -1002,6 +1021,68 @@ final class OfflineStoreTests: XCTestCase {
         let page = store.offlinePage(slug: "bukhari", volumeId: "2", page: 0, locale: nil)
         XCTAssertEqual(page?.items.map(\.providerHadithId), ["242", "135"])
     }
+
+    #if DEBUG
+    func testFailedDevelopmentReaderActionsUseOnlyVerifiedPartialEdition() async throws {
+        let origin = "https://festive-cobra-664.eu-west-1.convex.cloud"
+        let version = String(repeating: "c", count: 64)
+        let bytes = Self.baseDump(versionHex: version, ids: (1...11).map(String.init))
+        let manifest = Self.manifest(
+            versionHex: version, bytes: bytes, downloadURL: origin + "/api/storage/fixture")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OfflineStore(
+            rootURL: root, manifestProvider: { _ in .init(bases: [manifest], packs: []) },
+            probeBaseURL: URL(string: origin))
+        store.snapshotBytes = { url, size in
+            XCTAssertEqual(url.absoluteString, manifest.downloadUrl)
+            XCTAssertEqual(size, bytes.count)
+            return bytes
+        }
+        func open(_ number: String?, firstPageFailure: Bool = false) -> ReaderModel {
+            let model = ReaderModel(
+                convex: ConvexClientWithAuth(
+                    deploymentUrl: "https://example.invalid", authProvider: ClerkConvexAuthProvider()),
+                collectionSlug: "bukhari", collectionName: "Bukhari", language: "en", isSignedIn: { false },
+                openHadithNumber: number, targetSource: number == nil ? .collection : .saved)
+            model.offlineStore = store
+            model.outlineFetchForUITest = {
+                guard firstPageFailure else { throw OfflineFetchTimeout.timedOut }
+                return .init(volumes: [.init(volumeId: "2", title: "Two", hadithCount: 99)])
+            }
+            model.pageFetchForUITest = { _, _, _ in throw OfflineFetchTimeout.timedOut }
+            model.start()
+            return model
+        }
+        let tapped = open(nil)
+        defer { tapped.stop() }
+        await waitUntil(tapped.phase != .loadingOutline)
+        XCTAssertTrue(tapped.isReadingPartialEdition)
+        XCTAssertEqual(tapped.currentPageHadiths.first?.providerHadithId, "1")
+        XCTAssertFalse(tapped.jumpToReference("55"))
+        tapped.requestTurn(.page("2", 1))
+        await waitUntil(tapped.pendingTurn == nil)
+        XCTAssertEqual(tapped.currentPageHadiths.first?.providerHadithId, "11")
+        let resumed = open("11", firstPageFailure: true)
+        defer { resumed.stop() }
+        await waitUntil(resumed.phase != .loadingOutline)
+        XCTAssertEqual(resumed.volumes.first?.hadithCount, 11)
+        XCTAssertEqual(resumed.verticalLanding?.landing, .semantic(providerHadithId: "11", normalizedOffset: 0))
+        let missing = open("55")
+        defer { missing.stop() }
+        await waitUntil(missing.phase != .loadingOutline)
+        XCTAssertEqual(missing.phase, .failed(.outline))
+        XCTAssertTrue(missing.currentPageHadiths.isEmpty)
+        store.snapshotBytes = { _, _ in Data(bytes.reversed()) }
+        let damaged = open(nil)
+        defer { damaged.stop() }
+        await waitUntil(damaged.phase != .loadingOutline)
+        XCTAssertEqual(damaged.phase, .failed(.outline))
+        XCTAssertFalse(damaged.isReadingPartialEdition)
+        XCTAssertFalse(store.isCollectionActive("bukhari"))
+        XCTAssertNil(store.loadActiveDump(slug: "bukhari"))
+    }
+    #endif
 
     func testPendingReaderTurnsKeepVerifiedOfflineNamespace() async throws {
         let bytes = Self.baseDump(versionHex: String(repeating: "a", count: 64), ids: (1...11).map(String.init))

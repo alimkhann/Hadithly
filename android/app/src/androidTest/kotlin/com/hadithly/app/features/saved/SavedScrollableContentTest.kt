@@ -52,7 +52,7 @@ class SavedScrollableContentTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun portraitFiltersLiveInOneDockAndLastItemClearsIt() {
+    fun portraitFiltersScrollWithHeadingAndLastItemClearsDock() {
         lateinit var density: Density
         var folderRequests = 0
         compose.setContent {
@@ -63,19 +63,17 @@ class SavedScrollableContentTest {
                     density = LocalDensity.current
                     var filter by remember { mutableStateOf(SavedFilter.All) }
                     BoxWithConstraints {
-                        val docked = useSavedFilterAccessory(maxWidth, maxHeight, density.fontScale)
+                        val inlineFilter =
+                            useSavedFilterAccessory(maxWidth, maxHeight, density.fontScale)
                         RootTabScaffold(
                             selected = 2,
-                            onSelect = {},
-                            aboveDock = {
-                                if (docked) SavedFilterAccessory(filter) { filter = it }
-                            }
+                            onSelect = {}
                         ) {
                             SavedScrollableContent(
                                 filter = filter,
                                 onFilterSelect = { filter = it },
                                 onCreateFolder = { folderRequests++ },
-                                filterInDock = docked
+                                filterBelowHeading = inlineFilter
                             ) {
                                 items(20) { index ->
                                     Text(filter.key, Modifier.testTag("saved.fixture.row.$index"))
@@ -94,6 +92,7 @@ class SavedScrollableContentTest {
         val accessoryBounds = accessory.fetchSemanticsNode().boundsInRoot
         val rootDock = compose.onNodeWithTag("tabs.bar").fetchSemanticsNode().boundsInRoot
         val minTarget = with(density) { 48.dp.roundToPx() }
+        assertTrue(accessoryBounds.top >= folderBounds.bottom)
         assertTrue(accessoryBounds.bottom <= rootDock.top)
         assertEquals(with(density) { 56.dp.toPx() }, accessoryBounds.height, 1.5f)
         SavedFilter.entries.forEach { option ->
@@ -104,10 +103,10 @@ class SavedScrollableContentTest {
 
         compose.onNodeWithTag("saved.filter.notes").performClick().assertIsSelected()
         compose.onNodeWithTag("saved.filter.all").assertIsNotSelected()
-        compose.onNodeWithTag("saved.list").performScrollToIndex(20)
+        compose.onNodeWithTag("saved.list").performScrollToIndex(21)
         val last = compose.onNodeWithTag("saved.fixture.row.19")
             .assertTextContains("notes").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(last.bottom <= accessoryBounds.top)
+        assertTrue(last.bottom <= rootDock.top)
         assertEquals(folderBounds, folder.fetchSemanticsNode().boundsInRoot)
         folder.performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, folderRequests) }

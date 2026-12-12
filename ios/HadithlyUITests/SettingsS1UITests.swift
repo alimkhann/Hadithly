@@ -24,7 +24,7 @@ final class SettingsS1UITests: XCTestCase {
         XCTAssertFalse(app.buttons["settings.row.profile"].exists)
 
         let rows: [(row: String, probe: String)] = [
-            ("settings.row.appearance", "settings.appearance.system"),
+            ("settings.row.appearance", "settings.appearance.target"),
             ("settings.row.appLanguage", "settings.uiLanguage.en"),
             ("settings.row.hadithTranslation", "settings.language.en"),
             ("settings.row.readingAndType", "settings.visibility.arabic"),
@@ -33,7 +33,7 @@ final class SettingsS1UITests: XCTestCase {
             ("settings.row.subscription", "settings.subscription.signedOut"),
             ("settings.row.privacyAndData", "settings.deletionInfo"),
             ("settings.row.helpAndSupport", "settings.help.contact"),
-            ("settings.row.aboutAndLegal", "settings.about.licenses"),
+            ("settings.row.aboutAndLegal", "Privacy Policy"),
         ]
 
         for (row, probe) in rows {
@@ -98,7 +98,9 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
         }
 
         let app = XCUIApplication()
-        app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        app.launchArguments += [
+            "-onboarding.completed", "YES", "-AppleLanguages", "(en)", "-ClerkDevelopmentPasswordAcceptance",
+        ]
         app.launch()
         let settings = app.tabBars.buttons["Settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 30))
@@ -148,9 +150,16 @@ final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
         }
 
         func signOut() {
+            let profile = app.buttons["settings.row.profile"]
+            XCTAssertTrue(profile.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["settings.signout"].exists)
+            profile.tap()
+            XCTAssertTrue(app.buttons["settings.profile.saveName"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["settings.profile.saveUsername"].exists)
             let button = app.buttons["settings.signout"]
             for _ in 0..<8 where !button.isHittable { app.swipeUp() }
             XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(app.buttons["settings.deleteAccount"].exists)
             button.tap()
             let guest = app.buttons["settings.signin"]
             for _ in 0..<8 where !guest.isHittable { app.swipeDown() }

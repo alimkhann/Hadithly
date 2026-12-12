@@ -12,7 +12,7 @@ import org.junit.Test
 
 class SemanticInkTest {
     @Test
-    fun errorTextAndSavedMarkersContrastInEveryPalette() {
+    fun readerSheetsErrorTextAndSavedMarkersContrastInEveryPalette() {
         for (preset in ReaderPreset.entries) {
             for (appearance in listOf(ReaderAppearance.LIGHT, ReaderAppearance.DARK)) {
                 val palette = ReaderPalettes.resolved(
@@ -21,6 +21,13 @@ class SemanticInkTest {
                     systemDark = false,
                     surroundings = ReaderSurroundings()
                 )
+                val sheet = palette.readerSheetSurface(blurred = true)
+                for (underlay in listOf(Color.White, Color.Black)) {
+                    val panel = sheet.compositeOver(underlay)
+                    assertContrast(palette.textPrimary, panel, 4.5)
+                    assertContrast(palette.textSecondary, panel, 4.5)
+                }
+                assertTrue(palette.readerSheetSurface(blurred = false).alpha == 1f)
                 val material = nativeColorScheme(palette, appearance == ReaderAppearance.DARK)
                 assertContrast(material.onError, material.error, 4.5)
                 assertContrast(material.onErrorContainer, material.errorContainer, 4.5)

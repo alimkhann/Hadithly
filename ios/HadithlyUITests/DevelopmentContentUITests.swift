@@ -721,3 +721,78 @@ final class LayeredCorpusUITests: XCTestCase {
         ).firstMatch
     }
 }
+
+final class RedEarthLocalCorpusUITests: XCTestCase {
+    func testLibraryReadsAndJumpsWithinLocalBukhari() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Local loopback corpus verification runs on an iOS simulator")
+        #else
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["HADITHLY_REDEARTH_LOCAL_CORPUS"] == "1",
+            "Requires an explicitly verified loopback app build"
+        )
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-onboarding.completed", "YES", "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US", "-user.preferredLanguage", "en",
+        ]
+        app.launchEnvironment = ["HADITHLY_UI_TESTING": "1"]
+        app.launch()
+        defer { app.terminate() }
+
+        let library = app.tabBars.buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 45))
+        library.tap()
+        let bukhari = app.buttons["library.collection.bukhari"].firstMatch
+        for _ in 0..<4 where !bukhari.isHittable {
+            if bukhari.waitForExistence(timeout: 3) && bukhari.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(bukhari.isHittable)
+        bukhari.tap()
+
+        let arabic = app.staticTexts.matching(identifier: "reader.arabic").firstMatch
+        XCTAssertTrue(arabic.waitForExistence(timeout: 40))
+        XCTAssertNotNil(arabic.label.range(of: #"\p{Arabic}"#, options: .regularExpression))
+        capture("local-reader-opening", in: app)
+
+        let menu = app.buttons["reader.menu"].firstMatch
+        if !menu.isHittable { arabic.tap() }
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.tap()
+        let contents = app.buttons["reader.menu.contents"].firstMatch
+        XCTAssertTrue(contents.waitForExistence(timeout: 8))
+        contents.tap()
+
+        let number = app.textFields["reader.contents.jump"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 12))
+        capture("local-reader-contents", in: app)
+        number.tap()
+        number.typeText("57")
+        app.buttons["reader.contents.jumpGo"].firstMatch.tap()
+        let reference = app.buttons.matching(identifier: "reader.hadithLabel")
+            .matching(NSPredicate(format: "label MATCHES %@", #".*\b57\b.*"#)).firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 40))
+        XCTAssertFalse(
+            app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@", "partial edition")).firstMatch.exists
+        )
+        capture("local-reader-bukhari-57", in: app)
+
+        let close = app.buttons["reader.close"].firstMatch
+        if !close.isHittable { arabic.tap() }
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        XCTAssertTrue(bukhari.waitForExistence(timeout: 8))
+        XCTAssertTrue(bukhari.isHittable)
+        capture("local-reader-return-to-library", in: app)
+        #endif
+    }
+
+    private func capture(_ name: String, in app: XCUIApplication) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

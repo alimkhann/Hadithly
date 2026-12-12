@@ -29,10 +29,13 @@ class AppSettings internal constructor(private val prefs: SharedPreferences) {
         _onboardingCompleted.value = completed
     }
 
-    fun finishOnboarding() {
+    fun finishOnboarding(promptPending: Boolean = true) {
         if (_onboardingCompleted.value) return
-        prefs.edit().putBoolean(KEY_ONBOARDED, true).putBoolean(KEY_NOTIFICATION_PROMPT_PENDING, true).commit()
-        _onboardingNotificationPromptPending.value = true
+        prefs.edit().putBoolean(
+            KEY_ONBOARDED,
+            true
+        ).putBoolean(KEY_NOTIFICATION_PROMPT_PENDING, promptPending).commit()
+        _onboardingNotificationPromptPending.value = promptPending
         _onboardingCompleted.value = true
     }
 

@@ -28,6 +28,7 @@ import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.Spacing
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.features.reader.ReaderOpenTarget
 import com.hadithly.app.features.reader.rememberReaderCardOrigin
 @Composable
@@ -51,8 +52,7 @@ fun ContinueReadingRail(
                 modifier = Modifier
                     .width(238.dp)
                     .then(origin.modifier)
-                    .clip(ChromeShapes.panel)
-                    .background(LocalHadithlyColors.current.surface)
+                    .wadiGlass()
                     .clickable { ReaderOpenTarget.resume(entry, origin.capture())?.let(onOpen) }
                     .padding(Spacing.md)
                     .testTag("$cardTagPrefix.${entry.collectionSlug}"),

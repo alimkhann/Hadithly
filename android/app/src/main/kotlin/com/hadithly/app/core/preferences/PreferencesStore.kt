@@ -303,7 +303,12 @@ class PreferencesStore(sharedPrefs: SharedPreferences, private val preferredLang
         }
         val initial = (if (storedJson == null && legacyLanguage == null) {
             val suggested = suggestedLanguage(preferredLanguages)
-            result.preferences.copy(uiLocale = suggested, translationLocale = suggested)
+            result.preferences.copy(
+                uiLocale = suggested,
+                translationLocale = suggested,
+                appTheme = ReaderTheme.DARK,
+                readerTheme = ReaderTheme.DARK
+            )
         } else result.preferences).let { loaded ->
             val effectiveTheme = if (loaded.usesSeparateReaderTheme) loaded.readerTheme else loaded.appTheme
             loaded.copy(typography = localTypography, readerStyle = localStyle?.takeIf { it.projectedTheme == effectiveTheme })

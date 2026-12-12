@@ -37,15 +37,15 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .profile: "Picture, name, username"
-        case .appearance: "System, Light, Paper, Dark"
+        case .profile: "Picture and name"
+        case .appearance: "Landscapes and color"
         case .appLanguage: "Interface language"
         case .hadithTranslation: "Translation language"
         case .readingAndType: "Direction, visibility, Arabic type"
         case .offlineStorage: "Collections, updates, usage"
         case .notifications: "Daily hadith reminder"
         case .subscription: "Free or Pro"
-        case .privacyAndData: "Export, policies, deletion"
+        case .privacyAndData: "Export and policies"
         case .helpAndSupport: "Contact, FAQ, share"
         case .aboutAndLegal: "Version, licenses, terms"
         }
@@ -54,7 +54,7 @@ enum SettingsDestination: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .profile: "person.crop.circle"
-        case .appearance: "circle.lefthalf.filled"
+        case .appearance: "photo.on.rectangle.angled"
         case .appLanguage: "globe"
         case .hadithTranslation: "book.closed"
         case .readingAndType: "textformat"

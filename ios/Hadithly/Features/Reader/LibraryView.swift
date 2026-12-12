@@ -1,3 +1,4 @@
+import RealityKit
 import SwiftUI
 
 /// The Library is collection browsing, not a second progress dashboard.
@@ -17,6 +18,9 @@ struct LibraryView: View {
 
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
+    @State private var priorLayout: Presentation = .grid
+    @State private var shelfFocus = 3
+    @State private var wideGrid = false
     @State private var editionPicker: EditionPicker?
     @State private var queuedEditionSlug: String?
 
@@ -25,16 +29,28 @@ struct LibraryView: View {
     init(readerEntry: ReaderEntryPresentation, previewLoading: Bool? = nil, progressExamples: Bool = false) {
         self.readerEntry = readerEntry
         isPreview = previewLoading != nil
+        if isPreview && AutomationContext.allows("-NativeFinishingFixture")
+            && ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-library-list"
+        {
+            _presentation = State(initialValue: .list)
+        }
+        if isPreview && AutomationContext.allows("-NativeFinishingFixture")
+            && ProcessInfo.processInfo.environment["WADI_LIBRARY_SHELF"] == "1"
+        {
+            _presentation = State(initialValue: .shelf)
+        }
         let preview = LibraryModel()
         if let previewLoading { preview.seedPreview(loading: previewLoading, progressExamples: progressExamples) }
         _model = State(initialValue: preview)
     }
 #endif
 
-    private enum Presentation: Hashable { case grid, list }
+    private enum Presentation: Hashable { case grid, list, shelf }
 
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 16), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+        Array(
+            repeating: GridItem(.flexible(), spacing: 16),
+            count: dynamicTypeSize.isAccessibilitySize ? 1 : (wideGrid ? 4 : 2))
     }
 
     private struct EditionPicker: Identifiable {
@@ -59,7 +75,7 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
-                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
+                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 108)
                 #if FAWAZ_PREVIEW
                 if let catalog = preview.catalog {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -87,6 +103,8 @@ struct LibraryView: View {
                                         CatalogPagination(group: group, cursor: nextLayeredPage(index, groups.count)))
                             }
                         }
+                    case .shelf:
+                        rollingShelf(groups)
                     case .list:
                         LazyVStack(spacing: 12) {
                             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
@@ -104,14 +122,22 @@ struct LibraryView: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
-        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 60 : 0)
+        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 108 : 0)
+        .onGeometryChange(for: Bool.self) {
+            $0.size.width >= 700
+        } action: {
+            wideGrid = $0
+        }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
-        .background(Theme.background)
+        .background { DashboardBackdrop(library: true) }
         .appTabTitle("Library")
         .overlay(alignment: .topTrailing) {
-            layoutToggle
-                .padding(.top, TabHeading.topInset)
-                .padding(.trailing, Theme.Spacing.lg)
+            HStack(spacing: Theme.Spacing.sm) {
+                if !AppMode.isPrivatePreview && !groups.isEmpty { shelfToggle }
+                layoutToggle
+            }
+            .padding(.top, TabHeading.topInset)
+            .padding(.trailing, Theme.Spacing.lg)
         }
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
@@ -158,11 +184,115 @@ struct LibraryView: View {
         }
     }
 
+    private var shelfToggle: some View {
+        Button {
+            if presentation == .shelf {
+                presentation = priorLayout
+            } else {
+                priorLayout = presentation
+                presentation = .shelf
+            }
+        } label: {
+            Image(systemName: presentation == .shelf ? "books.vertical.fill" : "books.vertical")
+                .font(Theme.Typography.actionSymbol)
+                .dynamicTypeSize(.large)
+                .frame(width: 44, height: 44)
+                .readerControlSurface(in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            presentation == .shelf
+                ? (priorLayout == .list ? Text("Show Library list") : Text("Show Library grid"))
+                : Text("Show 3D shelf")
+        )
+        .accessibilityAddTraits(presentation == .shelf ? .isSelected : [])
+        .accessibilityIdentifier("library.shelfToggle")
+    }
+
+    @ViewBuilder
+    private func rollingShelf(_ groups: [LibraryEditionGroup]) -> some View {
+        let books = groups.compactMap { group in
+            ShelfBook.match(group).map { (group: group, binding: $0) }
+        }
+        let additional = groups.enumerated().filter { ShelfBook.match($0.element) == nil }
+        let index = ShelfBook.wrapped(shelfFocus, count: books.count)
+        if books.indices.contains(index) {
+            let book = books[index].group
+            VStack(spacing: Theme.Spacing.md) {
+                LibraryShelfStage(books: books.map(\.binding), focus: $shelfFocus) {
+                    openGroup(book)
+                }
+                .containerRelativeFrame(.vertical) { height, _ in min(490, max(235, height * 0.55)) }
+                .padding(.horizontal, -Theme.Spacing.lg)
+                .readerEntrySource(.libraryCollection(book.primary.slug), in: readerEntry.namespace)
+
+                HStack(spacing: Theme.Spacing.sm) {
+                    shelfStep(forward: false)
+                    Button {
+                        openGroup(book)
+                    } label: {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Text(book.title)
+                                .font(.headline)
+                                .multilineTextAlignment(.leading)
+                                .foregroundStyle(Theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            collectionCaption(book)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Spacing.lg)
+                        .background { DashboardGlass() }
+                        .contentShape(Theme.Shape.panel)
+                    }
+                    .buttonStyle(QuietPressStyle())
+                    .modifier(
+                        EditionActions(available: book.editions.count > 1) {
+                            editionPicker = EditionPicker(id: book.id)
+                        }
+                    )
+                    .modifier(CatalogPagination(group: book, cursor: nextLayeredPage(index, groups.count)))
+                    .accessibilityIdentifier("library.collection.\(book.primary.slug)")
+                    shelfStep(forward: true)
+                }
+                .frame(maxWidth: 540)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        if !additional.isEmpty {
+            LazyVStack(spacing: Theme.Spacing.md) {
+                ForEach(additional, id: \.element.id) { row, group in
+                    collectionListItem(group, position: row + 1)
+                        .modifier(
+                            CatalogPagination(
+                                group: group,
+                                cursor:
+                                    row == additional.last?.offset
+                                    ? nextLayeredPage(groups.count - 1, groups.count) : nil))
+                }
+            }
+        }
+    }
+
+    private func shelfStep(forward: Bool) -> some View {
+        Button {
+            shelfFocus += forward ? 1 : -1
+        } label: {
+            Image(systemName: forward ? "chevron.forward" : "chevron.backward")
+                .font(Theme.Typography.actionSymbol)
+                .frame(width: 44, height: 44)
+                .readerControlSurface(in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(forward ? Text("Next collection") : Text("Previous collection"))
+        .accessibilityIdentifier(forward ? "library.shelf.next" : "library.shelf.previous")
+    }
+
     private var layoutToggle: some View {
         Button {
-            presentation = presentation == .grid ? .list : .grid
+            presentation = presentation == .list ? .grid : .list
         } label: {
-            Image(systemName: presentation == .grid ? "list.bullet" : "square.grid.2x2")
+            Image(systemName: presentation == .list ? "square.grid.2x2" : "list.bullet")
                 .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
@@ -170,8 +300,14 @@ struct LibraryView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(presentation == .grid ? "Show Library list" : "Show Library grid")))
+        .accessibilityLabel(Text(LocalizedStringKey(presentation == .list ? "Show Library grid" : "Show Library list")))
         .accessibilityIdentifier("library.layoutToggle")
+    }
+
+    private func cover(for group: LibraryEditionGroup, position: Int) -> CollectionCover {
+        if AppMode.isPrivatePreview { return .catalog(slug: group.primary.slug, position: position) }
+        guard let book = ShelfBook.match(group) else { return CollectionCover(position: position, showsArtwork: false) }
+        return CollectionCover(position: book.position)
     }
 
     private func collectionGridItem(_ group: LibraryEditionGroup, position: Int) -> some View {
@@ -180,7 +316,7 @@ struct LibraryView: View {
             openGroup(group)
         } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                CollectionCover.catalog(slug: slug, position: position)
+                cover(for: group, position: position)
                     .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? 200 : .infinity)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                     .frame(maxWidth: .infinity)
@@ -204,7 +340,7 @@ struct LibraryView: View {
             openGroup(group)
         } label: {
             HStack(spacing: Theme.Spacing.lg) {
-                CollectionCover.catalog(slug: slug, position: position)
+                cover(for: group, position: position)
                     .frame(width: 56, height: 82)
                     .readerEntrySource(.libraryCollection(slug), in: readerEntry.namespace)
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -214,8 +350,8 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(Theme.Spacing.sm)
-            .background(Theme.surface)
-            .clipShape(Theme.Shape.control)
+            .background { DashboardGlass() }
+            .contentShape(Theme.Shape.panel)
         }
         .buttonStyle(QuietPressStyle())
         .accessibilityLabel("\(position). \(name)")
@@ -426,5 +562,341 @@ private struct PublishedCoverageCaption: View {
             guard !Task.isCancelled else { return }
             coverage = result
         }
+    }
+}
+
+private struct ShelfBook: Hashable {
+    private static let artwork = [
+        ("bukhari", "bukhari"), ("muslim", "muslim"), ("sunan-nasai", "sunan_nasai"),
+        ("abu-dawood", "abu_dawood"), ("tirmidhi", "tirmidhi"), ("ibn-majah", "ibn_majah"),
+        ("mishkat-al-masabih", "mishkat"),
+    ]
+    let position: Int
+    let name: String
+    let title: String
+
+    static func wrapped(_ turn: Int, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        return (turn % count + count) % count
+    }
+
+    static func match(_ group: LibraryEditionGroup) -> Self? {
+        guard
+            let index = artwork.firstIndex(where: { header in
+                group.editions.contains { $0.slug == header.0 }
+            })
+        else { return nil }
+        return Self(position: index + 1, name: artwork[index].1, title: group.title)
+    }
+}
+
+private struct LibraryShelfStage: View {
+    let books: [ShelfBook]
+    @Binding var focus: Int
+    let open: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.layoutDirection) private var direction
+    @GestureState private var dragging = false
+    @State private var failed = false
+    @State private var rotor = ShelfRotor()
+
+    private var index: Int { ShelfBook.wrapped(focus, count: books.count) }
+    private var sign: CGFloat { direction == .rightToLeft ? -1 : 1 }
+    private var staticView: Bool { reduceMotion || voiceOver || failed }
+
+    var body: some View {
+        GeometryReader { viewport in
+            let size = viewport.size
+            let step = max(80, min(size.width * 0.36, size.height * 0.46))
+            ZStack {
+                Ellipse().fill(.black.opacity(0.35))
+                    .frame(width: size.width * 1.2, height: size.height * 0.052)
+                    .blur(radius: 10)
+                    .offset(y: size.height * 0.35)
+                Ellipse().fill(.black.opacity(0.44))
+                    .frame(width: size.height * 0.55, height: size.height * 0.06)
+                    .blur(radius: 12)
+                    .offset(y: size.height * 0.38)
+                if #available(iOS 18.0, *), !staticView {
+                    LibraryShelfScene(books: books, rotor: rotor, focus: focus, direction: sign, failed: $failed)
+                        .id(books)
+                        .allowsHitTesting(false)
+                } else {
+                    CollectionCover(position: books[index].position)
+                        .padding(.vertical, Theme.Spacing.lg)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { point in
+                let x = (point.x - size.width / 2) / max(1, size.height)
+                guard !staticView, let turn = rotor.turn(at: x) else {
+                    open()
+                    return
+                }
+                if focus == turn { open() } else { focus = turn }
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .updating($dragging) { _, pressed, _ in pressed = true }
+                    .onChanged { value in
+                        guard !staticView, abs(value.translation.width) > abs(value.translation.height) else { return }
+                        rotor.move(by: -sign * value.translation.width / step)
+                    }
+                    .onEnded { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        let projection = (value.predictedEndTranslation.width - value.translation.width) / step
+                        let extra = min(2.6, max(-2.6, projection * 0.70))
+                        let base = rotor.dragStart ?? CGFloat(focus)
+                        let destination = Int((base - sign * (value.translation.width / step + extra)).rounded())
+                        focus = destination
+                        if !staticView { rotor.settle(on: destination) }
+                    }
+            )
+        }
+        .onChange(of: dragging) { _, active in
+            if !active && rotor.dragStart != nil { rotor.settle(on: focus) }
+        }
+        .onChange(of: focus) { _, new in
+            if !staticView { rotor.settle(on: new) }
+        }
+        .onChange(of: sign) { _, new in rotor.setDirection(new) }
+        .onDisappear { rotor.stop() }
+        .accessibilityElement(children: .ignore)
+        .accessibilityIdentifier("library.shelf")
+        .accessibilityLabel(Text(books[index].title))
+        .accessibilityValue(Text("\(index + 1) of \(books.count)"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { open() }
+        .accessibilityAdjustableAction { change in
+            switch change {
+            case .increment: focus += 1
+            case .decrement: focus -= 1
+            @unknown default: break
+            }
+        }
+    }
+}
+
+@MainActor
+private final class ShelfRotor {
+    static let distance: CGFloat = 3.7
+    static let fieldHeight: CGFloat = 1.56
+    static let elevation: CGFloat = 0.64
+    private var volumes: [Entity] = []
+    private var centers: [(turn: Int, x: CGFloat)] = []
+    private var direction: CGFloat = 1
+    private var current: CGFloat = 0
+    private(set) var dragStart: CGFloat?
+    private var animation: CADisplayLink?
+    private var start = CGFloat.zero
+    private var destination = CGFloat.zero
+    private var began: CFTimeInterval = 0
+    private var duration: CFTimeInterval = 0
+
+    func install(_ shelf: Entity, focus: Int, direction: CGFloat) {
+        stop()
+        volumes = Array(shelf.children)
+        self.direction = direction
+        place(CGFloat(focus))
+    }
+
+    func setDirection(_ sign: CGFloat) {
+        direction = sign
+        place(current)
+    }
+
+    func turn(at x: CGFloat) -> Int? {
+        centers.min { abs($0.x - x) < abs($1.x - x) }?.turn
+    }
+
+    func move(by offset: CGFloat) {
+        if dragStart == nil {
+            stop()
+            dragStart = current
+        }
+        place((dragStart ?? current) + offset)
+    }
+
+    func settle(on turn: Int) {
+        guard !volumes.isEmpty else { return }
+        if destination == CGFloat(turn), animation != nil { return }
+        stop()
+        start = current
+        destination = CGFloat(turn)
+        let travel = abs(destination - start)
+        guard travel > 0.002 else {
+            place(destination)
+            return
+        }
+        began = CACurrentMediaTime()
+        duration = min(0.74, 0.24 + travel * 0.18)
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        animation = link
+    }
+
+    func stop() {
+        animation?.invalidate()
+        animation = nil
+        dragStart = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        let t = min(1, max(0, (link.targetTimestamp - began) / duration))
+        let value = 1 - pow(1 - t, 3)
+        place(start + (destination - start) * value)
+        if t >= 1 { stop() }
+    }
+
+    private func place(_ progress: CGFloat) {
+        guard !volumes.isEmpty else { return }
+        current = progress
+        let lower = Int(floor(progress))
+        let fraction = progress - floor(progress)
+        let middle = volumes.count / 2
+        var edge: CGFloat = 0
+        var poses: [(turn: Int, center: CGFloat, yaw: CGFloat, depth: CGFloat, lift: CGFloat)] = []
+        poses.reserveCapacity(volumes.count)
+        for slot in volumes.indices {
+            let turn = lower + slot - middle
+            let distance = abs(CGFloat(turn) - progress)
+            let openness = max(0, 1 - distance)
+            let shoulder = max(0, 1 - distance / 1.65)
+            let yaw = (90 - 47 * openness - 29 * shoulder) * .pi / 180
+            let depth = 0.48 * openness + 0.075 * shoulder
+            let projectedWidth = (0.676 * cos(yaw) + 0.171 * sin(yaw)) * Self.distance / (Self.distance - depth)
+            let gap = 0.014 + 0.028 * openness
+            poses.append((turn, edge + projectedWidth / 2 + gap / 2, yaw, depth, openness))
+            edge += projectedWidth + gap
+        }
+        let anchor = poses[middle].center + fraction * (poses[middle + 1].center - poses[middle].center)
+        centers.removeAll(keepingCapacity: true)
+        for pose in poses {
+            let book = volumes[ShelfBook.wrapped(pose.turn, count: volumes.count)]
+            let screenX = (pose.center - anchor) * direction
+            let bearing = atan(screenX / Self.distance)
+            let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
+            let roll = simd_quatf(angle: Float(pose.lift * 0.027), axis: [0, 0, 1])
+            book.orientation = roll * yaw
+            book.position = [
+                Float(screenX * (Self.distance - pose.depth) / Self.distance),
+                Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
+            ]
+            centers.append((pose.turn, screenX / Self.fieldHeight))
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct LibraryShelfScene: View {
+    let books: [ShelfBook]
+    let rotor: ShelfRotor
+    let focus: Int
+    let direction: CGFloat
+    @Binding var failed: Bool
+
+    var body: some View {
+        RealityView { content in
+            content.camera = .virtual
+            let camera = Entity()
+            let angle = 2 * atan(ShelfRotor.fieldHeight / (2 * ShelfRotor.distance))
+            let lens = PerspectiveCameraComponent(
+                near: 0.02, far: 20, fieldOfViewInDegrees: Float(angle * 180 / .pi),
+                fieldOfViewOrientation: .vertical)
+            camera.components.set(lens)
+            camera.look(at: .zero, from: [0, Float(ShelfRotor.elevation), Float(ShelfRotor.distance)], relativeTo: nil)
+            content.add(camera)
+            do {
+                let shelf = Entity()
+                var models: [Entity] = []
+                for book in books {
+                    try Task.checkCancellation()
+                    models.append(try await Self.book(book))
+                }
+                let copies = max(3, Int(ceil(17 / Double(models.count))))
+                for cycle in 0..<copies {
+                    for model in models { shelf.addChild(cycle == 0 ? model : model.clone(recursive: true)) }
+                }
+                try Task.checkCancellation()
+                rotor.install(shelf, focus: focus, direction: direction)
+                content.add(shelf)
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        } placeholder: {
+            CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
+                .padding(.vertical, Theme.Spacing.lg)
+        }
+    }
+
+    private static func book(_ binding: ShelfBook) async throws -> Entity {
+        guard
+            let url = Bundle.main.url(
+                forResource: "front_" + binding.name,
+                withExtension: "usdz", subdirectory: "WadiBooks")
+        else { throw CocoaError(.fileNoSuchFile) }
+        let book = Entity()
+        let jacket = try await WelcomeBookModels.entity(at: url)
+        jacket.scale *= 1.0 / 3.0
+        book.addChild(jacket)
+        guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
+        let texture = try await TextureResource(image: image, options: .init(semantic: .color))
+        var cloth = UnlitMaterial()
+        cloth.color = .init(texture: .init(texture))
+        let strip = ModelEntity(
+            mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
+            materials: [cloth])
+        strip.orientation = simd_quatf(angle: -.pi / 2, axis: [0, 1, 0])
+        strip.position.x = -0.342
+        book.addChild(strip)
+        return book
+    }
+}
+
+@MainActor
+private enum ShelfBinding {
+    private static let cloth = [
+        "bukhari": "29292A", "muslim": "B9B9B6", "sunan_nasai": "1B3059",
+        "abu_dawood": "611821", "tirmidhi": "1B3A29", "ibn_majah": "492A39", "mishkat": "533425",
+    ]
+
+    static func texture(for book: ShelfBook) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = true
+        format.scale = 1
+        let size = CGSize(width: 144, height: 848)
+        let ink: UIColor = book.name == "muslim" ? .black : .white
+        let base = cloth[book.name].map { UIColor(Color(hex: $0)) } ?? .darkGray
+        return UIGraphicsImageRenderer(size: size, format: format).image { canvas in
+            let context = canvas.cgContext
+            base.setFill()
+            canvas.fill(CGRect(origin: .zero, size: size))
+            let edge = UIColor.black.withAlphaComponent(0.50)
+            let gleam = UIColor.white.withAlphaComponent(0.12)
+            let shades = [edge.cgColor, gleam.cgColor, UIColor.clear.cgColor, edge.cgColor] as CFArray
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shades,
+                locations: [0, 0.18, 0.55, 1])
+            {
+                context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
+            }
+            ink.withAlphaComponent(0.60).setFill()
+            for top in [48, 59, 786, 797] {
+                canvas.fill(CGRect(x: 0, y: top, width: 144, height: 3))
+            }
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.rotate(by: .pi / 2)
+            let title = book.title as NSString
+            let face = UIFont.systemFont(ofSize: 52, weight: .semibold)
+            let measured = title.size(withAttributes: [.font: face])
+            let font = face.withSize(face.pointSize * min(1, 652 / max(1, measured.width)))
+            let style: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
+            let bounds = title.size(withAttributes: style)
+            title.draw(at: CGPoint(x: -bounds.width / 2, y: -bounds.height / 2), withAttributes: style)
+        }.cgImage
     }
 }

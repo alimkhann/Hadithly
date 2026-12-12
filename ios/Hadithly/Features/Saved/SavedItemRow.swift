@@ -61,8 +61,7 @@ struct SavedUndoBanner: View {
         }
         .foregroundStyle(palette.textPrimary)
         .padding(.horizontal, Theme.Spacing.lg).padding(.vertical, Theme.Spacing.md)
-        .background(.regularMaterial, in: Theme.Shape.control)
-        .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+        .background { DashboardGlass() }
         .padding(.horizontal, Theme.Spacing.lg)
         .padding(.bottom, Theme.Spacing.md)
         .accessibilityElement(children: .contain)
@@ -120,9 +119,11 @@ struct SharedSavedItemRow: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button { onOpen(ref) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text(ref.referenceDisplay.isEmpty ? ref.collectionName : ref.referenceDisplay)
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary).lineLimit(2)
+                                .font(.headline)
+                                .foregroundStyle(palette.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
                             HStack(spacing: Theme.Spacing.sm) {
                                 if item.bookmarkCreatedAt != nil {
                                     Image(systemName: "bookmark.fill").foregroundStyle(palette.bookmark)
@@ -136,7 +137,7 @@ struct SharedSavedItemRow: View {
                                 Text(SavedRelativeTime.string(since: item.sortDate, locale: locale))
                             }.font(.caption).foregroundStyle(palette.textSecondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityHint("Opens this hadith in the reader")
@@ -149,25 +150,39 @@ struct SharedSavedItemRow: View {
                     Button {
                         withAnimation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step)) { expanded.toggle() }
                     } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").frame(width: 44, height: 44)
+                        Image(systemName: "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(LocalizedStringKey(expanded ? "Hide hadith preview" : "Show hadith preview")))
                     .accessibilityIdentifier("saved.preview.\(item.hadithId)")
                 }
 
+                if let note = item.noteContent, !note.isEmpty {
+                    Text(verbatim: note)
+                        .font(.body)
+                        .foregroundStyle(palette.textPrimary)
+                        .lineLimit(expanded ? nil : 3)
+                        .padding(.leading, Theme.Spacing.md)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(palette.textSecondary.opacity(0.5)).frame(width: 2)
+                        }
+                }
                 if showsFolder, let folderName {
                     Label(folderName, systemImage: "folder").font(.caption).foregroundStyle(palette.textSecondary)
                 }
-                if let note = item.noteContent, !note.isEmpty {
-                    Text(note).font(.caption).foregroundStyle(palette.textSecondary).lineLimit(expanded ? nil : 2)
-                }
                 if expanded {
+                    Divider()
                     SavedHadithPreview(ref: ref)
+                        .transition(.opacity)
                 }
             }
             .padding(Theme.Spacing.lg)
-            .background(palette.surface, in: Theme.Shape.control)
+            .foregroundStyle(palette.textPrimary)
+            .background { DashboardGlass() }
             .contextMenu { rowActions(ref) }
         }
     }
@@ -268,6 +283,11 @@ private struct SavedHadithPreview: View {
 
     private func loadSource() async throws -> ReaderHadith {
 #if DEBUG
+        if AutomationContext.allows("-NativeFinishingFixture"),
+            ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-saved-populated"
+        {
+            throw PreviewError.unavailable
+        }
         if ProcessInfo.processInfo.environment["FINISH_SAVED_PRESET"] == "paper-dark" {
             return ReaderHadith(
                 _id: "fixture-7", provider: "sunnah_now", canonicalId: ref.hadithId,
@@ -297,6 +317,13 @@ private struct SavedHadithPreview: View {
     }
 
     private func loadTranslation(language: String) async throws -> ReaderTranslation? {
+        #if DEBUG
+        if AutomationContext.allows("-NativeFinishingFixture"),
+            ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-saved-populated"
+        {
+            return nil
+        }
+        #endif
         guard let number = ref.hadithNumber else { return nil }
         let id = "sunnah_now:\(ref.collectionSlug):\(number)"
         let rows = environment.convex.subscribe(to: "translations:getReaderDefaults", with: [

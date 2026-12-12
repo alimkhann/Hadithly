@@ -69,6 +69,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hadithly.app.R
+import com.hadithly.app.core.theme.WadiBackdrop
+import com.hadithly.app.core.theme.wadiGlass
 import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.rememberMotionAllowed
@@ -127,19 +129,12 @@ internal fun RootTabScaffold(
     aboveDock: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    val background = LocalHadithlyColors.current.background
+    WadiBackdrop(library = selected == 1)
     Scaffold(
         modifier = modifier,
-        containerColor = background,
+        containerColor = Color.Transparent,
         bottomBar = {
             Box {
-                // The shelf can show content through it; Android's gesture handle still needs
-                // the stable screen background, independently of any scrolling book cover.
-                Spacer(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                        .background(background)
-                )
                 Column {
                     aboveDock()
                     HadithlyBottomNavigation(selected, onSelect)
@@ -211,10 +206,11 @@ internal fun HadithlyBottomNavigation(selected: Int, onSelect: (Int) -> Unit) {
         }
         val columns = if (singleRow) 4 else 2
         Surface(
-            modifier = Modifier.widthIn(max = 840.dp).fillMaxWidth().testTag("tabs.bar"),
+            modifier = Modifier.widthIn(
+                max = 840.dp
+            ).fillMaxWidth().wadiGlass(CircleShape, 1.22f).testTag("tabs.bar"),
             shape = RoundedCornerShape(DockCornerRadius),
-            color = colors.surfaceElevated.copy(alpha = if (dark) 0.80f else 0.76f),
-            border = BorderStroke(0.5.dp, colors.divider.copy(alpha = 0.55f))
+            color = Color.Transparent
         ) {
             Box {
                 val travelling = singleRow && pillMoving

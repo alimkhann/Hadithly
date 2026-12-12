@@ -2,6 +2,15 @@ import XCTest
 @testable import Hadithly
 
 final class TodayTests: XCTestCase {
+    @MainActor
+    func testContinueCoverUsesOnlyTheExactEdition() {
+        for (index, collection) in ReaderModels.collections.enumerated() {
+            XCTAssertEqual(ContinueReadingRail.coverPosition(for: collection.slug), index + 1)
+        }
+        XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-bukhari"), 0)
+        XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-muwatta-malik"), 0)
+    }
+
     func testOnboardingNotificationPromptOnlyOnUncoveredToday() {
         XCTAssertTrue(OnboardingNotificationPrompt.shouldRequest(pending: true, todayVisible: true, routePending: false))
         XCTAssertFalse(OnboardingNotificationPrompt.shouldRequest(pending: false, todayVisible: true, routePending: false))
