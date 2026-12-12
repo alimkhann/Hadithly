@@ -199,6 +199,17 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     await expect(f.owner.action(api.actions.subscriptions.refresh, {})).rejects.toThrow("SUBSCRIPTIONS_NOT_CONFIGURED");
     expect(provider).not.toHaveBeenCalled();
   });
+  test("a returning subscriber repairs a missing timer without a provider call", async () => {
+    const f = await fixture();
+    await f.t.run(ctx => ctx.db.patch(f.userId, { subscriptionTier: "pro", entitlementExpiresAt: now + 5000 }));
+    await f.owner.mutation(api.users.ensureCurrentUser, {});
+    const repaired = await f.t.run(ctx => ctx.db.get(f.userId));
+    expect(repaired?.subscriptionExpiryJob).toBeDefined();
+    vi.advanceTimersByTime(5000);
+    await f.t.finishInProgressScheduledFunctions();
+    expect((await f.t.run(ctx => ctx.db.get(f.userId)))?.subscriptionTier).toBe("free");
+    expect(provider).not.toHaveBeenCalled();
+  });
   test("a changed deadline expires once and the old deadline cannot revoke a renewal", async () => {
     const f = await fixture();
     await f.owner.action(api.actions.subscriptions.refresh, {});

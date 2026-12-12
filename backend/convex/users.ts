@@ -83,7 +83,10 @@ export const ensureCurrentUser = mutation({
         readerPreferences = incomingPreferences;
       }
 
+      const access = subscriptionAccess(existing, now);
       await ctx.db.patch(existing._id, {
+        subscriptionExpiryJob: await scheduleExpiry(ctx, existing, access?.until),
+        entitlementExpiresAt: access?.until,
         email: existing.email ?? identity.email,
         displayName: existing.displayName ?? identity.name,
         avatarUrl: existing.avatarUrl ?? identity.pictureUrl,

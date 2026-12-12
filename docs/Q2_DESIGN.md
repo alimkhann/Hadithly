@@ -69,6 +69,14 @@ RevenueCat now keeps purchases with their original App User ID. Recovering a
 lost or deleted original account requires an exceptional ownership correction,
 not routine approval or an implicit receipt transfer to a new Clerk account.
 
+When a snapshot sets a finite deadline, schedule one expiry mutation for that
+account. Reuse it for matching deadlines. Renewal, suspension and deletion
+cancel obsolete jobs. An old job checks the current deadline before writing.
+Account setup repairs missing jobs after a restore. Keep the existing query
+for older clients. Current clients use the read-only mutation
+`quotas:readTranslationAllowance` after a translation request so each read
+observes server time even if no database rows changed at the rolling boundary.
+
 Both native `PurchaseAccountGate` implementations clear state immediately and
 fence completions by account/revision. `PurchaseOperationQueue` holds SDK identity
 stable through store purchase or restore. The queue does not hold the identity

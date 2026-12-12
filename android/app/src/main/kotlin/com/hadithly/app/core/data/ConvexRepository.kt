@@ -228,13 +228,14 @@ class ConvexRepository internal constructor(
             )).firstOrNull() ?: emptyList()
         }
 
-    suspend fun translationAllowance(): TranslationAllowance? = withContext(Dispatchers.IO) {
-        val owner = Clerk.user?.id ?: return@withContext null
-        convex.mutation<TranslationAllowance>(
-            "quotas:readTranslationAllowance",
-            mapOf("expectedAccountId" to owner)
-        )
-    }
+    suspend fun translationAllowance(owner: String?): TranslationAllowance? =
+        withContext(Dispatchers.IO) {
+            if (owner == null) return@withContext null
+            convex.mutation<TranslationAllowance>(
+                "quotas:readTranslationAllowance",
+                mapOf("expectedAccountId" to owner)
+            )
+        }
 
     suspend fun translateHadith(hadithInternalId: String, targetLanguage: String): ReaderTranslation =
         withContext(Dispatchers.IO) {
