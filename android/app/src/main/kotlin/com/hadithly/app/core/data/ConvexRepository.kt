@@ -229,7 +229,11 @@ class ConvexRepository internal constructor(
         }
 
     suspend fun translationAllowance(): TranslationAllowance? = withContext(Dispatchers.IO) {
-        subscribe<TranslationAllowance>("quotas:getTranslationAllowance").firstOrNull()
+        val owner = Clerk.user?.id ?: return@withContext null
+        convex.mutation<TranslationAllowance>(
+            "quotas:readTranslationAllowance",
+            mapOf("expectedAccountId" to owner)
+        )
     }
 
     suspend fun translateHadith(hadithInternalId: String, targetLanguage: String): ReaderTranslation =

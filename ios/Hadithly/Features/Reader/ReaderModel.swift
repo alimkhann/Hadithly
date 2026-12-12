@@ -2595,8 +2595,10 @@ final class ReaderModel {
     }
 
     private func refreshTranslationAllowance(for id: String, language requestedLanguage: String, accountId: String?) async {
-        if let allowance = try? await convex.subscribe(to: "quotas:getTranslationAllowance", yielding: TranslationAllowance.self)
-            .values.first(where: { _ in true }) {
+        guard let accountId else { return }
+        if let allowance: TranslationAllowance = try? await convex.mutation(
+            "quotas:readTranslationAllowance", with: ["expectedAccountId": accountId])
+        {
             guard !Task.isCancelled else { return }
             guard language == requestedLanguage, Clerk.shared.user?.id == accountId, isSignedIn() else { return }
             translationAllowances[id] = allowance
