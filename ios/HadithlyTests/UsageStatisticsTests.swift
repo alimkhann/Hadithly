@@ -176,20 +176,36 @@ import XCTest
             .reduce(0) { $0 + ($1["count"] as? Int ?? 0) }
         XCTAssertEqual(ordered + (counts?["onboarding_step.ordered_language"] ?? 0), 1)
     }
-    func testRetryNeverSendsAfterQueueExpiry() async {
+    func testRetryNeverSendsAfterQueueExpiry() async throws {
         var time = Date()
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AnalyticsProtocol.self]
-        let first = expectation(description: "first attempt")
-        let extra = expectation(description: "expired request must not send"); extra.isInverted = true
-        var requests = 0
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AnalyticsProtocol.self]
+        let first = expectation(description: "Only the original request reaches the transport")
+        let retry = expectation(description: "A 503 schedules a retry")
         AnalyticsProtocol.status = 503
-        AnalyticsProtocol.receive = { _ in requests += 1; if requests == 1 { first.fulfill() } else { extra.fulfill() } }
-        let store = UsageStatistics(cloudURL: "https://test.convex.cloud", defaults: defaults, now: { time }, session: URLSession(configuration: config))
-        store.record(.restorationResultExact); store.flush()
-        await fulfillment(of: [first], timeout: 3)
-        time.addTimeInterval(86_400)
-        await fulfillment(of: [extra], timeout: 13)
-        store.setSharing(false); AnalyticsProtocol.receive = nil; AnalyticsProtocol.status = 204
+        AnalyticsProtocol.receive = { _ in first.fulfill() }
+        let store = UsageStatistics(
+            cloudURL: "https://test.convex.cloud", defaults: defaults, now: { time },
+            session: URLSession(configuration: config),
+            sleep: { delay in
+                XCTAssertTrue((Duration.seconds(10)...Duration.seconds(12)).contains(delay))
+                time.addTimeInterval(86_400)
+                AnalyticsProtocol.receive = { _ in XCTFail("The expired batch reached the transport") }
+                retry.fulfill()
+            }
+        )
+        defer {
+            store.setSharing(false)
+            AnalyticsProtocol.receive = nil
+            AnalyticsProtocol.status = 204
+        }
+        store.record(.restorationResultExact)
+        store.flush()
+        await fulfillment(of: [first, retry], timeout: 3, enforceOrder: true)
+        await store.waitForCurrentUpload()
+        let data = try XCTUnwrap(defaults.data(forKey: "analytics.counts.v1"))
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertTrue(try XCTUnwrap(state["pending"] as? [Any]).isEmpty)
     }
     func testActualSerializedRequestHasNoAuthCookieIdentityOrContent() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AnalyticsProtocol.self]
