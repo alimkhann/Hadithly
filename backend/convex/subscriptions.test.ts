@@ -152,6 +152,88 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     expect((await post(f.t, event("BILLING_ISSUE", "outage"))).status).toBe(200); await drain(f.t);
     expect(await f.t.query(internal.subscriptions.deliveryCompleted, { eventId: "outage" })).toBe(true);
   });
+  test("receipt acceptance fences an in-flight refresh and subscriber reads older than a refund", async () => {
+    const f = await fixture();
+    expect(await f.owner.action(api.actions.subscriptions.refresh, {})).toBe(true);
+    const ticket = await f.t.mutation(internal.subscriptions.beginRefresh, {
+      clerkId: "user_owner", deny: false, ownershipConflict: false,
+    });
+    if (!ticket) throw new Error("Missing fixture");
+    vi.setSystemTime(now + 10);
+    const refund = event("CANCELLATION", "refund", { cancel_reason: "CUSTOMER_SUPPORT", event_timestamp_ms: now + 10 });
+    expect((await post(f.t, refund)).status).toBe(200);
+    expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5 });
+    const old = parseRevenueCatSnapshot(snapshot(), "user_owner", revenueCatPolicy());
+    expect(await f.t.mutation(internal.subscriptions.applySnapshot, { ...ticket, ...old })).toBe(false);
+    await expect(f.owner.action(api.actions.subscriptions.refresh, {})).rejects.toThrow("SUBSCRIPTION_REFRESH_SUPERSEDED");
+    provider.mockImplementation(async () => Response.json({ ...snapshot({}), request_date_ms: Date.now() }));
+    await drain(f.t);
+    expect(await f.t.query(internal.subscriptions.deliveryCompleted, { eventId: "refund" })).toBe(true);
+    expect(await f.owner.query(api.subscriptions.getStatus, {})).toMatchObject({ subscriptionTier: "free" });
+  });
+  test("delayed expiry and its retries cannot erase a newer renewal during an outage", async () => {
+    const f = await fixture();
+    provider.mockResolvedValueOnce(Response.json(snapshot({ [monthly]: subscription({
+      expires_date: new Date(now + 86400000).toISOString(),
+    }) })));
+    await f.owner.action(api.actions.subscriptions.refresh, {});
+    provider.mockRejectedValue(new Error("outage"));
+    await post(f.t, event("EXPIRATION", "delayed", { event_timestamp_ms: now - 1000 }));
+    await drain(f.t);
+    expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
+  });
+  test("an impossible event time cannot block future renewals", async () => {
+    const f = await fixture();
+    for (const event_timestamp_ms of [-1, now + 86400000, "invalid"]) {
+      expect((await post(f.t, event("EXPIRATION", "bad-clock", { event_timestamp_ms }))).status).toBe(400);
+    }
+    await drain(f.t);
+    expect(provider).not.toHaveBeenCalled();
+  });
+  test("subscriber refresh refuses invalid configuration before sending credentials", async () => {
+    const f = await fixture();
+    vi.stubEnv("REVENUECAT_APP_IDS", "");
+    await expect(f.owner.action(api.actions.subscriptions.refresh, {})).rejects.toThrow("SUBSCRIPTIONS_NOT_CONFIGURED");
+    expect(provider).not.toHaveBeenCalled();
+  });
+  test("account and export stop reporting Pro at expiry without another webhook", async () => {
+    const f = await fixture();
+    await f.owner.action(api.actions.subscriptions.refresh, {});
+    expect(await f.owner.query(api.users.getCurrentUser, {})).toMatchObject({ subscriptionTier: "pro" });
+    vi.setSystemTime(now + 1000);
+    expect(await f.owner.query(api.users.getCurrentUser, {})).toMatchObject({ subscriptionTier: "free" });
+    expect((await f.owner.query(api.users.exportCurrentUserData, {})).account).toMatchObject({ subscriptionTier: "free" });
+  });
+  test("a captured target cannot refresh a replacement user with the same subject", async () => {
+    const f = await fixture();
+    await f.t.run(ctx => ctx.db.delete(f.userId));
+    await f.owner.mutation(api.users.ensureCurrentUser, {});
+    expect(await f.t.mutation(internal.subscriptions.beginRefresh, {
+      clerkId: "user_owner", targetUserId: f.userId, deny: true, ownershipConflict: true,
+    })).toBeNull();
+    expect(await f.owner.query(api.subscriptions.getStatus, {})).toMatchObject({ phase: "free" });
+  });
+  test("hourly recovery fairly schedules stalled work despite a full batch of failed deliveries", async () => {
+    const f = await fixture();
+    await f.t.run(async ctx => {
+      for (let i = 0; i < 20; i++) {
+        await ctx.db.insert("subscriptionWebhookReceipts", {
+          eventId: "failed-" + i, state: "failed", createdAt: now - 86400000, queuedAt: now - 1800000,
+        });
+      }
+      const receiptId = await ctx.db.insert("subscriptionWebhookReceipts", {
+        eventId: "stalled", state: "queued", createdAt: now - 7200000, queuedAt: now - 7200000,
+      });
+      await ctx.db.insert("subscriptionWebhookTargets", { receiptId, userId: f.userId, deny: true, ownershipConflict: false });
+    });
+    await f.owner.action(api.actions.subscriptions.refresh, {});
+    provider.mockRejectedValue(new Error("outage"));
+    await f.t.mutation(internal.subscriptions.recoverDeliveries, {});
+    expect(await f.t.run(ctx => ctx.db.query("subscriptionWebhookReceipts").withIndex("by_queue", q => q.eq("state", "queued").eq("queuedAt", now)).take(21))).toHaveLength(20);
+    await drain(f.t);
+    expect(provider).toHaveBeenCalledTimes(5);
+    expect(await f.t.run(ctx => ctx.db.get(f.userId))).toMatchObject({ subscriptionTier: "pro" });
+  });
   test("a prohibited transfer suspends destination ownership; no arbitrary alias fanout", async () => {
     const f = await fixture();
     expect(parseRevenueCatEvent(event("TRANSFER", "transfer", { transferred_from: ["user_original"], transferred_to: ["user_owner"] }), revenueCatPolicy()).kind).toBe("valid");
@@ -188,6 +270,13 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     expect(await f.t.query(internal.subscriptions.deliveryCompleted, { eventId: "lost-worker" })).toBe(true);
     expect(await f.owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 100 });
     expect(provider).toHaveBeenCalledTimes(1);
+  });
+  test("a stale session cannot confirm a purchase for the switched client", async () => {
+    const f = await fixture();
+    await expect(f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_other" }))
+      .rejects.toThrow("SUBSCRIPTION_ACCOUNT_CHANGED");
+    expect(provider).not.toHaveBeenCalled();
+    expect(await f.owner.action(api.actions.subscriptions.refresh, { expectedAccountId: "user_owner" })).toBe(true);
   });
   test("public refresh derives identity and is bounded", async () => {
     const f = await fixture();

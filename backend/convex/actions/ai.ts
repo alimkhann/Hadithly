@@ -7,7 +7,7 @@ import { internal } from "../_generated/api";
 import { requireIdentity } from "../lib/identity";
 import { parseTranslationPayload, untrustedProviderDataBlock } from "../lib/grounding";
 import { parseInternalHadithId } from "../lib/sunnahNow";
-import { generationFailureReason, generationLanguage } from "../lib/generationPolicy";
+import { generationFailureReason, generationLanguage, generationUsage } from "../lib/generationPolicy";
 import { integrityProof } from "../generationIntegrity";
 import { reportFailure } from "../lib/reportFailure";
 import { verifyGenerationProof } from "./generationIntegrity";
@@ -29,11 +29,14 @@ function result(row: Doc<"translations">, cached: boolean): TranslationResult {
 
 async function generate(ctx: ActionCtx, admission: { jobId: Id<"aiGenerationJobs">; attempt: number; hadith: Doc<"hadiths">; references: GenerationReference[] }, language: string): Promise<TranslationResult> {
   const startedAt = Date.now();
-  let telemetry = { inputTokens: 0, outputTokens: 0, thinkingTokens: 0, tokenUsageKnown: false, durationMs: 0 };
+  let telemetry = { ...generationUsage(), durationMs: 0 };
   let failureReason: Infer<typeof generationFailureReason> = "service_unavailable";
   try {
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("AI_SERVICE_UNAVAILABLE");
+    if (!apiKey) {
+      telemetry.tokenUsageKnown = true;
+      throw new Error("AI_SERVICE_UNAVAILABLE");
+    }
     failureReason = "provider_error";
     const response = await requestGeminiTranslation(apiKey, ["You are a careful translator of hadith (Prophetic narrations).",
         `Translate faithfully into the exact target language (${language}).`,
@@ -41,9 +44,7 @@ async function generate(ctx: ActionCtx, admission: { jobId: Id<"aiGenerationJobs
         "Return the translation, confidence, riskFlags, glossaryNotes and usedReferenceIds in the required JSON schema.",
         "Use comparison references only when they support this exact narration. Return only the IDs you actually used; return an empty list if none were useful. Never invent IDs or URLs.",
         untrustedProviderDataBlock(admission.hadith), generationReferenceBlock(admission.references)]);
-    telemetry = { inputTokens: response.usageMetadata?.promptTokenCount ?? 0,
-      outputTokens: response.usageMetadata?.candidatesTokenCount ?? 0, thinkingTokens: response.usageMetadata?.thoughtsTokenCount ?? 0,
-      tokenUsageKnown: response.usageMetadata !== undefined, durationMs: Math.min(120_000, Date.now() - startedAt) };
+    telemetry = { ...generationUsage(response.usageMetadata), durationMs: Math.min(120_000, Date.now() - startedAt) };
     failureReason = "invalid_response";
     const payload = parseTranslationPayload(response.text ?? "");
     if (!payload?.translation.trim() || payload.translation.length > 24_000 || payload.riskFlags.length > 30) throw new Error("AI_INVALID_RESPONSE");

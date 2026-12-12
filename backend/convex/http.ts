@@ -16,11 +16,6 @@ import { parseSummary } from "./lib/analyticsPolicy";
 import { boundedText, parseSupport, record, verifyMailSignature } from "./lib/supportPolicy";
 import { protectedSavedPath } from "./lib/contentRelease";
 
-/**
- * RevenueCat webhook. app_user_id is the Clerk user id (the app configures
- * RevenueCat with the Clerk id). Entitlement changes sync straight into the
- * users table, which drives AI quota limits.
- */
 const revenueCatWebhook = httpAction(async (ctx, request) => {
   const authorization = authorizeRevenueCatWebhook({
     expected: process.env.REVENUECAT_WEBHOOK_SECRET,
@@ -44,11 +39,10 @@ const revenueCatWebhook = httpAction(async (ctx, request) => {
 
   let policy;
   try { policy = revenueCatPolicy(); } catch { return Response.json({ error: "Subscriptions not configured" }, { status: 503 }); }
-  if (!policy.appIds.length) return Response.json({ error: "Subscriptions not configured" }, { status: 503 });
   const parsed = parseRevenueCatEvent(await request.json().catch(() => null), policy);
   if (parsed.kind === "invalid") return Response.json({ error: "Invalid RevenueCat event" }, { status: 400 });
   if (parsed.kind === "ignored") return Response.json({ ok: true });
-  await ctx.runMutation(internal.subscriptions.enqueueDelivery, { eventId: parsed.delivery.id,
+  await ctx.runMutation(internal.subscriptions.enqueueDelivery, { eventId: parsed.delivery.id, eventAt: parsed.delivery.eventAt,
     accountIds: parsed.delivery.accountIds, deny: parsed.delivery.deny, transferDestinations: parsed.delivery.transferDestinations });
 
   return new Response(JSON.stringify({ ok: true }), {

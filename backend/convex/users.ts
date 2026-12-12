@@ -1,3 +1,4 @@
+import { subscriptionAccess } from "./lib/revenueCat";
 import { requireAccountNotDeleting, prepareAccountDeletion as prepareDeletion, authorizeAccountDeletion } from "./lib/accountDeletion";
 import { syncDeletionAuthorization, syncDeletionResult, type SyncDeletionResult } from "./lib/librarySyncPolicy";
 import { requireLibraryBinding } from "./lib/librarySyncIdentity";
@@ -178,10 +179,13 @@ export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {
     const identity = await requireIdentity(ctx);
-    return await ctx.db
+    const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.clerkId))
       .unique();
+    if (!user) return null;
+    const access = subscriptionAccess(user, Date.now());
+    return { ...user, subscriptionTier: access ? user.subscriptionTier : "free" as const, entitlementExpiresAt: access?.until };
   },
 });
 
@@ -280,7 +284,7 @@ export const exportCurrentUserData = query({
       account: {
         email: user.email ?? null,
         displayName: user.displayName ?? null,
-        subscriptionTier: user.subscriptionTier,
+        subscriptionTier: subscriptionAccess(user, generatedAt) ? user.subscriptionTier : "free",
         createdAt: user.createdAt,
       },
       sync: { streams: syncStreams.map(stream => ({ clientKey: stream.clientKey, closedThrough: stream.closedThrough, ...(stream.slot ? { slot: stream.slot } : {}) })),

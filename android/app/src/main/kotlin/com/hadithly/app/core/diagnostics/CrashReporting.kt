@@ -1,6 +1,7 @@
 package com.hadithly.app.core.diagnostics
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.hadithly.app.BuildConfig
 import io.sentry.Sentry
 import io.sentry.SentryEvent
@@ -19,7 +20,11 @@ enum class DiagnosticFailure(val code: String) { OfflineManifest("offline_manife
 object CrashReporting {
     private var context: Context? = null
     private var running = false
-    val hasConsent: Boolean get() = preferences()?.getBoolean("consent", true) == true
+    val hasConsent: Boolean get() = readConsent(preferences())
+
+    internal fun readConsent(preferences: SharedPreferences?): Boolean =
+        preferences?.getBoolean("consent", false) == true
+
     private fun preferences() = context?.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
     private fun cache() = context?.let { File(it.cacheDir, "HadithlyDiagnostics") }
 

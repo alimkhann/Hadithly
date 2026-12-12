@@ -11,7 +11,7 @@ import {
 } from "./lib/v2Generation";
 import { comparisonProvenance, translationTextDigest } from "./lib/v2Translation";
 import {
-  allowanceFor, canStartGenerationProvider, clearGenerationProbe, layeredReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
+  allowanceFor, canStartGenerationProvider, clearGenerationProbe, generationReservationIsCurrent, recordGenerationReservation, recordProviderOutcome,
   reserveGenerationAttempt, settleGenerationAttempt,
 } from "./quotas";
 import { generationLookup, processingContextFor } from "./v2Translations";
@@ -238,13 +238,13 @@ export const startProvider = internalMutation({
       ? !!comparison && comparison.locale === expected.locale && comparison.edition === expected.edition &&
         comparison.version === expected.version && comparison.textSHA256 === expected.textSHA256
       : !comparison;
-    if (!V2_GENERATION_ENABLED() || !job.userId || !await ctx.db.get("users", job.userId) ||
-      sourceDigest !== job.sourceDigest || !grant || !comparisonMatches) {
+    const user = job.userId && await ctx.db.get("users", job.userId);
+    if (!V2_GENERATION_ENABLED() || !user || sourceDigest !== job.sourceDigest || !grant || !comparisonMatches) {
       await closeWithoutProvider(ctx, job, "superseded");
       return false;
     }
     if (job.expiresAt < now + PROVIDER_TIMEOUT_MS + 5_000 || !await canStartGenerationProvider(ctx, job, now) ||
-      ("schemaVersion" in job.v2 && !await layeredReservationIsCurrent(ctx, job, now))) {
+      !await generationReservationIsCurrent(ctx, job, user, now)) {
       await closeWithoutProvider(ctx, job, "failed");
       return false;
     }

@@ -4,15 +4,31 @@ import zlib
 @testable import Hadithly
 
 final class DiagnosticsTests: XCTestCase {
-    func testDefaultReportsAreOnAndExplicitOptOutPersists() throws {
+    func testCrashReportsRequireOptInAndRespectStoredChoices() throws {
         let suite = "diagnostics-default-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        XCTAssertTrue(CrashReporting(defaults: defaults).hasConsent)
+        XCTAssertFalse(CrashReporting(defaults: defaults).hasConsent)
         defaults.set(false, forKey: "diagnostics.consent")
         XCTAssertFalse(CrashReporting(defaults: defaults).hasConsent)
         defaults.set(true, forKey: "diagnostics.consent")
         XCTAssertTrue(CrashReporting(defaults: defaults).hasConsent)
+    }
+
+    func testStartupWithoutConsentPurgesPendingReportsFromEarlierBuilds() throws {
+        let suite = "diagnostics-upgrade-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: cache)
+        }
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data("PRIVATE_TEST_CANARY".utf8).write(to: cache.appendingPathComponent("pending"))
+        let reporter = CrashReporting(defaults: defaults, cache: cache)
+        reporter.startIfConsented(dsnOverride: "")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+        XCTAssertNil(defaults.object(forKey: "diagnostics.consent"))
     }
 
     func testActualTransportEnvelopeIsRedactedAndOptOutPurgesCache() throws {
