@@ -472,7 +472,8 @@ fun ReaderScreen(
                     ModalBottomSheet(
                         onDismissRequest = { showContents = false },
                         sheetState = contentsSheetState,
-                        containerColor = rememberReaderSheetSurface()
+                        containerColor = rememberReaderSheetSurface(),
+                        contentColor = colors.textPrimary
                     ) {
                         val layered = viewModel.isLayeredReading
                         ContentsSheet(
@@ -527,7 +528,8 @@ fun ReaderScreen(
                     ModalBottomSheet(
                         onDismissRequest = { showSettings = false },
                         sheetState = settingsSheetState,
-                        containerColor = rememberReaderSheetSurface()
+                        containerColor = rememberReaderSheetSurface(),
+                        contentColor = colors.textPrimary
                     ) {
                         SettingsSheet(
                             modifier = Modifier.fillMaxHeight(),
@@ -621,7 +623,8 @@ fun ReaderScreen(
                                     )
                             )
                         },
-                        containerColor = rememberReaderSheetSurface()
+                        containerColor = rememberReaderSheetSurface(),
+                        contentColor = colors.textPrimary
                     ) {
                         val volumeId = initialJump.first
                         if (volumeId != null) {
@@ -1584,7 +1587,8 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showSearch = false },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 val searchRevision by viewModel.layeredSearchRevision.collectAsStateWithLifecycle()
                 androidx.compose.runtime.key(searchRevision) {
@@ -1607,7 +1611,8 @@ private fun ReadingView(
             // the inner column fills the allotted height instead.
             ModalBottomSheet(
                 onDismissRequest = { showReaderSaved = false },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 ReaderSavedSheet(
                     onDismiss = { showReaderSaved = false },
@@ -2874,7 +2879,8 @@ private fun ReaderPage(
         sourceHadith?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { sourceHadith = null },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 val translation = (state.translations[hadith.internalId] as? TranslationUiState.Loaded)?.translation
                 HadithSourceSheet(hadith = hadith, translation = translation, onDismiss = {
@@ -2887,7 +2893,8 @@ private fun ReaderPage(
         noteTarget?.let { hadith ->
             ModalBottomSheet(
                 onDismissRequest = { noteTarget = null },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 NoteEditorSheet(
                     initialContent = viewModel.noteContent(hadith),
@@ -2906,7 +2913,8 @@ private fun ReaderPage(
         submissionTarget?.let { selection ->
             ModalBottomSheet(
                 onDismissRequest = { submissionTarget = null },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 TranslationSubmissionSheet(
                     viewModel = viewModel,
@@ -2922,7 +2930,8 @@ private fun ReaderPage(
         reportTarget?.let { (referenceDisplay, submit) ->
             ModalBottomSheet(
                 onDismissRequest = { reportTarget = null },
-                containerColor = rememberReaderSheetSurface()
+                containerColor = rememberReaderSheetSurface(),
+                contentColor = colors.textPrimary
             ) {
                 TranslationReportSheet(
                     referenceDisplay = referenceDisplay,

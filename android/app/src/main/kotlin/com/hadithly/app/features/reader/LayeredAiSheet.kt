@@ -61,6 +61,7 @@ internal fun LayeredAiSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = rememberReaderSheetSurface(),
+        contentColor = colors.textPrimary,
         properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn)
     ) {
         Column(

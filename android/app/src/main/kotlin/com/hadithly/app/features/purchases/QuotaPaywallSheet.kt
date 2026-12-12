@@ -122,12 +122,14 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
         }
     }
 
+    val inReader = com.hadithly.app.core.theme.LocalReaderGlass.current
     ModalBottomSheet(
         onDismissRequest = { if (!state.purchasing) dismissMeasured() },
-        containerColor = rememberReaderSheetSurface()
+        containerColor = rememberReaderSheetSurface(),
+        contentColor = if (inReader) colors.textPrimary else contentColorFor(colors.background)
     ) {
         Box(Modifier.fillMaxWidth()) {
-            if (!com.hadithly.app.core.theme.LocalReaderGlass.current) {
+            if (!inReader) {
                 EntryArtworkBackdrop(modifier = Modifier.matchParentSize())
             }
             Column(
