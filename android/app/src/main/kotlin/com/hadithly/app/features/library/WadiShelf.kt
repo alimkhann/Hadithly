@@ -45,11 +45,14 @@ internal fun WadiShelf(
     modifier: Modifier,
     open: (LibraryWorkCard) -> Unit,
     editions: (LibraryWorkCard) -> Unit,
+    catalogContinuation: @Composable () -> Unit,
     unavailable: () -> Unit
 ) {
     if (books.isEmpty()) return
     var selection by rememberSaveable { mutableIntStateOf(0) }
-    val selectedBook = books[selection.coerceIn(books.indices)]
+    val selectedIndex = selection.coerceIn(books.indices)
+    if (selectedIndex == books.lastIndex) catalogContinuation()
+    val selectedBook = books[selectedIndex]
     val titles = remember(books) { books.map { it.title }.toTypedArray() }
     val covers =
         remember(books.size) { IntArray(books.size) { collectionCoverResource(it + 1) ?: 0 } }
@@ -89,7 +92,7 @@ internal fun WadiShelf(
             },
             update = { view ->
                 view.contentDescription = selectedBook.title
-                view.bind(titles, covers, selection, rtl, motion)
+                view.bind(titles, covers, selectedIndex, rtl, motion)
             }
         )
         Row(

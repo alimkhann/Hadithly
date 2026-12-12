@@ -213,6 +213,14 @@ internal fun LibraryContent(
                     Modifier.fillMaxWidth().weight(1f),
                     open = { openCard(it, null) },
                     editions = { chooser = it.key },
+                    catalogContinuation = {
+                        LibraryCatalogContinuation(
+                            publishedCursor,
+                            onPublishedContinuation,
+                            layeredCursor,
+                            onLayeredContinuation
+                        )
+                    },
                     unavailable = {
                         shelf = false
                         onShowsGridChange(true)
