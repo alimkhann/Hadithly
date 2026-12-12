@@ -844,10 +844,8 @@ private struct LibraryShelfScene: View {
         book.addChild(jacket)
         guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
         let texture = try await TextureResource(image: image, options: .init(semantic: .color))
-        var cloth = PhysicallyBasedMaterial()
-        cloth.baseColor = .init(texture: .init(texture))
-        cloth.roughness = 0.86
-        cloth.metallic = 0.0
+        var cloth = UnlitMaterial()
+        cloth.color = .init(texture: .init(texture))
         let strip = ModelEntity(
             mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
             materials: [cloth])
