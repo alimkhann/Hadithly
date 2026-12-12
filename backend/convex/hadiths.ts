@@ -67,6 +67,7 @@ export type HadithDocument = {
  */
 export const upsertPage = internalMutation({
   args: { items: v.array(hadithInput) },
+  returns: v.array(v.id("hadiths")),
   handler: async (ctx, args) => {
     const now = Date.now();
     const ids = [];
@@ -99,26 +100,17 @@ export const upsertPage = internalMutation({
         )
         .unique();
 
+      const snapshot = {
+        ...currentItem,
+        licenseRecordId,
+        createdAt: existing?.createdAt ?? now,
+        sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
+      };
       if (existing) {
-        await ctx.db.patch(existing._id, {
-          ...currentItem,
-          licenseRecordId,
-          authenticityGrade: undefined,
-          authenticityAppliesTo: undefined,
-          authenticitySource: undefined,
-          authenticityConfidence: undefined,
-          sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
-        });
+        await ctx.db.replace(existing._id, snapshot);
         ids.push(existing._id);
       } else {
-        ids.push(
-          await ctx.db.insert("hadiths", {
-            ...currentItem,
-            licenseRecordId,
-            createdAt: now,
-            sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
-          }),
-        );
+        ids.push(await ctx.db.insert("hadiths", snapshot));
       }
     }
     return ids;
