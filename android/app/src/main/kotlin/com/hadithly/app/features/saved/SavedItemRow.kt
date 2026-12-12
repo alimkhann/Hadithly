@@ -6,21 +6,21 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import kotlinx.coroutines.CancellationException
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import com.hadithly.app.core.preferences.nativeText
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,28 +28,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.hadithly.app.R
 import com.hadithly.app.core.data.*
 import com.hadithly.app.core.preferences.LocaleFallback
+import com.hadithly.app.core.preferences.ReaderAppearance
 import com.hadithly.app.core.preferences.ReaderPreferences
-import com.hadithly.app.features.reader.ReaderArabicText
-import com.hadithly.app.features.reader.TranslationText
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
+import com.hadithly.app.core.theme.InterfaceMotion
 import com.hadithly.app.core.theme.LocalHadithlyColors
 import com.hadithly.app.core.theme.LocalReaderSurroundings
 import com.hadithly.app.core.theme.ReaderPalettes
-import com.hadithly.app.core.theme.rememberReaderSurroundings
-import com.hadithly.app.core.preferences.ReaderAppearance
-import com.hadithly.app.core.theme.InterfaceMotion
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.rememberMotionAllowed
-import com.hadithly.app.R
-import androidx.compose.ui.res.stringResource
-
+import com.hadithly.app.core.theme.rememberReaderSurroundings
+import com.hadithly.app.features.reader.ReaderArabicText
+import com.hadithly.app.features.reader.TranslationText
+import kotlinx.coroutines.CancellationException
 enum class SavedFacet { BOOKMARK, FAVORITE, NOTE }
 
 @Composable
@@ -114,24 +120,61 @@ fun SharedSavedItemRow(
             loading = false
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface)
+    Column(
+        Modifier.fillMaxWidth().clip(ChromeShapes.panel).background(colors.surface)
         .animateContentSize(if (motionAllowed) tween(InterfaceMotion.STEP) else snap())
-        .padding(12.dp).testTag("saved.row.${item.hadithId}")) {
+            .padding(Spacing.md).testTag("saved.row.${item.hadithId}")
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { onOpen(ref) }, onLongClick = { menuOpen = true }, onLongClickLabel = actionsLabel).semantics { stateDescription = savedStates }.testTag("saved.open.${item.hadithId}").padding(vertical = 8.dp)) {
+            Column(
+                Modifier.weight(
+                    1f
+                ).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = {
+                    onOpen(ref)
+                }, onLongClick = {
+                    menuOpen =
+                        true
+                }, onLongClickLabel = actionsLabel).semantics {
+                    stateDescription = savedStates
+                }.testTag("saved.open.${item.hadithId}").padding(vertical = Spacing.sm)
+            ) {
                 Text(ref.referenceDisplay.ifBlank { ref.collectionName }, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (item.bookmarkCreatedAt != null) Icon(Icons.Filled.Bookmark, null, Modifier.size(12.dp), tint = colors.bookmark)
                     if (item.favoriteCreatedAt != null) Icon(Icons.Filled.Favorite, null, Modifier.size(12.dp), tint = colors.favorite)
                     if (item.noteContent != null) Icon(Icons.Filled.EditNote, null, Modifier.size(12.dp), tint = colors.interactive)
-                    Text(relativeSavedTime(item.sortDate, System.currentTimeMillis().toDouble(), androidx.compose.ui.platform.LocalConfiguration.current.locales[0]), fontSize = 12.sp, color = colors.textSecondary)
+                    Text(
+                        relativeSavedTime(
+                            item.sortDate,
+                            System.currentTimeMillis().toDouble(),
+                            androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                        ),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary
+                    )
                 }
             }
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("saved.actions.${item.hadithId}")) { Icon(Icons.Filled.MoreHoriz, nativeText("Saved item actions"), tint = colors.textSecondary) }
             IconButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("saved.preview.${item.hadithId}")) { Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, stringResource(if (expanded) R.string.saved_hide_preview else R.string.saved_show_preview), tint = colors.textSecondary) }
         }
-        if (showFolder) folders.firstOrNull { it.id == item.folderId }?.let { Text(it.name, fontSize = 12.sp, color = colors.textSecondary) }
-        item.noteContent?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = colors.textSecondary, maxLines = if (expanded) Int.MAX_VALUE else 2) }
+        if (showFolder) {
+            folders.firstOrNull {
+                it.id == item.folderId
+            }?.let { Text(it.name, style = ChromeType.caption, color = colors.textSecondary) }
+        }
+        item.noteContent?.takeIf {
+            it.isNotBlank()
+        }?.let {
+            Text(
+                it,
+                style = ChromeType.label,
+                color = colors.textSecondary,
+                maxLines = if (expanded) Int.MAX_VALUE else 2
+            )
+        }
         if (expanded) {
             val inheritedSurroundings = LocalReaderSurroundings.current
             val measuredSurroundings = rememberReaderSurroundings(
@@ -140,8 +183,15 @@ fun SharedSavedItemRow(
             val surroundings = if (inheritedSurroundings.managed) inheritedSurroundings else measuredSurroundings
             val legacy = if (preferences.usesSeparateReaderTheme) preferences.readerTheme else preferences.appTheme
             val previewColors = if (preferences.readerStyle == null) colors else ReaderPalettes.resolved(preferences.readerStyle, legacy, isSystemInDarkTheme(), surroundings)
-            val previewModifier = if (preferences.readerStyle == null) Modifier else Modifier
-                .fillMaxWidth().padding(top = 8.dp).background(previewColors.background, RoundedCornerShape(12.dp)).padding(12.dp)
+            val previewModifier = if (preferences.readerStyle == null) {
+                Modifier
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm)
+                    .background(previewColors.background, ChromeShapes.control)
+                    .padding(Spacing.md)
+            }
             CompositionLocalProvider(LocalHadithlyColors provides previewColors) {
                 Column(previewModifier) {
                     if (preferences.arabicVisible && preview.arabicText.isNotBlank()) {

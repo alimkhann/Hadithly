@@ -72,8 +72,6 @@ struct SignInView: View {
     /// completion — ClerkKit's independent auth events do not fire for
     /// custom service-level flows.
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerTheme) private var readerTheme
-    @Environment(\.colorScheme) private var colorScheme
     var onAuthenticated: () async -> Void
 
     var onDismiss: () -> Void = {}
@@ -191,7 +189,7 @@ struct SignInView: View {
 
     private var methodsScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("la2.account_title")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -199,13 +197,13 @@ struct SignInView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Theme.Spacing.xl)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             Spacer()
 
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Spacing.md) {
                 providerButton(
                     title: "Continue with Apple",
                     icon: "apple.logo",
@@ -215,8 +213,8 @@ struct SignInView: View {
                     try await Clerk.shared.auth.signInWithApple()
                 }
                 .overlay {
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(appleOutline, lineWidth: ReaderPalette.isDark(readerTheme, systemScheme: colorScheme) ? 0 : 1)
+                    Theme.Shape.control
+                        .stroke(appleOutline, lineWidth: 1)
                 }
                 .accessibilityIdentifier("signin.apple")
 
@@ -233,14 +231,14 @@ struct SignInView: View {
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
 
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Spacing.md) {
                     Rectangle().fill(palette.surfaceElevated).frame(height: 1)
                     Text("or")
                         .font(.footnote)
                         .foregroundStyle(palette.textSecondary)
                     Rectangle().fill(palette.surfaceElevated).frame(height: 1)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Theme.Spacing.xs)
 
                 Button {
                     resetFields()
@@ -250,10 +248,10 @@ struct SignInView: View {
                     Text("Continue with email")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
+                        .padding(.vertical, Theme.Spacing.lg)
                         .background(palette.interactive)
                         .foregroundStyle(palette.onInteractive)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .clipShape(Theme.Shape.control)
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)
@@ -274,12 +272,12 @@ struct SignInView: View {
                     privacyURL: environment.config.privacyPolicyURL
                 )
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Theme.Spacing.lg)
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -289,7 +287,7 @@ struct SignInView: View {
             }
             .font(.subheadline)
             .foregroundStyle(palette.textSecondary)
-            .padding(.bottom, 24)
+            .padding(.bottom, Theme.Spacing.xl)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.clear)
@@ -299,7 +297,7 @@ struct SignInView: View {
 
     private var passwordSignInScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Welcome back")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -307,18 +305,16 @@ struct SignInView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             TextField("Email or username", text: $email)
                 .accessibilityLabel("Email or username")
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body)
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
                 .accessibilityIdentifier("signin.identifier.field")
 
             SecureField("Password", text: $password)
@@ -326,33 +322,22 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body)
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
                 .accessibilityIdentifier("signin.password.field")
 
             Button {
                 Task { await submitPasswordSignIn() }
             } label: {
-                if isBusy {
-                    ProgressView().tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                } else {
-                    Text("Sign in")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                authActionLabel("Sign in")
             }
             .buttonStyle(.plain)
             .background(palette.interactive)
             .foregroundStyle(palette.onInteractive)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .clipShape(Theme.Shape.control)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedIdentifier.isEmpty || password.isEmpty)
             .accessibilityIdentifier("signin.password.submit")
 
@@ -362,7 +347,7 @@ struct SignInView: View {
             }
             .font(.subheadline)
             .foregroundStyle(palette.textSecondary)
-            .padding(.top, 12)
+            .padding(.top, Theme.Spacing.md)
             .disabled(isBusy)
 
             Button("Sign in with a code instead") {
@@ -371,13 +356,13 @@ struct SignInView: View {
             }
             .font(.footnote)
             .foregroundStyle(palette.interactive)
-            .padding(.top, 8)
+            .padding(.top, Theme.Spacing.sm)
             .disabled(isBusy)
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -390,7 +375,7 @@ struct SignInView: View {
 
     private var signUpScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Create your account")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -398,9 +383,9 @@ struct SignInView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Spacing.md) {
                     TextField("you@example.com", text: $email)
                 .accessibilityLabel("Email")
                         .textContentType(.emailAddress)
@@ -408,9 +393,7 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body)
-                        .padding(16)
-                        .background(palette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.email.field")
 
                     SecureField("Password", text: $password)
@@ -419,9 +402,7 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body)
-                        .padding(16)
-                        .background(palette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.password.field")
 
                     SecureField("Repeat password", text: $confirmPassword)
@@ -430,36 +411,25 @@ struct SignInView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body)
-                        .padding(16)
-                        .background(palette.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .modifier(AuthFieldSurface(palette: palette))
                         .accessibilityIdentifier("signup.confirmPassword.field")
 
                     if !confirmPassword.isEmpty && confirmPassword != password {
                         Text("Passwords do not match.")
                             .font(.footnote)
-                            .foregroundStyle(Theme.destructive)
+                        .foregroundStyle(palette.destructive)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     Button {
                         Task { await submitSignUp() }
                     } label: {
-                        if isBusy {
-                            ProgressView().tint(.black)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                        } else {
-                            Text("Create account")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                        }
+                    authActionLabel("Create account")
                     }
                     .buttonStyle(.plain)
                     .background(palette.interactive)
                     .foregroundStyle(palette.onInteractive)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(Theme.Shape.control)
                     .disabled(isBusy || !signUpInputIsValid)
                     .accessibilityIdentifier("signup.submit")
 
@@ -472,8 +442,8 @@ struct SignInView: View {
                         AuthErrorBanner(message: errorMessage)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.xl)
 
             Spacer()
         }
@@ -491,7 +461,7 @@ struct SignInView: View {
 
     private var emailEntryScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("What's your email?")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -499,7 +469,7 @@ struct SignInView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             TextField("you@example.com", text: $email)
                 .accessibilityLabel("Email")
@@ -508,40 +478,29 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body)
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
                 .accessibilityIdentifier("signin.email.field")
 
             Button {
                 Task { await startEmailFlow() }
             } label: {
-                if isBusy {
-                    ProgressView().tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                } else {
-                    Text("Send code")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                authActionLabel("Send code")
             }
             .buttonStyle(.plain)
             .background(palette.interactive)
             .foregroundStyle(palette.onInteractive)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .clipShape(Theme.Shape.control)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
             .accessibilityIdentifier("signin.email.send")
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -554,7 +513,7 @@ struct SignInView: View {
 
     private func codeEntryScreen(isSignUp: Bool) -> some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Check your email")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -563,7 +522,7 @@ struct SignInView: View {
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             TextField("000000", text: $code)
                 .accessibilityLabel("Verification code")
@@ -571,11 +530,9 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
                 .onChange(of: code) { _, newValue in
                     code = String(newValue.filter(\.isNumber).prefix(6))
                 }
@@ -585,23 +542,14 @@ struct SignInView: View {
             Button {
                 Task { await submitCode(isSignUp: isSignUp) }
             } label: {
-                if isBusy {
-                    ProgressView().tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                } else {
-                    Text("Verify")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                authActionLabel("Verify")
             }
             .buttonStyle(.plain)
             .background(palette.interactive)
             .foregroundStyle(palette.onInteractive)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .clipShape(Theme.Shape.control)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6)
             .accessibilityIdentifier("signin.code.verify")
 
@@ -610,13 +558,13 @@ struct SignInView: View {
             }
             .font(.subheadline)
             .foregroundStyle(palette.interactive)
-            .padding(.top, 12)
+            .padding(.top, Theme.Spacing.md)
             .disabled(isBusy)
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -629,7 +577,7 @@ struct SignInView: View {
 
     private var forgotPasswordEntryScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Reset your password")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -637,7 +585,7 @@ struct SignInView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.textSecondary)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             TextField("you@example.com", text: $email)
                 .accessibilityIdentifier("signin.forgotEmail.field")
@@ -647,38 +595,27 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body)
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
 
             Button {
                 Task { await startPasswordReset() }
             } label: {
-                if isBusy {
-                    ProgressView().tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                } else {
-                    Text("Send code")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                authActionLabel("Send code")
             }
             .buttonStyle(.plain)
             .background(palette.interactive)
             .foregroundStyle(palette.onInteractive)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .clipShape(Theme.Shape.control)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || normalizedEmail.isEmpty)
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -689,7 +626,7 @@ struct SignInView: View {
 
     private var resetPasswordScreen: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 8) {
+            VStack(spacing: Theme.Spacing.sm) {
                 Text("Choose a new password")
                     .font(.title2.bold())
                     .foregroundStyle(palette.textPrimary)
@@ -698,7 +635,7 @@ struct SignInView: View {
                     .foregroundStyle(palette.textSecondary)
                     .multilineTextAlignment(.center)
             }
-            .padding(.top, 24)
+            .padding(.top, Theme.Spacing.xl)
 
             TextField("000000", text: $code)
                 .accessibilityIdentifier("signin.resetCode.field")
@@ -707,11 +644,9 @@ struct SignInView: View {
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .font(.title.monospacedDigit())
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.xl)
                 .onChange(of: code) { _, newValue in
                     code = String(newValue.filter(\.isNumber).prefix(6))
                 }
@@ -723,38 +658,27 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .font(.body)
-                .padding(16)
-                .background(palette.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
+                .modifier(AuthFieldSurface(palette: palette))
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
 
             Button {
                 Task { await submitPasswordReset() }
             } label: {
-                if isBusy {
-                    ProgressView().tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                } else {
-                    Text("Set new password")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                }
+                authActionLabel("Set new password")
             }
             .buttonStyle(.plain)
             .background(palette.interactive)
             .foregroundStyle(palette.onInteractive)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .clipShape(Theme.Shape.control)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
             .disabled(isBusy || code.count < 6 || newPassword.count < 8)
 
             if let errorMessage {
                 AuthErrorBanner(message: errorMessage)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .padding(.top, Theme.Spacing.lg)
             }
 
             Spacer()
@@ -790,7 +714,7 @@ struct SignInView: View {
                 }
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.sm) {
                 if isBusy {
                     ProgressView()
                         .tint(foreground)
@@ -802,16 +726,28 @@ struct SignInView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
+            .padding(.vertical, Theme.Spacing.lg)
             .background(background)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(Theme.Shape.control)
         }
         .buttonStyle(.plain)
         .disabled(isBusy)
     }
 
+    private func authActionLabel(_ title: LocalizedStringKey) -> some View {
+        Group {
+            if isBusy {
+                ProgressView().tint(palette.onInteractive)
+            } else {
+                Text(title).font(.headline)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Theme.Spacing.lg)
+    }
+
     private var appleOutline: Color {
-        ReaderPalette.isDark(readerTheme, systemScheme: colorScheme) ? .clear : palette.divider
+        palette.isDark ? .clear : palette.divider
     }
 
     private func providerButton(
@@ -849,7 +785,7 @@ struct SignInView: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.sm) {
                 if let icon {
                     Image(systemName: icon)
                 }
@@ -857,10 +793,10 @@ struct SignInView: View {
             }
             .font(.headline)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
+            .padding(.vertical, Theme.Spacing.lg)
             .background(background)
             .foregroundStyle(foreground)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .clipShape(Theme.Shape.control)
         }
         .buttonStyle(.plain)
         .disabled(isBusy)
@@ -1083,7 +1019,7 @@ struct SignInView: View {
 struct AuthFailureCopyAuditFixture: View {
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Spacing.lg) {
                 TodayGreetingText(name: nil)
                     .accessibilityIdentifier("authAudit.greetingGuest")
                 TodayGreetingText(name: "Original %lld %@ اسم")
@@ -1098,18 +1034,30 @@ struct AuthFailureCopyAuditFixture: View {
 }
 #endif
 
+private struct AuthFieldSurface: ViewModifier {
+    let palette: ReaderPalette
+
+    func body(content: Content) -> some View {
+        content
+            .padding(Theme.Spacing.lg)
+            .background(palette.surface)
+            .clipShape(Theme.Shape.control)
+    }
+}
+
 struct AuthErrorBanner: View {
+    @Environment(\.readerPalette) private var palette
     let message: String
 
     var body: some View {
         Text(LocalizedStringKey(AuthFailureMessage.local(message).rawValue))
             .font(.footnote)
-            .foregroundStyle(Theme.destructive)
+            .foregroundStyle(palette.destructive)
             .multilineTextAlignment(.center)
-            .padding(12)
+            .padding(Theme.Spacing.md)
             .frame(maxWidth: .infinity)
-            .background(Theme.destructive.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .background(palette.surface)
+            .clipShape(Theme.Shape.control)
     }
 }
 

@@ -11,10 +11,9 @@ Run:  python3 scripts/test-canonical-fallback.py
 
 import json
 import threading
-from functools import partial
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -200,6 +199,28 @@ def main():
             )
 
         check("licensed link renders arabic + translation", licensed_text)
+
+        def narrow_source_scope():
+            payload = licensed_with_translation()
+            source = (
+                "library.hadith-collection-metadata-archive."
+                "international-digital-catalog.example.invalid/hadith-references/v2027"
+            )
+            payload["sourceName"] = source
+            page = with_page(
+                browser,
+                f"{BASE}/hadith/bukhari/57?locale=ur",
+                resolver_mock(payload),
+            )
+            page.set_viewport_size({"width": 320, "height": 900})
+            page.evaluate("document.documentElement.style.fontSize = '200%'")
+            assert source in page.locator("#canonical-scope").inner_text()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+        check(
+            "long source stays readable at 200% text on a narrow screen",
+            narrow_source_scope,
+        )
 
         def provider_english_default():
             page = with_page(

@@ -323,7 +323,9 @@ final class AppEnvironment {
             layeredHostedAPI: isolatedReading
                 ? nil
                 : probeURL.flatMap {
-                    $0.scheme == "https" ? $0 : nil
+                    if $0.scheme == "https" { return $0 }
+                    guard config.clerkPublishableKey.hasPrefix("pk_test_") else { return nil }
+                    return LayeredContentClient.accountOrigins(for: $0)?.api
                 },
             layeredHostedAccount: {
                 guard let session = currentLibrarySession() else { return nil }

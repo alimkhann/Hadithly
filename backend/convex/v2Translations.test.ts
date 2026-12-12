@@ -1013,6 +1013,7 @@ async function generationFixture(comparisonDigest?: string, russianText?: string
   };
   const result = (translation = "Проверенный синтетический текст.", usedReferenceIds: string[] = []) => ({
     text: JSON.stringify({ translation, confidence: 0.9, riskFlags: [], glossaryNotes: [], usedReferenceIds }),
+    candidates: [{ finishReason: "STOP" }],
     usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 500 },
   }) as Awaited<ReturnType<typeof requestGeminiTranslation>>;
   return { db, release, source, target, grantId, review, reviewId, owner, other, begin, request, provider, result };

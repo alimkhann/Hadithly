@@ -78,3 +78,102 @@ final class SettingsS1UITests: XCTestCase {
         add(attachment)
     }
 }
+
+final class ClerkDevelopmentAcceptanceUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    func testDevelopmentClerkOrdinaryAccountSwitchABA() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["HADITHLY_QA_CLERK_ISOLATED"] == "1" else {
+            throw XCTSkip("Requires isolated native Development Clerk acceptance")
+        }
+        let a = try XCTUnwrap(env["HADITHLY_QA_EMAIL_A"])
+        let b = try XCTUnwrap(env["HADITHLY_QA_EMAIL_B"])
+        let passwordA = try XCTUnwrap(env["HADITHLY_QA_PASSWORD_A"])
+        let passwordB = try XCTUnwrap(env["HADITHLY_QA_PASSWORD_B"])
+        let reserved = a.contains("+clerk_test@") && b.contains("+clerk_test@")
+        guard a != b && reserved && !passwordA.isEmpty && !passwordB.isEmpty else {
+            XCTFail("Only distinct reserved Development Clerk test accounts are allowed")
+            return
+        }
+
+        let app = XCUIApplication()
+        app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let settings = app.tabBars.buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 30))
+        settings.tap()
+
+        func signIn(email: String, password: String) {
+            let signIn = app.buttons["settings.signin"]
+            XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+            signIn.tap()
+            let method = app.buttons["signin.email"]
+            XCTAssertTrue(method.waitForExistence(timeout: 10))
+            method.tap()
+            let field = app.textFields["signin.identifier.field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            field.typeText(email)
+            let secret = app.secureTextFields["signin.password.field"]
+            secret.tap()
+            secret.typeText(password)
+            app.buttons["signin.password.submit"].tap()
+            XCTAssertTrue(app.staticTexts[email].waitForExistence(timeout: 25))
+        }
+
+        func signUp(email: String, password: String) {
+            app.buttons["settings.signin"].tap()
+            let create = app.buttons["signin.createAccount"]
+            XCTAssertTrue(create.waitForExistence(timeout: 10))
+            create.tap()
+            let field = app.textFields["signup.email.field"]
+            XCTAssertTrue(field.waitForExistence(timeout: 10))
+            field.tap()
+            field.typeText(email)
+            for id in ["signup.password.field", "signup.confirmPassword.field"] {
+                let secret = app.secureTextFields[id]
+                secret.tap()
+                secret.typeText(password)
+            }
+            let submit = app.buttons["signup.submit"]
+            if !submit.isHittable { app.swipeUp() }
+            submit.tap()
+            let code = app.textFields["signin.code.field"]
+            XCTAssertTrue(code.waitForExistence(timeout: 25), "Reserved test mode must offer code verification")
+            code.tap()
+            code.typeText("424242")
+            app.buttons["signin.code.verify"].tap()
+            XCTAssertTrue(app.staticTexts[email].waitForExistence(timeout: 25))
+        }
+
+        func signOut() {
+            let button = app.buttons["settings.signout"]
+            for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            let guest = app.buttons["settings.signin"]
+            for _ in 0..<8 where !guest.isHittable { app.swipeDown() }
+            XCTAssertTrue(guest.waitForExistence(timeout: 20))
+        }
+
+        XCTAssertTrue(
+            app.buttons["settings.signin"].waitForExistence(timeout: 10),
+            "Refusing to sign out an existing session")
+        if env["HADITHLY_QA_CREATE_RESERVED_IDENTITIES"] == "1" {
+            XCTAssertTrue(a.hasSuffix("+clerk_test@example.com") && b.hasSuffix("+clerk_test@example.com"))
+            signUp(email: a, password: passwordA)
+            signOut()
+            signUp(email: b, password: passwordB)
+        } else {
+            signIn(email: a, password: passwordA)
+            signOut()
+            signIn(email: b, password: passwordB)
+        }
+        XCTAssertFalse(app.staticTexts[a].exists)
+        signOut()
+        signIn(email: a, password: passwordA)
+        XCTAssertFalse(app.staticTexts[b].exists)
+        signOut()
+    }
+}

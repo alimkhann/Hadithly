@@ -59,7 +59,7 @@ enum ReaderGradeDot {
     }
 
     static func color(for kind: ReaderGradeKind, palette: ReaderPalette) -> Color {
-        Color(hex: hex(for: kind, dark: palette == .dark))
+        Color(hex: hex(for: kind, dark: palette.isDark))
     }
 }
 

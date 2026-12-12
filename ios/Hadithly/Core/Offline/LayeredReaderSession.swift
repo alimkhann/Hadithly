@@ -60,24 +60,208 @@ actor LayeredReaderSession {
 
     var deadline: Double { selection.arabic.access.expiresAt }
 
-    func availableLocales() async -> [String] {
-        guard (try? await client.requireCurrentAccount()) != nil else { return [] }
-        let digest = selection.arabic.access.manifestSHA256
-        let collection = selection.arabic.manifest.collectionId
-        var locales: Set<String> = ["ar"]
+    private var automaticLayers: [String: AuthorizedLayer] = [:]
+    private var mainReadingLayer: AuthorizedLayer?
+    private var comparisonReadingLayer: AuthorizedLayer?
+
+    var referenceDigest: String { selection.arabic.access.manifestSHA256 }
+    var referenceName: String { selection.arabic.manifest.edition.publisher }
+    var basePassageCount: Int { selection.arabic.manifest.passageCount }
+
+    func privateTranslationSource(for hadith: ReaderHadith, locale: String) async throws -> LayeredTranslationSource {
+        try await requireArabicAccess()
+        let arabic = selection.arabic.manifest
+        guard hadith.provider == "layered", hadith.collectionSlug == arabic.collectionId,
+            hadith.layeredArabicEdition == arabic.edition, let volume = hadith.volumeId,
+            let indexDigest = hadith.layeredArabicIndexSHA256,
+            indexesByVolume[volume]?.contains(where: { arabic.shards[$0].index.sha256 == indexDigest }) == true,
+            !hadith.canonicalId.isEmpty, !hadith.arabicText.isEmpty
+        else { throw PublishedReadingFailure.unverifiedMapping }
+        return .init(
+            target: .init(
+                collectionId: arabic.collectionId, editionId: arabic.edition.editionId,
+                arabicManifestSHA256: referenceDigest, canonicalId: hadith.canonicalId, locale: locale),
+            originalRevision: OfflineDumpValidation.sha256Hex(Data(hadith.arabicText.utf8)),
+            accessExpiresAt: deadline)
+    }
+
+    func availableChoices() async -> [LayeredLocalePage.Coverage] {
+        guard (try? await requireArabicAccess()) != nil else { return [] }
+        let base = selection.arabic
+        var choices: [LayeredLocalePage.Coverage] = []
         var cursor: String?
         do {
-            for _ in 0..<8 {
-                let page = try await client.localeCoverage(arabicDigest: digest, after: cursor)
-                locales.formUnion(page.items.map(\.locale))
+            for _ in 0..<16 {
+                let page = try await client.localeCoverage(
+                    arabicDigest: referenceDigest, after: cursor, includeAlternatives: true)
+                choices += page.items
                 guard let next = page.next, next != cursor else { break }
                 cursor = next
             }
-        } catch {
-            let local = try? await installation.activeLocales(collection: collection, arabicDigest: digest)
-            locales.formUnion(local ?? [])
+        } catch  where isLayeredNetworkUnavailable(error) {
+            let collection = base.manifest.collectionId
+            let layers =
+                (try? await installation.installedTranslations(collection: collection, arabicDigest: referenceDigest))
+                ?? []
+            for layer in layers where client.permits(layer.access) {
+                let ordinary = try? await installation.active(collection: collection, locale: layer.manifest.locale)
+                choices.append(
+                    Self.coverage(
+                        layer, isDefault: ordinary?.translation?.access.manifestSHA256 == layer.access.manifestSHA256))
+            }
+        } catch { return [] }
+        guard (try? await requireArabicAccess()) != nil else { return [] }
+        var ids = Set<String>()
+        return choices.filter { $0.locale != "ar" && ids.insert($0.id).inserted }
+            .sorted { ($0.locale, $0.editionId, $0.revision, $0.id) < ($1.locale, $1.editionId, $1.revision, $1.id) }
+    }
+
+    private static func coverage(_ layer: AuthorizedLayer, isDefault: Bool = true) -> LayeredLocalePage.Coverage {
+        let m = layer.manifest
+        return .init(
+            manifestSHA256: layer.access.manifestSHA256, isDefault: isDefault, locale: m.locale,
+            editionId: m.edition.editionId,
+            publisher: m.edition.publisher, revision: m.edition.revision, passageCount: m.passageCount)
+    }
+
+    func availableLocales() async -> [String] {
+        Array(Set(await availableChoices().map(\.locale)).union(["ar"])).sorted()
+    }
+
+    private func readingLayer(
+        locale: String, choice: PublishedLayerChoice?, expectedDigest: String?, role: PublishedReadingRole
+    ) async throws -> AuthorizedLayer {
+        try await requireArabicAccess()
+        let expected = expectedDigest ?? choice?.digest
+        func matches(_ layer: AuthorizedLayer?) -> Bool {
+            guard let layer, layer.manifest.locale == locale else { return false }
+            return (choice?.accepts(layer) ?? true) && (expected.map { $0 == layer.access.manifestSHA256 } ?? true)
         }
-        return locales.sorted()
+        let cached: AuthorizedLayer?
+        if role == .main && choice == nil && expected == nil {
+            cached = automaticLayers[locale]
+        } else {
+            cached = role == .main ? mainReadingLayer : comparisonReadingLayer
+        }
+        for candidate in [cached, selection.translation] where matches(candidate) {
+            guard let layer = candidate else { continue }
+            guard client.permits(layer.access), layer.access.allowsReading(at: Date()),
+                !installation.isDenied(layer.access.manifestSHA256)
+            else { throw PublishedReadingFailure.accessUnavailable }
+            return layer
+        }
+        func installedLayer() async throws -> AuthorizedLayer {
+            guard
+                let installed = try await installation.active(
+                    collection: selection.arabic.manifest.collectionId, locale: locale, translationDigest: expected),
+                installed.arabic.access.manifestSHA256 == referenceDigest, let retained = installed.translation,
+                matches(retained), client.permits(retained.access)
+            else { throw PublishedReadingFailure.notDownloaded }
+            return retained
+        }
+        let layer: AuthorizedLayer
+        if source == .offlineReceipt {
+            layer = try await installedLayer()
+        } else {
+            do {
+                layer = try await client.readingTranslation(
+                    arabic: selection.arabic, contentDigest: selection.arabicContentSHA256,
+                    locale: locale, expectedDigest: expected, appVersion: appVersion)
+            } catch  where isLayeredNetworkUnavailable(error) {
+                layer = try await installedLayer()
+            }
+        }
+        try Task.checkCancellation()
+        try await requireArabicAccess()
+        guard matches(layer) else { throw PublishedReadingFailure.unverifiedMapping }
+        guard layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
+        else { throw PublishedReadingFailure.accessUnavailable }
+        return layer
+    }
+
+    func downloadSelection(locale: String, choice: PublishedLayerChoice?) async throws -> LayeredSelection {
+        try await requireArabicAccess()
+        let pack: AuthorizedLayer? =
+            locale == "ar"
+            ? nil : try await readingLayer(locale: locale, choice: choice, expectedDigest: choice?.digest, role: .main)
+        return LayeredSelection(
+            arabic: selection.arabic, arabicContentSHA256: selection.arabicContentSHA256,
+            translation: pack, artifactPath: selection.artifactPath)
+    }
+
+    func readPublished(
+        _ hadith: ReaderHadith, locale: String, choice: PublishedLayerChoice?, expectedDigest: String? = nil,
+        role: PublishedReadingRole
+    ) async throws -> PublishedReadingBlock {
+        let layer = try await readingLayer(locale: locale, choice: choice, expectedDigest: expectedDigest, role: role)
+        try Task.checkCancellation()
+        if role == .main {
+            if choice == nil && expectedDigest == nil { automaticLayers[locale] = layer }
+            mainReadingLayer = layer
+            translationLayer = layer
+            translationLocale = locale
+            checkedTranslation = true
+        } else if role == .comparison {
+            comparisonReadingLayer = layer
+        }
+        guard let volume = hadith.volumeId, hadith.collectionSlug == selection.arabic.manifest.collectionId,
+            hadith.layeredArabicEdition == selection.arabic.manifest.edition, hadith.layeredArabicIndexSHA256 != nil
+        else { throw PublishedReadingFailure.unverifiedMapping }
+        guard let text = try await renderedTranslation(hadith: hadith, volume: volume, layer: layer)
+        else {
+            try await requireArabicAccess()
+            guard layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
+            else { throw PublishedReadingFailure.accessUnavailable }
+            throw VerifiedPublishedOmission(digest: layer.access.manifestSHA256)
+        }
+        return PublishedReadingBlock(
+            text: text, locale: locale, digest: layer.access.manifestSHA256,
+            expiresAt: min(deadline, layer.access.expiresAt), sourceReference: text.layeredSourceReference ?? "")
+    }
+
+    func readPrimary(
+        _ hadith: ReaderHadith, locale: String, preference: PublishedLayerChoice?, pinned: String?,
+        allowFallback: Bool, choices: [LayeredLocalePage.Coverage]
+    ) async throws -> (PublishedReadingBlock, Bool) {
+        try await PublishedReadingPolicy.read(
+            locale: locale, allowFallback: pinned == nil && allowFallback,
+            inventory: {
+                choices.isEmpty ? await self.availableChoices() : choices
+            },
+            fetch: { candidate in
+                try await self.readPublished(
+                    hadith, locale: locale,
+                    choice: candidate.map(PublishedLayerChoice.init) ?? (pinned == nil ? preference : nil),
+                    expectedDigest: candidate?.manifestSHA256 ?? pinned,
+                    role: candidate == nil ? (pinned == nil ? .main : .matched) : .fallback)
+            })
+    }
+
+    func checkDisplayed(_ block: PublishedReadingBlock) async throws {
+        try await requireArabicAccess()
+        guard block.expiresAt > Date.now.timeIntervalSince1970 * 1000, !installation.isDenied(block.digest)
+        else { throw PublishedReadingFailure.accessUnavailable }
+        let result = try await client.check(arabicDigest: referenceDigest, translationDigest: block.digest)
+        try Task.checkCancellation()
+        try await requireArabicAccess()
+        func recordDenial() async throws {
+            _ = try await installation.recordAuthorization(
+                collection: selection.arabic.manifest.collectionId,
+                locale: block.locale, arabicDigest: referenceDigest, translationDigest: block.digest, access: result)
+        }
+        guard result?.arabic.manifestSHA256 == referenceDigest, result?.arabic.allowsReading(at: Date()) == true else {
+            installation.markDenied(referenceDigest)
+            revokeArabic()
+            try await recordDenial()
+            throw LayeredContentError.expired
+        }
+        guard result?.translation?.manifestSHA256 == block.digest,
+            result?.translation?.allowsReading(at: Date()) == true
+        else {
+            installation.markDenied(block.digest)
+            try await recordDenial()
+            throw PublishedReadingFailure.accessUnavailable
+        }
     }
 
     func translationDeadline(for locale: String) -> Double? {
@@ -107,7 +291,14 @@ actor LayeredReaderSession {
         }
         if let shown = hostedSearchDigests[locale], !shown.isEmpty {
             let available: [LayeredHostedSearch]
-            do { available = try await hostedSearchIndexes(locale: locale) } catch
+            do {
+                var exact: [LayeredHostedSearch] = []
+                for digest in shown {
+                    exact += try await hostedSearchIndexes(
+                        locale: locale, translationDigest: digest == referenceDigest ? nil : digest)
+                }
+                available = exact
+            } catch
                 where isLayeredNetworkUnavailable(error)
             { return } catch {
                 try Task.checkCancellation()
@@ -329,23 +520,24 @@ actor LayeredReaderSession {
         var hasNoIndexes: Bool { !onlineUnavailable && downloaded.isEmpty && online.isEmpty }
     }
 
-    func combinedSearchCoverage(locale: String) async -> SearchCoverage {
-        let downloaded = await searchCoverage(locale: locale)
+    func combinedSearchCoverage(locale: String, translationDigest: String? = nil) async -> SearchCoverage {
+        let downloaded = await searchCoverage(locale: locale, translationDigest: translationDigest)
         if downloaded.contains(locale), downloaded.contains("ar") {
             return .init(downloaded: downloaded, online: [], onlineUnavailable: false)
         }
-        let descriptors = try? await hostedSearchIndexes(locale: locale)
+        let descriptors = try? await hostedSearchIndexes(locale: locale, translationDigest: translationDigest)
         return SearchCoverage(
             downloaded: downloaded,
             online: (descriptors ?? []).map(\.locale).filter { !downloaded.contains($0) },
             onlineUnavailable: descriptors == nil)
     }
 
-    func searchCoverage(locale: String) async -> [String] {
+    func searchCoverage(locale: String, translationDigest: String? = nil) async -> [String] {
         guard client.permits(selection.arabic.access), (try? await requireArabicAccess()) != nil,
             let installed = try? await installation.searchSelection(
                 collection: selection.arabic.manifest.collectionId,
-                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+                arabicDigest: selection.arabic.access.manifestSHA256, locale: locale,
+                translationDigest: translationDigest),
             (try? await requireArabicAccess()) != nil
         else { return [] }
         return [installed.arabic, installed.translation].compactMap { layer in
@@ -354,32 +546,39 @@ actor LayeredReaderSession {
         }
     }
 
-    private func hostedSearchIndexes(locale: String) async throws -> [LayeredHostedSearch] {
+    private func hostedSearchIndexes(locale: String, translationDigest: String? = nil) async throws
+        -> [LayeredHostedSearch]
+    {
         try await requireArabicAccess()
-        let exact = translationLocale == locale ? translationLayer?.access.manifestSHA256 : nil
-        let rows = try await client.searchIndexes(arabic: selection.arabic.access, translation: exact, locale: locale)
+        let rows = try await client.searchIndexes(
+            arabic: selection.arabic.access, translation: translationDigest, locale: locale)
         try await requireArabicAccess()
         return rows.filter { !installation.isDenied($0.access.manifestSHA256) }
     }
 
-    func search(_ text: String, locale: String, limit: Int, referencesOnly: Bool = false) async throws
+    func search(
+        _ text: String, locale: String, translationDigest: String? = nil, limit: Int, referencesOnly: Bool = false
+    ) async throws
         -> [EnglishSearchResult]
     {
         try await requireArabicAccess()
         guard text.utf8.count <= LayeredSearchIndex.maxQueryBytes else { return [] }
         let base = selection.arabic
         let collection = base.manifest.collectionId
-        let installedLocales = await searchCoverage(locale: locale)
+        let installedLocales = await searchCoverage(locale: locale, translationDigest: translationDigest)
         let local =
             installedLocales.isEmpty
             ? []
             : try await installation.search(
                 collection: collection, arabicDigest: base.access.manifestSHA256,
-                locale: locale, text: text, limit: limit, referencesOnly: referencesOnly)
+                locale: locale,
+                translationDigest: translationDigest,
+                text: text, limit: limit, referencesOnly: referencesOnly)
         var hits: [EnglishSearchResult] = []
         if !installedLocales.contains(locale) || !installedLocales.contains("ar") {
             let editions: [LayeredHostedSearch]
-            do { editions = try await hostedSearchIndexes(locale: locale) } catch {
+            do { editions = try await hostedSearchIndexes(locale: locale, translationDigest: translationDigest) } catch
+            {
                 if installedLocales.isEmpty { throw error }
                 try await requireArabicAccess()
                 return local.filter { $0.searchDigest.map(installation.isDenied) == false }
@@ -427,14 +626,16 @@ actor LayeredReaderSession {
             guard
                 let installed = try? await installation.searchSelection(
                     collection: selection.arabic.manifest.collectionId,
-                    arabicDigest: selection.arabic.access.manifestSHA256, locale: locale),
+                    arabicDigest: selection.arabic.access.manifestSHA256, locale: locale, translationDigest: digest),
                 (try? await requireArabicAccess()) != nil, !installation.isDenied(digest),
                 digest == installed.arabic.access.manifestSHA256
                     || digest == installed.translation?.access.manifestSHA256
             else { return nil }
             return target
         }
-        guard let sources = try? await hostedSearchIndexes(locale: locale),
+        guard
+            let sources = try? await hostedSearchIndexes(
+                locale: locale, translationDigest: digest == referenceDigest ? nil : digest),
             sources.contains(where: { $0.access.manifestSHA256 == digest })
         else { return nil }
         guard let target = try? await location(target: ["canonicalId": hit.canonicalId]),
@@ -633,6 +834,12 @@ actor LayeredReaderSession {
         }
         guard let layer, layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
         else { return nil }
+        return try await renderedTranslation(hadith: hadith, volume: volume, layer: layer)
+    }
+
+    private func renderedTranslation(hadith: ReaderHadith, volume: String, layer: AuthorizedLayer) async throws
+        -> ReaderTranslation?
+    {
         guard let arabicIndex = hadith.layeredArabicIndexSHA256 else { return nil }
         for shard in layer.manifest.shards where shard.volumeId == volume && shard.arabicIndexSHA256 == arabicIndex {
             let index: [LayeredIndexEntry]
@@ -650,18 +857,24 @@ actor LayeredReaderSession {
                 content.bytes, entry: content.index[row],
                 endOfPack: row == content.index.count - 1, isArabic: false)
             try await requireArabicAccess()
-            guard layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256),
-                translationLayer?.access.manifestSHA256 == layer.access.manifestSHA256
-            else { return nil }
+            guard layer.access.allowsReading(at: Date()), !installation.isDenied(layer.access.manifestSHA256)
+            else { throw PublishedReadingFailure.accessUnavailable }
             let edition = layer.manifest.edition
+            let attribution = passage.publisherDetails?.attribution.trimmingCharacters(in: .whitespacesAndNewlines)
+            let credit = "\(edition.publisher) \(edition.editionId) · \(edition.revision)"
             return ReaderTranslation(
                 translationId: "\(edition.editionId):\(edition.revision):\(passage.sourceRecordId)",
                 translation: passage.text,
                 confidence: nil, riskFlags: [], glossaryNotes: [], source: "official",
-                sourceLabel: "\(edition.publisher) \(edition.editionId) · \(edition.revision)", aiModel: nil,
+                sourceLabel: (attribution?.isEmpty == false ? attribution.map { $0 + " · " + credit } : nil) ?? credit,
+                aiModel: nil,
                 groundingUsed: false, citations: [],
                 sourceReferenceUrl: passage.publisherDetails?.sourceUrl ?? edition.sourceUrl, cached: true,
-                layeredPublisherDetails: passage.publisherDetails
+                layeredPublisherDetails: passage.publisherDetails,
+                layeredSourceReference: passage.printedNumbers.map(\.label).joined(separator: " / "),
+                layeredDisplayCredit: [attribution, edition.publisher].compactMap { $0 }.filter { !$0.isEmpty }.joined(
+                    separator: " · "),
+                layeredLicenseLabel: layer.manifest.license.terms.licenseName
             )
         }
         return nil
@@ -728,7 +941,8 @@ actor LayeredReaderSession {
     ) -> ReaderHadith {
         let base = selection.arabic.manifest
         let edition = base.edition
-        let grade = passage.grades?.first
+        let grades = passage.grades ?? []
+        let grade = grades.count == 1 ? grades.first : nil
         let authenticity = ReaderAuthenticity(
             kind: grade == nil ? "unverified" : "source_grade", normalizedGrade: grade?.grade,
             claimScope: grade == nil ? "none" : "hadith", sourceLabel: grade?.label ?? edition.editionId,
@@ -744,7 +958,9 @@ actor LayeredReaderSession {
             referenceDisplay: labels.isEmpty ? base.collectionName : "\(base.collectionName) · \(labels)",
             collectionName: base.collectionName, chapterName: chapter, authenticity: authenticity,
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
-            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails
+            layeredSourceRecordID: passage.sourceRecordId,
+            layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails,
+            layeredGrades: grades
         )
     }
 }

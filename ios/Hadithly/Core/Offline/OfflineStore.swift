@@ -63,9 +63,17 @@ final class OfflineStore {
     private var layeredCatalog: [LayeredCatalogPage.Item] = []
     private(set) var layeredCursor: String?
     private var layeredCatalogRequest: UUID?
-    private var layeredRuns: [String: Task<Void, Never>] = [:]
+    private struct LayeredRun {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    private var layeredRuns: [String: LayeredRun] = [:]
+    private var retiringLayeredRuns: [String: LayeredRun] = [:]
+    private var layeredMutations: Set<String?> = []
     private var layeredProgress: [String: OfflineCollectionStatus] = [:]
     private var installedLayered: [String: LayeredSelection] = [:]
+    private var translationSlots: [String: [LayeredInstallation.TranslationSlot]] = [:]
     private var layeredRollback = Set<String>()
     private(set) var retainedLayeredCollections: [(slug: String, name: String)] = []
     /// Base URL for the pool-independent reachability probe (see
@@ -152,19 +160,25 @@ final class OfflineStore {
     func layeredAccountChanged() -> Bool {
         guard let api = layeredHostedAPI, !layeredScopeIsCurrent else { return false }
         let account = layeredHostedAccount()
+        let previousSession = layeredSession
         layeredSession = account.map { .init(id: $0.sessionID, subject: $0.subject) }
         layeredCatalog = []
         layeredCursor = nil
         layeredCatalogRequest = nil
         installedLayered.removeAll()
         layeredRollback.removeAll()
+        translationSlots.removeAll()
         retainedLayeredCollections = []
-        for task in layeredRuns.values { task.cancel() }
+        if let subject = previousSession?.subject, let run = layeredRuns.values.first {
+            retiringLayeredRuns[subject] = run
+        }
+        for run in layeredRuns.values { run.task.cancel() }
+        layeredRuns.removeAll()
         layeredProgress.removeAll()
         layeredInstallation = nil
         layeredCatalogURL = nil
         layeredClient = nil
-        guard let account, let client = LayeredContentClient(hostedAPI: api, account: account) else { return true }
+        guard let account, let client = LayeredContentClient(accountAPI: api, account: account) else { return true }
         let namespace = LayeredContent.digest(Data((api.absoluteString + "|" + account.subject).utf8))
         let directory = rootURL.appendingPathComponent("layered", isDirectory: true)
             .appendingPathComponent(namespace, isDirectory: true)
@@ -175,7 +189,7 @@ final class OfflineStore {
         if let bytes = try? Data(contentsOf: catalog), bytes.count <= 256 * 1024,
             let items = try? JSONDecoder().decode([LayeredCatalogPage.Item].self, from: bytes)
         {
-            layeredCatalog = items.filter { $0.protectedAccountSubject == account.subject }
+            layeredCatalog = items.filter { client.permits(subject: $0.protectedAccountSubject) }
         }
         return true
     }
@@ -442,10 +456,58 @@ final class OfflineStore {
         }
     }
 
-    func openLayeredReader(_ slug: String, locale: String) async throws -> LayeredReaderSession? {
+    struct ReaderCoverage {
+        let translated: Int?
+        let total: Int
+        let downloaded: Bool
+    }
+
+    func readingInstallIdentity(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent, let install = installedLayered[slug] else { return nil }
+        return
+            ([install.arabic.access.manifestSHA256]
+            + installedTranslationSlots(slug).flatMap { slot in
+                [slot.current, slot.previous].compactMap { $0?.access.manifestSHA256 }
+            }).joined(separator: ":")
+    }
+
+    func readingCatalogDigest(_ slug: String) -> String? {
+        guard layeredScopeIsCurrent else { return nil }
+        return layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }?.manifestSHA256
+    }
+
+    /// Read metadata for one visible card. Never opens a Reader or downloads text or indexes.
+    func readingCoverage(_ slug: String, language: String, preferred: PublishedLayerChoice?) async -> ReaderCoverage? {
+        guard let client = layeredClient, let installation = layeredInstallation, layeredScopeIsCurrent else {
+            return nil
+        }
+        let session = layeredSession
+        let installed = try? await installation.active(
+            collection: slug, locale: language, translationDigest: preferred?.digest)
+        let active = installed.flatMap { client.permits($0.arabic.access) ? $0 : nil }
+        let catalog = layeredCatalog.first {
+            $0.collectionId == slug && $0.offlineAccessUntil > Date.now.timeIntervalSince1970 * 1000
+        }
+        guard let total = active?.arabic.manifest.passageCount ?? catalog?.passageCount,
+            !Task.isCancelled, layeredScopeIsCurrent, session == layeredSession
+        else { return nil }
+        if language == "ar" { return .init(translated: total, total: total, downloaded: active != nil) }
+        if let pack = active?.translation, client.permits(pack.access), preferred?.accepts(pack) != false {
+            return .init(translated: pack.manifest.passageCount, total: total, downloaded: true)
+        }
+        // Catalog pages do not include per-language counts. Unknown is not zero or unavailable.
+        return .init(translated: nil, total: total, downloaded: false)
+    }
+
+    func openLayeredReader(
+        _ slug: String, locale: String, installedOnly: Bool = false
+    ) async throws -> LayeredReaderSession? {
         layeredAccountChanged()
         guard let layeredClient, let layeredInstallation else { return nil }
         let installed = try await layeredInstallation.active(collection: slug, locale: locale)
+        if installedOnly, installed == nil { return nil }
         let authorized: LayeredSelection?
         var usingOfflineReceipt = false
         if let installed {
@@ -466,6 +528,8 @@ final class OfflineStore {
         let selection: LayeredSelection?
         if let authorized {
             selection = authorized
+        } else if installedOnly {
+            return nil
         } else {
             selection = try await layeredClient.selection(collection: slug, locale: locale)
         }
@@ -487,17 +551,23 @@ final class OfflineStore {
     private func refreshRetainedLayeredCollections() async {
         layeredAccountChanged()
         let session = layeredSession
-        let collections = await layeredInstallation?.retainedCollections() ?? []
-        if session == layeredSession, layeredScopeIsCurrent { retainedLayeredCollections = collections }
+        let installer = layeredInstallation
+        let collections = await installer?.retainedCollections() ?? []
+        if session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent {
+            retainedLayeredCollections = collections
+        }
     }
 
     func updateLayeredInstallStatus(_ slug: String, locale: String) async {
         layeredAccountChanged()
         let session = layeredSession
-        let active = try? await layeredInstallation?.active(collection: slug, locale: locale)
-        let previous = await layeredInstallation?.hasPrevious(collection: slug) == true
-        guard session == layeredSession, layeredScopeIsCurrent else { return }
+        let installer = layeredInstallation
+        let active = try? await installer?.active(collection: slug, locale: locale)
+        let previous = await installer?.hasPrevious(collection: slug) == true
+        let slots = (try? await installer?.translationSlots(collection: slug)) ?? []
+        guard session == layeredSession, installer === layeredInstallation, layeredScopeIsCurrent else { return }
         installedLayered[slug] = active
+        translationSlots[slug] = slots
         if previous {
             layeredRollback.insert(slug)
         } else {
@@ -507,48 +577,131 @@ final class OfflineStore {
 
     func canRollbackLayered(_ slug: String) -> Bool { layeredScopeIsCurrent && layeredRollback.contains(slug) }
 
+    func installedTranslationSlots(_ slug: String) -> [LayeredInstallation.TranslationSlot] {
+        guard layeredScopeIsCurrent, let layeredClient else { return [] }
+        return (translationSlots[slug] ?? []).filter { layeredClient.permits($0.layer.access) }
+    }
+
+    private func beginLayeredMutation(for subject: String?) -> Bool {
+        guard layeredRuns.isEmpty, subject.flatMap({ retiringLayeredRuns[$0] }) == nil,
+            layeredMutations.insert(subject).inserted
+        else {
+            lastError = "Another collection is downloading."
+            return false
+        }
+        return true
+    }
+
+    func manageTranslation(_ slug: String, slot: LayeredInstallation.TranslationSlot, locale: String, rollback: Bool)
+        async
+    {
+        layeredAccountChanged()
+        guard layeredScopeIsCurrent, let layeredInstallation, let layeredClient,
+            slot.installation === layeredInstallation, layeredClient.permits(slot.layer.access)
+        else { return }
+        let subject = layeredSession?.subject
+        guard beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
+        do {
+            if rollback, let previous = slot.previous, layeredClient.permits(previous.access) {
+                guard
+                    try await layeredInstallation.rollbackTranslation(
+                        collection: slug, arabicDigest: slot.arabicDigest,
+                        currentDigest: slot.current?.access.manifestSHA256,
+                        previousDigest: previous.access.manifestSHA256, check: layeredClient.check)
+                else { throw OfflineDownloadError.changedRevision }
+            } else if !rollback {
+                try await layeredInstallation.removeTranslation(
+                    collection: slug, arabicDigest: slot.arabicDigest,
+                    currentDigest: slot.current?.access.manifestSHA256,
+                    previousDigest: slot.previous?.access.manifestSHA256)
+            }
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            await updateLayeredInstallStatus(slug, locale: locale)
+        } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
+            lastError = "Could not update the selected edition."
+        }
+    }
+
     func rollbackLayered(_ slug: String, locale: String) async {
         layeredAccountChanged()
-        guard let layeredClient, let layeredInstallation else { return }
+        let subject = layeredSession?.subject
+        guard let layeredClient, let layeredInstallation, beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
         do {
             guard try await layeredInstallation.rollback(collection: slug, locale: locale, check: layeredClient.check)
             else { throw OfflineDownloadError.changedRevision }
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug, locale: locale)
         } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "The previous edition is unavailable."
         }
     }
 
     func removeLayered(_ slug: String, locale: String) async {
         layeredAccountChanged()
+        let subject = layeredSession?.subject
+        guard let layeredInstallation, beginLayeredMutation(for: subject) else { return }
+        defer { layeredMutations.remove(subject) }
         do {
-            try await layeredInstallation?.remove(collection: slug)
+            try await layeredInstallation.remove(collection: slug)
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await refreshRetainedLayeredCollections()
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             await updateLayeredInstallStatus(slug, locale: locale)
         } catch {
+            guard layeredScopeIsCurrent, self.layeredInstallation === layeredInstallation else { return }
             lastError = "Could not remove the selected edition."
         }
     }
 
     @discardableResult
-    func downloadLayered(_ slug: String, locale: String?) -> OfflineEnqueueResult {
+    func downloadLayered(_ slug: String, locale: String?, pinned: LayeredSelection? = nil) -> OfflineEnqueueResult {
         layeredAccountChanged()
-        guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty else {
+        let subject = layeredSession?.subject
+        guard let layeredClient, let layeredInstallation, layeredRuns.isEmpty,
+            !layeredMutations.contains(subject)
+        else {
             return .blocked(reason: "Another collection is downloading.")
         }
         lastError = nil
-        layeredRuns[slug] = Task {
+        let id = UUID()
+        let prior = subject.flatMap { retiringLayeredRuns[$0]?.task }
+        let task = Task {
             defer {
-                layeredProgress[slug] = nil
-                layeredRuns[slug] = nil
+                if layeredRuns[slug]?.id == id {
+                    layeredProgress[slug] = nil
+                    layeredRuns[slug] = nil
+                }
+                if let subject, retiringLayeredRuns[subject]?.id == id {
+                    retiringLayeredRuns[subject] = nil
+                }
             }
+            await prior?.value
             do {
+                try Task.checkCancellation()
                 let old = try await layeredInstallation.active(collection: slug, locale: nil)
                 let expected = locale != nil ? old?.arabicContentSHA256 : nil
-                guard
-                    let selection = try await layeredClient.selection(
+                let selection: LayeredSelection
+                if let pinned {
+                    guard pinned.arabic.manifest.collectionId == slug, layeredClient.permits(pinned.arabic.access),
+                        pinned.translation.map({ layeredClient.permits($0.access) }) != false,
+                        old?.arabic.access.manifestSHA256 == nil
+                            || old?.arabic.access.manifestSHA256 == pinned.arabic.access.manifestSHA256
+                    else { throw OfflineDownloadError.changedRevision }
+                    guard pinned.translation.map({ $0.manifest.locale == locale }) != false,
+                        old.map({ $0.arabicContentSHA256 == pinned.arabicContentSHA256 }) != false
+                    else { throw OfflineDownloadError.changedRevision }
+                    selection = pinned
+                } else {
+                    guard
+                        let current = try await layeredClient.selection(
                         collection: slug, locale: locale, expectedArabicDigest: expected)
-                else { throw OfflineDownloadError.changedRevision }
+                    else { throw OfflineDownloadError.changedRevision }
+                    selection = current
+                }
                 if let locale, locale != "ar", selection.translation == nil {
                     throw OfflineDownloadError.noData
                 }
@@ -558,16 +711,46 @@ final class OfflineStore {
                 ) { [weak self] status in
                     await self?.recordLayeredProgress(status, slug: slug, installation: layeredInstallation)
                 }
+                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
                 await updateLayeredInstallStatus(slug, locale: locale ?? "ar")
             } catch is CancellationError {
                 return
             } catch {
+                guard layeredInstallation === self.layeredInstallation, layeredScopeIsCurrent else { return }
                 lastError =
                     error is LayeredContentError
                     ? "Could not verify the selected edition." : "Could not download the selected edition."
             }
         }
+        layeredRuns[slug] = LayeredRun(id: id, task: task)
         return .started
+    }
+
+    func downloadFromReader(_ selection: LayeredSelection) async throws {
+        let slug = selection.arabic.manifest.collectionId
+        let locale = selection.translation?.manifest.locale ?? "ar"
+        guard let installer = layeredInstallation, layeredScopeIsCurrent else {
+            throw LayeredInstallation.Failure.denied
+        }
+        if let active = try await installer.active(collection: slug, locale: nil) {
+            guard active.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+                active.arabicContentSHA256 == selection.arabicContentSHA256
+            else { throw OfflineDownloadError.changedRevision }
+        }
+        try Task.checkCancellation()
+        guard installer === layeredInstallation, layeredScopeIsCurrent, let client = layeredClient,
+            client.permits(selection.arabic.access), selection.translation.map({ client.permits($0.access) }) != false
+        else { throw LayeredInstallation.Failure.denied }
+        guard downloadLayered(slug, locale: locale, pinned: selection) == .started,
+            let task = layeredRuns[slug]?.task
+        else { throw LayeredInstallation.Failure.busy }
+        await task.value
+        let retained = try await installer.active(
+            collection: slug, locale: locale, translationDigest: selection.translation?.access.manifestSHA256)
+        guard layeredScopeIsCurrent, installer === layeredInstallation,
+            retained?.arabic.access.manifestSHA256 == selection.arabic.access.manifestSHA256,
+            retained?.translation?.access.manifestSHA256 == selection.translation?.access.manifestSHA256
+        else { throw OfflineDownloadError.noData }
     }
 
     private func recordLayeredProgress(
@@ -577,7 +760,7 @@ final class OfflineStore {
         layeredProgress[slug] = status
     }
 
-    func pauseLayered(_ slug: String) { layeredRuns[slug]?.cancel() }
+    func pauseLayered(_ slug: String) { layeredRuns[slug]?.task.cancel() }
 
     func hasLayeredTranslation(_ slug: String, locale: String) -> Bool {
         guard layeredScopeIsCurrent, let pack = installedLayered[slug]?.translation, pack.manifest.locale == locale

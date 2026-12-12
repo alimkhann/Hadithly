@@ -8,21 +8,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.then
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.theme.LocalizedPreview
 import org.junit.Assert.assertEquals
@@ -34,6 +40,7 @@ import org.junit.Test
 class LibraryAdaptiveGridTest {
     @get:Rule val compose = createComposeRule()
     private var openedSlug: String? = null
+    private lateinit var layoutDensity: Density
 
     @Test
     fun compactPortraitKeepsTwoColumns() {
@@ -63,7 +70,7 @@ class LibraryAdaptiveGridTest {
 
         compose.onNodeWithTag("library.collection.sunan-nasai").performClick()
         compose.runOnIdle { assertEquals("sunan-nasai", openedSlug) }
-        compose.onNodeWithTag("library.grid").performScrollToIndex(6)
+        scrollToLastCollection("library.grid")
         compose.onNodeWithTag("collection.name.7", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -103,7 +110,7 @@ class LibraryAdaptiveGridTest {
         assertTrue(second.right < first.left)
         assertCaptionAboveFold(1)
         assertCaptionAboveFold(2)
-        compose.onNodeWithTag("library.grid").performScrollToIndex(6)
+        scrollToLastCollection("library.grid")
         compose.onNodeWithTag("collection.name.7", useUnmergedTree = true).assertIsDisplayed()
 
         val toggle = compose.onNodeWithTag("library.layoutToggle")
@@ -111,6 +118,42 @@ class LibraryAdaptiveGridTest {
         compose.onNodeWithTag("library.grid").assertDoesNotExist()
         toggle.performClick()
         compose.onNodeWithTag("library.grid").assertIsDisplayed()
+    }
+
+    @Test
+    fun headingScrollsWithBothLayoutsWhileToggleStaysPinned() {
+        setLibrary(400, 760)
+        val heading = compose.onNodeWithTag("library.heading")
+        val toggle = compose.onNodeWithTag("library.layoutToggle")
+        val first = bounds("library.collection.bukhari")
+        val title = bounds("library.heading")
+        val control = bounds("library.layoutToggle")
+        val top = bounds("test.library.viewport").top
+        val inset = with(layoutDensity) { 16.dp.toPx() }
+        val target = with(layoutDensity) { 48.dp.toPx() }
+        assertEquals(top + inset, title.top, 1f)
+        assertEquals(title.left, first.left, 1f)
+        assertEquals(inset, first.top - title.bottom, 1f)
+        assertEquals(title.center.y, control.center.y, 1f)
+        assertTrue(control.height >= target - 1f && control.width >= target - 1f)
+
+        scrollToLastCollection("library.grid")
+        heading.assertIsNotDisplayed()
+        assertEquals(control, bounds("library.layoutToggle"))
+        toggle.performTouchInput { click() }
+
+        val listTitle = bounds("library.heading")
+        val listFirst = bounds("library.collection.bukhari")
+        assertEquals(inset, listFirst.top - listTitle.bottom, 1f)
+        scrollToLastCollection("library.list")
+        heading.assertIsNotDisplayed()
+        assertEquals(control, bounds("library.layoutToggle"))
+        toggle.performTouchInput { click() }
+        heading.assertIsDisplayed()
+    }
+
+    private fun scrollToLastCollection(tag: String) {
+        compose.onNodeWithTag(tag).performScrollToKey(Collections.all.last().first)
     }
 
     private fun assertCaptionAboveFold(position: Int) {
@@ -138,6 +181,7 @@ class LibraryAdaptiveGridTest {
                     DeviceConfigurationOverride.FontScale(fontScale)
             ) {
                 LocalizedPreview(ReaderTheme.DARK, locale) {
+                    layoutDensity = LocalDensity.current
                     var showsGrid by remember { mutableStateOf(true) }
                     Box(Modifier.fillMaxSize().testTag("test.library.viewport")) {
                         LibraryContent(

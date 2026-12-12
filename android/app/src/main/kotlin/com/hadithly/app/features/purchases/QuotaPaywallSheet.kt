@@ -1,8 +1,6 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-package com.hadithly.app.features.purchases
 
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.preferences.runtimeNoticeText
+package com.hadithly.app.features.purchases
 
 import android.app.Activity
 import android.content.Context
@@ -12,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -21,7 +18,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -31,17 +27,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.HadithlyApplication
 import com.hadithly.app.R
 import com.hadithly.app.core.analytics.AnalyticsMetric
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.core.purchases.PurchaseManager
-import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.ChromeShapes
 import com.hadithly.app.core.theme.EntryArtworkBackdrop
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.Spacing
 import com.revenuecat.purchases.PackageType
 import java.util.Locale
-
 @Composable
 fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnlocked: () -> Unit) {
     val colors = LocalHadithlyColors.current
@@ -123,8 +123,10 @@ fun QuotaPaywallSheet(purchases: PurchaseManager, onDismiss: () -> Unit, onUnloc
         Box(Modifier.fillMaxWidth()) {
             EntryArtworkBackdrop(modifier = Modifier.matchParentSize())
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(24.dp).testTag("paywall.quota"),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                Modifier.fillMaxWidth().verticalScroll(
+                    rememberScrollState()
+                ).navigationBarsPadding().padding(Spacing.xl).testTag("paywall.quota"),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +209,10 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 internal fun PaywallHeading() {
     val colors = LocalHadithlyColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(stringResource(R.string.la2_more_translations), style = MaterialTheme.typography.headlineLarge,
             color = colors.textPrimary, textAlign = TextAlign.Center)
         Text(stringResource(R.string.q1_quota_exhausted), style = MaterialTheme.typography.bodyMedium,
@@ -222,7 +227,10 @@ internal fun PaywallRenewalNotice() {
     val colors = LocalHadithlyColors.current
     Text(stringResource(R.string.la2_renewal), style = MaterialTheme.typography.bodySmall,
         color = colors.textSecondary, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().background(colors.background.copy(alpha = .94f)).padding(10.dp))
+        modifier = Modifier.fillMaxWidth().background(
+            colors.background.copy(alpha = .94f)
+        ).padding(Spacing.md)
+    )
 }
 
 /** Actual native pricing choice; fixtures supply sample store amounts. */
@@ -239,38 +247,68 @@ internal fun PaywallPlanOption(
     val largeText = LocalDensity.current.fontScale > 1.5f
     Column(Modifier.fillMaxWidth()) {
         if (annual) {
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 10.dp).offset(y = 10.dp).zIndex(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) { PaywallBadges(savingsPercent) }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(
+                    horizontal = Spacing.md
+                ).offset(y = 10.dp).zIndex(1f),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                PaywallBadges(savingsPercent)
+            }
         }
         Column(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(ChromeShapes.control)
                 .background(if (isSelected) colors.surfaceElevated else colors.surface)
-                .border(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.interactive else colors.divider, RoundedCornerShape(14.dp))
+                .border(
+                    if (isSelected) 1.5.dp else 1.dp,
+                    if (isSelected) colors.interactive else colors.divider,
+                    ChromeShapes.control
+                )
                 .selectable(selected = isSelected, role = Role.RadioButton, enabled = enabled, onClick = onSelect)
-                .padding(14.dp).padding(top = if (annual) 12.dp else 0.dp)
+                .padding(Spacing.lg).padding(top = if (annual) 12.dp else 0.dp)
                 .testTag(if (annual) "paywall.annual" else "paywall.monthly"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            ) {
                 RadioButton(selected = isSelected, onClick = null)
                 Text(stringResource(if (annual) R.string.la2_annual else R.string.la2_monthly),
                     style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
             }
             if (largeText) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(price, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
                     Text(stringResource(R.string.q2_per_month), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                     if (annual) Text(stringResource(R.string.q2_billed_yearly), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
-            } else Row(Modifier.fillMaxWidth().padding(start = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(price, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                Text(stringResource(R.string.q2_per_month), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                if (annual) {
-                    Spacer(Modifier.weight(1f))
-                    Text(stringResource(R.string.q2_billed_yearly), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                ) {
+                    Text(
+                        price,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        stringResource(R.string.q2_per_month),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    if (annual) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            stringResource(R.string.q2_billed_yearly),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
                 }
             }
         }
@@ -280,7 +318,9 @@ internal fun PaywallPlanOption(
 @Composable
 private fun PaywallBadges(savingsPercent: Int?) {
     val colors = LocalHadithlyColors.current
-    val badge = Modifier.clip(RoundedCornerShape(50.dp)).background(colors.interactive).padding(horizontal = 8.dp, vertical = 4.dp)
+    val badge = Modifier.clip(
+        ChromeShapes.pill
+    ).background(colors.interactive).padding(horizontal = Spacing.sm, vertical = Spacing.xs)
     Text(stringResource(R.string.q2_recommended), style = MaterialTheme.typography.labelSmall, color = colors.onInteractive, modifier = badge)
     if (savingsPercent != null) Text(stringResource(R.string.q2_savings_percent, savingsPercent),
         style = MaterialTheme.typography.labelSmall, color = colors.onInteractive, modifier = badge)

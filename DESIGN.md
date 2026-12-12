@@ -47,6 +47,34 @@ for state ownership.
 - Labels and actions must work with VoiceOver or TalkBack and without color,
   motion, or haptics. Keep focus and touch targets stable during transitions.
 
+## Token ownership
+
+Use semantic roles for canvas, surface, raised surface, primary and secondary
+text, dividers, selection, focus, and feedback. Share values where the role
+matches; two colors that look similar are not interchangeable if they describe
+different states. Use the resolved palette for state colors instead of comparing
+a palette with a single preset. Check normal text at 4.5:1 on every surface it
+uses, and do not rely on grade color alone.
+
+Keep the six-role Reader presets aligned across iOS and Android. The preset is
+a user choice, not a second app theme. Do not merge two presets to reduce
+the token count, and do not feed native app contrast roles from web branding.
+The local quality gate checks the twelve Reader variants for matching native
+roles and text contrast.
+
+Use native semantic text styles and the shared custom spacing scale before
+introducing new values. For corners and shadows, reuse the recipe for the
+same component family (control, card, or floating surface), not every shape
+with the same numeric radius. Keep platform-provided control geometry, touch
+targets, typography controls, and deliberate artwork measurements out of the
+chrome scale. On the public site, shared color, text, spacing, corner and shadow
+roles belong in [the site stylesheet](site/styles.css).
+
+Prefer a named color, text, spacing, radius or shadow role over a new CSS
+literal. Put intentional art values in a named recipe beside the art. New
+native color values belong in the platform theme, not a screen. Run the
+[design checks](docs/CODE_GUIDE.md#run-the-quality-checks) before review.
+
 ## Prototype and verify
 
 - Capture or mock one flow with synthetic content. Save decisions and approved

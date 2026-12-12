@@ -47,15 +47,18 @@ export function extractTranslationJson(raw: string): string | null {
   return text.slice(start, end + 1);
 }
 
-export function parseTranslationPayload(raw: string): TranslationPayload | null {
-  const json = extractTranslationJson(raw);
+export function parseTranslationPayload(raw: string, { requireComplete = false } = {}): TranslationPayload | null {
+  const json = requireComplete ? raw : extractTranslationJson(raw);
   if (!json) return null;
   try {
     const parsed: unknown = JSON.parse(json);
     if (!isRecord(parsed)) return null;
     if (typeof parsed.translation !== "string") return null;
-    if (parsed.usedReferenceIds !== undefined && (!Array.isArray(parsed.usedReferenceIds) ||
-      !parsed.usedReferenceIds.every((id: unknown) => typeof id === "string"))) return null;
+    if (parsed.usedReferenceIds !== undefined && !isStringArray(parsed.usedReferenceIds)) return null;
+    if (requireComplete && (Object.keys(parsed).length !== 5 ||
+      typeof parsed.confidence !== "number" || !Number.isFinite(parsed.confidence) ||
+      parsed.confidence < 0 || parsed.confidence > 1 || !isStringArray(parsed.riskFlags) ||
+      !isStringArray(parsed.glossaryNotes) || !isStringArray(parsed.usedReferenceIds))) return null;
     const confidence =
       typeof parsed.confidence === "number"
         ? Math.min(1, Math.max(0, parsed.confidence))
@@ -74,6 +77,10 @@ export function parseTranslationPayload(raw: string): TranslationPayload | null 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
 }
 
 function stringArray(value: unknown): string[] {

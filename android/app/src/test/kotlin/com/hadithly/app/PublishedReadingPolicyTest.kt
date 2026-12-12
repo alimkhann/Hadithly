@@ -1,0 +1,106 @@
+package com.hadithly.app
+
+import com.hadithly.app.core.data.ReaderTranslation
+import com.hadithly.app.core.offline.LayeredReadingTranslation
+import com.hadithly.app.core.offline.LayeredTranslationOption
+import com.hadithly.app.features.reader.publishedArabicVisible
+import com.hadithly.app.features.reader.resolvePublishedReading
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PublishedReadingPolicyTest {
+    @Serializable
+    private data class Vector(
+        val name: String,
+        val locale: String,
+        val primary: String,
+        val allowFallback: Boolean,
+        val candidates: List<List<String>>,
+        val reads: List<String>,
+        val outcome: String
+    )
+
+    @Test
+    fun arabicLocaleDoesNotRenderBlankWhenArabicWasHidden() {
+        assertTrue(publishedArabicVisible(layered = true, locale = "ar", preference = false))
+        assertFalse(publishedArabicVisible(layered = true, locale = "ru", preference = false))
+    }
+
+    @Test
+    fun usesSharedStrictAndFallbackContract() = runBlocking {
+        val fixture = generateSequence(File(".").canonicalFile) { it.parentFile }
+            .map { it.resolve("testdata/unified-reading-selection.json") }
+            .first { it.isFile }
+        val vectors = Json.decodeFromString<List<Vector>>(fixture.readText())
+        assertTrue(vectors.size >= 7)
+        for (vector in vectors) {
+            val reads = mutableListOf<String>()
+            val candidates = vector.candidates.associate { (locale, digest, state) ->
+                digest to
+                    (
+                        LayeredTranslationOption(
+                            locale,
+                            digest,
+                            "Publisher",
+                            "Edition",
+                            "Revision"
+                        ) to
+                            state
+                        )
+            }
+            val options = candidates.values.map { it.first }
+            val result =
+                resolvePublishedReading(
+                    vector.locale,
+                    vector.primary,
+                    vector.allowFallback,
+                    options
+                ) {
+                        locale,
+                        digest
+                    ->
+                    assertEquals(vector.name, vector.locale, locale)
+                    reads.add(checkNotNull(digest))
+                    val (option, state) = candidates.getValue(digest)
+                    option.outcome(state)
+                }
+            assertEquals(vector.name, vector.reads, reads)
+            val (option, _) = candidates.getValue(reads.last())
+            val expectedOption = if (vector.outcome ==
+                "missingText"
+            ) {
+                candidates.getValue(vector.primary).first
+            } else {
+                option
+            }
+            assertEquals(vector.name, expectedOption.outcome(vector.outcome), result.result)
+        }
+    }
+
+    private fun LayeredTranslationOption.outcome(state: String): LayeredReadingTranslation =
+        when (state) {
+            "missingText" -> LayeredReadingTranslation.MissingText(this)
+            "ready" -> LayeredReadingTranslation.Available(
+                ReaderTranslation(
+                    manifestDigest,
+                    "Whole text",
+                    source = "official",
+                    sourceLabel = label,
+                    cached = true
+                ),
+                this,
+                100.0
+            )
+            "accessUnavailable" -> LayeredReadingTranslation.AccessUnavailable
+            "notDownloaded" -> LayeredReadingTranslation.NotDownloaded
+            "offline" -> LayeredReadingTranslation.Offline
+            "unverifiedMapping" -> LayeredReadingTranslation.UnverifiedMapping
+            else -> error("Unsupported conformance outcome: $state")
+        }
+}

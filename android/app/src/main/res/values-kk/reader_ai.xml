@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_ai_options">ЖИ аудармасының параметрлері</string>
+    <string name="reader_ai_private">Жеке ЖИ аудармасы</string>
+    <string name="reader_ai_publisher">Жарияланған аударма бар. Оны «Мәтін және аудармалар» бөлімінен оқи аласыз.</string>
+    <string name="reader_ai_private_note">Аударма тек сізге арнап жасалды. Ол жарияланбаған және қате болуы мүмкін.</string>
+    <string name="reader_ai_denied">Бұл үзіндіні таңдалған тілге ЖИ арқылы аударуға рұқсат жоқ.</string>
+</resources>

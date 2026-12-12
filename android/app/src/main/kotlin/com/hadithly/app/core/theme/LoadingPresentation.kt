@@ -29,7 +29,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hadithly.app.core.preferences.nativeText
-
 object InterfaceMotion {
     const val QUICK = 150
     const val STEP = 250
@@ -113,10 +112,19 @@ private fun SkeletonLines(widths: List<Float>, height: Dp, gap: Dp, progress: Fl
     val colors = LocalHadithlyColors.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         widths.forEach { fraction ->
-            Box(Modifier.fillMaxWidth(fraction).height(height).clip(RoundedCornerShape(height / 2)).background(colors.surfaceElevated).drawWithContent {
-                drawContent()
-                if (progress != null) highlight(progress, colors.interactive.copy(alpha = .12f))
-            })
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .height(height)
+                    .clip(ChromeShapes.pill)
+                    .background(colors.surfaceElevated)
+                    .drawWithContent {
+                        drawContent()
+                        if (progress != null) {
+                            highlight(progress, colors.interactive.copy(alpha = .12f))
+                        }
+                    }
+            )
         }
     }
 }

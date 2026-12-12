@@ -2,9 +2,6 @@
 
 package com.hadithly.app.features.settings
 
-import com.hadithly.app.core.preferences.nativeText
-import com.hadithly.app.core.preferences.runtimeNoticeText
-
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,8 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,8 +25,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -72,7 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -80,9 +75,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.api.Clerk
@@ -94,20 +89,27 @@ import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
 import com.hadithly.app.core.data.Collections
 import com.hadithly.app.core.data.LibraryWriteContext
-import com.hadithly.app.core.data.containsExportKey
 import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
+import com.hadithly.app.core.data.containsExportKey
 import com.hadithly.app.core.offline.OfflineCollectionStatus
 import com.hadithly.app.core.offline.OfflineEnqueueResult
 import com.hadithly.app.core.offline.OfflineModels
 import com.hadithly.app.core.preferences.ReaderTheme
 import com.hadithly.app.core.preferences.ReadingDirection
+import com.hadithly.app.core.preferences.nativeText
+import com.hadithly.app.core.preferences.runtimeNoticeText
 import com.hadithly.app.core.push.DevicePushProfile
 import com.hadithly.app.core.push.PushNotificationManager
 import com.hadithly.app.core.push.PushRegistrationState
+import com.hadithly.app.core.theme.ChromeShapes
+import com.hadithly.app.core.theme.ChromeType
 import com.hadithly.app.core.theme.HadithlyColors
 import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.SemanticInk
+import com.hadithly.app.core.theme.Spacing
 import com.hadithly.app.core.theme.paletteSwitchColors
+import com.hadithly.app.features.main.RootTabHeading
 import com.hadithly.app.features.main.mainTabContentPadding
 import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
@@ -116,7 +118,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
 /**
  * S1 Settings root. Every row opens a finished destination or performs a
  * real action — no dead placeholders. Reading controls reuse the F2
@@ -151,12 +152,15 @@ private fun SettingsDestinationScreen(
     Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(
+                horizontal = Spacing.xs,
+                vertical = Spacing.xs
+            )
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = nativeText("Back"), tint = colors.textPrimary)
             }
-            Text(destination.localizedTitle(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(destination.localizedTitle(), style = ChromeType.title, color = colors.textPrimary)
         }
         when (destination) {
             SettingsDestination.PROFILE -> ProfileDestination()
@@ -200,42 +204,62 @@ private fun SettingsRoot(
     }
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
             .verticalScroll(scrollState)
-            .padding(mainTabContentPadding(PaddingValues(16.dp)))
+            .padding(mainTabContentPadding(PaddingValues(Spacing.lg)))
     ) {
-        Text(stringResource(R.string.app_settings), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        RootTabHeading(stringResource(R.string.app_settings), Modifier.padding(bottom = Spacing.xs))
         if (signedIn) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surface, RoundedCornerShape(16.dp))
+                    .background(colors.surface, ChromeShapes.panel)
                     .clickable { onOpen(SettingsDestination.PROFILE) }
                     .testTag(SettingsDestination.PROFILE.testTag)
-                    .padding(16.dp),
+                    .padding(Spacing.lg)
             ) {
                 ProfileBadge(Modifier.size(44.dp))
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(accountName(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
                     val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
-                    Text(email ?: nativeText("View profile, picture, and name"), fontSize = 12.sp, color = colors.textSecondary)
+                    Text(
+                        email ?: nativeText("View profile, picture, and name"),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary
+                    )
                 }
                 Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
             }
             syncSummary?.let { SettingsSyncNotice() }
         } else {
             CardColumn {
-                Row(Modifier.fillMaxWidth().clickable(onClick = onShowSignIn).padding(vertical = 8.dp).testTag("settings.signin"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clickable(
+                        onClick = onShowSignIn
+                    ).padding(vertical = Spacing.sm).testTag("settings.signin"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                ) {
                     Icon(Icons.Filled.Person, null, tint = colors.textSecondary, modifier = Modifier.size(32.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(nativeText("Sign in"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        Text(nativeText("Sync bookmarks and notes across devices."), fontSize = 14.sp, color = colors.textSecondary)
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        Text(
+                            nativeText("Sign in"),
+                            style = ChromeType.section,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            nativeText("Sync bookmarks and notes across devices."),
+                            style = ChromeType.label,
+                            color = colors.textSecondary
+                        )
                     }
                     Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary)
                 }
@@ -297,7 +321,7 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
     val colors = LocalHadithlyColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         SettingsGroupHeader(header)
-        Column(modifier = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))) {
+        Column(modifier = Modifier.fillMaxWidth().background(colors.surface, ChromeShapes.panel)) {
             rows.forEachIndexed { index, (destination, detail) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -305,12 +329,18 @@ private fun SettingsGroup(header: String, rows: List<Pair<SettingsDestination, S
                         .fillMaxWidth()
                         .clickable { onOpen(destination) }
                         .testTag(destination.testTag)
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.md)
                 ) {
                     SettingsIcon(destination)
                     Spacer(Modifier.size(14.dp))
-                    Text(destination.localizedTitle(), fontSize = 16.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                    detail?.let { Text(it, fontSize = 14.sp, color = colors.textSecondary) }
+                    Text(
+                        destination.localizedTitle(),
+                        style = ChromeType.body,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    detail?.let { Text(it, style = ChromeType.label, color = colors.textSecondary) }
                     Icon(Icons.AutoMirrored.Filled.NavigateNext, null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
                 }
                 if (index < rows.lastIndex) {
@@ -345,7 +375,7 @@ private fun ProfileBadge(modifier: Modifier = Modifier) {
     val colors = LocalHadithlyColors.current
     Box(modifier.background(colors.surfaceElevated, CircleShape), contentAlignment = Alignment.Center) {
         val initial = accountName().trim().firstOrNull()?.uppercase() ?: "H"
-        Text(initial.toString(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
+        Text(initial.toString(), style = ChromeType.section, color = colors.textSecondary)
     }
 }
 
@@ -363,20 +393,29 @@ private fun ProfileDestination() {
 
     ScrollColumn {
         CardColumn {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
                 ProfileBadge(Modifier.size(56.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(accountName(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
                     val email = Clerk.user?.emailAddresses?.firstOrNull { it.id == Clerk.user?.primaryEmailAddressId }?.emailAddress
-                    email?.let { Text(it, fontSize = 12.sp, color = colors.textSecondary) }
+                    email?.let {
+                        Text(it, style = ChromeType.caption, color = colors.textSecondary)
+                    }
                     if (Clerk.user?.hasImage != true) {
-                        Text(nativeText("Avatar is set by your sign-in method."), fontSize = 11.sp, color = colors.textSecondary)
+                        Text(
+                            nativeText("Avatar is set by your sign-in method."),
+                            style = ChromeType.caption,
+                            color = colors.textSecondary
+                        )
                     }
                 }
             }
         }
         CardColumn {
-            Text(nativeText("Name"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
             OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !saving)
             OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !saving)
             Button(
@@ -393,8 +432,14 @@ private fun ProfileDestination() {
             ) { Text(nativeText("Save name")) }
         }
         CardColumn {
-            Text(nativeText("Username"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-            Text(nativeText("Usernames start with a letter and use letters, numbers, and underscores."), fontSize = 13.sp, color = colors.textSecondary)
+            Text(nativeText("Username"), style = ChromeType.section, color = colors.textPrimary)
+            Text(
+                nativeText(
+                    "Usernames start with a letter and use letters, numbers, and underscores."
+                ),
+                style = ChromeType.label,
+                color = colors.textSecondary
+            )
             OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(nativeText("Username")) }, singleLine = true, enabled = !saving)
             Button(
                 enabled = !saving && username.trim().length >= 3,
@@ -438,8 +483,16 @@ internal fun AppearanceOptions(
     val colors = LocalHadithlyColors.current
     ScrollColumn {
         CardColumn {
-            Text(nativeText("App appearance"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-            Text(nativeText("Applies across the app. The reader previews each theme live."), fontSize = 12.sp, color = colors.textSecondary)
+            Text(
+                nativeText("App appearance"),
+                style = ChromeType.section,
+                color = colors.textPrimary
+            )
+            Text(
+                nativeText("Applies across the app. The reader previews each theme live."),
+                style = ChromeType.caption,
+                color = colors.textSecondary
+            )
             ReaderTheme.entries.forEach { theme ->
                 SettingsSingleChoiceRow(
                     label = nativeText(themeLabel(theme)),
@@ -460,9 +513,13 @@ internal fun AppearanceOptions(
                     )
                     .testTag("settings.appearance.separateReader"),
             ) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Column(Modifier.weight(1f).padding(end = Spacing.md)) {
                     Text(nativeText("Use a separate reader appearance"), color = colors.textPrimary)
-                    Text(nativeText("When off, the reader follows app appearance."), fontSize = 12.sp, color = colors.textSecondary)
+                    Text(
+                        nativeText("When off, the reader follows app appearance."),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary
+                    )
                 }
                 Switch(
                     checked = preferences.usesSeparateReaderTheme,
@@ -473,7 +530,11 @@ internal fun AppearanceOptions(
         }
         if (preferences.usesSeparateReaderTheme) {
             CardColumn {
-                Text(nativeText("Reader appearance"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                Text(
+                    nativeText("Reader appearance"),
+                    style = ChromeType.section,
+                    color = colors.textPrimary
+                )
                 ReaderTheme.entries.forEach { theme ->
                     SettingsSingleChoiceRow(
                         label = nativeText(themeLabel(theme)),
@@ -513,7 +574,7 @@ private fun LanguageList(title: String, selection: String, prefix: String, onSel
     val colors = LocalHadithlyColors.current
     ScrollColumn {
         CardColumn {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(title, style = ChromeType.section, color = colors.textPrimary)
             SupportedLanguages.all.forEach { (code, name) ->
                 SettingsSingleChoiceRow(
                     label = name,
@@ -525,7 +586,7 @@ private fun LanguageList(title: String, selection: String, prefix: String, onSel
             }
             Text(
                 pluralStringResource(R.plurals.settings_languages_available, SupportedLanguages.all.size, SupportedLanguages.all.size),
-                fontSize = 12.sp,
+                style = ChromeType.caption,
                 color = colors.textSecondary,
             )
         }
@@ -556,7 +617,9 @@ private fun ReadingTypeDestination() {
                     label = directionLabel(direction),
                     selected = direction == preferences.readingDirection,
                     onClick = { store.setReadingDirection(direction) },
-                    modifier = Modifier.padding(horizontal = 16.dp).testTag("settings.readingDirection.${direction.wire}"),
+                    modifier = Modifier.padding(
+                        horizontal = Spacing.lg
+                    ).testTag("settings.readingDirection.${direction.wire}")
                 )
             }
         }
@@ -622,14 +685,23 @@ private fun OfflineStorageDestination() {
     key(revision) {
         ScrollColumn(scrollState) {
         CardColumn {
-            Text(nativeText("Offline collections"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                Text(
+                    nativeText("Offline collections"),
+                    style = ChromeType.section,
+                    color = colors.textPrimary
+                )
             Text(
                 nativeText("Downloads: %1\$s · Free: %2\$s", OfflineModels.formatBytes(store.offlineBytes()), OfflineModels.formatBytes(store.freeBytes())),
-                fontSize = 14.sp,
+                    style = ChromeType.label,
                 color = colors.textSecondary,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(nativeText("Wi-Fi only"), fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                    Text(
+                        nativeText("Wi-Fi only"),
+                        style = ChromeType.label,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
                 Switch(
                     checked = store.isWifiOnly(),
                     onCheckedChange = { store.setWifiOnly(it) },
@@ -641,16 +713,23 @@ private fun OfflineStorageDestination() {
                 onClick = { showLearnMore = true },
                 modifier = Modifier.testTag("settings.offline.learnMore"),
             ) { Text(nativeText("How offline works"), color = colors.accent) }
-            actionNotice?.let { Text(it, fontSize = 12.sp, color = colors.textSecondary) }
+                actionNotice?.let {
+                    Text(it, style = ChromeType.caption, color = colors.textSecondary)
+                }
             store.lastError?.let { OfflineStatusNotice(it) }
             Text(
                 nativeText("Base Arabic files plus a translation pack for your language. Every file is checksummed and licensed before it activates. The previous copy stays readable until the replacement and your saved positions check out."),
-                fontSize = 12.sp,
+                    style = ChromeType.caption,
                 color = colors.textSecondary,
             )
         }
         CardColumn {
-            Text(nativeText("Collections"), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textSecondary)
+                Text(
+                    nativeText("Collections"),
+                    style = ChromeType.label,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textSecondary
+                )
                 collections.forEachIndexed { index, (slug, name) ->
                     OfflineCollectionRow(
                         slug = slug,
@@ -674,9 +753,14 @@ private fun OfflineStorageDestination() {
         }
         CardColumn {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(nativeText("Temporary cache"), fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Text(cacheSize, fontSize = 14.sp, color = colors.textSecondary)
-            }
+                    Text(
+                        nativeText("Temporary cache"),
+                        style = ChromeType.label,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(cacheSize, style = ChromeType.label, color = colors.textSecondary)
+                }
             TextButton(
                 onClick = {
                     runCatching {
@@ -688,8 +772,14 @@ private fun OfflineStorageDestination() {
                 modifier = Modifier.testTag("settings.offline.clearCache"),
             ) { Text(nativeText("Clear temporary cache"), color = colors.accent) }
             notice?.let { OfflineStatusNotice(it) }
-            Text(nativeText("Clearing never deletes bookmarks, favorites, notes, reading progress, or downloaded collections."), fontSize = 12.sp, color = colors.textSecondary)
-        }
+                Text(
+                    nativeText(
+                        "Clearing never deletes bookmarks, favorites, notes, reading progress, or downloaded collections."
+                    ),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+            }
         CardColumn {
             TextButton(
                 onClick = {
@@ -704,9 +794,15 @@ private fun OfflineStorageDestination() {
                 },
                 modifier = Modifier.testTag("settings.offline.systemSettings"),
             ) { Text(nativeText("Open device storage"), color = colors.textPrimary) }
-            Text(nativeText("See Hadithly's total device storage from the system settings page."), fontSize = 12.sp, color = colors.textSecondary)
+                Text(
+                    nativeText(
+                        "See Hadithly's total device storage from the system settings page."
+                    ),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+            }
         }
-    }
     }
 
     if (showLearnMore) {
@@ -750,10 +846,15 @@ private fun OfflineCollectionRow(
     }
     var syncingTranslation by remember(slug, locale) { mutableStateOf(false) }
     Column(modifier = Modifier.testTag("settings.offline.$slug.row")) {
-        Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+        Text(
+            name,
+            style = ChromeType.body,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary
+        )
         Text(
             offlineStatusLine(status, store, slug, locale),
-            fontSize = 13.sp,
+            style = ChromeType.label,
             color = colors.textSecondary,
         )
         val fraction = when (status) {
@@ -771,7 +872,28 @@ private fun OfflineCollectionRow(
                 modifier = Modifier.fillMaxWidth().testTag("settings.offline.$slug.progress"),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (layered && status is OfflineCollectionStatus.Active) {
+            for (translation in store.managedLayeredTranslations(slug)) {
+                val edition = translation.layer.manifest.edition
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${edition.publisher} · ${translation.layer.manifest.locale} · ${edition.revision}",
+                        modifier = Modifier.weight(1f),
+                        color = colors.textSecondary,
+                        style = ChromeType.label
+                    )
+                    if (translation.canRollback) {
+                        TextButton(onClick = {
+                            scope.launch { store.rollbackLayered(slug, locale, translation) }
+                        }) { Text(nativeText("Roll back"), color = colors.accent) }
+                    }
+                    TextButton(onClick = {
+                        scope.launch { store.removeLayered(slug, locale, translation) }
+                    }) { Text(nativeText("Remove"), color = colors.destructive) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             if (layered) {
                 when (status) {
                     is OfflineCollectionStatus.Downloading,
@@ -867,7 +989,11 @@ private fun OfflineCollectionRow(
                     ) { Text(nativeText("Cancel"), color = colors.accent) }
                 }
                 is OfflineCollectionStatus.Verifying -> {
-                    Text(nativeText("Checking…"), fontSize = 13.sp, color = colors.textSecondary)
+                    Text(
+                        nativeText("Checking…"),
+                        style = ChromeType.label,
+                        color = colors.textSecondary
+                    )
                 }
                 is OfflineCollectionStatus.Failed -> {
                     TextButton(
@@ -1040,12 +1166,23 @@ private fun NotificationDestination() {
 
     ScrollColumn {
         CardColumn {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Icon(Icons.Filled.Notifications, null, tint = colors.textSecondary)
-                Text(stringResource(R.string.app_daily_hadith), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                Text(
+                    stringResource(R.string.app_daily_hadith),
+                    style = ChromeType.section,
+                    color = colors.textPrimary
+                )
             }
             if (!signedIn) {
-                Text(nativeText("Sign in to receive the daily hadith on this device."), fontSize = 14.sp, color = colors.textSecondary)
+                Text(
+                    nativeText("Sign in to receive the daily hadith on this device."),
+                    style = ChromeType.label,
+                    color = colors.textSecondary
+                )
             } else {
                 if (notificationSyncFailed) {
                     Text(nativeText("Could not save notification settings. Please try again."), color = colors.textSecondary)
@@ -1053,14 +1190,27 @@ private fun NotificationDestination() {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(nativeText("Send me a hadith every day"), fontSize = 14.sp, color = colors.textPrimary)
+                        Text(
+                            nativeText("Send me a hadith every day"),
+                            style = ChromeType.label,
+                            color = colors.textPrimary
+                        )
                         val stateLine = status ?: when (val currentPushState = pushState) {
                             PushRegistrationState.NotConfigured -> "Add Firebase configuration to enable FCM in this build."
                             PushRegistrationState.Registered -> "This device is registered."
                             is PushRegistrationState.Failed -> currentPushState.message
                             else -> null
                         }
-                        stateLine?.let { Text(runtimeNoticeText(it, "Could not register this device. Check your connection and try again."), fontSize = 11.sp, color = colors.textSecondary) }
+                        stateLine?.let {
+                            Text(
+                                runtimeNoticeText(
+                                    it,
+                                    "Could not register this device. Check your connection and try again."
+                                ),
+                                style = ChromeType.caption,
+                                color = colors.textSecondary
+                            )
+                        }
                     }
                     Switch(
                         checked = enabled,
@@ -1082,10 +1232,21 @@ private fun NotificationDestination() {
                 if (enabled) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().background(colors.surfaceElevated, RoundedCornerShape(10.dp)).clickable { showTimePicker = true }.testTag("settings.notificationsTime").padding(14.dp),
+                        modifier = Modifier.fillMaxWidth().background(
+                            colors.surfaceElevated,
+                            ChromeShapes.control
+                        ).clickable {
+                            showTimePicker =
+                                true
+                        }.testTag("settings.notificationsTime").padding(Spacing.lg)
                     ) {
-                        Text(nativeText("Time"), fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                        Text(time, fontSize = 14.sp, color = colors.accent)
+                        Text(
+                            nativeText("Time"),
+                            style = ChromeType.label,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(time, style = ChromeType.tabular, color = colors.accent)
                     }
                 }
             }
@@ -1141,7 +1302,13 @@ private fun SubscriptionDestination() {
     ScrollColumn {
         CardColumn {
             if (!signedIn) {
-                Text(nativeText("Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."), fontSize = 14.sp, color = colors.textSecondary)
+                Text(
+                    nativeText(
+                        "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
+                    ),
+                    style = ChromeType.label,
+                    color = colors.textSecondary
+                )
             } else {
                 if (loading && status == null) {
                     com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading subscription")
@@ -1150,13 +1317,27 @@ private fun SubscriptionDestination() {
                     TextButton(onClick = { scope.launch { loading = true; status = runCatching { app.repository.getSubscriptionStatus() }.getOrNull(); loading = false; loadFailed = status == null } }) { Text(nativeText("Try again"), color = colors.interactive) }
                 } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(nativeText(SettingsSubscription.displayName(status?.subscriptionTier)), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, modifier = Modifier.weight(1f))
+                        Text(
+                            nativeText(SettingsSubscription.displayName(status?.subscriptionTier)),
+                            style = ChromeType.section,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
                     if (status?.subscriptionTier == "pro") {
-                        Text(nativeText("Active"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                            Text(
+                                nativeText("Active"),
+                                style = ChromeType.caption,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accent
+                            )
+                        }
                     }
                 }
-                }
-                Text(androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_quota), fontSize = 12.sp, color = colors.textSecondary)
+                Text(
+                    androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_quota),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
                 TextButton(
                     enabled = !restoring,
                     onClick = {
@@ -1173,9 +1354,18 @@ private fun SubscriptionDestination() {
                 TextButton(onClick = { uriHandler.openUri(if (status?.store == "app_store") "https://apps.apple.com/account/subscriptions" else SettingsLinks.PLAY_SUBSCRIPTIONS) }) {
                     Text(nativeText("Manage subscription"), color = colors.textSecondary)
                 }
-                Text(androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_manage), fontSize = 12.sp, color = colors.textSecondary)
-                purchaseState.errorMessage?.let { Text(runtimeNoticeText(it), fontSize = 12.sp, color = colors.textSecondary) }
-
+                Text(
+                    androidx.compose.ui.res.stringResource(com.hadithly.app.R.string.q2_manage),
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
+                purchaseState.errorMessage?.let {
+                    Text(
+                        runtimeNoticeText(it),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary
+                    )
+                }
             }
         }
     }
@@ -1269,12 +1459,24 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                 Switch(checked = crashConsent, onCheckedChange = null,
                     colors = paletteSwitchColors())
             }
-            Text(nativeText("Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."), fontSize = 14.sp, color = colors.textSecondary)
+            Text(
+                nativeText(
+                    "Crash reports help us fix problems. They never include your reading text, notes or account details. Turning this off clears pending reports on this device."
+                ),
+                style = ChromeType.label,
+                color = colors.textSecondary
+            )
         }
         CardColumn {
-            Text(nativeText("Your data"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Text(nativeText("Your data"), style = ChromeType.section, color = colors.textPrimary)
             if (signedIn) {
-                Text(nativeText("Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device."), fontSize = 14.sp, color = colors.textSecondary)
+                Text(
+                    nativeText(
+                        "Download your profile, settings, saved items, folders, reading progress and contributions. Guest data stays on this device."
+                    ),
+                    style = ChromeType.label,
+                    color = colors.textSecondary
+                )
                 Button(
                     enabled = !exporting,
                     onClick = {
@@ -1283,16 +1485,28 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                             showExportConfirm = true
                         } catch (_: Exception) { exportNotice = "Export failed. Please try again." }
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = ChromeShapes.control,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceElevated, contentColor = colors.textPrimary),
                     modifier = Modifier.fillMaxWidth().testTag("settings.export"),
                 ) { Text(nativeText(if (exporting) "Preparing…" else "Export my data"), fontWeight = FontWeight.SemiBold) }
-                exportNotice?.let { Text(runtimeNoticeText(it), fontSize = 12.sp, color = colors.textSecondary) }
+                exportNotice?.let {
+                    Text(
+                        runtimeNoticeText(it),
+                        style = ChromeType.caption,
+                        color = colors.textSecondary
+                    )
+                }
             } else {
-                Text(nativeText("Sign in to export your synced data. Guest data never leaves this device."), fontSize = 14.sp, color = colors.textSecondary)
+                Text(
+                    nativeText(
+                        "Sign in to export your synced data. Guest data never leaves this device."
+                    ),
+                    style = ChromeType.label,
+                    color = colors.textSecondary
+                )
                 Button(
                     onClick = onShowSignIn,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = ChromeShapes.control,
                     colors = ButtonDefaults.buttonColors(containerColor = colors.interactive, contentColor = colors.onInteractive),
                     modifier = Modifier.fillMaxWidth().testTag("settings.signin"),
                 ) { Text(nativeText("Sign in"), fontWeight = FontWeight.SemiBold) }
@@ -1309,7 +1523,7 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
         }
         if (signedIn) {
             CardColumn {
-                AccountDeletionWarning(fontSize = 12.sp, color = colors.textSecondary)
+                AccountDeletionWarning(style = ChromeType.caption, color = colors.textSecondary)
                 TextButton(
                     enabled = !deletingAccount,
                     onClick = {
@@ -1317,7 +1531,12 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
                         showDeleteConfirmation = deletionSession != null
                     },
                     modifier = Modifier.testTag("settings.deleteAccount"),
-                ) { Text(nativeText(if (deletingAccount) "Deleting…" else "Delete account"), color = Color(0xFFFF6B6B)) }
+                ) {
+                    Text(
+                        nativeText(if (deletingAccount) "Deleting…" else "Delete account"),
+                        color = SemanticInk.error.on(colors.surface)
+                    )
+                }
             }
         }
     }
@@ -1381,10 +1600,15 @@ internal fun PrivacyDataDestination(onShowSignIn: () -> Unit) {
 
 @Composable
 internal fun AccountDeletionWarning(
-    fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current,
     color: Color = Color.Unspecified,
 ) {
-    Text(nativeText(SettingsDeletionCopy.SUBSCRIPTION_WARNING), fontSize = fontSize, color = color, modifier = Modifier.testTag("settings.deletionSubscriptionWarning"))
+    Text(
+        nativeText(SettingsDeletionCopy.SUBSCRIPTION_WARNING),
+        style = style,
+        color = color,
+        modifier = Modifier.testTag("settings.deletionSubscriptionWarning")
+    )
 }
 
 @Composable
@@ -1394,14 +1618,22 @@ internal fun AccountDeletionConfirmation(deleting: Boolean, onDismiss: () -> Uni
         onDismissRequest = { if (!deleting) onDismiss() },
         title = { Text(nativeText(SettingsDeletionCopy.TITLE), modifier = Modifier.testTag("settings.deletionTitle")) },
         text = {
-            Column(Modifier.testTag("settings.deletionDialogText").verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.testTag(
+                    "settings.deletionDialogText"
+                ).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
                 Text(nativeText(SettingsDeletionCopy.MESSAGE), modifier = Modifier.testTag("settings.deletionMessage"))
                 AccountDeletionWarning()
             }
         },
         confirmButton = {
             TextButton(enabled = !deleting, onClick = onDelete, modifier = Modifier.testTag("settings.confirmDeletion")) {
-                Text(nativeText("Delete account and data"), color = Color(0xFFFF6B6B))
+                Text(
+                    nativeText("Delete account and data"),
+                    color = SemanticInk.error.on(colors.surface)
+                )
             }
         },
         dismissButton = {
@@ -1418,9 +1650,16 @@ private fun PolicyRow(title: String, onClick: () -> Unit, modifier: Modifier = M
     val colors = LocalHadithlyColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().heightIn(
+            min = 48.dp
+        ).clickable(onClick = onClick).padding(vertical = Spacing.sm)
     ) {
-        Text(nativeText(title), fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+        Text(
+            nativeText(title),
+            style = ChromeType.label,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
         Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
     }
 }
@@ -1447,7 +1686,11 @@ internal fun HelpSupportDestination() {
                 },
                 modifier = Modifier.testTag("settings.help.contact"),
             )
-            Text(SettingsLinks.SUPPORT_EMAIL, fontSize = 12.sp, color = colors.textSecondary)
+            Text(
+                SettingsLinks.SUPPORT_EMAIL,
+                style = ChromeType.caption,
+                color = colors.textSecondary
+            )
             PolicyRow(
                 title = "Report a translation issue",
                 onClick = {
@@ -1459,7 +1702,11 @@ internal fun HelpSupportDestination() {
                     }
                 },
             )
-            Text(nativeText("Include the collection and hadith number."), fontSize = 12.sp, color = colors.textSecondary)
+            Text(
+                nativeText("Include the collection and hadith number."),
+                style = ChromeType.caption,
+                color = colors.textSecondary
+            )
             PolicyRow(
                 title = "Share Hadithly",
                 onClick = {
@@ -1484,12 +1731,21 @@ private fun AboutLegalDestination() {
     ScrollColumn {
         CardColumn {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Hadithly", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 12.sp, color = colors.textSecondary)
+                Text(
+                    "Hadithly",
+                    style = ChromeType.section,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    style = ChromeType.caption,
+                    color = colors.textSecondary
+                )
             }
             Text(
                 nativeText("A quiet reader for the seven major hadith collections. Arabic text is licensed from its sources; AI translations are always labeled."),
-                fontSize = 14.sp,
+                style = ChromeType.label,
                 color = colors.textSecondary,
             )
         }
@@ -1509,11 +1765,11 @@ private fun ScrollColumn(
 ) {
     val colors = LocalHadithlyColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier.fillMaxSize()
             .background(colors.background)
             .verticalScroll(scrollState)
-            .padding(mainTabContentPadding(PaddingValues(16.dp))),
+            .padding(mainTabContentPadding(PaddingValues(Spacing.lg))),
         content = content,
     )
 }
@@ -1522,8 +1778,11 @@ private fun ScrollColumn(
 private fun CardColumn(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val colors = LocalHadithlyColors.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        modifier = Modifier.fillMaxWidth().background(
+            colors.surface,
+            ChromeShapes.panel
+        ).padding(Spacing.lg),
         content = content,
     )
 }
@@ -1543,7 +1802,7 @@ internal fun SettingsSingleChoiceRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .selectable(selected = selected, onClick = onClick, role = androidx.compose.ui.semantics.Role.RadioButton)
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = Spacing.xs)
     ) {
         androidx.compose.material3.RadioButton(
             selected = selected,
@@ -1554,9 +1813,19 @@ internal fun SettingsSingleChoiceRow(
             ),
         )
         if (flag != null) {
-            Text(flag, fontSize = 24.sp, modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {})
+            Text(
+                flag,
+                style = androidx.compose.material3.MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = Spacing.sm).clearAndSetSemantics {
+                }
+            )
         }
-        Text(label, fontSize = 14.sp, color = colors.textPrimary, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        Text(
+            label,
+            style = ChromeType.label,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f).padding(start = Spacing.sm)
+        )
     }
 }
 
@@ -1577,7 +1846,10 @@ private fun SettingsDestination.localizedTitle(): String = stringResource(when (
 
 @Composable
 internal fun ProfileStatusNotice(source: String) {
-    Text(nativeText(source), fontSize = 12.sp, color = LocalHadithlyColors.current.textSecondary,
+    Text(
+        nativeText(source),
+        style = ChromeType.caption,
+        color = LocalHadithlyColors.current.textSecondary,
         modifier = Modifier.testTag("settings.profile.notice"))
 }
 
@@ -1643,7 +1915,10 @@ internal fun android.content.res.Resources.offlineNoticeText(source: String): St
 
 @Composable
 internal fun OfflineStatusNotice(source: String) {
-    Text(androidx.compose.ui.platform.LocalResources.current.offlineNoticeText(source), fontSize = 12.sp, color = LocalHadithlyColors.current.textSecondary,
+    Text(
+        androidx.compose.ui.platform.LocalResources.current.offlineNoticeText(source),
+        style = ChromeType.caption,
+        color = LocalHadithlyColors.current.textSecondary,
         modifier = Modifier.testTag("settings.offline.notice"))
 }
 
@@ -1652,11 +1927,24 @@ internal fun settingsAccountLabel(name: String?): String = name ?: nativeText("A
 
 @Composable
 internal fun SettingsGroupHeader(source: String) {
-    Text(nativeText(source), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = LocalHadithlyColors.current.textSecondary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).testTag("settings.group.header"))
+    Text(
+        nativeText(source),
+        style = ChromeType.label,
+        fontWeight = FontWeight.Medium,
+        color = LocalHadithlyColors.current.textSecondary,
+        modifier = Modifier.padding(
+            horizontal = Spacing.lg,
+            vertical = Spacing.sm
+        ).testTag("settings.group.header")
+    )
 }
 
 @Composable
 internal fun SettingsSyncNotice() {
-    Text(nativeText("Saved items could not load"), fontSize = 12.sp, color = LocalHadithlyColors.current.textSecondary, modifier = Modifier.testTag("settings.sync.notice"))
+    Text(
+        nativeText("Saved items could not load"),
+        style = ChromeType.caption,
+        color = LocalHadithlyColors.current.textSecondary,
+        modifier = Modifier.testTag("settings.sync.notice")
+    )
 }

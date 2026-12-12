@@ -28,6 +28,16 @@ enum Theme {
         static let xxl: CGFloat = 32
     }
 
+    enum Shape {
+        static let control = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        static let panel = RoundedRectangle(cornerRadius: 20, style: .continuous)
+    }
+
+    enum Typography {
+        static let actionSymbol = Font.body.weight(.medium)
+        static let captionLabel = Font.caption.weight(.semibold)
+    }
+
     // Canvas & surfaces
     static var background: Color { state.palette.background }
     static var surface: Color { state.palette.surface }
@@ -46,11 +56,6 @@ enum Theme {
 
     /// Semantic-only emerald: the brand mark. Never used for chrome.
     static let brand = Color(hex: "10B981")
-
-    // Semantic
-    static let bookmark = Color(hex: "F59E0B")
-    static let favorite = Color(hex: "EC4899")
-    static let destructive = Color(hex: "EF4444")
 
     // Typography
     /// Arabic reading face. `font` is a licensed id (docs/FONT_LICENSES.md);

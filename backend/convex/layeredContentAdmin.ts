@@ -372,10 +372,12 @@ async function layerPointer(ctx: MutationCtx, release: Doc<"layeredContentReleas
       } };
   }
   const pointer = await findLayeredLocale(ctx, collectionId, release.arabicContentSHA256, locale);
-  return { releaseId: pointer?.releaseId, set: async (releaseId?: Id<"layeredContentReleases">) => {
-    if (pointer) await ctx.db.patch("layeredContentLocales", pointer._id, { releaseId });
+  const slot = release.manifest.translatedOutline === undefined ? "releaseId" : "translatedOutlineReleaseId";
+  return { releaseId: pointer?.[slot], set: async (releaseId?: Id<"layeredContentReleases">) => {
+    const selection = { [slot]: releaseId };
+    if (pointer) await ctx.db.patch("layeredContentLocales", pointer._id, selection);
     else if (releaseId) await ctx.db.insert("layeredContentLocales", {
-      collectionId, arabicContentSHA256: release.arabicContentSHA256, locale, releaseId,
+      collectionId, arabicContentSHA256: release.arabicContentSHA256, locale, ...selection,
     });
   } };
 }
@@ -410,9 +412,14 @@ async function activationCandidate(ctx: QueryCtx, releaseId: Id<"layeredContentR
   if (release.manifest.kind === "pack") {
     const pointer = await findPointer(ctx, release.manifest.collectionId);
     const base = pointer?.layeredArabicReleaseId ? await ctx.db.get("layeredContentReleases", pointer.layeredArabicReleaseId) : null;
-    if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !await layeredGrant(ctx, base, now)) {
+    const baseGrant = base && await layeredGrant(ctx, base, now);
+    if (!base || base.arabicContentSHA256 !== release.arabicContentSHA256 || !baseGrant) {
       throw new Error("INELIGIBLE_ARABIC_DEPENDENCY");
     }
+    if (release.manifest.translatedOutline !== undefined && (
+      grant.audience.kind !== "account" || baseGrant.audience.kind !== "account" ||
+      baseGrant.audience.tokenIdentifier !== grant.audience.tokenIdentifier
+    )) throw new Error("INELIGIBLE_TRANSLATED_OUTLINE_AUDIENCE");
     objects = objects.concat(await availableReleaseObjects(ctx, base));
   }
   const r2 = new Map(objects.filter(object => "storage" in object).map(({ sha256, byteSize }) =>
@@ -507,6 +514,42 @@ export const activateLayer = internalMutation({
       await ctx.scheduler.runAt(grant.expiresAt, internal.layeredContentAdmin.expireLayer, { releaseId });
     }
     await recordMetrics(ctx, "activateLayer");
+    return null;
+  },
+});
+
+export const setReadingAlternatives = internalMutation({
+  args: {
+    primaryManifestSHA256: v.string(),
+    releaseIds: v.array(v.id("layeredContentReleases")),
+  },
+  returns: v.null(),
+  handler: async (ctx, { primaryManifestSHA256, releaseIds }) => {
+    requireLayeredContent();
+    if (releaseIds.length > 2 || new Set(releaseIds).size !== releaseIds.length) {
+      throw new Error("INVALID_READING_ALTERNATIVES");
+    }
+    const now = Date.now();
+    const primary = await findLayer(ctx, primaryManifestSHA256);
+    if (!primary || primary.manifest.kind !== "pack" || primary.manifest.translatedOutline ||
+      !await layeredGrant(ctx, primary, now)) throw new Error("LAYER_UNAVAILABLE");
+
+    const { collectionId, locale } = primary.manifest;
+    const pointer = await findLayeredLocale(ctx, collectionId, primary.arabicContentSHA256, locale);
+    if (!pointer || pointer.releaseId !== primary._id) throw new Error("LAYER_POINTER_CHANGED");
+
+    const editions = new Set([primary.manifest.edition.editionId]);
+    for (const id of releaseIds) {
+      const alternate = await ctx.db.get("layeredContentReleases", id);
+      if (!alternate || alternate.publishedAt === undefined || alternate.manifest.kind !== "pack" ||
+        alternate.manifest.translatedOutline || alternate.manifest.collectionId !== collectionId ||
+        alternate.manifest.locale !== locale || alternate.arabicContentSHA256 !== primary.arabicContentSHA256 ||
+        editions.has(alternate.manifest.edition.editionId) || !await layeredGrant(ctx, alternate, now)) {
+        throw new Error("INELIGIBLE_READING_ALTERNATIVE");
+      }
+      editions.add(alternate.manifest.edition.editionId);
+    }
+    await ctx.db.patch("layeredContentLocales", pointer._id, { readingAlternativeIds: releaseIds });
     return null;
   },
 });
