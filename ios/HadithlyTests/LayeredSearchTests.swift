@@ -320,6 +320,25 @@ final class LayeredSearchTests: XCTestCase {
         XCTAssertTrue(withoutPreference.isEmpty)
         let page = try await session.page(volume: "volume", index: 0)
         let hadith = try XCTUnwrap(page.items.first)
+        let stale = try layer("arabic", "stale", "الأصل")
+        for (volume, index, edition) in [
+            (hadith.volumeId, hadith.layeredArabicIndexSHA256, stale.manifest.edition),
+            (hadith.volumeId, String(repeating: "0", count: 64), arabic.manifest.edition),
+            ("other-volume", hadith.layeredArabicIndexSHA256, arabic.manifest.edition),
+        ] {
+            let other = ReaderHadith(
+                _id: hadith.id, provider: hadith.provider, canonicalId: hadith.canonicalId,
+                providerHadithId: hadith.providerHadithId, collectionSlug: slug, volumeId: volume,
+                chapterId: hadith.chapterId, arabicText: hadith.arabicText, englishText: nil, narrator: nil,
+                referenceDisplay: hadith.referenceDisplay, collectionName: hadith.collectionName,
+                chapterName: hadith.chapterName, authenticity: hadith.authenticity,
+                layeredArabicIndexSHA256: index, layeredArabicEdition: edition)
+            do {
+                _ = try await session.readPublished(
+                    other, locale: "en", choice: nil, expectedDigest: b.access.manifestSHA256, role: .comparison)
+                XCTFail("Unverified Arabic anchor rendered an alternate edition")
+            } catch PublishedReadingFailure.unverifiedMapping {}
+        }
         let primary = try await session.readPublished(
             hadith, locale: "en", choice: nil, expectedDigest: a2.access.manifestSHA256, role: .main)
         let alternate = try await session.readPublished(
