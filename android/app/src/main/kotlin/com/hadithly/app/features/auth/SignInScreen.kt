@@ -116,7 +116,6 @@ fun SignInScreen(
 
     BackHandler { if (state.mode == SignInMode.METHODS || state.isBusy) onDismiss() else viewModel.goBack() }
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
-        // Own the full screen's hit path, including blank form space.
         awaitPointerEventScope { while (true) awaitPointerEvent() }
     }) {
         WadiBackdrop()

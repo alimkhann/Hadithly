@@ -229,7 +229,7 @@ describe("Q2 HTTP to reconciliation to quota", () => {
     await f.owner.action(api.actions.subscriptions.refresh, {});
     provider.mockRejectedValue(new Error("outage"));
     await f.t.mutation(internal.subscriptions.recoverDeliveries, {});
-    expect(await f.t.run(ctx => ctx.db.query("subscriptionWebhookReceipts").filter(q => q.eq(q.field("queuedAt"), now)).collect())).toHaveLength(20);
+    expect(await f.t.run(ctx => ctx.db.query("subscriptionWebhookReceipts").withIndex("by_queue", q => q.eq("state", "queued").eq("queuedAt", now)).take(21))).toHaveLength(20);
     await drain(f.t);
     expect(provider).toHaveBeenCalledTimes(5);
     expect(await f.t.run(ctx => ctx.db.get(f.userId))).toMatchObject({ subscriptionTier: "pro" });

@@ -62,6 +62,8 @@ export async function generationReservationIsCurrent(
   const policy = monthlyGenerationSpendPolicy(now);
   if (!reservation || reservation.settled || reservation.monthKey !== policy.monthKey || policy.limit === 0 ||
     (allowance.limit === 5 && !reservation.freePool)) return false;
+  const attempts = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", "generation:monthly")).unique();
+  if (attempts?.startedAt !== policy.start || attempts.count > policy.limit) return false;
   const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", policy.monthKey)).unique();
   return !!budget && budget.committedMicroUsd <= policy.budgetMicroUsd &&
     (!reservation.freePool || (budget.freeCommittedMicroUsd ?? budget.committedMicroUsd) <= policy.freeLimit);
@@ -169,9 +171,6 @@ async function admitDailySpend(ctx: MutationCtx, now: number, consume: boolean) 
   return null;
 }
 
-// Reserve above the maximum source/output size at the pinned token rates.
-// Unknown and abandoned attempts keep the reservation. Known usage releases
-// unused money, so ordinary short translations do not hit a tiny attempt cap.
 async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: boolean): Promise<
   { kind: "reserved"; monthKey: string; reservedMicroUsd: number } | { kind: "rejected"; retryAt: number }
 > {
@@ -180,7 +179,6 @@ async function reserveMonthlySpend(ctx: MutationCtx, now: number, freePool: bool
   const reservedMicroUsd = 20_000;
   const budget = await ctx.db.query("aiSpendBudgets").withIndex("by_month", q => q.eq("monthKey", monthKey)).unique();
   if ((budget?.committedMicroUsd ?? 0) + reservedMicroUsd > budgetMicroUsd) return { kind: "rejected", retryAt: next };
-  // Pre-Q2 spend has no pool attribution. Count it as free until this month ends.
   const freeCommitted = budget?.freeCommittedMicroUsd ?? budget?.committedMicroUsd ?? 0;
   if (freePool && freeCommitted + reservedMicroUsd > freeLimit) return { kind: "rejected", retryAt: next };
   const key = "generation:monthly";

@@ -62,16 +62,27 @@ final class PurchaseManager {
             errorMessage = "A store operation is pending for another Hadithly account. Sign in to the account that started it, then restore."
             return
         }
-        let error: Error? = await operations.run { [self] in
-            guard gate.revision == revision else { return nil }
-            return await withCheckedContinuation { continuation in
-                Purchases.shared.logIn(appUserID) { _, _, error in continuation.resume(returning: error) }
+        if await identify(revision) { _ = await confirmBackend(revision) }
+    }
+
+    private func identify(_ revision: Int) async -> Bool {
+        if gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) { return true }
+        guard let owner = gate.accountID, owner == Clerk.shared.user?.id, isConfigured, !pendingStore.blocks(owner)
+        else { return false }
+        return await operations.run { [self] in
+            guard revision == gate.revision, owner == Clerk.shared.user?.id else { return false }
+            if gate.ready { return true }
+            let error: Error? = await withCheckedContinuation { continuation in
+                Purchases.shared.logIn(owner) { _, _, error in continuation.resume(returning: error) }
             }
+            guard revision == gate.revision, owner == Clerk.shared.user?.id else { return false }
+            if error != nil {
+                errorMessage = "Sign in to your original Hadithly account to use this purchase."
+                return false
+            }
+            gate.identified(revision)
+            return true
         }
-        guard gate.revision == revision else { return }
-        if error != nil { errorMessage = "Sign in to your original Hadithly account to use this purchase."; return }
-        gate.identified(revision)
-        if gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) { _ = await confirmBackend(revision) }
     }
 
     func logOut() {
@@ -91,10 +102,15 @@ final class PurchaseManager {
     func loadOffering() async {
         guard isConfigured else { errorMessage = "Subscriptions are not configured for this build."; return }
         let revision = gate.revision
-        guard gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {
+        guard !isPurchasing, await identify(revision) else {
+            guard gate.revision == revision else { return }
             errorMessage = "Sign in to your Hadithly account before purchasing or restoring."; return
         }
         isLoading = true
+        if confirmedPro {
+            _ = await confirmBackend(revision)
+            guard gate.revision == revision else { return }
+        }
         errorMessage = nil
         let result: (Offerings?, Error?) = await withCheckedContinuation { continuation in
             Purchases.shared.getOfferings { offerings, error in continuation.resume(returning: (offerings, error)) }
@@ -116,7 +132,11 @@ final class PurchaseManager {
     func purchase(_ package: Package) async -> Bool {
         let revision = gate.revision
         guard isConfigured, !isPurchasing, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id),
-              packages.contains(where: { $0.identifier == package.identifier && $0.storeProduct.productIdentifier == package.storeProduct.productIdentifier }) else { return false }
+            packages.contains(where: {
+                $0.identifier == package.identifier
+                    && $0.storeProduct.productIdentifier == package.storeProduct.productIdentifier
+            })
+        else { return false }
         let hadPendingOperation = pendingStore.pending != nil
         guard let ownerID = gate.accountID, pendingStore.begin(ownerID: ownerID, productID: package.storeProduct.productIdentifier, kind: .purchase) else {
             errorMessage = "Finish or restore the pending purchase with your original Hadithly account first."; return false
@@ -133,9 +153,20 @@ final class PurchaseManager {
                 Purchases.shared.purchase(package: package) { _, info, error, cancelled in continuation.resume(returning: (info, error, cancelled, true)) }
             }
         }
-        if (!hadPendingOperation && (result.2 || !result.3)) || (result.3 && !result.2 && result.1 == nil && result.0 != nil) { pendingStore.clear(ownerID: ownerID) }
-        if !gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) { await identifyAfterResolvedStoreOperation(); return false }
-        if result.2 { outcome = .cancelled; analytics?.record(.purchaseResultCancelled); return false }
+        if (!hadPendingOperation && (result.2 || !result.3))
+            || (result.3 && !result.2 && result.1 == nil && result.0 != nil)
+        {
+            pendingStore.clear(ownerID: ownerID)
+        }
+        if !gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) {
+            await identifyAfterResolvedStoreOperation()
+            return false
+        }
+        if result.2 {
+            outcome = .cancelled
+            analytics?.record(.purchaseResultCancelled)
+            return false
+        }
         if let error = result.1 {
             outcome = (error as NSError).code == ErrorCode.paymentPendingError.rawValue ? .pending : .failed
             analytics?.record(outcome == .pending ? .purchaseResultPending : .purchaseResultFailed)
@@ -153,9 +184,10 @@ final class PurchaseManager {
         analytics?.record(.purchaseResultRestoreStarted)
         let revision = gate.revision
         if !isConfigured, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id), verifyBackendAccess != nil {
-            return await confirmBackend(revision) == true
+            return await confirmBackend(revision, restoring: true) == true
         }
-        guard isConfigured, !isPurchasing, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {
+        guard isConfigured, !isPurchasing, await identify(revision), !isPurchasing else {
+            guard gate.revision == revision else { return false }
             errorMessage = "Sign in to your original Hadithly account before restoring."; return false
         }
         let hadPendingOperation = pendingStore.pending != nil
@@ -177,7 +209,7 @@ final class PurchaseManager {
         }
         if !gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) { await identifyAfterResolvedStoreOperation(); return false }
         if result.1 != nil { outcome = .failed; analytics?.record(.purchaseResultRestoreFailed); errorMessage = "Restore failed. Use the original Hadithly account and store account, then try again."; return false }
-        guard let active = await confirmBackend(revision) else {
+        guard let active = await confirmBackend(revision, restoring: true) else {
             if gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) {
                 outcome = .failed
                 analytics?.record(.purchaseResultRestoreFailed)
@@ -194,18 +226,27 @@ final class PurchaseManager {
         if pendingStore.pending == nil, let current = Clerk.shared.user?.id { await logIn(appUserID: current) }
     }
 
-    private func confirmBackend(_ revision: Int) async -> Bool? {
-        guard let owner = gate.accountID, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else { return nil }
+    private func confirmBackend(_ revision: Int, restoring: Bool = false) async -> Bool? {
+        guard let owner = gate.accountID, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {
+            return nil
+        }
         verificationRevision += 1
         let check = verificationRevision
         do {
             let active = try await verifyBackendAccess?(owner) ?? false
-            guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else { return nil }
+            guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {
+                return nil
+            }
             confirmedPro = active
-            errorMessage = active ? nil : "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
+            errorMessage =
+                active || !restoring
+                ? nil
+                : "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
             return active
         } catch {
-            guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else { return nil }
+            guard verificationRevision == check, gate.accepts(revision, currentAccountID: Clerk.shared.user?.id) else {
+                return nil
+            }
             confirmedPro = false
             errorMessage = "Your subscription could not be checked. Try Restore purchases again shortly."
             return nil

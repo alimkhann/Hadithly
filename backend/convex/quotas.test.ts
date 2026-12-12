@@ -373,8 +373,8 @@ test.each([
   const f = await fixture();
   vi.stubEnv(key, value);
   expect(await f.admit()).toMatchObject({ kind: "rejected", code: "AI_SERVICE_LIMIT" });
-  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").collect())).toEqual([]);
-  expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").collect())).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendReservations").take(1))).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query("aiSpendBudgets").take(1))).toEqual([]);
   await f.t.run(ctx => ctx.db.patch(f.userId, { subscriptionTier: "pro", entitlementExpiresAt: Date.now() + WINDOW_MS }));
   expect((await f.admit()).kind).toBe(key === "AI_FREE_MONTHLY_BUDGET_USD" ? "claimed" : "rejected");
 });

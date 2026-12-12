@@ -96,7 +96,7 @@ data class SignInUiState(
 
 class SignInViewModel(
     private val scope: CoroutineScope,
-    private val currentSessionId: () -> String? = { currentLibrarySession()?.id },
+    private val currentSessionId: () -> String? = { currentLibrarySession()?.id }
 ) {
     private val _state = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = _state
@@ -105,7 +105,14 @@ class SignInViewModel(
     fun consumeCompletion(): Boolean {
         val completed = _state.value.completedSessionId ?: return false
         val active = currentSessionId() == completed
-        _state.value = if (active) SignInUiState() else SignInUiState(errorMessage = AuthFailureMessage.SESSION.source)
+        _state.value =
+            if (active) {
+                SignInUiState()
+            } else {
+                SignInUiState(
+                    errorMessage = AuthFailureMessage.SESSION.source
+                )
+            }
         return active
     }
 
@@ -313,7 +320,14 @@ class SignInViewModel(
                 .flatMap { signIn -> signIn.sendResetPasswordCode { this.email = email } }
                 .onSuccess { prepared ->
                     recoveryId = prepared.id
-                    _state.update { it.copy(isBusy = false, mode = SignInMode.RESET_PASSWORD, code = "", newPassword = "") }
+                    _state.update {
+                        it.copy(
+                            isBusy = false,
+                            mode = SignInMode.RESET_PASSWORD,
+                            code = "",
+                            newPassword = ""
+                        )
+                    }
                 }
                 .onFailure(::presentError)
         }
@@ -326,14 +340,19 @@ class SignInViewModel(
             _state.update { it.copy(isBusy = true, errorMessage = null) }
             val signIn = Clerk.auth.currentSignIn
             if (signIn == null || signIn.id != recoveryId) {
-                _state.update { it.copy(isBusy = false, errorMessage = AuthFailureMessage.SESSION.source) }
+                _state.update {
+                    it.copy(isBusy = false, errorMessage = AuthFailureMessage.SESSION.source)
+                }
                 return@launch
             }
             when (signIn.status) {
                 SignIn.Status.NEEDS_FIRST_FACTOR -> signIn.verifyCode(current.code)
                     .onSuccess { resetVerifiedPassword(it, current.newPassword) }
                     .onFailure(::presentError)
-                SignIn.Status.NEEDS_NEW_PASSWORD -> resetVerifiedPassword(signIn, current.newPassword)
+                SignIn.Status.NEEDS_NEW_PASSWORD -> resetVerifiedPassword(
+                    signIn,
+                    current.newPassword
+                )
                 else -> _state.update { it.copy(errorMessage = AuthFailureMessage.STEP.source) }
             }
             _state.update { it.copy(isBusy = false) }

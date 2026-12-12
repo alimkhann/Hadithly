@@ -342,10 +342,11 @@ struct ProfileView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            _ = try await user.update(.init(
-                firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
-                lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            ))
+            _ = try await user.update(
+                .init(
+                    firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+                ))
             if currentLibrarySession() == owner { notice = ProfileNotice.nameSaved.rawValue }
         } catch {
             if currentLibrarySession() == owner { notice = ProfileNotice.nameFailed.rawValue }

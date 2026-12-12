@@ -1020,7 +1020,7 @@ async function generationFixture(comparisonDigest?: string, russianText?: string
   return { db, release, source, target, grantId, review, reviewId, owner, other, begin, request, provider, result };
 }
 
-test.each(["expiry", "budget"] as const)("queued generation rechecks %s before dispatch and retries under the current tier", async reason => {
+test.each(["expiry", "budget", "attempts"] as const)("queued generation rechecks %s before dispatch and retries under the current tier", async reason => {
   const { db, owner, request, provider, result } = await generationFixture();
   const now = Date.now();
   if (reason === "expiry") {
@@ -1028,6 +1028,14 @@ test.each(["expiry", "budget"] as const)("queued generation rechecks %s before d
     await db.run(ctx => ctx.db.patch(userId, { subscriptionTier: "pro", entitlementExpiresAt: now + 1000 }));
   }
   const jobId = await request();
+  if (reason === "attempts") {
+    await db.run(async ctx => {
+      const bucket = await ctx.db.query("aiRateLimits").withIndex("by_key", q => q.eq("key", "generation:monthly")).unique();
+      if (!bucket) throw new Error("Missing monthly usage");
+      await ctx.db.patch(bucket._id, { count: 2 });
+    });
+    vi.stubEnv("AI_MONTHLY_ATTEMPT_LIMIT", "1");
+  }
   if (reason === "budget") vi.stubEnv("AI_FREE_MONTHLY_BUDGET_USD", "0");
   vi.setSystemTime(now + 1001);
   await db.action(internal.actions.v2TranslationGeneration.run, { jobId, attempt: 1 });
@@ -1035,6 +1043,7 @@ test.each(["expiry", "budget"] as const)("queued generation rechecks %s before d
   expect(await owner.query(api.quotas.getTranslationAllowance, {})).toMatchObject({ limit: 5, reserved: 0, used: 0 });
   expect(await db.run(ctx => ctx.db.query("aiSpendBudgets").unique())).toMatchObject({ committedMicroUsd: 0 });
   vi.stubEnv("AI_FREE_MONTHLY_BUDGET_USD", "2");
+  vi.stubEnv("AI_MONTHLY_ATTEMPT_LIMIT", "25000");
   vi.setSystemTime(now + 32_000);
   expect(await request()).toBe(jobId);
   provider.mockResolvedValueOnce(result());

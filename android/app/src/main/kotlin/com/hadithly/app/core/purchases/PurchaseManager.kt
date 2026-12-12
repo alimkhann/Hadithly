@@ -3,6 +3,7 @@ package com.hadithly.app.core.purchases
 import android.app.Activity
 import android.content.Context
 import com.clerk.api.Clerk
+import com.hadithly.app.core.analytics.AnalyticsMetric
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PackageType
@@ -77,18 +78,38 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
             return
         }
         scope.launch {
-            operations.run {
-                if (gate.revision != revision) return@run
-                val success = suspendCoroutine<Boolean> { continuation ->
-                    Purchases.sharedInstance.logInWith(appUserId,
-                        onError = { continuation.resume(false) },
-                        onSuccess = { _, _ -> continuation.resume(true) })
-                }
-                if (gate.revision != revision) return@run
-                if (success) gate.identified(revision)
-                else _state.update { it.copy(errorMessage = "Sign in to your original Hadithly account to use this purchase.") }
+            if (identify(revision) && !_state.value.purchasing) confirmBackend(revision)
+        }
+    }
+
+    private suspend fun identify(revision: Int): Boolean {
+        if (accepts(revision)) return true
+        val owner = gate.accountId ?: return false
+        if (owner != Clerk.user?.id || !_state.value.configured || pendingStore.blocks(owner)) {
+            return false
+        }
+        return operations.run {
+            if (gate.revision != revision || owner != Clerk.user?.id) return@run false
+            if (gate.ready) return@run true
+            val success = suspendCoroutine<Boolean> { continuation ->
+                Purchases.sharedInstance.logInWith(
+                    owner,
+                    onError = { continuation.resume(false) },
+                    onSuccess = { _, _ -> continuation.resume(true) }
+                )
             }
-            if (accepts(revision)) confirmBackend(revision)
+            if (gate.revision != revision || owner != Clerk.user?.id) return@run false
+            if (success) {
+                gate.identified(revision)
+            } else {
+                _state.update {
+                    it.copy(
+                        errorMessage =
+                        "Sign in to your original Hadithly account to use this purchase."
+                    )
+                }
+            }
+            success
         }
     }
 
@@ -98,9 +119,14 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
         if (!_state.value.configured || pendingStore.pending != null || pendingStore.unreadable) return
         scope.launch {
             operations.run {
-                if (revision == gate.revision && !Purchases.sharedInstance.isAnonymous) suspendCoroutine<Unit> { continuation ->
-                    Purchases.sharedInstance.logOutWith(
-                        onError = { continuation.resume(Unit) }, onSuccess = { continuation.resume(Unit) })
+                if (revision == gate.revision &&
+                    !Purchases.sharedInstance.isAnonymous
+                ) {
+                    suspendCoroutine<Unit> { continuation ->
+                        Purchases.sharedInstance.logOutWith(onError = {
+                            continuation.resume(Unit)
+                        }, onSuccess = { continuation.resume(Unit) })
+                    }
                 }
             }
         }
@@ -110,6 +136,16 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
 
     fun loadOffering() {
         val revision = gate.revision
+        scope.launch {
+            if (_state.value.purchasing) return@launch
+            if (_state.value.configured && identify(revision) && _state.value.hasProEntitlement) {
+                confirmBackend(revision)
+            }
+            if (gate.revision == revision) requestOffering(revision)
+        }
+    }
+
+    private fun requestOffering(revision: Int) {
         if (!_state.value.configured || !accepts(revision)) {
             _state.update { it.copy(errorMessage = "Sign in to your Hadithly account before purchasing or restoring.") }
             return
@@ -175,9 +211,21 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
     fun restore(onComplete: (Boolean) -> Unit) {
         analytics?.record(com.hadithly.app.core.analytics.AnalyticsMetric.purchaseResultRestoreStarted)
         val revision = gate.revision
-        if (!_state.value.configured && accepts(revision) && verifyBackendAccess != null) {
-            scope.launch { onComplete(confirmBackend(revision) == true) }; return
+        scope.launch {
+            if (!_state.value.configured && accepts(revision) && verifyBackendAccess != null) {
+                onComplete(confirmBackend(revision, restoring = true) == true)
+                return@launch
+            }
+            if (!_state.value.purchasing) identify(revision)
+            if (gate.revision != revision) {
+                onComplete(false)
+            } else {
+                restoreIdentified(revision, onComplete)
+            }
         }
+    }
+
+    private fun restoreIdentified(revision: Int, onComplete: (Boolean) -> Unit) {
         if (!_state.value.configured || _state.value.purchasing || !accepts(revision)) {
             _state.update { it.copy(errorMessage = "Sign in to your original Hadithly account before restoring.") }
             onComplete(false)
@@ -208,11 +256,13 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
                 }
             }
             if (restored && accepts(revision)) {
-                val active = confirmBackend(revision)
+                val active = confirmBackend(revision, restoring = true)
                 if (active == null || !accepts(revision)) {
                     if (accepts(revision)) {
                         _state.update { it.copy(outcome = Outcome.FAILED) }
-                        analytics?.record(com.hadithly.app.core.analytics.AnalyticsMetric.purchaseResultRestoreFailed)
+                        analytics?.record(
+                            AnalyticsMetric.purchaseResultRestoreFailed
+                        )
                     }
                     onComplete(false)
                     return@launch
@@ -227,16 +277,28 @@ class PurchaseManager(context: Context, apiKey: String, private val scope: Corou
         }
     }
 
-    private suspend fun confirmBackend(revision: Int): Boolean? {
+    private suspend fun confirmBackend(revision: Int, restoring: Boolean = false): Boolean? {
         val owner = gate.accountId ?: return null
         if (!accepts(revision)) return null
         val check = ++verificationRevision
         val active = runCatching { verifyBackendAccess?.invoke(owner) ?: false }
         if (verificationRevision != check || !accepts(revision)) return null
-        _state.update { it.copy(purchasing = false, hasProEntitlement = active.getOrDefault(false), errorMessage =
-            if (active.isFailure) "Your subscription could not be checked. Try Restore purchases again shortly."
-            else if (!active.getOrDefault(false)) "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
-            else null) }
+        _state.update {
+            it.copy(
+                purchasing = false,
+                hasProEntitlement = active.getOrDefault(false),
+                errorMessage =
+                if (active.isFailure) {
+                    "Your subscription could not be checked. Try Restore purchases again shortly."
+                } else if (restoring &&
+                    !active.getOrDefault(false)
+                ) {
+                    "No active Pro purchase was found for this Hadithly account. Use the account that purchased Pro."
+                } else {
+                    null
+                }
+            )
+        }
         return active.getOrNull()
     }
 

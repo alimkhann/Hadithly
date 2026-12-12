@@ -9,17 +9,18 @@ Gemini are called exclusively from Convex actions with secrets in env vars.
 convex/
   schema.ts            all tables (no votes/ratings/leaderboards by design)
   auth.config.ts       Clerk JWT integration
-  users.ts             user upsert from Clerk identity, entitlement sync
+  users.ts             Clerk account, export and deletion
+  subscriptions.ts     RevenueCat delivery queue and account status
   hadiths.ts           cached hadith rows, public search
   collections.ts       cached collections + volume outlines
   translations.ts      translation cache/publish (internal)
   community.ts         submission queue, moderation, audit log (internal)
   library.ts           bookmarks, favorites, notes, reading progress, push tokens
-  quotas.ts            AI generation quota (free 20/mo, pro 500/mo)
+  quotas.ts            rolling seven-day AI allowance (5 Free, 100 Pro)
   actions/hadithData.ts  Sunnah.now proxy: books, outlines, reader pages
   actions/ai.ts          Gemini: grounded translation + submission review
   http.ts               RevenueCat webhook (POST /webhooks/revenuecat)
-  crons.ts              monthly quota reset (daily push lands in Phase 3)
+  crons.ts              recurring maintenance and stalled delivery recovery
   lib/sunnahNow.ts      provider adapter (ported from legacy hadith-provider)
   lib/grounding.ts      Gemini JSON/citation parsing (ported from legacy web)
   lib/identity.ts       Clerk identity helpers (subject = clerkId)
@@ -38,7 +39,30 @@ convex/
 | `APNS_ENVIRONMENT`, `APNS_TOPIC` | `production` at launch and `com.hadithly.app` |
 | `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` | Firebase HTTP v1 service account credentials |
 
-Set the secret ones with `npx convex env set KEY value`.
+Pass secret values through stdin. Keep them out of shell history and logs.
+Use the [subscription template](subscriptions.env.example) for app IDs, store
+products, environment and subscriber read access. Deploy the backend before
+clients that send the optional `expectedAccountId` guard. The verified token
+still determines the account.
+
+The monthly defaults are 25,000 attempts, $10 total and $2 for Free within
+that total. Explicit zero or invalid values block new spend in the affected
+pool. Set `AI_MONTHLY_ATTEMPT_LIMIT` as an integer and `AI_MONTHLY_BUDGET_USD`
+and `AI_FREE_MONTHLY_BUDGET_USD` as decimal dollars with up to six fractional
+digits. Incomplete token receipts retain the reservation.
+
+### Rehearse a subscription locally
+
+From the repository root with Node 22 and the locked backend dependencies,
+run `node backend/scripts/verify-v2-entitlements.mjs 34470` on a committed
+checkout. Leave that port and the next port free. The rehearsal runs the
+committed backend in disposable Convex with two signed fixture identities.
+It replaces the subscriber URL and model transport only in the temporary copy.
+It checks webhook authentication, replay, paid and grace deadlines, refund,
+cross-session restore, rolling usage after downgrade and deletion retry.
+Run `bash scripts/verify-q2-purchase-queue.sh` on macOS for the Swift manager
+with deterministic SDK callbacks. Keep the [store gates](../docs/Q2_VERIFICATION.md)
+open until real sandbox transactions and provider configuration are verified.
 
 ## Local development
 

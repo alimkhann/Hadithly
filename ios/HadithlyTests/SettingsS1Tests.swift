@@ -10,13 +10,17 @@ final class SettingsS1Tests: XCTestCase {
         let owner = LibrarySyncSession(id: "first", subject: "reader-a")
         var current: LibrarySyncSession? = owner
         var uploads = 0
-        for replacement in [nil, LibrarySyncSession(id: "second", subject: "reader-b"),
-                            LibrarySyncSession(id: "third", subject: owner.subject), owner] {
+        for replacement in [
+            nil, LibrarySyncSession(id: "second", subject: "reader-b"),
+            LibrarySyncSession(id: "third", subject: owner.subject), owner,
+        ] {
             current = owner
-            let result = try await ProfilePhotoChange.upload(owner: owner, current: { current }, load: {
-                current = replacement
-                return Data([42])
-            }, send: { _ in uploads += 1 })
+            let result = try await ProfilePhotoChange.upload(
+                owner: owner, current: { current },
+                load: {
+                    current = replacement
+                    return Data([42])
+                }, send: { _ in uploads += 1 })
             XCTAssertEqual(result, replacement == owner ? "Profile photo updated." : nil)
         }
         XCTAssertEqual(uploads, 1)
@@ -30,15 +34,18 @@ final class SettingsS1Tests: XCTestCase {
         var verifications = 0
         var resets = 0
         func submit() async throws -> SignIn {
-            try await recovery.submit(current: { current }, verify: { attempt in
-                verifications += 1
-                current = SignIn(id: attempt.id, status: .needsNewPassword)
-                return current
-            }, reset: { attempt in
-                resets += 1
-                if resets == 1 { throw Rejection.weak }
-                return SignIn(id: attempt.id, status: .complete, createdSessionId: "session")
-            })
+            try await recovery.submit(
+                current: { current },
+                verify: { attempt in
+                    verifications += 1
+                    current = SignIn(id: attempt.id, status: .needsNewPassword)
+                    return current
+                },
+                reset: { attempt in
+                    resets += 1
+                    if resets == 1 { throw Rejection.weak }
+                    return SignIn(id: attempt.id, status: .complete, createdSessionId: "session")
+                })
         }
         do {
             _ = try await submit()
@@ -56,13 +63,16 @@ final class SettingsS1Tests: XCTestCase {
         for status in [SignIn.Status.needsNewPassword, .needsSecondFactor] {
             var current = SignIn(id: "first", status: .needsFirstFactor)
             do {
-                _ = try await recovery.submit(current: { current }, verify: { attempt in
-                    current = SignIn(id: status == .needsNewPassword ? "second" : attempt.id, status: status)
-                    return SignIn(id: attempt.id, status: status)
-                }, reset: { attempt in
-                    XCTFail("Password reset must not be attempted.")
-                    return attempt
-                })
+                _ = try await recovery.submit(
+                    current: { current },
+                    verify: { attempt in
+                        current = SignIn(id: status == .needsNewPassword ? "second" : attempt.id, status: status)
+                        return SignIn(id: attempt.id, status: status)
+                    },
+                    reset: { attempt in
+                        XCTFail("Password reset must not be attempted.")
+                        return attempt
+                    })
                 XCTFail("Expected recovery to stop.")
             } catch let error as AuthFailureMessage {
                 XCTAssertEqual(error, status == .needsNewPassword ? .session : .step)

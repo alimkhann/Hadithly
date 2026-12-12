@@ -434,7 +434,10 @@ private fun ProfileDestination(onBack: () -> Unit) {
                 ProfileBadge(Modifier.size(56.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(accountName(), style = ChromeType.section, color = colors.textPrimary)
-                    val email = user.emailAddresses?.firstOrNull { it.id == user.primaryEmailAddressId }?.emailAddress
+                    val email = user.emailAddresses?.firstOrNull {
+                        it.id ==
+                            user.primaryEmailAddressId
+                    }?.emailAddress
                     email?.let {
                         Text(it, style = ChromeType.caption, color = colors.textSecondary)
                     }
@@ -450,8 +453,12 @@ private fun ProfileDestination(onBack: () -> Unit) {
         }
         CardColumn {
             Text(nativeText("Name"), style = ChromeType.section, color = colors.textPrimary)
-            OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !busy)
-            OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(value = firstName, onValueChange = {
+                firstName = it
+            }, label = { Text(nativeText("First name")) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(value = lastName, onValueChange = {
+                lastName = it
+            }, label = { Text(nativeText("Last name")) }, singleLine = true, enabled = !busy)
             Button(
                 enabled = !busy,
                 onClick = {
@@ -459,7 +466,12 @@ private fun ProfileDestination(onBack: () -> Unit) {
                     notice = null
                     scope.launch {
                         if (currentLibrarySession() != owner) return@launch
-                        val result = user.update(User.UpdateParams(firstName = firstName.trim(), lastName = lastName.trim()))
+                        val result = user.update(
+                            User.UpdateParams(
+                                firstName = firstName.trim(),
+                                lastName = lastName.trim()
+                            )
+                        )
                         if (currentLibrarySession() != owner) return@launch
                         busy = false
                         notice = if (result is ClerkResult.Success<*>) ProfileNotice.NAME_SAVED.source else ProfileNotice.NAME_FAILED.source
