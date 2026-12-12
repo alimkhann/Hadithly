@@ -90,14 +90,32 @@ describe("canonical content cache", () => {
     await t.run((ctx) => ctx.db.patch(licenseId, { terms }));
     expect(await resolve("en")).toMatchObject({ text: { providerEnglish: "old English" } });
 
+    await t.run((ctx) => ctx.db.patch(hadithId, { bookId: "legacy-5" }));
+    const withoutLocator = normalizeHadith("bukhari", {
+      id: 6857,
+      language: { ar: { text: "revised" } },
+    });
+    await t.mutation(internal.hadiths.upsertPage, { items: [withoutLocator] });
+    const refreshed = await stored();
+    expect(refreshed).toMatchObject({
+      _id: hadithId, createdAt: prior.createdAt, licenseRecordId: licenseId,
+      bookId: "legacy-5", arabicText: "revised",
+    });
+    for (const stale of ["volumeId", "chapterId", "englishText", "narrator", "narratorAr", "bookName", "chapterName"]) {
+      expect(refreshed).not.toHaveProperty(stale);
+    }
+
     const revised = normalizeHadith("bukhari", {
       id: 6857,
       language: { ar: { text: "revised" } },
       metadata: { volume: { id: 5 }, chapter: { id: 7 } },
     });
-    expect(await t.mutation(internal.hadiths.upsertPage, { items: [revised] })).toEqual([hadithId]);
+    expect(await t.mutation(internal.hadiths.upsertPage, {
+      items: [{ ...revised, bookId: "updated-5" }],
+    })).toEqual([hadithId]);
     expect(await stored()).toMatchObject({
-      createdAt: prior.createdAt, licenseRecordId: licenseId, arabicText: "revised", chapterId: "7",
+      createdAt: prior.createdAt, licenseRecordId: licenseId, arabicText: "revised",
+      bookId: "updated-5", chapterId: "7",
     });
     expect((await t.run((ctx) => ctx.db.get(licenseId)))?.terms).toEqual(terms);
     expect(await resolve("ru")).toMatchObject({

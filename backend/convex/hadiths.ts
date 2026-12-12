@@ -102,6 +102,7 @@ export const upsertPage = internalMutation({
 
       const snapshot = {
         ...currentItem,
+        bookId: currentItem.bookId ?? existing?.bookId,
         licenseRecordId,
         createdAt: existing?.createdAt ?? now,
         sourceUpdatedAt: currentItem.sourceUpdatedAt ?? now,
