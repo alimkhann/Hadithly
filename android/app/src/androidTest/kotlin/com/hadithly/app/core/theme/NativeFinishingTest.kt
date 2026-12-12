@@ -1180,14 +1180,18 @@ class NativeFinishingTest {
                 val filter = compose.onNodeWithTag("saved.filter.trigger")
                 filter.performClick()
                 compose.onNodeWithTag("saved.filter.notes").performClick()
-                filter.assertTextContains("Notes")
+                val notesCollapsed = SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+                    "Notes, Collapsed"
+                )
+                filter.assert(notesCollapsed)
                 capture("reader-saved-main-notes")
                 filter.performClick()
                 compose.onNodeWithTag("saved.filter.notes").assertIsSelected().performClick()
                 compose.onNodeWithTag("saved.createFolder").performClick()
                 compose.onNodeWithText("Folder name").assertExists()
                 compose.onNodeWithText("Cancel").performClick()
-                filter.assertTextContains("Notes")
+                filter.assert(notesCollapsed)
             }
             if (next == "saved") {
                 compose.onNodeWithTag("reader.saved.tab.notes").performClick().assertIsSelected()
