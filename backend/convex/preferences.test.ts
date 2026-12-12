@@ -225,8 +225,6 @@ describe("preferences sync and one-time migration", () => {
     });
     const asUser = t.withIdentity(identity("user_pref_legacy"));
 
-    // A fresh install supplies its default object on first sign-in. It must
-    // not replace this account's legacy server-side translation setting.
     await asUser.mutation(api.users.ensureCurrentUser, {
       preferredLanguage: "en",
       readerPreferences: {
@@ -273,7 +271,6 @@ describe("preferences sync and one-time migration", () => {
     expect(row?.readerPreferences?.uiLocale).toBe("ur");
     expect(row?.readerPreferences?.translationLocale).toBe("ur");
 
-    // A later sync carrying the stale legacy language must not reset locales.
     await asUser.mutation(api.users.ensureCurrentUser, { preferredLanguage: "en" });
     const after = await t.run(async (ctx) =>
       await ctx.db
@@ -307,7 +304,6 @@ describe("preferences sync and one-time migration", () => {
       },
     });
 
-    // Stale payload (older updatedAt) must lose.
     await asUser.mutation(api.users.ensureCurrentUser, {
       preferredLanguage: "en",
       readerPreferences: {
