@@ -223,7 +223,7 @@ def check_backend_lock(base, head):
 
 def check_environment():
     names = (
-        "HOME", "PATH", "TMPDIR", "USER", "LANG", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+        "HOME", "PATH", "TMPDIR", "USER", "LANG", "LC_ALL", "ANDROID_HOME", "ANDROID_SDK_ROOT",
         "ANDROID_USER_HOME", "DEVELOPER_DIR", "GRADLE_USER_HOME", "UV_CACHE_DIR",
     )
     env = {name: os.environ[name] for name in names if name in os.environ}

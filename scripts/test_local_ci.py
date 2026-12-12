@@ -227,9 +227,12 @@ class NativeQualityTests(unittest.TestCase):
         return [cmd.args[4] for cmd in self.run.call_args_list if cmd.args[0] == "uv"]
 
     def test_android_uses_linux_jdk_and_runs_privacy_guard(self):
-        runner.run_quality("android", ("head", "base"), self.args)
+        with patch.dict(os.environ, LANG="en_US.UTF-8", LC_ALL="C.UTF-8"):
+            runner.run_quality("android", ("head", "base"), self.args)
         self.assertEqual(self.groups(), ["android"])
-        self.assertEqual(self.run.call_args.kwargs["env"]["JAVA_HOME"], "/tools/jdk")
+        env = self.run.call_args.kwargs["env"]
+        self.assertEqual(env["JAVA_HOME"], "/tools/jdk")
+        self.assertEqual(env.get("LC_ALL"), "C.UTF-8")
         self.assertTrue(any("convex/evidenceCases.test.ts" in cmd.args for cmd in self.run.call_args_list))
 
     def test_wrong_linux_jdk_stops_before_install(self):
