@@ -5,6 +5,21 @@
   "recipient": "owner mailbox supplied privately on 2026-10-14; OPERATIONS_EMAIL and provider dashboard channels",
   "reviewCadence": "weekly for first launch month, then monthly",
   "allProvidersVerified": false,
+  "localProjection": {
+    "recordedDate": "2026-12-12",
+    "scenario": "docs/q2-pricing/monthly-load.json",
+    "command": "python3 scripts/check-q2-pricing.py --monthly-load docs/q2-pricing/monthly-load.json",
+    "billedUsageVerified": false,
+    "laterInfrastructure": {
+      "provider": "Cloudflare R2 and delivery",
+      "evidence": "docs/HAD-58_CONTENT_EXPANSION.md",
+      "billedUnit": "Stored GB-months, write and read operations, and any Worker requests or CPU",
+      "currentUsage": null,
+      "warning": "Check storage, operations and delivery against the remaining free allowance before staging",
+      "response": "Pause new staging at the limit and preserve installed reading",
+      "verification": "open"
+    }
+  },
   "providers": [
     {
       "id": "convex",

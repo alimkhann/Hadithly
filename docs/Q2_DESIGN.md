@@ -31,8 +31,9 @@ catalog purchases. `subscriptions.ts` owns user refresh revisions, receipt
 replay, erasable retry bindings, and effective access. Node action
 `actions/subscriptions.ts` owns the bounded RevenueCat GET and durable retry.
 HTTP authorization precedes parsing, then atomically stores a receipt and
-schedules processing. Native callers never provide identity, tier or products
-to backend refresh.
+schedules processing. The server derives the subscriber from the authenticated token. Native callers
+supply the expected account only to reject a mismatch during a session change.
+Deploy the backend before updating clients. Older clients can omit the guard.
 
 ```ts
 type PurchaseAccess = {
@@ -43,8 +44,7 @@ subscriptionAccess(user, now): PurchaseAccess | FiniteLegacyAccess | null;
 parseRevenueCatSnapshot(wire, clerkId, policy): {
   observedAt: number; purchases: PurchaseAccess[]; ownershipConflict: boolean;
 };
-// Identity-derived, no client arguments.
-actions/subscriptions:refresh(): Promise<boolean>;
+actions/subscriptions:refresh(args: { expectedAccountId?: string }): Promise<boolean>;
 subscriptions:getStatus(): EffectiveSubscriptionStatus;
 ```
 
@@ -68,6 +68,14 @@ Unexpected transfer destinations remain denied with an ownership conflict.
 RevenueCat now keeps purchases with their original App User ID. Recovering a
 lost or deleted original account requires an exceptional ownership correction,
 not routine approval or an implicit receipt transfer to a new Clerk account.
+
+When a snapshot sets a finite deadline, schedule one expiry mutation for that
+account. Reuse it for matching deadlines. Renewal, suspension and deletion
+cancel obsolete jobs. An old job checks the current deadline before writing.
+Account setup repairs missing jobs after a restore. Keep the existing query
+for older clients. Current clients use the read-only mutation
+`quotas:readTranslationAllowance` after a translation request so each read
+observes server time even if no database rows changed at the rolling boundary.
 
 Both native `PurchaseAccountGate` implementations clear state immediately and
 fence completions by account/revision. `PurchaseOperationQueue` holds SDK identity

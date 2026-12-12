@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -18,12 +18,13 @@ const issuer = "https://had49-fixture.invalid";
 const fixtureKey = "had49-inert-provider-fixture";
 const suppliedPort = process.argv[2] ?? "3270";
 const port = Number(suppliedPort);
-assert(process.argv.length < 4 && /^\d+$/.test(suppliedPort) && port > 1024 && port < 65535, "Pass one local port");
+const recovery = process.argv[3] === "--recovery";
+assert(process.argv.length <= (recovery ? 4 : 3) && /^\d+$/.test(suppliedPort) && port > 1024 && port < 65535, "Pass one local port");
 const loopback = "http://127.0.0.1:" + port;
 const childEnvironment = {
   ...Object.fromEntries(["PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL"]
     .filter(name => process.env[name]).map(name => [name, process.env[name]])),
-  CONVEX_AGENT_MODE: "anonymous",
+  CONVEX_AGENT_MODE: "anonymous", CONVEX_DISABLE_METRICS: "1", DISABLE_BEACON: "1",
 };
 const digest = value => createHash("sha256").update(value).digest("hex");
 const encode = value => Buffer.from(JSON.stringify(value));
@@ -164,6 +165,14 @@ try {
   ].join("\n"));
 
   stage = "anonymous local deployment";
+  const fixtureHome = join(scratch, "home");
+  const cache = join(fixtureHome, ".cache/convex");
+  await mkdir(cache, { recursive: true });
+  const binaries = join(childEnvironment.HOME, ".cache/convex/binaries");
+  if (await stat(binaries).then(info => info.isDirectory(), () => false)) {
+    await symlink(binaries, join(cache, "binaries"), "dir");
+  }
+  childEnvironment.HOME = fixtureHome;
   daemon = spawn(process.execPath, [cliScript, "dev", "--typecheck", "disable", "--tail-logs", "disable",
     "--local-cloud-port", String(port), "--local-site-port", String(port + 1)],
   { cwd: backend, env: childEnvironment, stdio: ["ignore", "pipe", "pipe"], detached: true });
@@ -195,7 +204,9 @@ try {
   await rpc("query", "quotas:getTranslationAllowance", {}, undefined, true);
   await rpc("query", "quotas:getTranslationAllowance", {}, tokens.signFor(subjects[0], "wrong-audience"), true);
   for (const token of [free, pro]) await rpc("mutation", "users:ensureCurrentUser", {}, token);
-  const allowance = token => rpc("query", "quotas:getTranslationAllowance", {}, token);
+  const allowance = token => rpc("mutation", "quotas:readTranslationAllowance",
+    { expectedAccountId: token === free ? subjects[0] : subjects[1] }, token);
+  await rpc("mutation", "quotas:readTranslationAllowance", { expectedAccountId: subjects[1] }, free, true);
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await allowance(pro)).remaining, 5);
   stage = "webhook ownership and lifecycle";
@@ -253,6 +264,20 @@ try {
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, pro)).subscriptionTier, "pro");
   assert.equal((await allowance(free)).remaining, 5);
   assert.equal((await rpc("query", "subscriptions:getStatus", {}, free)).subscriptionTier, "free");
+
+  stage = "expiry without webhook";
+  const deadline = Date.now() + 3500;
+  setSubscription({ ...paid, expires_date: new Date(deadline).toISOString() });
+  const refresh = () => rpc("action", "actions/subscriptions:refresh", { expectedAccountId: subjects[1] }, deviceB);
+  assert.equal(await refresh(), true);
+  assert.equal((await status(pro)).subscriptionTier, "pro");
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 100);
+  await delay(Math.max(0, deadline - Date.now()));
+  assert.equal((await allowance(pro)).limit, 5);
+  await waitFor(async () => (await status(pro)).subscriptionTier === "free", "Cached Pro did not expire", 3);
+  assert.equal((await rpc("query", "quotas:getTranslationAllowance", {}, pro)).limit, 5);
+  setSubscription(paid);
+  assert.equal(await refresh(), true);
 
   stage = "synthetic v2 release";
   const collectionSlug = "had49-fixture";
@@ -375,29 +400,74 @@ try {
   assert(costs.every(item => item.outcome === "private" && item.estimatedMicroUsd === 500));
   assert.equal(reservations.filter(item => item.freePool && item.settled).length, 5);
   assert.equal(reservations.filter(item => !item.freePool && item.settled).length, 2);
-  await deliver(event("EXPIRATION"), { ...paid, expires_date: past }, "free");
-  assert.equal((await allowance(pro)).limit, 5);
-  assert.equal((await allowance(pro)).remaining, 0);
-  assert.equal((await allowance(pro)).used, 100);
-  assert.equal((await allowance(free)).remaining, 0);
-  stage = "deletion and lost response";
-  const deletion = async () => {
-    const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
-    await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
-    return rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+  const backup = join(scratch, "paid.zip");
+  const requireFixture = async () => {
+    const config = JSON.parse(await readFile(join(backend, ".convex/local/default/config.json"), "utf8"));
+    assert.equal(config.deploymentName, "anonymous-agent");
+    assert.equal(config.cloudProjectId, undefined);
+    assert.equal(config.ports.cloud, port);
+    assert((await readFile(join(backend, ".env.local"), "utf8")) === dotenv, "Fixture deployment selection changed");
+    assert.equal(daemon.exitCode, null);
+    const account = await rpc("query", "users:getCurrentUser", {}, free);
+    assert.equal(account?.clerkId, subjects[0]);
   };
-  assert.equal((await deletion()).deleted, true);
-  assert.equal((await deletion()).deleted, false);
-  await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
-  assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
-  assert.equal((await getRows("aiUsageCharges", 120)).some(row => row.userId === proAccount._id), false);
-  assert.equal((await getRows("aiGenerationJobs")).some(row => row.userId === proAccount._id), false);
-  assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
-  const callsBeforeDeletionReplay = subscriberCalls;
-  assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
-  assert.equal(subscriberCalls, callsBeforeDeletionReplay);
-  assert.equal((await allowance(free)).used, 5);
-  console.log(JSON.stringify({ commit: head, subscriberCalls, crossSessionRestore: true, deletionReplay: true,
+  if (recovery) {
+    stage = "isolated paid snapshot";
+    await requireFixture();
+    await cli(["export", "--path", backup]);
+  }
+  const expiry = event("EXPIRATION");
+  const replayExpiryAndDeletion = async () => {
+    const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
+    assert.equal(jobs.length, 2);
+    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
+    await deliver(expiry, { ...paid, expires_date: past }, "free");
+    const downgraded = await allowance(pro);
+    assert.equal(downgraded.limit, 5);
+    assert.equal(downgraded.remaining, 0);
+    assert.equal(downgraded.used, 100);
+    for (const expected of [true, false]) {
+      const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
+      await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
+      const result = await rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+      assert.equal(result.deleted, expected);
+    }
+    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
+    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+    const charges = await getRows("aiUsageCharges", 120);
+    assert.equal(charges.length, 5);
+    assert(charges.every(row => row.userId !== proAccount._id));
+    const after = await getRows("aiGenerationJobs");
+    for (const job of jobs) {
+      const retained = after.find(row => row._id === job._id);
+      assert.equal(retained?.userId, undefined);
+      assert.equal(retained?.v2?.result, undefined);
+    }
+    assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
+    const calls = subscriberCalls;
+    assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
+    assert.equal(subscriberCalls, calls);
+    assert.equal((await allowance(free)).used, 5);
+    const [marker] = await getRows("accountDeletionMarkers");
+    assert.equal(marker.subjectDigest, digest(subjects[1]));
+  };
+  stage = "expiry, deletion and lost response";
+  await replayExpiryAndDeletion();
+  let restoreReceipt;
+  if (recovery) {
+    stage = "isolated account restore";
+    await requireFixture();
+    const start = Date.now();
+    await cli(["import", "--replace-all", "--yes", backup]);
+    assert.equal((await status(deviceB)).subscriptionTier, "pro");
+    assert.equal((await allowance(pro)).used, 100);
+    assert.deepEqual(await getRows("accountDeletionMarkers"), []);
+    stage = "post-snapshot expiry and erasure replay";
+    await replayExpiryAndDeletion();
+    restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
+      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
+  }
+  console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, expiryWithoutWebhook: true, crossSessionRestore: true, deletionReplay: true,
     webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
     guestAndWrongAudienceDenied: true, freeCompleted: 5, sixthFreeDenied: true, proLimit: 100, proAtLimitDenied: true, proSeededHistory: 98,
     ownerIsolation: true, guestAndExhaustedClientCacheReuse: true, proAfterDowngradeUsed: 100,
