@@ -70,6 +70,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -91,6 +92,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.error.ClerkErrorResponse
@@ -100,6 +104,7 @@ import com.clerk.api.user.update
 import com.hadithly.app.BuildConfig
 import com.hadithly.app.R
 import com.hadithly.app.core.data.Collections
+import com.hadithly.app.core.data.LibrarySyncSession
 import com.hadithly.app.core.data.LibraryWriteContext
 import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.core.data.SupportedLanguages
@@ -135,8 +140,13 @@ import com.hadithly.app.features.main.rememberApp
 import com.hadithly.app.features.onboarding.SceneryPicker
 import com.hadithly.app.features.onboarding.SearchableLanguages
 import com.hadithly.app.features.purchases.QuotaPaywallSheet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -212,19 +222,10 @@ private fun SettingsRoot(
     val syncSummary by app.session.syncSummary.collectAsStateWithLifecycle()
     val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
     val signedIn = activeSession?.status == com.clerk.api.session.Session.SessionStatus.ACTIVE
-    val scope = rememberCoroutineScope()
-    var subscriptionTier by remember(signedIn) { mutableStateOf<String?>(null) }
+    val subscriptionTier = observeSettingsPlan(activeSession?.planOwner()).status?.subscriptionTier
     val notificationsOn by app.settings.dailyNotificationEnabled.collectAsStateWithLifecycle()
     val notificationTime by app.settings.dailyNotificationTime.collectAsStateWithLifecycle()
     val notificationsStatus = if (!signedIn) null else if (notificationsOn) notificationTime else nativeText("Off")
-    LaunchedEffect(signedIn) {
-        subscriptionTier = if (signedIn) {
-            runCatching { app.repository.getSubscriptionStatus()?.subscriptionTier }.getOrNull()
-        } else {
-            null
-        }
-    }
-
     Column(
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         modifier = Modifier
@@ -1407,34 +1408,72 @@ private fun NotificationDestination() {
 
 // ── Subscription ───────────────────────────────────────────────────────────
 
+private fun com.clerk.api.session.Session.planOwner(): LibrarySyncSession? {
+    if (status != com.clerk.api.session.Session.SessionStatus.ACTIVE) return null
+    return LibrarySyncSession(id, user?.id ?: return null)
+}
+
+private data class SettingsPlan(
+    val status: SubscriptionStatusResult? = null,
+    val failed: Boolean = false
+)
+
+@Composable
+private fun observeSettingsPlan(session: LibrarySyncSession?, retry: Int = 0): SettingsPlan {
+    val app = rememberApp()
+    val auth by app.repository.authState.collectAsStateWithLifecycle()
+    var plan by remember(session, retry) { mutableStateOf(SettingsPlan()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, session, retry) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (session == null || session != currentLibrarySession()) return@LifecycleEventObserver
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val now = System.currentTimeMillis()
+                plan = plan.copy(status = plan.status?.visibleTo(session.subject, now))
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(session, auth, retry) {
+        if (session == null) return@LaunchedEffect
+        try {
+            val updates = app.repository.observeSubscriptionStatus().flowOn(Dispatchers.IO)
+            updates.collectLatest { value ->
+                if (session != currentLibrarySession()) return@collectLatest
+                val status = value.visibleTo(session.subject, System.currentTimeMillis())
+                plan = SettingsPlan(status, failed = status == null)
+                val expiry = status?.entitlementExpiresAt?.toLong() ?: return@collectLatest
+                delay((expiry - System.currentTimeMillis()).coerceAtLeast(0))
+                if (session == currentLibrarySession()) {
+                    plan = SettingsPlan(status.visibleTo(session.subject, expiry))
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            if (session == currentLibrarySession()) plan = SettingsPlan(failed = true)
+        }
+    }
+    return plan
+}
+
 @Composable
 private fun SubscriptionDestination() {
     val app = rememberApp()
     val colors = LocalHadithlyColors.current
     val uriHandler = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
-    val accountId = Clerk.userFlow.collectAsStateWithLifecycle().value?.id
-    val signedIn = accountId != null
+    val activeSession by Clerk.sessionFlow.collectAsStateWithLifecycle()
+    val session = activeSession?.planOwner()
     val purchaseState by app.purchases.state.collectAsStateWithLifecycle()
-    var loading by remember(accountId) { mutableStateOf(true) }
-    var loadFailed by remember(accountId) { mutableStateOf(false) }
-    var status by remember(accountId) { mutableStateOf<SubscriptionStatusResult?>(null) }
-    var restoring by remember { mutableStateOf(false) }
-    LaunchedEffect(accountId) {
-        status = null
-        loading = true
-        loadFailed = false
-        if (signedIn) {
-            try { app.repository.observeSubscriptionStatus().collect { value ->
-                if (Clerk.user?.id == accountId) { status = value; loading = false; loadFailed = false }
-            } } catch (error: kotlinx.coroutines.CancellationException) { throw error }
-            catch (_: Exception) { loading = false; loadFailed = true }
-        }
-    }
+    var retry by remember(session) { mutableStateOf(0) }
+    var restoring by remember(session) { mutableStateOf(false) }
+    val plan = observeSettingsPlan(session, retry)
+    val status = plan.status
 
     ScrollColumn {
         CardColumn {
-            if (!signedIn) {
+            if (session == null) {
                 Text(
                     nativeText(
                         "Sign in to see your subscription. Purchases stay attached to your Hadithly account across devices."
@@ -1443,11 +1482,13 @@ private fun SubscriptionDestination() {
                     color = colors.textSecondary
                 )
             } else {
-                if (loading && status == null) {
+                if (!plan.failed && status == null) {
                     com.hadithly.app.core.theme.ContentSkeleton(com.hadithly.app.core.theme.SkeletonKind.Compact, label = "Loading subscription")
-                } else if (loadFailed && status == null) {
+                } else if (plan.failed && status == null) {
                     Text(nativeText("Subscription details could not load"), color = colors.textSecondary)
-                    TextButton(onClick = { scope.launch { loading = true; status = runCatching { app.repository.getSubscriptionStatus() }.getOrNull(); loading = false; loadFailed = status == null } }) { Text(nativeText("Try again"), color = colors.interactive) }
+                    TextButton(onClick = { retry += 1 }) {
+                        Text(nativeText("Try again"), color = colors.interactive)
+                    }
                 } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1474,13 +1515,15 @@ private fun SubscriptionDestination() {
                 TextButton(
                     enabled = !restoring,
                     onClick = {
-                        restoring = true
-                        app.purchases.restore { _ ->
-                            restoring = false
-                            scope.launch { runCatching { app.repository.getSubscriptionStatus() }.onSuccess { status = it; loadFailed = false }.onFailure { loadFailed = true } }
+                        if (session == currentLibrarySession()) {
+                            restoring = true
+                            app.purchases.restore {
+                                if (session == currentLibrarySession()) {
+                                    restoring = false
+                                    retry += 1
+                                }
+                            }
                         }
-                        // restore() early-returns when unconfigured; never strand the spinner.
-                        if (!purchaseState.configured) restoring = false
                     },
                     modifier = Modifier.testTag("settings.subscription.restore"),
                 ) { Text(nativeText(if (restoring) "Restoring…" else "la2.restore"), color = colors.textPrimary) }

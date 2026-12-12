@@ -171,6 +171,27 @@ final class SettingsS1Tests: XCTestCase {
         }
     }
 
+    func testSubscriptionPlanIsBoundToTheSessionAndFiniteDeadline() throws {
+        let owner = LibrarySyncSession(id: "session-a", subject: "owner")
+        let other = LibrarySyncSession(id: "session-b", subject: "other")
+        let paid = SubscriptionStatus(
+            accountId: "owner", subscriptionTier: "pro", entitlementExpiresAt: 1000,
+            phase: "grace", store: "play_store")
+        let plan = SettingsPlan(session: owner, status: paid)
+        XCTAssertEqual(plan.visible(in: owner, at: 999)?.subscriptionTier, "pro")
+        XCTAssertEqual(plan.visible(in: owner, at: 999)?.phase, "grace")
+        XCTAssertEqual(plan.visible(in: owner, at: 1000)?.subscriptionTier, "free")
+        XCTAssertNil(plan.visible(in: owner, at: 1000)?.store)
+        XCTAssertNil(plan.visible(in: nil, at: 999))
+        XCTAssertNil(plan.visible(in: other, at: 999))
+        XCTAssertNil(plan.visible(in: LibrarySyncSession(id: "new", subject: "owner"), at: 999))
+        XCTAssertNil(SettingsPlan(session: other, status: paid).visible(in: other, at: 999))
+        let legacy = try JSONDecoder().decode(
+            SubscriptionStatus.self, from: Data(#"{"subscriptionTier":"pro","entitlementExpiresAt":1000}"#.utf8))
+        XCTAssertEqual(legacy.visible(to: owner.subject, at: 999)?.subscriptionTier, "pro")
+        XCTAssertEqual(legacy.visible(to: owner.subject, at: 1000)?.subscriptionTier, "free")
+    }
+
     func testSubscriptionDisplayNames() {
         XCTAssertEqual(SettingsSubscription.displayName(tier: "pro"), "Hadithly Pro")
         XCTAssertEqual(SettingsSubscription.displayName(tier: "trial"), "Pro trial")
