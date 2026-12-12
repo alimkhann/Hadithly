@@ -79,8 +79,9 @@ async function currentGrant(ctx: QueryCtx, job: Job) {
   const binding = await findProcessingGrant(ctx, target, "schemaVersion" in job.v2 ? job.v2.accountDigest : undefined);
   if (binding.state !== "ready" || binding.grant.grantId !== job.v2.grantId ||
     binding.grant.originalRevision !== job.sourceDigest) return null;
-  if ("schemaVersion" in target && await v2GenerationKey(
-    binding.grant.originalKey, target.locale, binding.grant.grantId, undefined, target.profile,
+  if (await v2GenerationKey(
+    binding.grant.originalKey, target.locale, binding.grant.grantId, binding.grant.comparison?.textSHA256,
+    "schemaVersion" in target ? target.profile : undefined,
   ) !== job.v2FlightKey) return null;
   return binding.grant;
 }
@@ -94,7 +95,13 @@ async function callerJob(ctx: QueryCtx, job: Doc<"aiGenerationJobs"> | null): Pr
 }
 
 export async function generationRequestContext(ctx: QueryCtx, target: V2GenerationTarget, accountDigest?: string) {
-  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) return { state: "unavailable" as const };
+  if (!V2_GENERATION_ENABLED() || !supportsV2GenerationLocale(target.locale)) {
+    if (!("schemaVersion" in target)) {
+      const lookup = await generationLookup(ctx, target);
+      if (lookup.state === "publisher" || lookup.state === "shared") return { state: "cached" as const };
+    }
+    return { state: "unavailable" as const };
+  }
   const binding = await findProcessingGrant(ctx, target, accountDigest);
   if (binding.state !== "ready") return binding;
   const grant = binding.grant;

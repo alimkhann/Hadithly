@@ -11,8 +11,8 @@ export function supportsV2GenerationLocale(locale: string) {
   }
 }
 
-const V2_PROMPT_VERSION = "v2-arabic-direct-1";
-const V2_COMPARISON_VERSION = "v2-verified-comparison-1";
+const V2_PROMPT_VERSION = "v2-exact-witness-2";
+const V2_COMPARISON_VERSION = "v2-verified-comparison-2";
 export const V2_ATTEMPT_LIMIT = 2;
 export const V2_RETRY_DELAY_MS = 30_000;
 export const V2_ATTEMPT_WINDOW_MS = 30 * 60_000;
@@ -60,8 +60,8 @@ export const v2GenerationJob = v.union(
 export async function v2GenerationKey(originalKey: string, locale: string, grantId: string, comparisonSHA256?: string, layeredProfile?: LayeredGenerationTarget["profile"]) {
   return translationTextDigest(JSON.stringify([
     "hadithly-generation-v2", "hadith-translation", originalKey, locale,
-    GENERATION_MODEL, V2_PROMPT_VERSION, grantId,
-    ...(layeredProfile ? [layeredProfile, GENERATION_PROVIDER_SETTINGS] : []),
+    GENERATION_MODEL, V2_PROMPT_VERSION, grantId, GENERATION_PROVIDER_SETTINGS,
+    ...(layeredProfile ? [layeredProfile] : []),
     ...(comparisonSHA256 ? [V2_COMPARISON_VERSION, comparisonSHA256] : []),
   ]));
 }

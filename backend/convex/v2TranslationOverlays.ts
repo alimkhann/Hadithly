@@ -5,7 +5,7 @@ import { internalMutation, query, type QueryCtx } from "./_generated/server";
 import { activeAuthorizedRelease } from "./contentReleases";
 import { contentDeliveryOrigin } from "./lib/contentRelease";
 import { exactTranslationLocale, isTranslationCanonicalId, translationTextDigest } from "./lib/v2Translation";
-import { outcomeFor, sourceFor } from "./v2Translations";
+import { outcomeFor, ownsTranslationApproval, sourceFor, translationApproval } from "./v2Translations";
 
 const MAX_MEMBERS = 48;
 const MAX_BYTES = 512 * 1024;
@@ -64,14 +64,12 @@ export const authorize = internalMutation({
     if (!payload) throw new Error("V2_TRANSLATION_OFFLINE_MEMBERS_UNAVAILABLE");
     const version = await translationTextDigest(payload);
     const previous = await latestFor(ctx, release._id, locale);
-    if (previous?.version === version && previous.approvalReceipt === approvalReceipt && previous.revokedAt === undefined) {
+    if (previous?.version === version && previous.approvalReceipt === approvalReceipt && previous.revokedAt === undefined &&
+      await ownsTranslationApproval(ctx, previous)) {
       return { overlayId: previous._id, version };
     }
     if ((previous?._id ?? null) !== expectedOverlayId) throw new Error("V2_TRANSLATION_OFFLINE_OVERLAY_CHANGED");
-    const used = await ctx.db.query("v2TranslationOfflineOverlays").withIndex("by_approval_receipt", q =>
-      q.eq("approvalReceipt", approvalReceipt),
-    ).first();
-    if (used) throw new Error("V2_TRANSLATION_OFFLINE_APPROVAL_ALREADY_USED");
+    if (await translationApproval(ctx, approvalReceipt)) throw new Error("V2_TRANSLATION_OFFLINE_APPROVAL_ALREADY_USED");
     const overlayId = await ctx.db.insert("v2TranslationOfflineOverlays", {
       releaseId: release._id, locale, members: ordered, offlineAccessUntil, approvalReceipt, version,
     });
@@ -123,7 +121,8 @@ export const download = query({
     if (!release) return { state: "absent" as const };
     const overlay = await latestFor(ctx, release._id, locale);
     const now = Date.now();
-    if (!overlay || overlay.revokedAt !== undefined || overlay.expiredAt !== undefined || overlay.offlineAccessUntil <= now) {
+    if (!overlay || overlay.revokedAt !== undefined || overlay.expiredAt !== undefined || overlay.offlineAccessUntil <= now ||
+      !await ownsTranslationApproval(ctx, overlay)) {
       return { state: "absent" as const };
     }
     // A random cache validator cannot force a fresh read of all the shared texts.

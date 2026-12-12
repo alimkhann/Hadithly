@@ -17,7 +17,7 @@ import { appendEvidenceAudit, automatedActor } from "./lib/evidenceAudit";
 import { finishEvidenceCase, queueEvidenceCase, revokeEvidencePublication } from "./evidenceCases";
 import { RELATED_TRANSLATION_LANGUAGES } from "./lib/generationPolicy";
 import { activeAuthorizedRelease } from "./contentReleases";
-import { outcomeFor, publishWithGrant, sourceFor } from "./v2Translations";
+import { outcomeFor, ownsTranslationApproval, publishWithGrant, sourceFor } from "./v2Translations";
 import { isTranslationCanonicalId, readTranslationSource, translationTextDigest, v2SharedRevisionTarget } from "./lib/v2Translation";
 
 export const CONSENT_VERSION = "e3-contribution-v1";
@@ -669,7 +669,7 @@ export const authorizeV2Review = internalMutation({
     const budget = v2ReviewBudget();
     const grant = await ctx.db.get("v2TranslationSharingGrants", job.v2GrantId);
     const snapshot = budget && reviewGrantCurrent(grant, now) ? await snapshotFor(ctx, submission, original) : null;
-    if (!snapshot?.v2 || !grant || snapshot.binding !== job.snapshotSha256 ||
+    if (!snapshot?.v2 || !grant || !await ownsTranslationApproval(ctx, grant) || snapshot.binding !== job.snapshotSha256 ||
       grant.correction?.packetSHA256 !== snapshot.binding || grant.correction.submissionId !== submissionId ||
       grant.originalKey !== snapshot.v2.source.originalKey || grant.locale !== snapshot.v2.target.locale ||
       grant.contentSHA256 !== await translationTextDigest(submission.proposedContent) ||

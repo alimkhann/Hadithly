@@ -831,6 +831,9 @@ export default defineSchema({
     .index("by_source_account_locale_model", ["sourceId", "layeredAccount", "locale", "processorModel"])
     .index("by_source_account_locale_receipt", ["sourceId", "layeredAccount", "locale", "termsReceipt"])
     .index("by_layered_owner", ["layeredOwnerId"]),
+  retiredTranslationApprovals: defineTable({
+    approvalReceipt: v.string(),
+  }).index("by_approval_receipt", ["approvalReceipt"]),
   v2TranslationSharingGrants: defineTable({
     ...approvedTranslationScope.fields,
     correction: v.optional(v.object({
@@ -845,6 +848,7 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     expiredAt: v.optional(v.number()),
   }).index("by_correction_approval", ["correction.submissionId", "approvalReceipt"])
+    .index("by_approval_receipt", ["approvalReceipt"])
     .index("by_correction_review_due", ["correction.reviewDueAt"]),
   v2TranslationRevisions: defineTable({
     originalKey: v.string(),
