@@ -78,6 +78,18 @@ describe("Q1 rolling allowance", () => {
     expect(rollingAllowance({ now, limit: 5, successes: [now - WINDOW_MS, now - WINDOW_MS + 1, now, now + 1], reservations: [now, now + 1] }))
       .toMatchObject({ used: 2, reserved: 1, remaining: 2, retryAt: null });
   });
+  test("fresh allowance reads reject a stale identity and release the first eligible charge", async () => {
+    const f = await fixture();
+    const now = Date.now();
+    await seedCharges(f, [now - WINDOW_MS + 1, now, now, now, now]);
+    const read = api.quotas.readTranslationAllowance;
+    const args = { expectedAccountId: "q1-owner" };
+    await expect(f.t.mutation(read, args)).rejects.toThrow("Unauthenticated");
+    await expect(f.owner.mutation(read, { expectedAccountId: "other" })).rejects.toThrow("SUBSCRIPTION_ACCOUNT_CHANGED");
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 0, retryAt: now + 1 });
+    vi.setSystemTime(now + 1);
+    expect(await f.owner.mutation(read, args)).toMatchObject({ remaining: 1, retryAt: null });
+  });
   test("window boundary executes the indexed query", async () => {
     const f = await fixture(); const now = Date.now();
     await seedCharges(f, [now - WINDOW_MS + 1, now, now, now, now]);

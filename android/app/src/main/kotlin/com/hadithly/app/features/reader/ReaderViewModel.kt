@@ -81,7 +81,7 @@ data class ReaderTranslationRequests(
     val isSignedIn: () -> Boolean,
     val stored: suspend (ReaderHadith, String) -> ReaderTranslation?,
     val generate: suspend (String, String) -> ReaderTranslation,
-    val allowance: suspend () -> TranslationAllowance?,
+    val allowance: suspend (String?) -> TranslationAllowance?
 )
 
 /**
@@ -2671,7 +2671,8 @@ class ReaderViewModel(
     }
 
     private suspend fun refreshTranslationAllowance(id: String, language: String, accountId: String?) {
-        val allowance = runCatching { translationRequests.allowance() }.getOrNull() ?: return
+        val allowance = runCatching { translationRequests.allowance(accountId) }.getOrNull()
+            ?: return
         if (_state.value.language != language || Clerk.user?.id != accountId || !translationRequests.isSignedIn()) return
         _state.update { it.copy(translationAllowances = it.translationAllowances + (id to allowance)) }
     }
