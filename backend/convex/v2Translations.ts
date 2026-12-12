@@ -158,7 +158,12 @@ async function approvedComparisonReview(
     ? review : null;
 }
 
-/** Processing permission is independent of release display and translation sharing. */
+function processingReceipts(ctx: QueryCtx, sourceId: Id<"v2TranslationSources">, locale: string, receipt: string) {
+  return ctx.db.query("v2TranslationProcessingGrants").withIndex("by_source_account_locale_receipt", q =>
+    q.eq("sourceId", sourceId).eq("layeredAccount", undefined).eq("locale", locale).eq("termsReceipt", receipt),
+  ).take(2);
+}
+
 export const recordProcessingGrant = internalMutation({
   args: {
     ...processingArgs, termsReceipt: v.string(), permitsPrivateDisplay: v.literal(true),
@@ -179,6 +184,9 @@ export const recordProcessingGrant = internalMutation({
         !sha256.test(comparison.termsReceipt) || !review || review.decisionReceipt === termsReceipt) {
         throw new Error("INVALID_V2_TRANSLATION_COMPARISON_GRANT");
       }
+    }
+    if ((await processingReceipts(ctx, source._id, locale, termsReceipt)).length) {
+      throw new Error("V2_TRANSLATION_PROCESSING_APPROVAL_REPLAY");
     }
     return ctx.db.insert("v2TranslationProcessingGrants", {
       sourceId: source._id, locale, processorModel: GENERATION_MODEL, termsReceipt, permitsPrivateDisplay, comparison, expiresAt,
@@ -222,6 +230,7 @@ async function processingGrantForSource(ctx: QueryCtx, source: Doc<"v2Translatio
       q.eq("sourceId", source._id).eq("locale", locale).eq("processorModel", GENERATION_MODEL))
     .order("desc").take(1);
   if (!grant || grant.permitsPrivateDisplay !== true || grant.revokedAt !== undefined || grant.expiresAt <= Date.now()) return null;
+  if ((await processingReceipts(ctx, source._id, locale, grant.termsReceipt)).length !== 1) return null;
   const stored = grant.comparison;
   const comparison = stored?.reviewId && { ...stored, reviewId: stored.reviewId };
   if (stored && (!comparison || !await approvedComparisonReview(ctx, source, comparison, grant.expiresAt))) return null;
@@ -259,7 +268,29 @@ export const readSourceForProcessing = internalAction({
   },
 });
 
-/** This operator entry point records an independently approved sharing decision. */
+export async function translationApproval(ctx: QueryCtx, approvalReceipt: string) {
+  const [grants, offline, retired] = await Promise.all([
+    ctx.db.query("v2TranslationSharingGrants").withIndex("by_approval_receipt", q =>
+      q.eq("approvalReceipt", approvalReceipt),
+    ).take(2),
+    ctx.db.query("v2TranslationOfflineOverlays").withIndex("by_approval_receipt", q =>
+      q.eq("approvalReceipt", approvalReceipt),
+    ).take(2),
+    ctx.db.query("retiredTranslationApprovals").withIndex("by_approval_receipt", q =>
+      q.eq("approvalReceipt", approvalReceipt),
+    ).first(),
+  ]);
+  if (retired || offline.length + grants.length > 1) return "consumed";
+  return grants[0] ?? offline[0] ?? null;
+}
+
+export async function ownsTranslationApproval(
+  ctx: QueryCtx, row: Doc<"v2TranslationSharingGrants"> | Doc<"v2TranslationOfflineOverlays">,
+) {
+  const owner = await translationApproval(ctx, row.approvalReceipt);
+  return owner !== "consumed" && owner?._id === row._id;
+}
+
 export const recordSharingGrant = internalMutation({
   args: {
     ...passageArgs,
@@ -275,6 +306,14 @@ export const recordSharingGrant = internalMutation({
       source.publishedLocales.includes(scope.locale) || !/^[0-9a-f]{64}$/.test(scope.contentSHA256) ||
       !/^[0-9a-f]{64}$/.test(approvalReceipt) || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
       throw new Error("INVALID_V2_TRANSLATION_SHARING_GRANT");
+    }
+    const existing = await translationApproval(ctx, approvalReceipt);
+    if (existing) {
+      if (existing === "consumed" || !("originalKey" in existing) || existing.correction || !grantIsCurrent(existing, Date.now()) ||
+        existing.originalKey !== scope.originalKey || existing.locale !== scope.locale ||
+        existing.kind !== scope.kind || existing.contentSHA256 !== scope.contentSHA256 ||
+        existing.expiresAt !== expiresAt) throw new Error("INVALID_V2_TRANSLATION_SHARING_GRANT");
+      return existing._id;
     }
     const grantId = await ctx.db.insert("v2TranslationSharingGrants", { ...scope, approvalReceipt, expiresAt });
     await ctx.scheduler.runAt(expiresAt, internal.v2Translations.expireSharing, { grantId });
@@ -300,11 +339,10 @@ export const recordCorrectionApproval = internalMutation({
       current.translation.revisionId !== target.revisionId || source.originalRevision !== target.originalRevision) {
       throw new Error("V2_TRANSLATION_REVISION_CHANGED");
     }
-    const existing = await ctx.db.query("v2TranslationSharingGrants").withIndex("by_correction_approval", q =>
-      q.eq("correction.submissionId", submissionId).eq("approvalReceipt", approvalReceipt),
-    ).unique();
+    const existing = await translationApproval(ctx, approvalReceipt);
     if (existing) {
-      if (!grantIsCurrent(existing, Date.now()) || existing.correction?.packetSHA256 !== packetSHA256 ||
+      if (existing === "consumed" || !("originalKey" in existing) || !grantIsCurrent(existing, Date.now()) ||
+        existing.correction?.submissionId !== submissionId || existing.correction.packetSHA256 !== packetSHA256 ||
         existing.expiresAt !== expiresAt) throw new Error("INVALID_V2_CORRECTION_APPROVAL");
       return existing._id;
     }
@@ -342,7 +380,7 @@ export async function publishWithGrant(
     if (!source || !grantIsCurrent(grant, now) || grant.originalKey !== source.originalKey ||
       source.publishedLocales.includes(grant.locale) || !content.trim() ||
       new TextEncoder().encode(content).byteLength > MAX_SHARED_TRANSLATION_BYTES ||
-      await translationTextDigest(content) !== grant.contentSHA256 ||
+      await translationTextDigest(content) !== grant.contentSHA256 || !await ownsTranslationApproval(ctx, grant) ||
       grant.correction && !await correctionGrantAvailable(ctx, grant)) {
       throw new Error("V2_TRANSLATION_SHARING_GRANT_MISMATCH");
     }
@@ -414,7 +452,8 @@ export async function outcomeFor(
     return { state: "missing" };
   }
   if (revision.originalKey !== source.originalKey || revision.locale !== locale ||
-    grant.originalKey !== revision.originalKey || grant.locale !== revision.locale || grant.kind !== revision.kind) {
+    grant.originalKey !== revision.originalKey || grant.locale !== revision.locale || grant.kind !== revision.kind ||
+    grant.contentSHA256 !== await translationTextDigest(revision.content) || !await ownsTranslationApproval(ctx, grant)) {
     return { state: "unavailable" };
   }
   return {

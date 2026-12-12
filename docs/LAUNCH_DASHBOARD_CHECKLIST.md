@@ -353,6 +353,22 @@ every new device, which contradicted the owner's standard basic-auth contract.
   hosted sign-in page and its final round-trip stays in D4's physical-device
   matrix because it needs the owner's Apple ID credentials.
 
+### Paid release configuration
+
+- [ ] Run `python3 scripts/check_paid_release.py` in the checkout containing the
+  production files. Check both Clerk keys and each public RevenueCat SDK key
+  against the intended project separately. The local check compares formats,
+  account configuration and legal URLs. It does not resolve build overrides,
+  prove the keys work or verify signing. Keep store submission blocked until
+  the signed builds and their actual callbacks pass.
+- [ ] Check the [subscription settings](../backend/subscriptions.env.example)
+  and webhook secret on the approved deployment using redacted readback.
+  Confirm the production environment, exact app IDs and product plans.
+  Verify subscriber reads and authenticated deliveries separately. Install
+  backend support for the account mismatch guard before releasing clients.
+- [ ] Run the [local entitlement rehearsal](Q2_VERIFICATION.md#isolated-v2-entitlement-rehearsal)
+  and the real sandbox matrix. Record them separately.
+
 ### Convex production
 
 Target: `giddy-ox-648` at
@@ -374,8 +390,8 @@ Required variable names:
 - `FCM_PRIVATE_KEY`
 
 - [x] Confirm every required name exists without printing its value.
-  (`npx convex env list --prod | cut -d= -f1`: all twelve required names plus
-  `CLERK_JWT_ISSUER_DOMAIN`.)
+  The historical check covered twelve names plus `CLERK_JWT_ISSUER_DOMAIN`.
+  Verify names without listing values, including multiline secrets.
 - [x] Deploy the current schema and functions after Clerk and provider values are
   valid. (`CONVEX_DEPLOYMENT=prod:giddy-ox-648 npx convex deploy`: schema
   validation complete, no indexes deleted.)
