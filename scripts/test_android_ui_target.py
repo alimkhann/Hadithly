@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prove the UI runner never selects implicit or physical targets."""
 import importlib.util
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,7 +40,7 @@ class AndroidUITargetTests(unittest.TestCase):
             self.assertNotIn('--serial',gradle.call_args.args[0])
 
 class AndroidUIResultTests(unittest.TestCase):
-    def run_selector(self, fresh=None, stale=None, selector='com.example.Test#case', gradle_exit=0):
+    def run_selector(self, fresh=None, stale=None, selector='com.example.Test#case', gradle_exit=0, update=None):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             report = root / 'android/app/build/outputs/androidTest-results/connected/debug/TEST-device.xml'
@@ -48,6 +49,8 @@ class AndroidUIResultTests(unittest.TestCase):
                 report.write_text(stale)
 
             def gradle(*args, **kwargs):
+                if update is not None:
+                    update(report)
                 if fresh is not None:
                     report.write_text(fresh)
                 return gradle_exit
@@ -80,7 +83,20 @@ class AndroidUIResultTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotEqual(self.run_selector(fresh=xml), 0)
         self.assertNotEqual(self.run_selector(stale=passed), 0)
-        self.assertEqual(self.run_selector(stale=passed, fresh=passed), 0)
+        previous = passed.replace('<testsuites ', '<testsuites timestamp="2026-10-26T22:00:00" ')
+        current = passed.replace('<testsuites ', '<testsuites timestamp="2026-10-26T23:00:00" ')
+        self.assertEqual(self.run_selector(stale=previous, fresh=current), 0)
+        self.assertEqual(self.run_selector(stale=previous, fresh=previous), 1)
+
+    def test_prior_xml_is_not_a_new_pass_after_metadata_change_or_copy(self):
+        passed = '<testsuite tests="1"><testcase classname="com.example.Test" name="case"/></testsuite>'
+        for action, update in {
+            'mode': lambda path: path.chmod(0o600),
+            'timestamp': lambda path: os.utime(path, (1, 1)),
+            'copy': lambda path: path.with_name('TEST-replay.xml').write_bytes(path.read_bytes()),
+        }.items():
+            with self.subTest(action=action):
+                self.assertEqual(self.run_selector(stale=passed, update=update), 1)
 
     def test_mixed_selection_requires_every_explicit_case(self):
         xml = ('<testsuites tests="2"><testsuite tests="2">'

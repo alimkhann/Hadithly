@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run selected instrumentation cases on one verified emulator."""
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -20,21 +21,18 @@ def command(serial, classes):
             '-Pandroid.testInstrumentationRunnerArguments.class=' + ','.join(classes)]
 
 
-def report_versions(directory):
-    versions = {}
+def reports(directory):
     for path in directory.glob('TEST-*.xml'):
         if path.is_file() and not path.is_symlink():
-            st = path.stat()
-            versions[path] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-    return versions
+            yield path.read_bytes()
 
 
 def require_passes(directory, before, methods):
     passed, invalid = set(), set()
-    for path, version in report_versions(directory).items():
-        if before.get(path) == version:
+    for content in reports(directory):
+        if hashlib.sha256(content).digest() in before:
             continue
-        report = ElementTree.parse(path).getroot()
+        report = ElementTree.fromstring(content)
         if int(report.get('tests', '0')) <= 0:
             continue
         for case in report.iter('testcase'):
@@ -70,7 +68,7 @@ def main():
     results = android / 'app/build/outputs/androidTest-results/connected/debug'
     methods = {selector for selector in args.classes if '#' in selector}
     try:
-        before = report_versions(results) if methods else {}
+        before = {hashlib.sha256(content).digest() for content in reports(results)} if methods else set()
         print(f'Running {len(args.classes)} selected UI case/class entries on {args.serial}', flush=True)
         status = subprocess.call(gradle, cwd=android, env=environment)
         if status == 0 and methods:
