@@ -401,34 +401,45 @@ try {
     await cli(["export", "--path", backup]);
   }
   const expiry = event("EXPIRATION");
-  const expire = () => deliver(expiry, { ...paid, expires_date: past }, "free");
-  await expire();
-  assert.equal((await allowance(pro)).limit, 5);
-  assert.equal((await allowance(pro)).remaining, 0);
-  assert.equal((await allowance(pro)).used, 100);
-  assert.equal((await allowance(free)).remaining, 0);
-  stage = "deletion and lost response";
-  const deletion = async () => {
-    const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
-    await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
-    return rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+  const replayExpiryAndDeletion = async () => {
+    const jobs = (await getRows("aiGenerationJobs")).filter(row => row.userId === proAccount._id);
+    assert.equal(jobs.length, 2);
+    assert(jobs.every(job => job.v2?.result?.content === "Synthetic fixture draft."));
+    await deliver(expiry, { ...paid, expires_date: past }, "free");
+    const downgraded = await allowance(pro);
+    assert.equal(downgraded.limit, 5);
+    assert.equal(downgraded.remaining, 0);
+    assert.equal(downgraded.used, 100);
+    for (const expected of [true, false]) {
+      const { authorization } = await rpc("mutation", "users:prepareAccountDeletion", {}, deviceB);
+      await rpc("mutation", "users:deleteCurrentUser", { authorization }, free, true);
+      const result = await rpc("mutation", "users:deleteCurrentUser", { authorization }, pro);
+      assert.equal(result.deleted, expected);
+    }
+    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
+    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
+    const charges = await getRows("aiUsageCharges", 120);
+    assert.equal(charges.length, 5);
+    assert(charges.every(row => row.userId !== proAccount._id));
+    const after = await getRows("aiGenerationJobs");
+    for (const job of jobs) {
+      const retained = after.find(row => row._id === job._id);
+      assert.equal(retained?.userId, undefined);
+      assert.equal(retained?.v2?.result, undefined);
+    }
+    assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
+    const calls = subscriberCalls;
+    assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
+    assert.equal(subscriberCalls, calls);
+    assert.equal((await allowance(free)).used, 5);
+    const [marker] = await getRows("accountDeletionMarkers");
+    assert.equal(marker.subjectDigest, digest(subjects[1]));
   };
-  assert.equal((await deletion()).deleted, true);
-  assert.equal((await deletion()).deleted, false);
-  await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
-  assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
-  assert.equal((await getRows("aiUsageCharges", 120)).some(row => row.userId === proAccount._id), false);
-  assert.equal((await getRows("aiGenerationJobs")).some(row => row.userId === proAccount._id), false);
-  assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
-  const callsBeforeDeletionReplay = subscriberCalls;
-  assert.equal(await rpc("action", "actions/subscriptions:refresh", {}, pro), false);
-  assert.equal(subscriberCalls, callsBeforeDeletionReplay);
-  assert.equal((await allowance(free)).used, 5);
+  stage = "expiry, deletion and lost response";
+  await replayExpiryAndDeletion();
   let restoreReceipt;
   if (recovery) {
     stage = "isolated account restore";
-    const [deletionMarker] = await getRows("accountDeletionMarkers");
-    assert.equal(deletionMarker.subjectDigest, digest(subjects[1]));
     await requireFixture();
     const start = Date.now();
     await cli(["import", "--replace-all", "--yes", backup]);
@@ -436,21 +447,9 @@ try {
     assert.equal((await allowance(pro)).used, 100);
     assert.deepEqual(await getRows("accountDeletionMarkers"), []);
     stage = "post-snapshot expiry and erasure replay";
-    await expire();
-    assert.equal((await allowance(pro)).used, 100);
-    assert.equal((await allowance(pro)).remaining, 0);
-    assert.equal((await deletion()).deleted, true);
-    assert.equal((await deletion()).deleted, false);
-    const [replayed] = await getRows("accountDeletionMarkers");
-    assert.equal(replayed.subjectDigest, deletionMarker.subjectDigest);
-    await rpc("mutation", "users:ensureCurrentUser", {}, deviceB, true);
-    assert.equal(await rpc("query", "users:getCurrentUser", {}, pro), null);
-    assert.equal((await allowance(free)).used, 5);
-    assert.equal((await getRows("aiUsageCharges", 120)).length, 5);
-    assert.equal((await getRows("aiGenerationJobs")).some(row => row.userId === proAccount._id), false);
-    assert.deepEqual(await getRows("subscriptionWebhookTargets"), []);
+    await replayExpiryAndDeletion();
     restoreReceipt = { restoredStalePro: true, expiryReconciled: true, erasureReplayed: true,
-      retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
+      erasedPrivateResults: 2, retainedOtherUserCharges: 5, restoreAndReplayMs: Date.now() - start, productionRestoreTested: false };
   }
   console.log(JSON.stringify({ commit: head, restoreReceipt, subscriberCalls, crossSessionRestore: true, deletionReplay: true,
     webhookPhases: ["paid", "replay", "cancelled", "grace", "expired", "renewed", "delayed expiry", "refunded", "restored", "expired"], deployment: "disposable loopback", signedFixtureIdentities: 2,
