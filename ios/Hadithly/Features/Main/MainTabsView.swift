@@ -19,6 +19,10 @@ enum ContinueWidgetRoute {
 }
 
 struct MainTabsView: View {
+    private enum TodayDestination: Hashable {
+        case settings
+    }
+
     @Binding var showSignIn: Bool
 
     @Environment(AppEnvironment.self) private var environment
@@ -31,9 +35,17 @@ struct MainTabsView: View {
     @State private var selection = Self.initialSelection
     @State private var continueRequestPending = false
     @State private var todayAppeared = false
-    @State private var showingSettings =
-        AutomationContext.allows("-NativeFinishingFixture")
-        && ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-settings"
+    @State private var todayPath = Self.initialTodayPath
+
+    private static var initialTodayPath: NavigationPath {
+        var path = NavigationPath()
+        if AutomationContext.allows("-NativeFinishingFixture")
+            && ProcessInfo.processInfo.environment["FINISH_SCREEN"] == "wadi-settings"
+        {
+            path.append(TodayDestination.settings)
+        }
+        return path
+    }
 
     private static var initialSelection: Int {
         if AutomationContext.allows("-NativeFinishingFixture") {
@@ -81,13 +93,18 @@ struct MainTabsView: View {
     }
 
     private func openSettings() {
-        showingSettings = true
+        guard todayPath.isEmpty else { return }
+        todayPath.append(TodayDestination.settings)
     }
 
     private var todayStack: some View {
-        NavigationStack {
+        NavigationStack(path: $todayPath) {
             todayTab
-                .navigationDestination(isPresented: $showingSettings) { settingsDestination }
+                .navigationDestination(for: TodayDestination.self) { destination in
+                    switch destination {
+                    case .settings: settingsDestination
+                    }
+                }
                 .onAppear { todayAppeared = true }
                 .onDisappear { todayAppeared = false }
         }

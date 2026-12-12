@@ -10,6 +10,43 @@ final class SettingsS1UITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testTodaySettingsOpensRowsDirectlyAndBackPopsOneScreen() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-onboarding.completed", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+
+        let todayProfile = app.buttons["today.settings"]
+        XCTAssertTrue(todayProfile.waitForExistence(timeout: timeout))
+        todayProfile.tap()
+
+        let settings = app.navigationBars["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: timeout))
+        let rows = [
+            ("settings.row.appearance", "settings.appearance.target"),
+            ("settings.row.appLanguage", "settings.uiLanguage.search"),
+            ("settings.row.hadithTranslation", "settings.language.search"),
+        ]
+        for (id, target) in rows {
+            let row = app.buttons[id]
+            XCTAssertTrue(row.waitForExistence(timeout: timeout), id)
+            scrollUntilHittable(row, in: app)
+            row.tap()
+
+            let destination = app.descendants(matching: .any)[target].firstMatch
+            XCTAssertTrue(destination.waitForExistence(timeout: timeout), id)
+            XCTAssertTrue(destination.isHittable, id)
+            XCTAssertFalse(settings.isHittable, id)
+
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(settings.waitForExistence(timeout: timeout), id)
+            XCTAssertTrue(row.isHittable, id)
+        }
+
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(todayProfile.waitForExistence(timeout: timeout))
+        XCTAssertTrue(todayProfile.isHittable)
+    }
+
     func testSignedOutSettingsNavigatesEveryDestination() throws {
         let app = XCUIApplication()
         app.launch()

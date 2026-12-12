@@ -60,8 +60,9 @@ preference.
 ## Today, settings and scenery
 
 The three reading tabs are Today, Library, and Saved. Today's profile control
-opens Settings in the existing navigation stack on iOS and in the existing
-Settings route on Android. Screens that ask the reader to make a choice use the
+opens Settings on Today's value-based navigation path on iOS, alongside the
+Settings subpages, and in the existing Settings route on Android. Screens that
+ask the reader to make a choice use the
 theme canvas rather than repeating the landscape. The Today and Library
 backgrounds follow their vertical scroll position and fade to the canvas.
 Reader text size, preferences, original references, and stored page anchors
