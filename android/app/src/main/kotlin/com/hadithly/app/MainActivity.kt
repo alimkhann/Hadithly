@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -26,6 +27,10 @@ import com.hadithly.app.core.links.CanonicalHadithLink
 import com.hadithly.app.core.preferences.LocaleFallback
 import com.hadithly.app.core.push.notificationHadithTarget
 import com.hadithly.app.core.theme.HadithlyTheme
+import com.hadithly.app.core.theme.LocalHadithlyColors
+import com.hadithly.app.core.theme.NativeLaunchArtwork
+import com.hadithly.app.core.theme.NativeLaunchStudy
+import com.hadithly.app.core.theme.ProcessLaunchStudy
 import com.hadithly.app.features.auth.SignInScreen
 import com.hadithly.app.features.main.MainTabs
 import com.hadithly.app.features.onboarding.OnboardingFlow
@@ -64,6 +69,14 @@ class MainActivity : ComponentActivity() {
         notificationTarget = notificationTarget(intent)
         continueWidgetRequest = widgetContinueRequest(intent)
         val fixtureExtras = if (BuildConfig.AUTOMATION && intent?.getStringExtra("fixture") == "r4") intent.extras else null
+        val launchStudy = ProcessLaunchStudy.take(
+            eligible = !BuildConfig.AUTOMATION &&
+                savedInstanceState == null &&
+                intent?.action == Intent.ACTION_MAIN &&
+                canonicalTarget == null &&
+                notificationTarget == null &&
+                continueWidgetRequest == null,
+        )
         setContent {
             if (fixtureExtras != null) {
                 HadithlyTheme {
@@ -71,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 LocalizedRootApp(
+                    launchStudy = launchStudy,
                     canonicalTarget = canonicalTarget,
                     notificationTarget = notificationTarget,
                     continueWidgetRequest = continueWidgetRequest,
@@ -120,6 +134,7 @@ class MainActivity : ComponentActivity() {
 /** Applies the synced UI locale to resources and directional Compose layout. */
 @Composable
 private fun LocalizedRootApp(
+    launchStudy: NativeLaunchStudy?,
     canonicalTarget: ReaderOpenTarget?,
     notificationTarget: ReaderOpenTarget?,
     continueWidgetRequest: Long?,
@@ -148,11 +163,14 @@ private fun LocalizedRootApp(
         androidx.compose.ui.platform.LocalLayoutDirection provides layoutDirection,
     ) {
         HadithlyTheme(theme = preferences.appTheme) {
-            RootApp(
-                canonicalTarget = canonicalTarget,
-                notificationTarget = notificationTarget,
-                continueWidgetRequest = continueWidgetRequest,
-            )
+            Box(Modifier.fillMaxSize().background(LocalHadithlyColors.current.background)) {
+                RootApp(
+                    canonicalTarget = canonicalTarget,
+                    notificationTarget = notificationTarget,
+                    continueWidgetRequest = continueWidgetRequest,
+                )
+                if (launchStudy != null) NativeLaunchArtwork(launchStudy)
+            }
         }
     }
 }

@@ -4,4 +4,14 @@
         <item name="android:statusBarColor">@color/hadithly_background</item>
         <item name="android:navigationBarColor">@color/hadithly_background</item>
     </style>
+
+    <!-- Android 12+ uses this single-color window background for its standard
+         starting surface, with the existing launcher icon. No exit hold. -->
+    <style name="Theme.Hadithly.Main" parent="Theme.Hadithly">
+        <item name="android:windowBackground">@color/hadithly_launch_background</item>
+        <item name="android:statusBarColor">@color/hadithly_launch_background</item>
+        <item name="android:navigationBarColor">@color/hadithly_launch_background</item>
+        <item name="android:windowLightStatusBar">@bool/hadithly_launch_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/hadithly_launch_light_bars</item>
+    </style>
 </resources>
