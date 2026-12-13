@@ -629,7 +629,7 @@ private struct LibraryShelfStage: View {
                         .offset(y: size.height * 0.37)
                 }
                 if #available(iOS 18.0, *), !staticView {
-                    LibraryShelfScene(books: books, rotor: rotor, focus: focus, direction: sign, failed: $failed)
+                    LibraryShelfScene(books: books, rotor: rotor, focus: $focus, direction: sign, failed: $failed)
                         .id(books)
                         .mask {
                             let side = reduceTransparency || contrast == .increased ? 1.0 : 0.58
@@ -681,9 +681,10 @@ private struct LibraryShelfStage: View {
             if !active && rotor.dragStart != nil { rotor.settle(on: focus) }
         }
         .onChange(of: focus) { _, new in
-            if !staticView { rotor.settle(on: new) }
+            if !staticView && rotor.dragStart == nil { rotor.settle(on: new) }
         }
         .onChange(of: sign) { _, new in rotor.setDirection(new) }
+        .onChange(of: staticView) { _, active in if active { rotor.stop() } }
         .onDisappear { rotor.stop() }
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("library.shelf")
@@ -713,6 +714,7 @@ private final class ShelfRotor {
     private var direction: CGFloat = 1
     private var current: CGFloat = 0
     private(set) var dragStart: CGFloat?
+    private var pendingDrag: CGFloat?
     private var animation: CADisplayLink?
     private var start = CGFloat.zero
     private var destination = CGFloat.zero
@@ -736,18 +738,21 @@ private final class ShelfRotor {
     }
 
     func move(by offset: CGFloat) {
+        guard !volumes.isEmpty else { return }
         if dragStart == nil {
             stop()
             dragStart = current
+            startDisplayLink()
         }
-        place((dragStart ?? current) + offset)
+        pendingDrag = (dragStart ?? current) + offset
+        animation?.isPaused = false
     }
 
     func settle(on turn: Int) {
         guard !volumes.isEmpty else { return }
-        if destination == CGFloat(turn), animation != nil { return }
+        if dragStart == nil, destination == CGFloat(turn), animation != nil { return }
+        start = pendingDrag ?? current
         stop()
-        start = current
         destination = CGFloat(turn)
         let travel = abs(destination - start)
         guard travel > 0.002 else {
@@ -756,6 +761,10 @@ private final class ShelfRotor {
         }
         began = CACurrentMediaTime()
         duration = min(0.74, 0.24 + travel * 0.18)
+        startDisplayLink()
+    }
+
+    private func startDisplayLink() {
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         animation = link
@@ -764,10 +773,21 @@ private final class ShelfRotor {
     func stop() {
         animation?.invalidate()
         animation = nil
+        pendingDrag = nil
         dragStart = nil
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        guard link === animation else { return }
+        if dragStart != nil {
+            if let pendingDrag {
+                place(pendingDrag)
+                self.pendingDrag = nil
+            } else {
+                link.isPaused = true
+            }
+            return
+        }
         let t = min(1, max(0, (link.targetTimestamp - began) / duration))
         let value = 1 - pow(1 - t, 3)
         place(start + (destination - start) * value)
@@ -803,11 +823,12 @@ private final class ShelfRotor {
             let bearing = atan(screenX / Self.distance)
             let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
             let roll = simd_quatf(angle: Float(pose.lift * 0.027), axis: [0, 0, 1])
-            book.orientation = roll * yaw
-            book.position = [
-                Float(screenX * (Self.distance - pose.depth) / Self.distance),
-                Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
-            ]
+            book.transform = Transform(
+                rotation: roll * yaw,
+                translation: [
+                    Float(screenX * (Self.distance - pose.depth) / Self.distance),
+                    Float(0.025 + 0.095 * pose.lift), Float(pose.depth),
+                ])
             centers.append((pose.turn, screenX / Self.fieldHeight))
         }
     }
@@ -817,7 +838,7 @@ private final class ShelfRotor {
 private struct LibraryShelfScene: View {
     let books: [ShelfBook]
     let rotor: ShelfRotor
-    let focus: Int
+    @Binding var focus: Int
     let direction: CGFloat
     @Binding var failed: Bool
 
