@@ -742,11 +742,11 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertNotEqual(captures[0], captures[1])
     }
 
-    func testSavedPreviewUsesReaderPresetWithoutChangingSavedChrome() {
+    func testSavedPreviewKeepsCardPaletteWithSeparateDarkReader() {
         let app = XCUIApplication()
         app.launchArguments = ["-NativeFinishingFixture"]
         app.launchEnvironment = ["HADITHLY_UI_TESTING": "1", "FINISH_SCREEN": "saved-preview",
-            "FINISH_THEME": "light", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
+            "FINISH_THEME": "paper", "FINISH_LOCALE": "en", "FINISH_SAVED_MODE": "arabic",
             "FINISH_SAVED_PRESET": "paper-dark"]
         app.launch()
         let preview = app.buttons["saved.preview.sunnah_now:bukhari:7"]
@@ -757,8 +757,8 @@ final class NativeFinishingUITests: XCTestCase {
         let canvas = pixel(app, at: CGPoint(x: 4, y: app.frame.midY))
         let inset = pixel(app, at: CGPoint(x: arabic.frame.midX, y: arabic.frame.minY - 5))
         XCTAssertGreaterThan(canvas[0], 200)
-        XCTAssertLessThan(inset[0], 80)
-        capture("saved-reader-paper-dark", app)
+        XCTAssertGreaterThan(inset[0], 160)
+        capture("saved-paper-card-dark-reader", app)
     }
 
     func testSavedFiltersAdaptToLargeText() {

@@ -203,8 +203,6 @@ private struct SavedHadithPreview: View {
     let ref: HadithRef
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
-    @Environment(\.readerSystemDark) private var readerSystemDark
-    @Environment(\.colorScheme) private var colorScheme
     @State private var source: (ref: HadithRef, result: Result<ReaderHadith, Error>)?
     @State private var stored: (request: TranslationRequest, result: Result<ReaderTranslation?, Error>)?
     @State private var retry = 0
@@ -222,7 +220,6 @@ private struct SavedHadithPreview: View {
 
     var body: some View {
         let preferences = environment.preferences.preferences
-        let previewPalette = preferences.localAppearance == nil ? palette : ReaderPalette.resolved(preferences, systemDark: readerSystemDark ?? (colorScheme == .dark))
         let language = preferences.translationLocale
         let request = preferences.translationVisible ? TranslationRequest(ref: ref, language: language, retry: retry) : nil
         let translationResult = stored?.request == request ? stored?.result : nil
@@ -236,27 +233,21 @@ private struct SavedHadithPreview: View {
         let text = translation?.translation ?? english
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if preferences.arabicVisible, !arabic.isEmpty {
-                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: previewPalette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
+                ReaderArabicText(text: arabic, size: preferences.arabicFontSize, font: preferences.arabicFont, color: palette.textPrimary, spacing: preferences.localTypography.arabicSpacing, margin: preferences.localTypography.arabicMargin, justified: preferences.localTypography.arabicJustified, wordSpacing: preferences.localTypography.arabicWordSpacing)
             }
             if preferences.translationVisible, let text, !text.isEmpty {
-                ReaderStoredTranslationView(text: text, translation: translation, palette: previewPalette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
+                ReaderStoredTranslationView(text: text, translation: translation, palette: palette, fontSize: preferences.translationFontSize, font: preferences.translationFont, bold: preferences.localTypography.translationBold, spacing: preferences.localTypography.translationSpacing, margin: preferences.localTypography.translationMargin, tracking: preferences.localTypography.translationTracking, wordSpacing: preferences.localTypography.translationWordSpacing, justified: preferences.localTypography.translationJustified)
                     .environment(\.layoutDirection, LocaleFallback.isRTL(language) ? .rightToLeft : .leftToRight)
             }
             if (needsSource && sourceResult == nil) || (request != nil && translationResult == nil && text == nil) {
-                ProgressView().tint(previewPalette.textSecondary)
+                ProgressView().tint(palette.textSecondary)
             } else if (needsSource && hadith == nil) || (translationResult?.failed == true && text == nil) {
                 Button("Preview unavailable. Tap to retry.") {
                     if hadith == nil { source = nil }
                     retry += 1
-                }.foregroundStyle(previewPalette.textSecondary)
+                }.foregroundStyle(palette.textSecondary)
             } else if preferences.translationVisible, text?.isEmpty != false {
-                Text("No translation yet").foregroundStyle(previewPalette.textSecondary)
-            }
-        }
-        .padding(preferences.localAppearance == nil ? 0 : 12)
-        .background {
-            if preferences.localAppearance != nil {
-                RoundedRectangle(cornerRadius: 10).fill(previewPalette.background)
+                Text("No translation yet").foregroundStyle(palette.textSecondary)
             }
         }
         .task(id: needsSource ? SourceRequest(ref: ref, retry: retry) : nil) {
