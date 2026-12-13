@@ -11,6 +11,25 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(ContinueReadingRail.coverPosition(for: "samt-muwatta-malik"), 0)
     }
 
+    func testWelcomeStripEmphasisIsContinuousInBothDirections() {
+        XCTAssertEqual(WelcomeStrip.volumes[WelcomeStrip.middle % WelcomeStrip.volumes.count], 1)
+        let stride: CGFloat = 174
+        func scale(_ x: CGFloat) -> CGFloat { WelcomeStrip.scale(offset: x, stride: stride, reduced: false) }
+        XCTAssertEqual(scale(0), 1)
+        XCTAssertEqual(scale(stride / 2), scale(-stride / 2))
+        XCTAssertEqual(scale(stride / 2), 0.94, accuracy: 0.001)
+        XCTAssertEqual(scale(stride), scale(2 * stride))
+        XCTAssertEqual(WelcomeStrip.scale(offset: stride, stride: stride, reduced: true), 1)
+    }
+
+    func testWelcomeDemoNeverReclaimsTheStripAfterTouch() {
+        var strip = WelcomeStrip()
+        XCTAssertEqual(strip.nextDemoSlot(after: WelcomeStrip.middle), WelcomeStrip.middle + 1)
+        strip.takeControl()
+        XCTAssertNil(strip.nextDemoSlot(after: WelcomeStrip.middle))
+        XCTAssertNil(strip.nextDemoSlot(after: WelcomeStrip.middle - 2))
+    }
+
     func testLandscapeFadesToCanvasAndDoesNotMoveWithReducedMotion() {
         let start = ScenicScroll(offset: 0, height: 400, reduceMotion: false)
         XCTAssertEqual(start.translation, 0)

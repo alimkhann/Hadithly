@@ -30,7 +30,7 @@ struct OnboardingFlowView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var welcomePosition: Int? = 31
+    @State private var welcomePosition: Int? = WelcomeStrip.middle
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("onboarding.la2.step") private var storedStep = 0
     @AppStorage("onboarding.la2.visited") private var visited = 0
