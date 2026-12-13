@@ -34,6 +34,7 @@
 		13EBF3961525D64A1ED974CF /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE399EF8C0296692C93AFAA /* TodayView.swift */; };
 		1485E872592E9A6194B6AAD1 /* DiagnosticsRelease.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87352C5138774D69E58E772B /* DiagnosticsRelease.swift */; };
 		14ED172B48EB3DC8D74EEF3C /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEA04AF518ACAFD1B3EF36B /* WidgetSnapshotTests.swift */; };
+		16A9F813F53B6A972C0AFC7A /* ReaderContents.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 47F85647E348211721226A4D /* ReaderContents.xcstrings */; };
 		16F5257FC13A75A335952F90 /* QuotaPaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4962698F596A699C8B5250D3 /* QuotaPaywallView.swift */; };
 		16F5B2FA0E358F14016D29EB /* Literata-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 4D7D0DEAFBCF03D3E618A9BA /* Literata-OFL.txt */; };
 		183389BF154A90916593DA8C /* SavedFilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1F10F0FE81C77441B11168 /* SavedFilterBar.swift */; };
@@ -143,6 +144,7 @@
 		6883120B0E1B04E403EF0E27 /* LibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8915CABC1FAD246BEAAE5CAA /* LibraryModel.swift */; };
 		6AFE015D85EF17C1672EF90F /* OfflineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2EAB93DD5FFF34DDFE6CD3 /* OfflineStore.swift */; };
 		6CDB6D53D800C6E2C13C33C8 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4034D0B1DE93B6783753B19 /* Theme.swift */; };
+		6D07E082B078A54E411181D6 /* ReaderContents.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 47F85647E348211721226A4D /* ReaderContents.xcstrings */; };
 		6E3B6618B8BA3744B02C08A5 /* NativeAppearanceBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59F26BC1CF585D7DAD7B6E09 /* NativeAppearanceBoundary.swift */; };
 		6E3CDFC6F756A6D19D962257 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C214D59D6095D0E12AC6322B /* WidgetSnapshot.swift */; };
 		6E9BFE98ECC5A22054A79410 /* SentryHintCompatibility.m in Sources */ = {isa = PBXBuildFile; fileRef = 0189ACC7C10BBA430CA1E88D /* SentryHintCompatibility.m */; };
@@ -445,6 +447,7 @@
 		4443E79D7EEEEF6A4F981865 /* Production.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Production.xcconfig; sourceTree = "<group>"; };
 		458281970E1E2168F5725489 /* GenerationRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerationRequest.swift; sourceTree = "<group>"; };
 		46E32C06D2CAF6E06910794A /* unified-reading-selection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "unified-reading-selection.json"; sourceTree = "<group>"; };
+		47F85647E348211721226A4D /* ReaderContents.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = ReaderContents.xcstrings; sourceTree = "<group>"; };
 		484F10BB9E42ADEFFF51772C /* ConvexLANVerificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvexLANVerificationTests.swift; sourceTree = "<group>"; };
 		493BD2510A9F66D5B3DDE11C /* TabChromeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabChromeUITests.swift; sourceTree = "<group>"; };
 		4962698F596A699C8B5250D3 /* QuotaPaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuotaPaywallView.swift; sourceTree = "<group>"; };
@@ -1088,6 +1091,7 @@
 				4E324FE0D1D1006972E76379 /* PublishedReadingProfile.swift */,
 				7D59289949A51095CFEDDE9F /* PublishedReadingSettings.swift */,
 				23DC026E62A1CE99ADDC578E /* ReaderChapterBoundaries.swift */,
+				47F85647E348211721226A4D /* ReaderContents.xcstrings */,
 				BE67BE4B3720C19D761E53BC /* ReaderEntry.swift */,
 				1424D8A40132B5F39FA23E7D /* ReaderModel.swift */,
 				58D35DB572137529526C5AA2 /* ReaderModels.swift */,
@@ -1387,6 +1391,7 @@
 				5B3EAB0B3AB3C9C29E1E95C3 /* NotoNaskhArabic.ttf in Resources */,
 				363365BB91A34E164BFCAF57 /* NotoSans-OFL.txt in Resources */,
 				0D00F2DB500CCD011BD0BA9F /* NotoSans.ttf in Resources */,
+				16A9F813F53B6A972C0AFC7A /* ReaderContents.xcstrings in Resources */,
 				750AEC18CA2891AE9ACFCE36 /* ScheherazadeNew-OFL.txt in Resources */,
 				7F760DC84B70271368BD50D8 /* ScheherazadeNew-Regular.ttf in Resources */,
 				9E8842E760113EB66C560207 /* cover_abu_dawood.png in Resources */,
@@ -1426,6 +1431,7 @@
 				83044E8F60B3BF57359BD542 /* NotoNaskhArabic.ttf in Resources */,
 				CEE35070188B490FEE3FC652 /* NotoSans-OFL.txt in Resources */,
 				61ADD1D72FE7B051314235C8 /* NotoSans.ttf in Resources */,
+				6D07E082B078A54E411181D6 /* ReaderContents.xcstrings in Resources */,
 				4FF7B958CF2AB65A86D5748C /* ScheherazadeNew-OFL.txt in Resources */,
 				3DECE59E3955995AE52F8117 /* ScheherazadeNew-Regular.ttf in Resources */,
 				91DF33BE137B920CD043953E /* cover_abu_dawood.png in Resources */,
@@ -1471,6 +1477,7 @@
 			);
 			inputPaths = (
 				"$(SRCROOT)/Hadithly/Info.plist",
+				"$(SRCROOT)/../scripts/local_convex.py",
 			);
 			name = "Configure development networking";
 			outputFileListPaths = (
@@ -1480,7 +1487,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\ncp \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\nif [ \"$CONFIGURATION\" = Debug ]; then\n  case \"$(printf '%s' \"${CONVEX_URL:-}\" | tr '[:upper:]' '[:lower:]')\" in\n    *giddy-ox-648.*)\n      echo \"error: Use local Convex or explicit Cloud Development for a Debug build.\"\n      exit 1\n      ;;\n  esac\n  /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity dict' \"$SCRIPT_OUTPUT_FILE_0\"\n  /usr/libexec/PlistBuddy -c 'Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true' \"$SCRIPT_OUTPUT_FILE_0\"\n  /usr/libexec/PlistBuddy -c 'Add :NSLocalNetworkUsageDescription string Connect to the local Hadithly development server.' \"$SCRIPT_OUTPUT_FILE_0\"\nfi\n";
+			shellScript = "/usr/bin/python3 \"$SCRIPT_INPUT_FILE_1\" ios\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1869,6 +1876,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = HadithlyIcon;
 				CODE_SIGN_ENTITLEMENTS = Hadithly/Hadithly.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CONVEX_URL = "";
 				DEVELOPMENT_TEAM = 6378AFQPXV;
 				DIAGNOSTICS_ENVIRONMENT = development;
 				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/Hadithly-Debug-Info.plist";

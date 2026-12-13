@@ -8,8 +8,25 @@ enum ReaderPreferencePanel: String, Hashable {
     case appearance = "Appearance"
 }
 
+struct ReaderLanguagePicker: View {
+    let languages: [ReadingLanguage]
+    let selection: Binding<String>
+
+    var body: some View {
+        Picker("Language", selection: selection) {
+            ForEach(languages) { language in
+                Text(verbatim: language.name)
+                    .tag(language.code)
+                    .accessibilityIdentifier("reader.language.\(language.code)")
+            }
+        }
+    }
+}
+
 struct ReaderQuickSettings: View {
-    var unifiedReading = false
+    let unifiedReading: Bool
+    @Binding var language: String
+    let publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.readerPalette) private var palette
     @Environment(\.colorScheme) private var colorScheme
@@ -23,9 +40,36 @@ struct ReaderQuickSettings: View {
 
     private var store: PreferencesStore { environment.preferences }
 
+    private var readingLanguage: some View {
+        let current = SupportedLanguages.language(for: language)
+        let available = unifiedReading ? (publishedLocales ?? []) + ["ar", language] : publishedLocales
+        return Menu {
+            ReaderLanguagePicker(languages: SupportedLanguages.ordered(available: available), selection: $language)
+                .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                LabeledContent("Reading language") {
+                    Text(verbatim: current.name).foregroundStyle(palette.textSecondary)
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(Theme.Typography.captionLabel)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            .foregroundStyle(palette.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .padding(.horizontal, Theme.Spacing.lg)
+            .background(.thinMaterial, in: Theme.Shape.control)
+        }
+        .accessibilityLabel("Reading language")
+        .accessibilityValue(Text(verbatim: current.name))
+        .accessibilityIdentifier("reader.translationLanguages")
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.lg) {
+                readingLanguage
                 HStack(spacing: Theme.Spacing.sm) {
                     HStack(spacing: 0) {
                         sizeButton(larger: false)
@@ -137,7 +181,8 @@ struct ReaderQuickSettings: View {
                         .accessibilityIdentifier("reader.quickTheme.\(preset.rawValue)")
                     }
                 }
-                ReaderPreferenceSections(prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading)
+                ReaderPreferenceSections(
+                    prefix: "reader", inQuickSettings: true, unifiedReading: unifiedReading, readingLocale: language)
             }
             .padding(.horizontal, Theme.Spacing.lg)
             .padding(.top, Theme.Spacing.sm)
@@ -208,10 +253,34 @@ struct ReaderQuickSettings: View {
     }
 }
 
+struct AutomaticTranslationControl: View {
+    let store: PreferencesStore
+    let onboarding: Bool
+    let prefix: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Toggle(
+                "Automatic translation",
+                isOn: Binding(
+                    get: { store.preferences.automaticTranslationChoice ?? onboarding },
+                    set: { store.setAutomaticTranslation($0) }
+                )
+            )
+            .accessibilityIdentifier("\(prefix).automaticTranslation")
+            Text("Translate missing text automatically, within your allowance. Turn off to translate on request.")
+                .font(.footnote)
+            Text("AI translations are labeled and may contain errors. Source details appear when available.")
+                .font(.footnote)
+        }
+    }
+}
+
 struct ReaderPreferenceSections: View {
     let prefix: String
     var inQuickSettings = false
     var unifiedReading = false
+    var readingLocale: String?
     var onLanguage: (String) -> Void = { _ in }
     var publishedLocales: [String]?
     @Environment(AppEnvironment.self) private var environment
@@ -227,7 +296,9 @@ struct ReaderPreferenceSections: View {
                     link(.arabic, value: "\(AppLocalization.string(store.preferences.arabicFont.displayName, locale: locale)) · \(localizedReaderTypeSize(store.preferences.arabicFontSize, locale: locale))")
                     .padding(Theme.Spacing.lg)
                     Divider().padding(.leading, Theme.Spacing.lg)
-                    link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
+                    let language = readingLocale ?? store.preferences.translationLocale
+                    let size = localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale)
+                    link(.translation, value: "\(language.uppercased()) · \(size)")
                     .padding(Theme.Spacing.lg)
                     Divider().padding(.leading, Theme.Spacing.lg)
                     link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
@@ -252,6 +323,11 @@ struct ReaderPreferenceSections: View {
                 link(.translation, value: "\(store.preferences.translationLocale.uppercased()) · \(localizedReaderTypeSize(store.preferences.translationFontSize, locale: locale))")
                 if prefix != "reader" {
                     link(.appearance, value: store.preferences.readerScenery(systemDark: palette.isDark).sceneName)
+                }
+            }
+            if prefix == "settings" {
+                Section {
+                    AutomaticTranslationControl(store: store, onboarding: false, prefix: prefix)
                 }
             }
             Section {

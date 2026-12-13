@@ -657,6 +657,8 @@ actor LayeredInstallation {
     struct TranslationSlot: Identifiable, Sendable {
         let installation: LayeredInstallation
         let arabicDigest: String
+        let isDefault: Bool
+        let isCompatible: Bool
         let current: AuthorizedLayer?
         let previous: AuthorizedLayer?
         let layer: AuthorizedLayer
@@ -669,13 +671,24 @@ actor LayeredInstallation {
 
     func translationSlots(collection: String) throws -> [TranslationSlot] {
         guard let active = try read(collection)?.active, readableSlot(active.arabic) != nil else { return [] }
-        return Set(active.translationEditions.keys).union(active.previousTranslations.keys).sorted().compactMap { key in
+        return translationSlots(for: active)
+    }
+
+    private func translationSlots(for active: Edition) -> [TranslationSlot] {
+        Set(active.translationEditions.keys).union(active.previousTranslations.keys).sorted().compactMap { key in
             let current = readableSlot(active.translationEditions[key])
             let previous = readableSlot(active.previousTranslations[key])
             guard let layer = current ?? previous else { return nil }
+            let selection = LayeredSelection(
+                arabic: active.arabic, arabicContentSHA256: active.arabicContentSHA256,
+                translation: layer, artifactPath: "/content/layered/")
+            let compatible: Void? = try? selection.validate(
+                collection: active.arabic.manifest.collectionId, locale: layer.manifest.locale,
+                appVersion: appVersion, now: now())
             return TranslationSlot(
                 installation: self, arabicDigest: active.arabic.access.manifestSHA256,
-                current: current, previous: previous, layer: layer)
+                isDefault: active.translationDefaults[layer.manifest.locale] == key,
+                isCompatible: compatible != nil, current: current, previous: previous, layer: layer)
         }
     }
 
@@ -764,7 +777,14 @@ actor LayeredInstallation {
         return true
     }
 
-    func retainedCollections() -> [(slug: String, name: String)] {
+    struct RetainedCollection: Sendable {
+        let slug: String
+        let name: String
+        let active: LayeredSelection?
+        let slots: [TranslationSlot]
+    }
+
+    func retainedCollections() -> [RetainedCollection] {
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         return files.compactMap { file in
             let slug = file.deletingPathExtension().lastPathComponent
@@ -773,7 +793,17 @@ actor LayeredInstallation {
                     $0.arabic.access.allowsReading(at: now())
                 })
             else { return nil }
-            return (slug, available.arabic.manifest.collectionName)
+            let selection = readableSelection(releases.active, locale: nil).flatMap { base -> LayeredSelection? in
+                do {
+                    try base.validate(collection: slug, locale: nil, appVersion: appVersion, now: now())
+                    return base
+                } catch {
+                    return nil
+                }
+            }
+            return RetainedCollection(
+                slug: slug, name: available.arabic.manifest.collectionName, active: selection,
+                slots: selection == nil ? [] : releases.active.map { translationSlots(for: $0) } ?? [])
         }.sorted { $0.slug < $1.slug }
     }
 

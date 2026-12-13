@@ -12,15 +12,6 @@ import UserNotifications
 // success) keep their meaning. No other hue is used for chrome.
 private var settingsTint: Color { Theme.accent }
 
-/// Subscription fields decoded from the identity-scoped `users:getCurrentUser`
-/// row. Unknown row fields are ignored by synthesis.
-private struct SubscriptionStatus: Decodable {
-    var subscriptionTier: String?
-    var entitlementExpiresAt: Double?
-    var phase: String?
-    var store: String?
-}
-
 private struct SettingsPane: View {
     @Environment(\.readerPalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -116,7 +107,22 @@ private struct SettingsLinkRow: View {
     }
 }
 
-// MARK: - Profile
+enum ProfilePhotoChange {
+    @MainActor
+    static func upload(
+        owner: LibrarySyncSession,
+        current: () -> LibrarySyncSession?,
+        load: () async throws -> Data?,
+        send: (Data) async throws -> Void
+    ) async throws -> String? {
+        guard current() == owner else { return nil }
+        let data = try await load()
+        guard current() == owner else { return nil }
+        guard let data else { return "Could not read that photo." }
+        try await send(data)
+        return current() == owner ? "Profile photo updated." : nil
+    }
+}
 
 struct ProfileView: View {
     @Environment(\.locale) private var uiLocale
@@ -124,6 +130,7 @@ struct ProfileView: View {
     @Environment(Clerk.self) private var clerk
 
     @Environment(\.dismiss) private var dismiss
+    @State private var owner: LibrarySyncSession?
     @State private var firstName = ""
     @State private var lastName = ""
     @State private var isSigningOut = false
@@ -233,10 +240,12 @@ struct ProfileView: View {
             }
         }
         .task {
+            owner = currentLibrarySession()
             firstName = clerk.user?.firstName ?? ""
             lastName = clerk.user?.lastName ?? ""
         }
         .onChange(of: clerk.session?.id) { _, _ in
+            owner = nil
             showDeleteConfirmation = false
             pendingDeletionSession = nil
             deletionError = nil
@@ -329,32 +338,34 @@ struct ProfileView: View {
     }
 
     private func saveName() async {
+        guard let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
         isSaving = true
         defer { isSaving = false }
         do {
-            _ = try await clerk.user?.update(.init(
-                firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
-                lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
-            ))
-            notice = ProfileNotice.nameSaved.rawValue
+            _ = try await user.update(
+                .init(
+                    firstName: firstName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines)
+                ))
+            if currentLibrarySession() == owner { notice = ProfileNotice.nameSaved.rawValue }
         } catch {
-            notice = ProfileNotice.nameFailed.rawValue
+            if currentLibrarySession() == owner { notice = ProfileNotice.nameFailed.rawValue }
         }
     }
 
     private func uploadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
+        guard let item, let owner, currentLibrarySession() == owner, let user = clerk.session?.user else { return }
         isUploadingPhoto = true
         defer { isUploadingPhoto = false }
         do {
-            guard let data = try await item.loadTransferable(type: Data.self) else {
-                notice = "Could not read that photo."
-                return
-            }
-            _ = try await clerk.user?.setProfileImage(imageData: data)
-            notice = "Profile photo updated."
+            notice = try await ProfilePhotoChange.upload(
+                owner: owner,
+                current: currentLibrarySession,
+                load: { try await item.loadTransferable(type: Data.self) },
+                send: { _ = try await user.setProfileImage(imageData: $0) }
+            )
         } catch {
-            notice = "Could not update your photo. Please try again."
+            if currentLibrarySession() == owner { notice = "Could not update your photo. Please try again." }
         }
     }
 }
@@ -840,7 +851,7 @@ struct OfflineCollectionRow: View {
         }
         .buttonStyle(.borderless)
         .task(id: layered ? locale : "") {
-            if layered { await store.updateLayeredInstallStatus(slug, locale: locale) }
+            if layered { await store.updateLayeredInstallStatus(slug) }
         }
         .onChange(of: fraction(status)) { _, next in withAnimation(.easeOut(duration: 0.25)) { displayedProgress = next } }
         .accessibilityElement(children: .contain)
@@ -933,12 +944,12 @@ struct OfflineCollectionRow: View {
                 Menu {
                     if slot.previous != nil {
                         Button("Roll back", systemImage: "arrow.uturn.backward.circle") {
-                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: true) }
+                            Task { await store.manageTranslation(slug, slot: slot, rollback: true) }
                         }
                     }
                     if slot.current != nil || slot.previous != nil {
                         Button("Remove", systemImage: "trash", role: .destructive) {
-                            Task { await store.manageTranslation(slug, slot: slot, locale: locale, rollback: false) }
+                            Task { await store.manageTranslation(slug, slot: slot, rollback: false) }
                         }
                     }
                 } label: {
@@ -954,7 +965,7 @@ struct OfflineCollectionRow: View {
                 }
             }
             Button("Remove", systemImage: "trash", role: .destructive) {
-                Task { await store.removeLayered(slug, locale: locale) }
+                Task { await store.removeLayered(slug) }
             }
         default:
             VStack(alignment: .leading, spacing: 0) {
@@ -1292,27 +1303,102 @@ struct NotificationsView: View {
     }
 }
 
-// MARK: - Subscription
+struct SubscriptionStatus: Decodable {
+    var accountId: String?
+    var subscriptionTier: String?
+    var entitlementExpiresAt: Double?
+    var phase: String?
+    var store: String?
+
+    func visible(to subject: String, at now: Double) -> Self? {
+        guard accountId == nil || accountId == subject else { return nil }
+        guard subscriptionTier == "pro", let expiry = entitlementExpiresAt, expiry.isFinite, expiry > now else {
+            return Self(accountId: subject, subscriptionTier: "free")
+        }
+        return self
+    }
+}
+
+struct SettingsPlan {
+    var session: LibrarySyncSession?
+    var status: SubscriptionStatus?
+    var failed = false
+
+    func visible(in current: LibrarySyncSession?, at now: Double = Date().timeIntervalSince1970 * 1000)
+        -> SubscriptionStatus?
+    {
+        guard let current, current == session else { return nil }
+        return status?.visible(to: current.subject, at: now)
+    }
+}
+
+struct ObserveSettingsPlan: ViewModifier {
+    @Environment(AppEnvironment.self) private var environment
+    @Binding var plan: SettingsPlan
+    let session: LibrarySyncSession?
+    var retry = 0
+
+    private struct Request: Equatable {
+        let session: LibrarySyncSession?
+        let retry: Int
+        let accountRevision: Int
+    }
+
+    func body(content: Content) -> some View {
+        let request = Request(session: session, retry: retry, accountRevision: environment.purchases.operationRevision)
+        let expiry = plan.status?.entitlementExpiresAt
+        content
+            .task(id: request) {
+                guard !Task.isCancelled, session == currentLibrarySession() else { return }
+                plan = SettingsPlan(session: session)
+                guard let session else { return }
+                do {
+                    let stream = environment.convex.subscribe(
+                        to: "subscriptions:getStatus", yielding: SubscriptionStatus.self)
+                    for try await value in stream.values {
+                        guard !Task.isCancelled, session == currentLibrarySession() else { return }
+                        let visible = value.visible(to: session.subject, at: Date().timeIntervalSince1970 * 1000)
+                        plan = SettingsPlan(session: session, status: visible, failed: visible == nil)
+                    }
+                } catch {
+                    guard !Task.isCancelled, session == currentLibrarySession() else { return }
+                    plan = SettingsPlan(session: session, failed: true)
+                }
+            }
+            .task(id: expiry) {
+                guard let expiry else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(max(0, expiry - Date().timeIntervalSince1970 * 1000)))
+                } catch { return }
+                guard !Task.isCancelled, plan.status?.entitlementExpiresAt == expiry,
+                    plan.session == currentLibrarySession()
+                else { return }
+                plan.status = plan.visible(in: plan.session, at: expiry)
+            }
+    }
+}
 
 struct SubscriptionView: View {
     @Environment(\.locale) private var locale
     @Environment(AppEnvironment.self) private var environment
-    @Environment(Clerk.self) private var clerk
 
-    @State private var status: SubscriptionStatus?
-    @State private var isLoading = true
-    @State private var loadFailed = false
-    @State private var isRestoring = false
+    @State private var plan = SettingsPlan()
+    @State private var retry = 0
+    @State private var restoringSession: LibrarySyncSession?
 
     var body: some View {
+        let session = currentLibrarySession()
+        let status = plan.visible(in: session)
+        let loadFailed = plan.session == session && plan.failed
         SettingsList("Subscription") {
-            if clerk.session != nil {
+            if let session {
+                let isRestoring = restoringSession == session
                 Section {
-                    if isLoading && status == nil {
+                    if !loadFailed && status == nil {
                         ContentSkeleton(kind: .compact, label: "Loading subscription")
                     } else if loadFailed && status == nil {
                         Text("Subscription details could not load").foregroundStyle(Theme.textSecondary)
-                        Button("Try again") { Task { await loadStatus() } }
+                        Button("Try again") { retry += 1 }
                     } else {
                         LabeledContent("Plan", value: AppLocalization.string(SettingsSubscription.displayName(tier: status?.subscriptionTier), locale: locale))
                     }
@@ -1332,11 +1418,15 @@ struct SubscriptionView: View {
 
                 Section {
                     Button {
+                        guard session == currentLibrarySession() else { return }
+                        restoringSession = session
                         Task {
-                            isRestoring = true
-                            defer { isRestoring = false }
+                            defer {
+                                if restoringSession == session { restoringSession = nil }
+                            }
+                            guard session == currentLibrarySession() else { return }
                             _ = await environment.purchases.restore()
-                            await loadStatus()
+                            if session == currentLibrarySession() { retry += 1 }
                         }
                     } label: {
                         Text(isRestoring ? LocalizedStringKey("Restoring…") : LocalizedStringKey("la2.restore"))
@@ -1356,33 +1446,7 @@ struct SubscriptionView: View {
                 }
             }
         }
-        .task(id: clerk.user?.id) { status = nil; isLoading = true; loadFailed = false; await observeStatus() }
-    }
-
-    private func observeStatus() async {
-        guard let accountID = clerk.user?.id else { return }
-        do {
-            for try await value in environment.convex.subscribe(to: "subscriptions:getStatus", yielding: SubscriptionStatus.self).values {
-                guard !Task.isCancelled, clerk.user?.id == accountID else { return }
-                status = value
-                isLoading = false
-                loadFailed = false
-            }
-        } catch { if !Task.isCancelled, clerk.user?.id == accountID { isLoading = false; loadFailed = true } }
-    }
-
-    private func loadStatus() async {
-        guard clerk.session != nil else { return }
-        isLoading = status == nil
-        defer { isLoading = false }
-        do {
-        let fetched = try await environment.convex
-            .subscribe(to: "subscriptions:getStatus", yielding: SubscriptionStatus.self)
-            .values
-            .first(where: { _ in true })
-        if let fetched { status = fetched; loadFailed = false }
-        else { loadFailed = true }
-        } catch { loadFailed = true }
+        .modifier(ObserveSettingsPlan(plan: $plan, session: session, retry: retry))
     }
 }
 

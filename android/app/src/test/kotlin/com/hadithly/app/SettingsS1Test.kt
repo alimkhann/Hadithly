@@ -3,6 +3,7 @@ package com.hadithly.app
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
 import com.clerk.api.network.serialization.ClerkResult
+import com.hadithly.app.core.data.SubscriptionStatusResult
 import com.hadithly.app.features.settings.ProfileNotice
 import com.hadithly.app.features.settings.profileUsernameFailure
 import com.hadithly.app.features.settings.SettingsDeletionCopy
@@ -91,6 +92,27 @@ class SettingsS1Test {
         ).forEach { url ->
             assertTrue(url, url.startsWith("https://hadithly.app"))
         }
+    }
+
+    @Test
+    fun subscriptionPlanIsBoundToTheAccountAndFiniteDeadline() {
+        val paid = SubscriptionStatusResult(
+            accountId = "owner",
+            subscriptionTier = "pro",
+            entitlementExpiresAt = 1000.0,
+            phase = "grace",
+            store = "app_store"
+        )
+        assertEquals("pro", paid.visibleTo("owner", 999)?.subscriptionTier)
+        assertEquals("grace", paid.visibleTo("owner", 999)?.phase)
+        assertEquals("free", paid.visibleTo("owner", 1000)?.subscriptionTier)
+        assertNull(paid.visibleTo("owner", 1000)?.store)
+        assertNull(paid.visibleTo("other", 999))
+        val indefinite = paid.copy(entitlementExpiresAt = null)
+        assertEquals("free", indefinite.visibleTo("owner", 999)?.subscriptionTier)
+        val legacy = paid.copy(accountId = null)
+        assertEquals("pro", legacy.visibleTo("owner", 999)?.subscriptionTier)
+        assertEquals("free", legacy.visibleTo("owner", 1000)?.subscriptionTier)
     }
 
     @Test

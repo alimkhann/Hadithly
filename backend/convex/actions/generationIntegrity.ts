@@ -7,6 +7,7 @@ import type { ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import { allowUnattestedDevelopment, isNamedDevelopmentDeployment, integrityProof } from "../generationIntegrity";
+import { localAutomaticFixture } from "../lib/v2Generation";
 import { validPlayIntegrity } from "../lib/playIntegrity";
 
 function record(value: unknown): value is Record<string, unknown> { return value !== null && typeof value === "object" && !Array.isArray(value); }
@@ -17,7 +18,7 @@ function proofBytes(value: string) {
 
 export async function verifyGenerationProof(ctx: ActionCtx, input: {
   clerkId: string; language: string; challengeId?: Id<"generationChallenges">; proof?: Infer<typeof integrityProof>;
-} & ({ hadithId: Id<"hadiths"> } | { generationKey: string })): Promise<{ signal: "app_attest" | "play_integrity" | "unavailable_dev"; verifiedGenerationKey: string }> {
+} & ({ hadithId: Id<"hadiths"> } | { generationKey: string; automatic?: true })): Promise<{ signal: "app_attest" | "play_integrity" | "unavailable_dev"; verifiedGenerationKey: string }> {
   if (!input.challengeId || !input.proof) throw new Error("AI_INTEGRITY_REQUIRED");
   const proof = input.proof;
   const lookup = {
@@ -29,7 +30,7 @@ export async function verifyGenerationProof(ctx: ActionCtx, input: {
     : await ctx.runQuery(internal.generationIntegrity.verificationV2Context, { ...lookup, generationKey: input.generationKey });
   const payload = `${challenge.nonce}:${challenge.generationKey}`;
   if (proof.kind === "unavailable") {
-    if (!allowUnattestedDevelopment()) throw new Error("AI_INTEGRITY_REQUIRED");
+    if (!allowUnattestedDevelopment() && !("automatic" in input && input.automatic && localAutomaticFixture())) throw new Error("AI_INTEGRITY_REQUIRED");
     await ctx.runMutation(internal.generationIntegrity.consumeVerified, { challengeId: challenge._id });
     return { signal: "unavailable_dev", verifiedGenerationKey: challenge.generationKey };
   }

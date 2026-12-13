@@ -1,0 +1,85 @@
+import json
+import os
+import plistlib
+import secrets
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from local_convex import CLOUD_DEVELOPMENT, PRODUCTION
+
+ROOT = Path(__file__).resolve().parents[1]
+URL = "http://192.168.10.11:3798"
+
+
+class LocalConvexTests(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        self.profile = self.home / ".config/hadithly/local-convex.json"
+        self.output = self.home / "Info.plist"
+        self.key = secrets.token_hex(32)
+
+    def command(self, *args, override="", configuration="Debug", success=True):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/local_convex.py"), *args],
+            env={
+                **os.environ,
+                "HOME": str(self.home),
+                "CONVEX_URL": override,
+                "CONFIGURATION": configuration,
+                "SCRIPT_INPUT_FILE_0": str(ROOT / "ios/Hadithly/Info.plist"),
+                "SCRIPT_OUTPUT_FILE_0": str(self.output),
+            },
+            text=True,
+            input=self.key,
+            capture_output=True,
+        )
+        self.assertTrue(self.key not in result.stdout + result.stderr)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout.strip()
+
+    def test_shared_profile_and_isolated_overrides(self):
+        self.assertEqual(self.command("android"), "http://127.0.0.1:3210")
+        self.command("configure", URL)
+        self.assertEqual(self.profile.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.command("android"), URL)
+        self.command("ios")
+        info = plistlib.loads(self.output.read_bytes())
+        self.assertEqual(info["ConvexURL"], URL)
+        self.assertTrue(info["LocalQaKey"] == self.key)
+        for override in (URL, "http://127.0.0.1:18762", CLOUD_DEVELOPMENT, "https://example.invalid"):
+            self.assertEqual(self.command("android", override=override), override)
+            self.command("ios", override=override)
+            info = plistlib.loads(self.output.read_bytes())
+            self.assertTrue("LocalQaKey" not in info)
+            self.assertEqual(info["ConvexURL"], override)
+
+    def test_rejects_unsafe_configuration_without_fallback(self):
+        for url in (PRODUCTION, "http://8.8.8.8:3210", URL + "/query", URL + "?secret", "http://10.0.0.1:65535"):
+            self.command("configure", url, success=False)
+            self.command("android", override=url, success=False)
+            self.command("ios", override=url, success=False)
+        self.command("configure", CLOUD_DEVELOPMENT, success=False)
+        self.command("configure", "http://127.0.0.1:3210", success=False)
+        self.command("configure", URL)
+        self.profile.chmod(0o644)
+        self.command("android", success=False)
+        self.profile.chmod(0o600)
+        self.profile.write_text(json.dumps({"url": URL, "localQaKey": "invalid"}))
+        self.command("ios", success=False)
+
+    def test_release_requires_production_and_excludes_private_settings(self):
+        self.command("configure", URL)
+        self.command("ios", override=URL, configuration="Release", success=False)
+        self.command("ios", override=PRODUCTION, configuration="Release")
+        info = plistlib.loads(self.output.read_bytes())
+        self.assertTrue("LocalQaKey" not in info)
+        self.assertNotIn("NSAppTransportSecurity", info)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,40 @@
 # Schema 3 private AI translation
 
-The published Reader contract stays in `layeredContent`. Library, Reader, locale and source switches, comparison, prefetch, and download issue no AI calls. The native client can present the generation affordance after the reader asks for AI options. Dot owns that wiring and the integrated local deployment.
+Library, prefetch, comparison and downloads never enqueue translation. The
+Reader uses one global reading locale independently of interface language.
+A new work opens through the existing edition selector. Pins, reviewed links
+and saved positions retain their exact reference. Automatic translation is
+on by default in onboarding. Until disclosure or a deliberate choice, the
+Reader only checks existing results. The local switch survives a restart and
+is available in reading settings.
+
+## Resolving an opened passage
+
+Only the settled visible passage with an absent translation qualifies.
+Changing the passage, revision, account, visibility or locale invalidates
+in-flight presentation. A pinned edition with fallback disabled stays pinned.
+The passive action `layeredTranslation:resolveOpened` takes the exact target
+below and the captured subject when signed in. The optional local Debug key
+permits read-only lookup of reviewed delivery layers. It never reaches
+processing approval, job admission, quotas or administration.
+
+The action returns a publisher manifest digest, an existing approved shared
+revision and its validity deadline, or an owner-only job reference. A missing
+result can require sign-in, be ineligible, wait for allowance or qualify for a
+request. Recheck publisher membership, current grant and exact revision before
+use. Shared publication remains disabled. Tests seed a preexisting approved
+head and exercise withdrawal.
+
+Automatic challenges and starts carry `automatic: true`. Only isolated
+loopback instances with `AI_ENABLE_V2_GENERATION=true`,
+`AI_ALLOW_UNATTESTED_DEV=true` and `AI_LAYERED_AUTOMATIC_FIXTURE=true` can
+admit a new automatic attempt. Use synthetic accounts, exact processing
+approvals, configured local budgets and no provider key. The challenge is
+bound to fixture mode. The worker checks the mode again and returns a labeled
+deterministic marker. The existing job, entitlement, reservation, settlement
+and expiry paths still apply. There is no automatic live provider fallback.
+Run `npm --prefix backend test -- convex/layeredTranslation.test.ts` after
+local API generation.
 
 ## Native contract
 

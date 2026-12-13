@@ -9,6 +9,7 @@ import Observation
 @MainActor
 @Observable
 final class PreferencesStore {
+    private static let automaticKey = "reader.automaticTranslation.v1"
     static let storeKey = "reader.preferences.v1"
     static let localTypographyKey = "reader.typography.local.v1"
     static let arabicMarginKey = "reader.arabicMargin.local.v1"
@@ -46,6 +47,7 @@ final class PreferencesStore {
             legacyArabicFontSize: legacySize
         )
         self.preferences = result.preferences
+        self.preferences.automaticTranslationChoice = userDefaults.object(forKey: Self.automaticKey) as? Bool
         self.preferences.appScene = userDefaults.string(forKey: Self.appSceneKey).flatMap(ReaderPreset.init(rawValue:))
         if let data = userDefaults.data(forKey: Self.localTypographyKey),
            let typography = try? JSONDecoder().decode(ReaderLocalTypography.self, from: data) {
@@ -121,6 +123,11 @@ final class PreferencesStore {
     func setUILocale(_ code: String) {
         guard let canonical = LocaleFallback.canonicalizeLocaleTag(code) else { return }
         update { $0.uiLocale = canonical }
+    }
+
+    func setAutomaticTranslation(_ enabled: Bool) {
+        userDefaults.set(enabled, forKey: Self.automaticKey)
+        preferences.automaticTranslationChoice = enabled
     }
 
     func setTranslationLocale(_ code: String) {
@@ -292,6 +299,7 @@ final class PreferencesStore {
         if preserveTranslationFont || preferences.translationFont.isDeviceOnly {
             incoming.translationFont = preferences.translationFont
         }
+        incoming.automaticTranslationChoice = preferences.automaticTranslationChoice
         incoming.localTypography = preferences.localTypography
         incoming.appScene = preferences.appScene
         incoming.localAppearance = incoming.theme == preferences.localAppearance?.projectedTheme

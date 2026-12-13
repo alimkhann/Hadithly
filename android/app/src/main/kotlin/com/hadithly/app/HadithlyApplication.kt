@@ -107,7 +107,7 @@ class HadithlyApplication : Application() {
         readerPages = com.hadithly.app.core.data.ReaderPageContentStore { request ->
             repository.getReaderPage(request.collection, request.volume, request.index, request.target)
         }
-        purchases.verifyBackendAccess = { repository.refreshSubscriptionAccess() }
+        purchases.verifyBackendAccess = { repository.refreshSubscriptionAccess(it) }
         guestData = GuestDataStore(this)
         appScope.launch {
             try { guestData.clearAbandonedOutcomeExports() }
@@ -274,7 +274,7 @@ class HadithlyApplication : Application() {
                     it,
                     BuildConfig.DEBUG,
                     BuildConfig.AUTOMATION,
-                    BuildConfig.PROTECTED_CORPUS_ENABLED,
+                    BuildConfig.PROTECTED_CORPUS_ENABLED || BuildConfig.LOCAL_QA_KEY.isNotEmpty(),
                     BuildConfig.CLERK_PUBLISHABLE_KEY
                 )
             },

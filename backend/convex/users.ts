@@ -1,3 +1,5 @@
+import { scheduleExpiry } from "./subscriptions";
+import { subscriptionAccess } from "./lib/revenueCat";
 import { requireAccountNotDeleting, prepareAccountDeletion as prepareDeletion, authorizeAccountDeletion } from "./lib/accountDeletion";
 import { syncDeletionAuthorization, syncDeletionResult, type SyncDeletionResult } from "./lib/librarySyncPolicy";
 import { requireLibraryBinding } from "./lib/librarySyncIdentity";
@@ -81,7 +83,10 @@ export const ensureCurrentUser = mutation({
         readerPreferences = incomingPreferences;
       }
 
+      const access = subscriptionAccess(existing, now);
       await ctx.db.patch(existing._id, {
+        subscriptionExpiryJob: await scheduleExpiry(ctx, existing, access?.until),
+        entitlementExpiresAt: access?.until,
         email: existing.email ?? identity.email,
         displayName: existing.displayName ?? identity.name,
         avatarUrl: existing.avatarUrl ?? identity.pictureUrl,
@@ -178,10 +183,13 @@ export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {
     const identity = await requireIdentity(ctx);
-    return await ctx.db
+    const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", identity.clerkId))
       .unique();
+    if (!user) return null;
+    const access = subscriptionAccess(user, Date.now());
+    return { ...user, subscriptionExpiryJob: undefined, subscriptionTier: access ? user.subscriptionTier : "free" as const, entitlementExpiresAt: access?.until };
   },
 });
 
@@ -280,7 +288,7 @@ export const exportCurrentUserData = query({
       account: {
         email: user.email ?? null,
         displayName: user.displayName ?? null,
-        subscriptionTier: user.subscriptionTier,
+        subscriptionTier: subscriptionAccess(user, generatedAt) ? user.subscriptionTier : "free",
         createdAt: user.createdAt,
       },
       sync: { streams: syncStreams.map(stream => ({ clientKey: stream.clientKey, closedThrough: stream.closedThrough, ...(stream.slot ? { slot: stream.slot } : {}) })),
@@ -458,6 +466,7 @@ export const deleteCurrentUser = mutation({
       for (const row of rows) await ctx.db.delete(row._id);
     }
 
+    await scheduleExpiry(ctx, user);
     await ctx.db.delete(user._id);
     await ctx.scheduler.runAfter(0, internal.librarySync.eraseFolderManifestOwner, { userId: user._id });
     await ctx.scheduler.runAfter(0, internal.layeredTranslation.eraseProcessingOwner, { userId: user._id });

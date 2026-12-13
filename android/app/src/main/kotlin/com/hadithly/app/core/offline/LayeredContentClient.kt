@@ -1,5 +1,6 @@
 package com.hadithly.app.core.offline
 
+import com.hadithly.app.BuildConfig
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketException
@@ -172,7 +173,9 @@ internal class LayeredContentClient private constructor(
         val parts = listOf(arabic.manifestSHA256, layer.manifestSHA256, receipt.sha256)
         require(parts.all(LayeredContent::isDigest) && receipt.isValid(2 * 1024 * 1024))
         val url = siteOrigin.resolve("/content/layered/" + parts.joinToString("/"))
-        val bytes = request(Request.Builder().url(url.toString()).build(), receipt.byteSize)
+        val artifact = Request.Builder().url(url.toString())
+        localQaKey(apiOrigin)?.let { artifact.header("X-Hadithly-Local-QA", it) }
+        val bytes = request(artifact.build(), receipt.byteSize)
         receipt.verify(bytes)
         return bytes
     }
@@ -189,6 +192,7 @@ internal class LayeredContentClient private constructor(
                 "args",
                 buildJsonObject {
                     put("schemaVersion", 3)
+                    localQaKey(apiOrigin)?.let { put("localQaKey", it) }
                     arguments()
                 }
             )
@@ -269,14 +273,15 @@ internal class LayeredContentClient private constructor(
         private val hostedDomain = Regex("^[a-z0-9-]+(?:\\.[a-z0-9-]+)?\\.convex\\.cloud$")
         private val bearer = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
 
+        private fun localQaKey(origin: URI): String? = BuildConfig.LOCAL_QA_KEY.takeIf {
+            BuildConfig.DEBUG && !BuildConfig.AUTOMATION && origin.scheme == "http" &&
+                origin.toString() == BuildConfig.CONVEX_URL && it.matches(Regex("[0-9a-f]{64}"))
+        }
+
         fun local(value: String): LayeredContentClient? {
-            val origin = runCatching { URI(value) }.getOrNull() ?: return null
+            val origin = developmentAccountOrigin(value) ?: return null
             val host = origin.host
-            if (origin.scheme != "http" || host !in listOf("127.0.0.1", "localhost") ||
-                origin.port !in 1024 until 65535 || origin.rawUserInfo != null ||
-                origin.rawQuery != null || origin.rawFragment != null ||
-                origin.rawPath !in listOf("", "/")
-            ) {
+            if (host !in listOf("127.0.0.1", "localhost") && localQaKey(origin) == null) {
                 return null
             }
             return LayeredContentClient(

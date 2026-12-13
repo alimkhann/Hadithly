@@ -964,7 +964,7 @@ actor LayeredReaderSession {
             layeredArabicIndexSHA256: indexDigest, layeredArabicEdition: edition,
             layeredSourceRecordID: passage.sourceRecordId,
             layeredLegacyAnchor: target?.legacyAnchor, layeredPublisherDetails: passage.publisherDetails,
-            layeredGrades: grades
+            layeredGrades: passage.readerGrades(publisher: edition.publisher)
         )
     }
 }

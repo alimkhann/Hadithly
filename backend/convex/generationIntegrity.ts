@@ -7,7 +7,7 @@ import { admitRate } from "./quotas";
 import type { Id } from "./_generated/dataModel";
 import { LEASE_MS } from "./lib/generationPolicy";
 import { translationTextDigest } from "./lib/v2Translation";
-import { v2GenerationTarget } from "./lib/v2Generation";
+import { automaticRequest, challengeKey, localAutomaticFixture, v2GenerationTarget } from "./lib/v2Generation";
 import { generationRequestContext, reusableJob } from "./v2TranslationJobs";
 
 export const integrityProof = v.union(
@@ -65,8 +65,8 @@ async function writeChallenge(
 }
 
 export const beginV2Challenge = mutation({
-  args: { target: v2GenerationTarget, expectedSubject: v.optional(v.string()), keyId: v.optional(v.string()) },
-  handler: async (ctx, { target, expectedSubject, keyId }) => {
+  args: { ...automaticRequest, target: v2GenerationTarget, expectedSubject: v.optional(v.string()), keyId: v.optional(v.string()) },
+  handler: async (ctx, { target, expectedSubject, keyId, automatic }) => {
     if ((keyId?.length ?? 0) > 200) throw new Error("AI_INTEGRITY_REJECTED");
     const identity = await requireIdentity(ctx);
     if ("schemaVersion" in target && identity.clerkId !== expectedSubject) throw new Error("AI_ACCOUNT_CHANGED");
@@ -80,7 +80,13 @@ export const beginV2Challenge = mutation({
       if (jobId) return { kind: "existing" as const, jobId };
       if (context.grant.expiresAt <= Date.now() + LEASE_MS) return { kind: "processing_denied" as const };
     }
-    return { kind: "challenge" as const, challenge: await writeChallenge(ctx, user._id, target.locale, context.generationKey, keyId) };
+    if (automatic && (!("schemaVersion" in target) || !localAutomaticFixture())) return { kind: "unavailable" as const };
+    const key = await challengeKey(context.generationKey, automatic);
+    const challenge = await writeChallenge(ctx, user._id, target.locale, key, keyId);
+    return {
+      kind: "challenge" as const,
+      challenge: automatic ? { ...challenge, allowUnavailable: true, playProjectNumber: null } : challenge,
+    };
   },
 });
 

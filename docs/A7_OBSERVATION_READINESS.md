@@ -147,9 +147,9 @@ explicit device/account readback authorization and no participant presence.
    overwrite. Do not reset, uninstall, sign out an existing reader or inspect their
    data. An installation needs its own exact action approval.
 2. Before the first study reading, have the device owner disable usage statistics
-   and crash reports. Crash reports are a separate control and default to consent
-   in current source. Do not assume a new installation is collection-free. Prepare
-   offline where possible; any earlier startup traffic needs disclosure and review.
+   and crash reports. Crash reporting starts off unless the owner opted in on
+   this installation. Verify both controls separately, including after an upgrade.
+   Prepare offline where possible. Disclose and review earlier startup traffic.
 3. On each approved native candidate, check opt-out cancels pending analytics work
    and clears its queue. Confirm crash SDK shutdown/cache purge. Relaunch and
    repeat opt-out checks. Use a disposable operator-owned test profile, never

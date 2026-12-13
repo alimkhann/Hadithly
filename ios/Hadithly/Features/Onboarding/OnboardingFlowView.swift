@@ -167,6 +167,7 @@ struct OnboardingFlowView: View {
             OnboardingPage {
                 Text("la2.account_title").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text("la2.account_body").font(.body)
+                AutomaticTranslationControl(store: environment.preferences, onboarding: true, prefix: "onboarding")
                 Spacer(minLength: Theme.Spacing.lg)
                 AccountShelfArt(expanded: showingSignIn)
                     .frame(maxWidth: .infinity)
@@ -263,6 +264,9 @@ struct OnboardingFlowView: View {
     }
 
     private func finish(_ metric: AnalyticsMetric) {
+        if preferences.automaticTranslationChoice == nil {
+            environment.preferences.setAutomaticTranslation(true)
+        }
         environment.analytics.completeOnboarding(metric)
         storedStep = 0
         visited = 0

@@ -222,6 +222,7 @@ data class ReaderPreferences(
     val translationVisible: Boolean = true,
     val updatedAt: Double = 0.0,
     @Transient val typography: ReaderTypography = ReaderTypography(),
+    @Transient val automaticTranslationChoice: Boolean? = null,
     @Transient val readerStyle: ReaderStyle? = null,
 ) {
     companion object {

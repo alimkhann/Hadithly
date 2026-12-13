@@ -186,8 +186,10 @@ async function projectOwnDraft(ctx: QueryCtx, submission: Doc<"communitySubmissi
     const items = await ctx.db.query("evidenceItems").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect();
     const provenance = await ctx.db.query("evidenceProvenance").withIndex("by_submission", q => q.eq("submissionId", submission._id)).collect();
     const appeal = await ctx.db.query("evidenceAppeals").withIndex("by_submission", q => q.eq("submissionId", submission._id)).first();
+    const available = appealAllowed(submission.status, submission.expiresAt, !!appeal && appeal.status !== "not_requested", Date.now()) &&
+      (!submission.v2Target || !!await currentSharedRevision(ctx, submission.v2Target));
     return { ...snapshot(submission, items), citations: provenance.flatMap(row => row.status === "verified" && row.citation ? [row.citation] : []),
-      appeal: { available: appealAllowed(submission.status, submission.expiresAt, !!appeal && appeal.status !== "not_requested", Date.now()), deadline: submission.expiresAt ?? null, status: appeal?.status ?? "not_requested" } };
+      appeal: { available, deadline: submission.expiresAt ?? null, status: appeal?.status ?? "not_requested" } };
 }
 export const getOwnEvidenceDraft = query({
   args: { submissionId: v.id("communitySubmissions") },
@@ -308,7 +310,14 @@ export async function deleteEvidenceForSubmission(ctx: MutationCtx, submissionId
       const revision = await ctx.db.query("v2TranslationRevisions").withIndex("by_grant", q =>
         q.eq("grantId", grant._id),
       ).unique();
-      if (revision) await ctx.db.delete("v2TranslationRevisions", revision._id);
+      if (revision) {
+        const head = await ctx.db.query("v2TranslationHeads").withIndex("by_original_and_locale", q =>
+          q.eq("originalKey", revision.originalKey).eq("locale", revision.locale),
+        ).unique();
+        if (head?.revisionId === revision._id) await ctx.db.delete("v2TranslationHeads", head._id);
+        await ctx.db.delete("v2TranslationRevisions", revision._id);
+      }
+      await ctx.db.insert("retiredTranslationApprovals", { approvalReceipt: grant.approvalReceipt });
       await ctx.db.delete("v2TranslationSharingGrants", grant._id);
     }
   }

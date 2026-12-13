@@ -80,9 +80,26 @@ struct LibraryEditionGroup: Identifiable {
     private(set) var editions: [Edition]
     var primary: Edition { editions[0] }
     var readingEdition: Edition { editions.first { $0.slug == Self.defaults[id] } ?? primary }
-    func readingEdition(subject: String?) -> Edition {
-        let slug = UserDefaults.standard.string(forKey: Self.referencePreference(id, subject: subject))
-        return editions.first { $0.slug == slug } ?? readingEdition
+    func readingEdition(
+        language: String, preferred: String?, recent: String?, supportsStandard: Bool = true,
+        offlineBase: String? = nil, downloaded: (String) -> Bool
+    ) -> Edition {
+        if let pinned = editions.first(where: { $0.slug == preferred }) { return pinned }
+        if let resumed = editions.first(where: { $0.slug == recent }) { return resumed }
+        if language != "ar", let local = editions.first(where: { downloaded($0.slug) }) { return local }
+        if let offline = editions.first(where: { $0.slug == offlineBase }) { return offline }
+        if language == "en", supportsStandard,
+            let standard = editions.first(where: { Self.sourceBySlug[$0.slug] == "standard" })
+        {
+            return standard
+        }
+        let fallback = readingEdition
+        if !supportsStandard, Self.sourceBySlug[fallback.slug] == "standard",
+            let layered = editions.first(where: { Self.sourceBySlug[$0.slug] != "standard" })
+        {
+            return layered
+        }
+        return fallback
     }
 
     static func referencePreference(_ work: String, subject: String?) -> String {

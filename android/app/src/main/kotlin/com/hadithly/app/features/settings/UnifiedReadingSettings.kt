@@ -44,6 +44,36 @@ internal data class LayeredTextSettings(
 internal const val UNIFIED_TEXT_PANEL = "Text and translations"
 
 @Composable
+internal fun ReadingLanguageChoices(
+    language: String,
+    availableLocales: List<String>,
+    prefix: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onLanguage: (String) -> Unit
+) {
+    PreferenceDisclosure(
+        "Reading language",
+        publishedLanguageLabel(language),
+        expanded,
+        "$prefix.translationLanguages",
+        onToggle
+    )
+    if (expanded) {
+        availableLocales.forEach { code ->
+            PreferenceChoice(
+                publishedLanguageLabel(code),
+                language == code,
+                "$prefix.language.$code"
+            ) {
+                onLanguage(code)
+                onToggle()
+            }
+        }
+    }
+}
+
+@Composable
 internal fun UnifiedTextChoices(
     preferences: ReaderPreferences,
     availableLocales: List<String>,
@@ -78,24 +108,14 @@ internal fun UnifiedTextChoices(
     }
 
     PreferenceSection("Text layers") {
-        PreferenceDisclosure(
-            "Reading language",
-            publishedLanguageLabel(language),
+        ReadingLanguageChoices(
+            language,
+            availableLocales,
+            prefix,
             expandedGroup == "language",
-            "$prefix.translationLanguages"
-        ) { toggle("language") }
-        if (expandedGroup == "language") {
-            availableLocales.forEach { code ->
-                PreferenceChoice(
-                    publishedLanguageLabel(code),
-                    language == code,
-                    "$prefix.language.$code"
-                ) {
-                    onLanguage(code)
-                    expandedGroup = null
-                }
-            }
-        }
+            onToggle = { toggle("language") },
+            onLanguage = onLanguage
+        )
         if (language != "ar") {
             PreferenceSwitch("Arabic", preferences.arabicVisible, "$prefix.visibility.arabic") {
                 onVisibility(it, null)

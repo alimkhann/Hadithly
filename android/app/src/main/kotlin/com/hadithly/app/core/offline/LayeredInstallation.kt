@@ -788,7 +788,14 @@ internal class LayeredInstallation(
         }
     }
 
-    suspend fun retainedCollections(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    data class RetainedCollection(
+        val slug: String,
+        val name: String,
+        val active: LayeredSelection?,
+        val translations: List<InstalledTranslation>
+    )
+
+    suspend fun retainedCollections(): List<RetainedCollection> = withContext(Dispatchers.IO) {
         root.listFiles().orEmpty().mapNotNull { file ->
             val slug = file.nameWithoutExtension
             if (file.extension != "json" || !LayeredContent.isId(slug)) return@mapNotNull null
@@ -796,8 +803,21 @@ internal class LayeredInstallation(
             val available = listOfNotNull(releases.active, releases.previous).firstOrNull {
                 it.arabic.access.allowsReading(now())
             } ?: return@mapNotNull null
-            slug to available.arabic.manifest.collectionName
-        }.sortedBy { it.first }
+            val active = releases.active
+            val selection = readableSelection(active, null)?.takeIf {
+                runCatching { it.validate(slug, null, appVersion, now()) }.isSuccess
+            }
+            RetainedCollection(
+                slug,
+                available.arabic.manifest.collectionName,
+                selection,
+                if (active != null && selection != null) {
+                    installedTranslations(active, includeBackups = true)
+                } else {
+                    emptyList()
+                }
+            )
+        }.sortedBy { it.slug }
     }
 
     suspend fun hasPrevious(collection: String): Boolean = withContext(Dispatchers.IO) {
@@ -946,6 +966,14 @@ internal class LayeredInstallation(
         ) {
             return@withContext emptyList()
         }
+        installedTranslations(active, includeBackups)
+    }
+
+    private fun installedTranslations(
+        active: Edition,
+        includeBackups: Boolean
+    ): List<InstalledTranslation> {
+        val base = readableSelection(active, null) ?: return emptyList()
         val readable = active.translations.filterValues {
             it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
         }
@@ -953,7 +981,16 @@ internal class LayeredInstallation(
             it.access.allowsReading(now()) && !isDenied(it.access.manifestSHA256)
         }
         val entries = if (includeBackups) backups + readable else readable
-        entries.map { (slot, layer) ->
+        return entries.mapNotNull { (slot, layer) ->
+            val compatible = runCatching {
+                base.copy(translation = layer).validate(
+                    base.arabic.manifest.collectionId,
+                    layer.manifest.locale,
+                    appVersion,
+                    now()
+                )
+            }
+            if (compatible.isFailure) return@mapNotNull null
             InstalledTranslation(
                 this@LayeredInstallation,
                 layer,

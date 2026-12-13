@@ -370,6 +370,10 @@ test("removing an already absent facet cannot acquire another deletion's undo au
   await f.send(binding.capability, { id: "stale-removal", operations: [
     { id: "absent-deletion", revision: "r1", at: 3_000, command: { kind: "bookmark_remove", hadithId: f.hadithId } },
   ] });
+  const delayed = await f.send(binding.capability, { id: "delayed-bookmark", operations: [
+    { id: "offline-add", revision: "r1", at: 2_500, command: { kind: "bookmark_add", hadithId: f.hadithId, createdAt: 2_500 } },
+  ] });
+  expect(delayed.receipts[0].outcome).toEqual({ kind: "superseded", reason: "newer_cloud" });
   const denied = await f.send(binding.capability, { id: "stale-undo", operations: [
     { id: "absent-undo", revision: "r1", at: 4_000, command: { kind: "facet_restore", hadithId: f.hadithId, deletionId: "absent-deletion", value: { kind: "bookmark", createdAt: 1_000 } } },
   ] });
@@ -624,4 +628,72 @@ test("invalid membership clocks reject even when the referenced folder is absent
     savedItems: [{ hadithId: f.hadithId, bookmarkCreatedAt: 1_000, folderLocalId: "absent-folder", folderUpdatedAt: Number.NaN, createdAt: 1_000, updatedAt: 1_000 }],
   })).rejects.toThrow("INVALID_GUEST_MERGE_CLOCK");
   expect(await f.a.query(ownedSaved, {})).toMatchObject({ version: 0, folders: [], items: [] });
+});
+
+test("an absent removal fences delayed Saved writes without granting undo or affecting another account", async () => {
+  const { a, b, hadithId } = await fixture();
+  const binding = await a.mutation(api.librarySync.openManifestBinding, {});
+  const offline = await a.mutation(open, {});
+  const removal: SyncFrame = {
+    clientKey: "online",
+    sequence: 1,
+    batch: {
+      id: "remove-before-delivery",
+      operations: [
+        { id: "remove-bookmark", revision: "r1", at: 2_000, command: { kind: "bookmark_remove", hadithId } },
+        { id: "remove-favorite", revision: "r1", at: 2_000, command: { kind: "favorite_remove", hadithId } },
+        { id: "remove-note", revision: "r1", at: 2_000, command: { kind: "note_remove", hadithId } },
+      ],
+    },
+  };
+  const request = { capability: binding.capability, frame: removal };
+  const committed = await a.mutation(apply, request);
+  expect(committed.kind).toBe("accepted");
+  expect(await a.mutation(apply, request)).toEqual(committed);
+  await expect(b.mutation(apply, request)).rejects.toThrow("SYNC_OWNER_MISMATCH");
+  const reconnect: SyncFrame = {
+    clientKey: "reconnecting",
+    sequence: 1,
+    batch: {
+      id: "late-edits",
+      operations: [
+        { id: "bookmark", revision: "r1", at: 1_000, command: { kind: "bookmark_add", hadithId, createdAt: 1_000 } },
+        { id: "favorite", revision: "r1", at: 2_000, command: { kind: "favorite_add", hadithId, createdAt: 2_000 } },
+        { id: "note", revision: "r1", at: 1_000, command: { kind: "note_put", hadithId, content: "Offline", createdAt: 1_000, updatedAt: 1_000 } },
+        { id: "undo", revision: "r1", at: 3_000, command: { kind: "facet_restore", hadithId, deletionId: "remove-bookmark", value: { kind: "bookmark", createdAt: 1_000 } } },
+        { id: "position", revision: "r1", at: 1_500, command: { kind: "legacy_position_put", hadithId, updatedAt: 1_500 } },
+      ],
+    },
+  };
+  const replay = { capability: offline.capability, frame: reconnect };
+  const result = await a.mutation(apply, replay);
+  expect((await a.query(ownedSaved, {})).items).toEqual([]);
+  expect(result).toMatchObject({
+    kind: "accepted",
+    committed: { reply: { receipts: [
+      { outcome: { kind: "superseded", reason: "newer_cloud" } },
+      { outcome: { kind: "superseded", reason: "tie_cloud" } },
+      { outcome: { kind: "superseded", reason: "newer_cloud" } },
+      { outcome: { kind: "superseded", reason: "changed_since_delete" } },
+      { outcome: { kind: "resolved_position", position: { anchor: { providerHadithId: "1" } } } },
+    ] } },
+  });
+  expect(await a.mutation(apply, replay)).toEqual(result);
+  expect((await a.query(ownedSaved, {})).items).toEqual([]);
+  expect((await a.query(ownedPositions, {})).rows).toMatchObject([{ hadithId, updatedAt: 1_500 }]);
+  const other = await b.mutation(open, {});
+  await b.mutation(apply, { capability: other.capability, frame: reconnect });
+  expect((await b.query(ownedSaved, {})).items).toMatchObject([{ hadithId, noteContent: "Offline", bookmarkCreatedAt: 1_000, favoriteCreatedAt: 2_000 }]);
+  const fresh: SyncFrame = {
+    clientKey: "third-device",
+    sequence: 1,
+    batch: {
+      id: "resave",
+      operations: [{ id: "resave-bookmark", revision: "r1", at: 4_000, command: { kind: "bookmark_add", hadithId, createdAt: 4_000 } }],
+    },
+  };
+  await a.mutation(apply, { capability: binding.capability, frame: fresh });
+  expect((await a.query(ownedSaved, {})).items).toMatchObject([{ hadithId, bookmarkCreatedAt: 4_000 }]);
+  expect(await a.mutation(apply, request)).toEqual(committed);
+  expect((await a.query(ownedSaved, {})).items).toMatchObject([{ hadithId, bookmarkCreatedAt: 4_000 }]);
 });

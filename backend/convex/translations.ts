@@ -8,10 +8,14 @@ import { canonicalizeLocaleTag } from "./lib/preferences";
 
 const translationPriority = { official: 0, community: 1, gemini_ai: 2 } as const;
 
+export function compareTranslationSources(a: Doc<"translations">, b: Doc<"translations">) {
+  return translationPriority[a.source] - translationPriority[b.source];
+}
+
 export async function availableDefault(ctx: QueryCtx | MutationCtx, hadith: Doc<"hadiths">, language: string) {
   const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
     q.eq("hadithId", hadith._id).eq("language", language).eq("isDefault", true)).collect();
-  rows.sort((a, b) => translationPriority[a.source] - translationPriority[b.source]);
+  rows.sort(compareTranslationSources);
   for (const row of rows) {
     if (row.content.trim() && await publicTranslationAvailable(ctx, row)) return row;
   }
