@@ -389,7 +389,7 @@ struct ReaderSheetSectionLabel: View {
     }
 }
 
-private func presentsFawazBooks(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> Bool {
+func fawazWrapperTitle(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> String? {
     guard let source, source.provider == "layered", source.volumeId == "edition",
         let edition = source.layeredArabicEdition, edition.publisher == "Fawaz Hadith API",
         edition.editionId.hasPrefix("ara-"), source.collectionSlug == "fawaz-" + edition.editionId,
@@ -398,6 +398,18 @@ private func presentsFawazBooks(_ source: ReaderHadith?, volumes: [OutlineVolume
             + "\(edition.revision)/editions/\(edition.editionId).min.json",
         volumes.count == 1, let volume = volumes.first, volume.volumeId == "edition",
         volume.title == "Fawaz edition", volume.hadithCount > 0,
+        !source.collectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return source.collectionName
+}
+
+private func isEmptyFawazPlaceholder(_ chapter: OutlineChapter) -> Bool {
+    chapter.chapterId == "book-0" && chapter.title == "Book 0" && chapter.arabicTitle == nil
+        && chapter.hadithCount == 0 && chapter.firstProviderHadithId.isEmpty
+}
+
+private func presentsFawazBooks(_ source: ReaderHadith?, volumes: [OutlineVolume]) -> Bool {
+    guard fawazWrapperTitle(source, volumes: volumes) != nil, let volume = volumes.first,
         let books = volume.chapters, !books.isEmpty
     else { return false }
     return books.allSatisfy {
@@ -620,7 +632,8 @@ struct CollectionOutlineSheet: View {
         .accessibilityIdentifier("reader.volume.\(volume.volumeId)")
         if expansion.wrappedValue {
             if !booksOnly && volume.hadithCount > 0 { volumeStartRow(volume) }
-            ForEach(chapters) { chapter in chapterRow(volume: volume, chapter: chapter) }
+            let rows = booksOnly ? chapters.filter { !isEmptyFawazPlaceholder($0) } : chapters
+            ForEach(rows) { chapter in chapterRow(volume: volume, chapter: chapter) }
         }
     }
 

@@ -208,6 +208,7 @@ import com.hadithly.app.core.data.CuratedGenerationStatus
 import com.hadithly.app.core.data.CuratedTranslationState
 import com.hadithly.app.core.data.EnglishSearchResult
 import com.hadithly.app.core.data.HadithRef
+import com.hadithly.app.core.data.OutlineChapter
 import com.hadithly.app.core.data.OutlineVolume
 import com.hadithly.app.core.data.ReaderHadith
 import com.hadithly.app.core.data.ReaderPageResult
@@ -2411,7 +2412,8 @@ private fun ReaderPage(
         }
         context.createConfigurationContext(translationConfiguration).resources
     }
-    val cornerTitle: String? = selectedVolume?.title?.let { title ->
+    val collectionTitle = fawazWrapperTitle(hadiths.firstOrNull(), state.volumes)
+    val cornerTitle: String? = collectionTitle ?: selectedVolume?.title?.let { title ->
         volumeCornerTitle(title) { number ->
             val resources = if (preferences.translationVisible) translationResources else resContext
             resources.getString(R.string.reader_volume_title, number)
@@ -2439,7 +2441,7 @@ private fun ReaderPage(
     // (firstChapterTitle, else first chapter, else outline title). The
     // localized `Volume N` survives only as a small quiet eyebrow above it;
     // corner label and volume-edge pills keep `Volume N` untouched.
-    val volumeStartTitle = selectedVolume?.let { volume ->
+    val volumeStartTitle = collectionTitle ?: selectedVolume?.let { volume ->
         val header = volumeHeaderTitle(volume)
         if (header == volume.displayTitle) {
             volumeTitleForDisplay(header, arabicOnly, localizedVolumeName)
@@ -5106,16 +5108,27 @@ internal fun ReaderSheetHeader(
     }
 }
 
-private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolume>): Boolean {
-    val edition = source?.layeredArabicEdition ?: return false
-    val volume = volumes.singleOrNull() ?: return false
+private fun fawazWrapperTitle(source: ReaderHadith?, volumes: List<OutlineVolume>): String? {
+    val edition = source?.layeredArabicEdition ?: return null
+    val volume = volumes.singleOrNull() ?: return null
     val origin = "https://github.com/fawazahmed0/hadith-api/blob/${edition.revision}"
-    return source.provider == "layered" && source.volumeId == "edition" &&
+    val wrapper = source.provider == "layered" && source.volumeId == "edition" &&
         edition.publisher == "Fawaz Hadith API" && edition.editionId.startsWith("ara-") &&
         source.collectionSlug == "fawaz-${edition.editionId}" && edition.revision.isNotEmpty() &&
         edition.sourceUrl == "$origin/editions/${edition.editionId}.min.json" &&
         volume.volumeId == "edition" && volume.title == "Fawaz edition" &&
-        volume.hadithCount > 0 && volume.chapters.isNotEmpty() &&
+        volume.hadithCount > 0
+    return source.collectionName.takeIf { wrapper && it.isNotBlank() }
+}
+
+private fun isEmptyFawazPlaceholder(chapter: OutlineChapter): Boolean =
+    chapter.chapterId == "book-0" && chapter.title == "Book 0" && chapter.arabicTitle == null &&
+        chapter.hadithCount == 0.0 && chapter.firstProviderHadithId.isEmpty()
+
+private fun presentsFawazBooks(source: ReaderHadith?, volumes: List<OutlineVolume>): Boolean {
+    if (fawazWrapperTitle(source, volumes) == null) return false
+    val volume = volumes.single()
+    return volume.chapters.isNotEmpty() &&
         volume.chapters.all {
             it.isBookHeading && it.isLayeredHeading && it.chapterId?.startsWith("book-") == true &&
                 (it.hadithCount == 0.0 || it.firstProviderHadithId.isNotEmpty())
@@ -5371,10 +5384,15 @@ internal fun ContentsSheet(
                 }
             }
             if (expanded) {
+                val chapters = if (booksOnly) {
+                    volume.chapters.filterNot(::isEmptyFawazPlaceholder)
+                } else {
+                    volume.chapters
+                }
                 items(
-                    count = volume.chapters.size,
+                    count = chapters.size,
                     key = { index ->
-                        val id = volume.chapters[index].chapterId
+                        val id = chapters[index].chapterId
                         if (id != null) {
                             "chapter:${volume.volumeId}:$id"
                         } else {
@@ -5383,7 +5401,7 @@ internal fun ContentsSheet(
                     },
                     contentType = { "chapter" }
                 ) { index ->
-                    val chapter = volume.chapters[index]
+                    val chapter = chapters[index]
                     CompositionLocalProvider(LocalLayoutDirection provides rowDirection) {
                         val chapterIdentity =
                             chapter.chapterId.takeIf { chapter.isLayeredHeading }
