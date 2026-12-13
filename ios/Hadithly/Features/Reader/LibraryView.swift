@@ -615,13 +615,12 @@ private struct LibraryShelfStage: View {
                     LibraryShelfScene(books: books, rotor: rotor, focus: $focus, direction: sign, failed: $failed)
                         .id(books)
                         .mask {
-                            let side = reduceTransparency || contrast == .increased ? 1.0 : 0.58
-                            let radius = min(0.5, size.height * 0.28 / max(1, size.width))
+                            let side = reduceTransparency || contrast == .increased ? 1.0 : 0.70
                             LinearGradient(
                                 stops: [
                                     .init(color: .black.opacity(side), location: 0),
-                                    .init(color: .black, location: 0.5 - radius),
-                                    .init(color: .black, location: 0.5 + radius),
+                                    .init(color: .black, location: 0.06),
+                                    .init(color: .black, location: 0.94),
                                     .init(color: .black.opacity(side), location: 1),
                                 ], startPoint: .leading, endPoint: .trailing)
                         }
@@ -693,7 +692,6 @@ private final class ShelfRotor {
     static let fieldHeight: CGFloat = 1.56
     static let elevation: CGFloat = 0.64
     private var volumes: [Entity] = []
-    private var shadows: [Entity] = []
     private var centers: [(turn: Int, x: CGFloat)] = []
     private var direction: CGFloat = 1
     private var current: CGFloat = 0
@@ -705,10 +703,9 @@ private final class ShelfRotor {
     private var began: CFTimeInterval = 0
     private var duration: CFTimeInterval = 0
 
-    func install(_ shelf: Entity, shadows: Entity, focus: Int, direction: CGFloat) {
+    func install(_ shelf: Entity, focus: Int, direction: CGFloat) {
         stop()
         volumes = Array(shelf.children)
-        self.shadows = Array(shadows.children)
         self.direction = direction
         place(CGFloat(focus))
     }
@@ -802,10 +799,8 @@ private final class ShelfRotor {
         }
         let anchor = poses[middle].center + fraction * (poses[middle + 1].center - poses[middle].center)
         centers.removeAll(keepingCapacity: true)
-        let castsContactShadows = shadows.first?.parent?.isEnabled == true
         for pose in poses {
-            let index = ShelfBook.wrapped(pose.turn, count: volumes.count)
-            let book = volumes[index]
+            let book = volumes[ShelfBook.wrapped(pose.turn, count: volumes.count)]
             let screenX = (pose.center - anchor) * direction
             let bearing = atan(screenX / Self.distance)
             let yaw = simd_quatf(angle: Float(pose.yaw - bearing), axis: [0, 1, 0])
@@ -815,9 +810,6 @@ private final class ShelfRotor {
                 Float(0.025 + 0.095 * pose.lift), Float(pose.depth)
             )
             book.transform = Transform(rotation: roll * yaw, translation: location)
-            if castsContactShadows {
-                shadows[index].transform = Transform(rotation: yaw, translation: LocationOnShelf.contact(at: location))
-            }
             centers.append((pose.turn, screenX / Self.fieldHeight))
         }
     }
@@ -831,7 +823,6 @@ private struct LibraryShelfScene: View {
     let direction: CGFloat
     @Binding var failed: Bool
     @Environment(\.readerPalette) private var palette
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(AppEnvironment.self) private var app
 
     private var scenery: ReaderPreset { app.preferences.preferences.appScenery(systemDark: palette.isDark) }
@@ -849,7 +840,7 @@ private struct LibraryShelfScene: View {
             content.add(camera)
             let lights = Entity()
             lights.name = ShelfLights.name
-            lights.addChild(ShelfLights.emitter(from: LocationOnShelf.keyPosition, toward: [0.18, -0.12, 0.08]))
+            lights.addChild(ShelfLights.emitter(from: ShelfLights.keyPosition, toward: [0.18, -0.12, 0.08]))
             lights.addChild(ShelfLights.emitter(from: [0.2, 1.35, 3.4], toward: .zero))
             ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
             content.add(lights)
@@ -860,20 +851,14 @@ private struct LibraryShelfScene: View {
                     try Task.checkCancellation()
                     models.append(try await Self.book(book))
                 }
-                let shadows = Entity()
-                shadows.name = LocationOnShelf.name
-                shadows.isEnabled = !reduceTransparency
-                let shadow = try? await LocationOnShelf.shadow()
                 let copies = max(3, Int(ceil(17 / Double(models.count))))
                 for cycle in 0..<copies {
                     for model in models {
                         shelf.addChild(cycle == 0 ? model : model.clone(recursive: true))
-                        if let shadow { shadows.addChild(shadow.clone(recursive: false)) }
                     }
                 }
                 try Task.checkCancellation()
-                rotor.install(shelf, shadows: shadows, focus: focus, direction: direction)
-                content.add(shadows)
+                rotor.install(shelf, focus: focus, direction: direction)
                 content.add(shelf)
             } catch {
                 if !Task.isCancelled { failed = true }
@@ -881,12 +866,6 @@ private struct LibraryShelfScene: View {
         } update: { content in
             if let lights = content.entities.first(where: { $0.name == ShelfLights.name }) {
                 ShelfLights.apply(to: lights, scenery: scenery, dark: palette.isDark)
-            }
-            if let shadows = content.entities.first(where: { $0.name == LocationOnShelf.name }),
-                shadows.isEnabled == reduceTransparency
-            {
-                shadows.isEnabled = !reduceTransparency
-                rotor.setDirection(direction)
             }
         } placeholder: {
             CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
@@ -899,6 +878,7 @@ private struct LibraryShelfScene: View {
     private static func jacket(at url: URL) async throws -> Entity {
         if let model = jacketCache.object(forKey: url as NSURL) { return model.clone(recursive: true) }
         let model = try await Entity(contentsOf: url)
+        ShelfPrintedFinish.apply(to: model)
         jacketCache.setObject(model, forKey: url as NSURL)
         return model.clone(recursive: true)
     }
@@ -916,9 +896,9 @@ private struct LibraryShelfScene: View {
         guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
         let texture = try await TextureResource(image: image, options: .init(semantic: .color))
         var cloth = PhysicallyBasedMaterial()
-        cloth.baseColor = .init(texture: .init(texture))
-        cloth.roughness = .init(floatLiteral: 0.9)
-        cloth.metallic = .init(floatLiteral: 0)
+        let weave = PhysicallyBasedMaterial.Texture(texture)
+        cloth.baseColor = .init(texture: weave)
+        ShelfPrintedFinish.matte(&cloth, texture: weave, baseContribution: 0.40)
         let strip = ModelEntity(
             mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
             materials: [cloth])
@@ -933,6 +913,7 @@ private struct LibraryShelfScene: View {
 @available(iOS 18.0, *)
 private enum ShelfLights {
     static let name = "Library shelf lights"
+    static let keyPosition: SIMD3<Float> = [-1.55, 2.2, 2.3]
 
     static func emitter(from position: SIMD3<Float>, toward target: SIMD3<Float>) -> Entity {
         let emitter = Entity()
@@ -963,36 +944,28 @@ private enum ShelfLights {
 }
 
 @MainActor
-private enum LocationOnShelf {
-    static let name = "Library shelf contact shadows"
-    static let keyPosition: SIMD3<Float> = [-1.55, 2.2, 2.3]
-    private static let floor: Float = -0.50
-
-    static func contact(at book: SIMD3<Float>) -> SIMD3<Float> {
-        let lightRay = book - keyPosition
-        let spread = (book.y + 0.50 - floor) / keyPosition.y * 0.32
-        return [book.x + lightRay.x * spread, floor, book.z + lightRay.z * spread]
+private enum ShelfPrintedFinish {
+    static func apply(to entity: Entity) {
+        if var model = entity.components[ModelComponent.self] {
+            model.materials = model.materials.map { original in
+                guard var material = original as? PhysicallyBasedMaterial, let ink = material.baseColor.texture else {
+                    return original
+                }
+                matte(&material, texture: ink, baseContribution: 0.64)
+                return material
+            }
+            entity.components.set(model)
+        }
+        for child in entity.children { apply(to: child) }
     }
 
-    @available(iOS 18.0, *)
-    static func shadow() async throws -> ModelEntity {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 48), format: format).image { canvas in
-            UIColor.black.withAlphaComponent(0.055).setFill()
-            for step in 0..<8 {
-                let inset = CGFloat(step)
-                let bounds = CGRect(x: 4 + inset * 2, y: 3 + inset, width: 88 - inset * 4, height: 42 - inset * 2)
-                canvas.cgContext.addPath(UIBezierPath(roundedRect: bounds, cornerRadius: 12 - inset).cgPath)
-                canvas.cgContext.fillPath()
-            }
-        }
-        guard let pixels = image.cgImage else { throw CocoaError(.fileReadCorruptFile) }
-        let texture = try await TextureResource(image: pixels, options: .init(semantic: .color))
-        var material = UnlitMaterial()
-        material.color = .init(texture: .init(texture))
-        material.blending = .transparent(opacity: .init(floatLiteral: 1))
-        return ModelEntity(mesh: .generatePlane(width: 0.84, depth: 0.34), materials: [material])
+    static func matte(
+        _ material: inout PhysicallyBasedMaterial, texture: PhysicallyBasedMaterial.Texture, baseContribution: Float
+    ) {
+        material.roughness = .init(floatLiteral: 0.92)
+        material.specular = .init(floatLiteral: 0.05)
+        material.emissiveColor = .init(color: material.baseColor.tint, texture: texture)
+        material.emissiveIntensity = baseContribution
     }
 }
 
