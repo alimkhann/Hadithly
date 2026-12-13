@@ -11,7 +11,7 @@ final class ReaderSettingsUITests: XCTestCase {
         XCTAssertEqual(language.label, "لغة القراءة")
         XCTAssertEqual(language.value as? String, "English")
         language.tap()
-        let russian = app.buttons["reader.language.ru"]
+        let russian = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Русский")).firstMatch
         XCTAssertTrue(russian.waitForExistence(timeout: 3))
         russian.tap()
         XCTAssertTrue(russian.waitForNonExistence(timeout: 3))
