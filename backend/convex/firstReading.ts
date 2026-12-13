@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { isDailyEligible, localDateInTimezone } from "./lib/dailyEligibility";
 import { passageAuthenticity, READER_COLLECTIONS } from "./lib/contentPolicy";
 import { PROVIDER_HADITH_ID_PATTERN } from "./lib/canonicalLinks";
+import { compareTranslationSources } from "./translations";
 import { generationIdentity } from "./lib/generationPolicy";
 import { textDigest } from "./lib/evidenceReviewPolicy";
 import { PublicationReadBudget, publicTranslationAvailable, translationExpiry } from "./lib/evidencePublication";
@@ -104,10 +105,20 @@ export const get = query({
       referenceDisplay: dailyHadith.referenceDisplay, hasExactText: false,
     } : null;
     if (dailyHadith) {
-      const sources: FirstReadingSource[] = locale === "ar" ? [{ kind: "arabic_original" }] : locale === "en" ? [{ kind: "provider_english" }] : [];
-      if (sources.length === 0) {
-        const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q => q.eq("hadithId", dailyHadith._id).eq("language", locale).eq("isDefault", true)).take(MAX_DEFAULTS + 1);
-        if (rows.length <= MAX_DEFAULTS) for (const row of rows) { const source = automaticSource(row); if (source) sources.push(source); }
+      const sources: FirstReadingSource[] = [];
+      if (locale === "ar") {
+        sources.push({ kind: "arabic_original" });
+      } else if (locale === "en" && dailyHadith.englishText?.trim()) {
+        sources.push({ kind: "provider_english" });
+      } else {
+        const rows = await ctx.db.query("translations").withIndex("by_hadith_language_default", q =>
+          q.eq("hadithId", dailyHadith._id).eq("language", locale).eq("isDefault", true)).take(MAX_DEFAULTS + 1);
+        if (rows.length <= MAX_DEFAULTS) {
+          for (const row of rows.sort(compareTranslationSources)) {
+            const source = automaticSource(row);
+            if (source) sources.push(source);
+          }
+        }
       }
       for (const source of sources) {
         const exact = await resolve(ctx, dailyHadith._id, source, locale, budget);

@@ -112,6 +112,26 @@ class LibraryEditionsTest {
         val samt = "samt-bukhari" to "Sahih al-Bukhari (Samt)"
         val original = "fawaz-ara-bukhari" to "Sahih al Bukhari"
         val alternate = "fawaz-ara-bukhari1" to "Sahih al Bukhari"
+        val card = libraryWorkCards(listOf(standard, samt, alternate, original)).single()
+        fun opening(
+            language: String,
+            pin: String? = null,
+            recent: String? = null,
+            installed: String? = null
+        ) = card.readingEdition(language, pin, recent) { it == installed }.slug
+
+        assertEquals(standard.first, opening("en"))
+        val offline = card.readingEdition("en", null, null, offlineBase = samt.first) { false }
+        assertEquals(samt.first, offline.slug)
+        val overridden = card.readingEdition("en", null, null, supportsStandard = false) { false }
+        assertEquals(original.first, overridden.slug)
+        assertEquals(original.first, opening("ru"))
+        assertEquals(original.first, opening("ar"))
+        assertEquals(original.first, opening("en", recent = original.first))
+        assertEquals(standard.first, opening("ru", recent = standard.first))
+        assertEquals(samt.first, opening("en", pin = samt.first, recent = standard.first))
+        assertEquals(standard.first, opening("en", pin = "unverified"))
+        assertEquals(samt.first, opening("ru", installed = samt.first))
         assertEquals(
             original.first,
             libraryWorkCards(

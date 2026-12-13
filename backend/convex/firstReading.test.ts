@@ -280,3 +280,51 @@ test("a standalone first-reading exclusion does not suppress an ordinary reader 
   await f.t.mutation(internal.firstReading.blockTranslation, { translationId, contentSha256: await textDigest(row.content), reason: "unsuitable_standalone" });
   expect(await f.t.query(api.translations.getDefaultForProviderRef, { provider: "sunnah_now", collectionSlug: "bukhari", providerHadithId: "264", language: "kk" })).toMatchObject({ _id: translationId });
 });
+
+test("Daily uses an exact approved English publication when the provider has no text", async () => {
+  const f = await publishedStarter();
+  await f.t.run(async ctx => {
+    const slot = await ctx.db.query("firstReadingSlots").unique();
+    if (slot) await ctx.db.delete(slot._id);
+    await ctx.db.insert("dailySelections", {
+      timezone, localDate: localDateInTimezone(Date.now(), timezone), hadithId: f.hadithId, createdAt: 1,
+    });
+  });
+  const read = () => f.t.query(get, { translationLocale: "en", timezone });
+  expect(await read()).toMatchObject({
+    kind: "ready", origin: "daily", daily: { hasExactText: true },
+    reading: { canonicalId: "sunnah_now:bukhari:1", text: { text: f.translation.content, isAI: false } },
+  });
+  await f.t.run(ctx => ctx.db.patch(f.hadithId, { englishText: "Publisher English" }));
+  expect(await read()).toMatchObject({ reading: { text: { text: "Publisher English", isAI: false } } });
+  await f.t.run(async ctx => {
+    await ctx.db.patch(f.hadithId, { englishText: undefined });
+    await ctx.db.patch(f.publicationId, { status: "revoked" });
+  });
+  expect(await read()).toMatchObject({ kind: "unavailable", daily: { hasExactText: false } });
+});
+
+test("a missing English row can reuse exact cached text without generating or changing Daily", async () => {
+  const f = await setup();
+  const hadithId = await f.hadith("6857");
+  await f.t.run(async ctx => {
+    await ctx.db.patch(hadithId, { englishText: " " });
+    await ctx.db.insert("dailySelections", {
+      timezone, localDate: localDateInTimezone(Date.now(), timezone), hadithId, createdAt: 1,
+    });
+  });
+  await f.translated(hadithId, "en");
+  const today = () => f.t.action(api.actions.daily.getDailyHadith, { timezone, translationLocale: "en" });
+  expect(await today()).toMatchObject({
+    canonicalId: "sunnah_now:bukhari:6857", translation: { text: "Exact en translation", isAI: true },
+  });
+  const read = () => f.t.query(get, { translationLocale: "en", timezone });
+  expect(await read()).toMatchObject({
+    kind: "ready", origin: "daily", daily: { hasExactText: true },
+    reading: { canonicalId: "sunnah_now:bukhari:6857", text: { text: "Exact en translation", isAI: true } },
+  });
+  await f.t.run(ctx => ctx.db.patch(hadithId, { arabicText: "تغيير" }));
+  expect(await today()).toMatchObject({ translation: null });
+  expect(await read()).toMatchObject({ kind: "unavailable", daily: { hasExactText: false } });
+  expect(await f.t.run(ctx => ctx.db.query("aiGenerationJobs").collect())).toEqual([]);
+});

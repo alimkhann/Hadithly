@@ -218,7 +218,7 @@ async function resolveDailyTranslation(
   hadith: CachedHadith,
   language: string,
 ): Promise<DailyTranslation | null> {
-  if (language === "en") return providerEnglishTranslation(hadith);
+  if (language === "en" && hadith.englishText?.trim()) return providerEnglishTranslation(hadith);
   const cached = await io.runQuery(
     internal.translations.getDefaultForHadithLanguage,
     { hadithId: hadith._id, language },
