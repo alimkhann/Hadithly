@@ -132,6 +132,13 @@ struct LayeredTranslationTransport {
             resolveOpened: { target, subject in
                 var args: [String: ConvexEncodable?] = ["target": target.arguments]
                 if let subject { args["expectedSubject"] = subject }
+                #if DEBUG
+                if !AppMode.isPrivatePreview, !AutomationContext.allows("-IsolatedReaderFixture"),
+                    let key = Bundle.main.object(forInfoDictionaryKey: "LocalQaKey") as? String
+                {
+                    args["localQaKey"] = key
+                }
+                #endif
                 return try await client.action("layeredTranslation:resolveOpened", with: args)
             })
     }

@@ -288,6 +288,11 @@ class ConvexRepository internal constructor(
                 if (subject != null) requireLayeredGenerationSubject(subject)
                 val args = mutableMapOf<String, Any>("target" to target.arguments())
                 if (subject != null) args["expectedSubject"] = subject
+                if (BuildConfig.DEBUG && !BuildConfig.AUTOMATION &&
+                    BuildConfig.LOCAL_QA_KEY.isNotEmpty()
+                ) {
+                    args["localQaKey"] = BuildConfig.LOCAL_QA_KEY
+                }
                 convex.action<LayeredGenerationEligibility>(
                     "layeredTranslation:resolveOpened",
                     args
