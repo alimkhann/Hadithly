@@ -408,7 +408,8 @@ class ReaderViewModel(
                         manifest,
                         request.volume,
                         request.index,
-                        request.target
+                        request.target,
+                        cachedOnly = manifest.offlineAccessUntil != null && !hasDefaultNetwork()
                     )
                 } else {
                     pageLoader(request.volume, request.index, request.target)
@@ -1207,6 +1208,10 @@ class ReaderViewModel(
     }
 
     private fun closeCuratedReading(accountChanged: Boolean = false) {
+        if (isDevelopmentContent) {
+            entryPages.clear()
+            developmentManifest = null
+        }
         outlineJob?.cancel()
         cancelPageLoad()
         pageLoadOperation = null
@@ -1842,6 +1847,8 @@ class ReaderViewModel(
                     trimPageSlots()
                     scheduleTranslationsForCurrentPage()
                     shouldPrefetchNeighbor = true
+                } else if (index == _state.value.pageIndex + 1) {
+                    shouldPrefetchNeighbor = true
                 }
                 trimPageSlots()
                 cacheAdjacentVolumes()
@@ -1936,7 +1943,20 @@ class ReaderViewModel(
         if (s.isLoadingPage || s.pages.getOrNull(s.pageIndex)?.isLegacyPage() == true) return
         val lastPage = s.pages.lastOrNull() ?: return
         if (!lastPage.hasMore) return
-        if (s.pageIndex < s.pages.size - 1) return
+        val manifest = developmentManifest
+        val unreadLimit = if (manifest?.offlineAccessUntil != null) {
+            val record = offlineStore.recordFor(collectionSlug)
+            if (record.activeBase == manifest.contentVersion ||
+                record.previousBase == manifest.contentVersion
+            ) {
+                1
+            } else {
+                2
+            }
+        } else {
+            1
+        }
+        if (s.pages.lastIndex - s.pageIndex >= unreadLimit) return
         s.selectedVolumeId?.let { loadPage(s.pages.size, it) }
     }
 
@@ -3002,6 +3022,7 @@ class ReaderViewModel(
     private fun errorMessage(error: Exception): String = error.message ?: error.toString()
 
     override fun onCleared() {
+        if (isDevelopmentContent) entryPages.clear()
         saveCurrentProgress()
         super.onCleared()
     }
