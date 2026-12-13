@@ -378,9 +378,41 @@ struct LibraryView: View {
         }
     }
 
+    private func readingSelection(_ group: LibraryEditionGroup) -> (
+        edition: LibraryEditionGroup.Edition, language: String, preference: PublishedLayerChoice?
+    ) {
+        let owner = currentLibrarySession()?.subject
+        let key = PublishedReadingProfile.key(reference: group.id, subject: owner)
+        let profile = UserDefaults.standard.data(forKey: key).flatMap {
+            try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
+        }
+        let preferences = environment.preferences.preferences
+        let showsTranslation = profile?.translationVisible ?? preferences.translationVisible
+        let language = showsTranslation ? (profile?.language ?? preferences.translationLocale) : "ar"
+        let preferred = UserDefaults.standard.string(
+            forKey: LibraryEditionGroup.referencePreference(group.id, subject: owner))
+        let routes = group.routeSlugs
+        let recent = library.progress.lazy.filter {
+            $0.hadith != nil && $0.position != nil && routes.contains($0.collectionSlug)
+        }.max { $0.updatedAt < $1.updatedAt }
+        let store = environment.offline
+        let standardMatches =
+            store.isLayeredCollection(group.id)
+            || (language == preferences.translationLocale && preferences.translationVisible
+                && (profile?.arabicVisible ?? preferences.arabicVisible) == preferences.arabicVisible)
+        let offlineBase = store.layeredCatalogOffline ? routes.first { store.readableInstall($0) != nil } : nil
+        let edition = group.readingEdition(
+            language: language, preferred: preferred, recent: recent?.collectionSlug,
+            supportsStandard: standardMatches, offlineBase: offlineBase
+        ) { slug in
+            environment.offline.hasLayeredTranslation(slug, locale: language, preferred: profile?.preferred[language])
+        }
+        return (edition, language, profile?.preferred[language])
+    }
+
     private func openGroup(_ group: LibraryEditionGroup) {
         guard let current = collections.first(where: { $0.id == group.id }) else { return }
-        openCollection(current.readingEdition(subject: currentLibrarySession()?.subject), from: current.primary.slug)
+        openCollection(readingSelection(current).edition, from: current.primary.slug)
     }
 
     private func openCollection(_ edition: LibraryEditionGroup.Edition, from coverSlug: String) {
@@ -442,20 +474,14 @@ struct LibraryView: View {
             Text("\(count) editions").font(.caption2).foregroundStyle(Theme.textSecondary)
         }
         #else
-        let owner = currentLibrarySession()?.subject
-        let edition = group.readingEdition(subject: owner)
-        let profileKey = PublishedReadingProfile.key(reference: group.id, subject: owner)
-        let profile = UserDefaults.standard.data(forKey: profileKey).flatMap {
-            try? JSONDecoder().decode(PublishedReadingProfile.self, from: $0)
-        }
+        let (edition, language, preference) = readingSelection(group)
         progressSlot(summary(for: edition.slug))
         if environment.offline.isLayeredCollection(edition.slug) {
             PublishedCoverageCaption(
                 slug: edition.slug,
-                language: profile?.language ?? environment.preferences.preferences.translationLocale,
-                subject: owner,
-                preference: profile?.preferred[
-                    profile?.language ?? environment.preferences.preferences.translationLocale],
+                language: language,
+                subject: currentLibrarySession()?.subject,
+                preference: preference,
                 store: environment.offline)
         }
         #endif
