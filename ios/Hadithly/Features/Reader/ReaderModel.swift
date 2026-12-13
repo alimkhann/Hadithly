@@ -104,9 +104,16 @@ struct ReaderPassageWindow {
         pages.first { $0.items.first == row }
     }
 
+    private func activePage(leading row: ReaderHadith?) -> ReaderPageResult {
+        row.flatMap { page(for: $0) } ?? pages[0]
+    }
+
     func activeIndex(leading row: ReaderHadith?) -> Int {
-        let active = row.flatMap { page(for: $0) } ?? pages[0]
-        return active.page - 1
+        activePage(leading: row).page - 1
+    }
+
+    func compactPageID(leading row: ReaderHadith?) -> String? {
+        pages.count > 1 ? activePage(leading: row).items.first?.internalId : nil
     }
 
     func nextIndex(contentHeight: Double, viewportHeight: Double) -> Int? {
@@ -1252,6 +1259,8 @@ final class ReaderModel {
     }
 
     var activePageIndex: Int { activeWindow?.activeIndex(leading: lastStableAnchor) ?? pageIndex }
+
+    var compactPageID: String? { activeWindow?.compactPageID(leading: lastStableAnchor) }
 
     var currentPageNumber: Int { activePageIndex + 1 }
 

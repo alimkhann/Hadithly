@@ -888,7 +888,7 @@ environment.readerExperience.pageTransition == .fastFade
                         onTap: { toggleChrome(model) },
                         onShowPaywall: { showQuotaPaywall = true },
                         edgeTapsTurnPage: true,
-                        onScrollFraction: model.isCommitted(context) ? { scrollProgress.fraction = $0 } : nil
+                        scrollProgress: model.isCommitted(context) ? scrollProgress : nil
                     )
                     .background { readingPageSurface.ignoresSafeArea() }
                     .environment(environment)
@@ -960,7 +960,7 @@ environment.readerExperience.pageTransition == .fastFade
                             onTurn: { turnPage(model, turn: $0) },
                             onTap: { toggleChrome(model) },
                             onShowPaywall: { showQuotaPaywall = true },
-                            onScrollFraction: active ? { scrollProgress.fraction = $0 } : nil,
+                            scrollProgress: active ? scrollProgress : nil,
                             onViewportSnapshot: active && curlPrototypeEnabled ? { snapshot in
                                 if curlViewportSnapshot != snapshot { curlViewportSnapshot = snapshot }
                             } : nil
@@ -1224,6 +1224,7 @@ environment.readerExperience.pageTransition == .fastFade
             ReaderProgressPillsObserver(
                 progress: scrollProgress,
                 pageIndex: model.activePageIndex,
+                compactPageID: model.compactPageID,
                 totalPages: model.totalPages,
                 volumeNumber: ReaderProgressBars.volumePosition(selectedVolumeId: model.selectedVolumeId, volumes: model.volumes),
                 volumeCount: model.volumes.count,
@@ -1316,8 +1317,20 @@ private struct ReaderHadithModalKey: PreferenceKey {
 }
 
 @Observable
-private final class ReaderScrollProgress {
+final class ReaderScrollProgress {
     var fraction: Double = 1
+    private var leading: (id: String, fraction: Double)?
+
+    func measurePage(id: String, frame: ReaderAnchorFrame, viewportHeight: CGFloat) {
+        let raw = ReaderProgressBars.scrollFraction(
+            contentHeight: frame.height, viewportHeight: viewportHeight, scrolled: -frame.minY)
+        leading = (id, (raw * 200).rounded() / 200)
+    }
+
+    func pageFraction(for id: String?) -> Double {
+        guard let id, let leading, id == leading.id else { return fraction }
+        return leading.fraction
+    }
 }
 
 private struct ReaderFocusedProgressObserver: View {
@@ -1332,6 +1345,7 @@ private struct ReaderFocusedProgressObserver: View {
 private struct ReaderProgressPillsObserver: View {
     let progress: ReaderScrollProgress
     let pageIndex: Int
+    let compactPageID: String?
     let totalPages: Int?
     let volumeNumber: Int?
     let volumeCount: Int
@@ -1340,10 +1354,12 @@ private struct ReaderProgressPillsObserver: View {
     let isPartialEdition: Bool
     let onOpen: (() -> Void)?
     var body: some View {
+        let pageFraction = progress.pageFraction(for: compactPageID)
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
-            pageFill: ReaderProgressBars.pagePillFillFraction(progress.fraction),
+            pageFill: ReaderProgressBars.pagePillFillFraction(pageFraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
-            volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: progress.fraction),
+            volumeFill: ReaderProgressBars.volumePillFillFraction(
+                pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
             palette: palette, sourceBookLabel: sourceBookLabel, isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
@@ -2004,10 +2020,7 @@ struct ReaderPageView: View {
     let onTap: () -> Void
     let onShowPaywall: () -> Void
     var edgeTapsTurnPage = false
-    /// When set, the page reports its vertical scroll fraction (0 top, 1
-    /// bottom) for the focused progress bar. Only the centered strip page
-    /// passes this; neighbor slots stay silent.
-    var onScrollFraction: ((Double) -> Void)? = nil
+    var scrollProgress: ReaderScrollProgress? = nil
     var onViewportSnapshot: ((ReaderViewportSnapshot) -> Void)? = nil
     var isVisualCopy = false
     var visualSnapshot: ReaderViewportSnapshot? = nil
@@ -2280,19 +2293,22 @@ struct ReaderPageView: View {
                         atHeader: liveAnchorFrames.scrollState.map { topContentInset - $0.minY <= 1 } ?? false,
                         viewport: liveAnchorFrames.scrollView.map { ReaderViewportSnapshot(layout: layout, offsetY: $0.contentOffset.y) }
                     )
+                    if let id = model.compactPageID, id == hadiths[leading.0].internalId {
+                        scrollProgress?.measurePage(id: id, frame: leading.1, viewportHeight: readingHeight)
+                    }
 
                 }
                 let handleScrollState: (ReaderScrollState) -> Void = { state in
                     liveAnchorFrames.scrollState = state
                     handleFrames(liveAnchorFrames.value)
-                    guard isActive, let onScrollFraction else { return }
+                    guard isActive, let scrollProgress else { return }
                     let scrolled = max(0, topContentInset - state.minY)
                     let raw = ReaderProgressBars.scrollFraction(
                         contentHeight: state.contentHeight,
                         viewportHeight: max(1, viewport.size.height - topContentInset),
                         scrolled: scrolled
                     )
-                    onScrollFraction((raw * 200).rounded() / 200)
+                    scrollProgress.fraction = (raw * 200).rounded() / 200
                 }
                 ScrollView {
                     if hadiths.isEmpty {
