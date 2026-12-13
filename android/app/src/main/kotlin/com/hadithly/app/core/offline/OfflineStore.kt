@@ -770,9 +770,7 @@ class OfflineStore(
     }
 
     fun hasLayeredTranslation(slug: String, locale: String): Boolean =
-        layeredScopeIsCurrent && installedLayered[slug]?.translation?.let {
-            it.manifest.locale == locale && it.access.allowsReading(System.currentTimeMillis())
-        } ?: false
+        locale != "ar" && layeredLibraryAvailability(slug, locale)?.availableOffline == true
 
     internal data class LayeredLibraryAvailability(
         val locale: String,
@@ -793,24 +791,24 @@ class OfflineStore(
                 it.offlineAccessUntil > time
         }
         val installed = installedLayered[slug]?.takeIf {
-            it.arabic.access.allowsReading(time) &&
+            layeredClient?.permits(it.arabic.access) == true &&
+                it.arabic.access.allowsReading(time) &&
                 (catalog == null || catalog.manifestSHA256 == it.arabic.access.manifestSHA256) &&
                 layeredInstallation?.isDenied(it.arabic.access.manifestSHA256) == false
         }
         if (catalog == null && installed == null) return null
-        val translation = if (preferredManifestDigest == null) {
-            installed?.translation
+        val translation = if (installed == null || locale == "ar") {
+            null
         } else {
-            if (installed != null) {
-                managedLayeredTranslations(slug).firstOrNull {
-                    it.isInstalled && it.layer.access.manifestSHA256 == preferredManifestDigest
-                }?.layer
-            } else {
-                null
-            }?.takeIf {
-                it.manifest.locale == locale && it.access.allowsReading(time) &&
-                    layeredInstallation?.isDenied(it.access.manifestSHA256) == false
-            }
+            managedLayeredTranslations(slug).firstOrNull {
+                it.isInstalled && it.layer.manifest.locale == locale &&
+                    it.layer.manifest.arabicContentSHA256 == installed.arabicContentSHA256 &&
+                    if (preferredManifestDigest == null) {
+                        it.isDefault
+                    } else {
+                        it.layer.access.manifestSHA256 == preferredManifestDigest
+                    }
+            }?.layer
         }
         return LayeredLibraryAvailability(
             locale = locale,
