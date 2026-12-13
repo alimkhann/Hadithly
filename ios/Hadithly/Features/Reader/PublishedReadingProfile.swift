@@ -55,7 +55,8 @@ struct PublishedReadingProfile: Codable, Equatable {
     private var sourceReferenceEdition: String?
 
     static func restored(key: String, referenceEdition: String) -> Self {
-        var profile = UserDefaults.standard.data(forKey: key)
+        var profile =
+            UserDefaults.standard.data(forKey: key)
             .flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
         if profile.sourceReferenceEdition != referenceEdition {
             profile.preferred.removeAll()
