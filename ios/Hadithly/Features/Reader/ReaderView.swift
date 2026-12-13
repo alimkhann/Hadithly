@@ -1358,7 +1358,8 @@ private struct ReaderProgressPillsObserver: View {
         ReaderUnfocusedProgressPills(pageNumber: pageIndex + 1,
             pageFill: ReaderProgressBars.pagePillFillFraction(pageFraction),
             volumeNumber: volumeNumber, volumeCount: volumeCount,
-            volumeFill: ReaderProgressBars.volumePillFillFraction(pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
+            volumeFill: ReaderProgressBars.volumePillFillFraction(
+                pageIndex: pageIndex, totalPages: totalPages, intraPageFraction: pageFraction),
             palette: palette, sourceBookLabel: sourceBookLabel, isPartialEdition: isPartialEdition, onOpen: onOpen)
     }
 }
