@@ -105,6 +105,10 @@ describe("canonical content cache", () => {
       expect(refreshed).not.toHaveProperty(stale);
     }
 
+    expect(await resolve("ru")).toMatchObject({
+      canonicalId: "sunnah_now:bukhari:6857", license: terms,
+      text: { arabicText: "revised", translation: { content: "RU fixture" }, translationFallback: false },
+    });
     const revised = normalizeHadith("bukhari", {
       id: 6857,
       language: { ar: { text: "revised" } },

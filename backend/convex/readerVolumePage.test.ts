@@ -94,6 +94,48 @@ test("a warm exact open and subsequent page turns keep the public page identity"
   }
 });
 
+test.each(["short", "full"])("an exact open never substitutes a neighbor after volume loss (%s cache)", async (cache) => {
+  const t = convexTest(schema, modules);
+  const volumeId = "5";
+  const open = () => t.action(api.actions.hadithData.getReaderPage, {
+    collectionSlug, volumeId, page: 1, pageSize: 1, targetHadithNumber: "6857",
+  });
+  const [original, neighbor, next] = volumeItems(volumeId, 6857, 3);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: [{ volumeId, title: "Volume 5", hadithCount: 2 }],
+  });
+  const [id] = await t.mutation(internal.hadiths.upsertPage, { items: [original, neighbor] });
+  expect((await open()).items).toMatchObject([{ _id: id, providerHadithId: "6857" }]);
+  const revised = provider.normalizeHadith(collectionSlug, { id: 6857, language: { ar: { text: "revised" } } });
+  await t.mutation(internal.hadiths.upsertPage, { items: cache === "full" ? [revised, next] : [revised] });
+  const fetchVolume = vi.spyOn(provider, "fetchVolumeHadiths").mockResolvedValue([neighbor, next]);
+  await expect(open()).rejects.toThrow("Requested hadith unavailable in this volume");
+  expect(fetchVolume).not.toHaveBeenCalled();
+
+  await t.mutation(internal.hadiths.upsertPage, { items: [{ ...revised, volumeId }] });
+  const restored = await open();
+  expect(restored.items).toMatchObject([{ _id: id, providerHadithId: "6857", arabicText: "revised" }]);
+  expect(restored.items[0].englishText).toBeUndefined();
+  expect(fetchVolume).not.toHaveBeenCalled();
+});
+
+test("a provider refill cannot replace a known exact target with another passage", async () => {
+  const t = convexTest(schema, modules);
+  const [original, neighbor, next] = volumeItems("5", 6857, 3);
+  await t.mutation(internal.collections.upsertOutline, {
+    collectionSlug, volumes: [{ volumeId: "5", title: "Volume 5", hadithCount: 2 }],
+  });
+  await t.mutation(internal.hadiths.upsertPage, { items: [original] });
+  const fetchVolume = vi.spyOn(provider, "fetchVolumeHadiths").mockResolvedValue([neighbor, next]);
+  await expect(t.action(api.actions.hadithData.getReaderPage, {
+    collectionSlug, volumeId: "5", targetHadithNumber: "6857",
+  })).rejects.toThrow("Requested hadith unavailable in this volume");
+  expect(fetchVolume).toHaveBeenCalledTimes(1);
+  expect(await t.query(internal.hadiths.listByVolume, {
+    provider: "sunnah_now", collectionSlug, volumeId: "5",
+  })).toMatchObject([{ providerHadithId: "6857" }]);
+});
+
 test("a short volume response falls back to book pages and warms the cache", async () => {
   const t = convexTest(schema, modules);
   await t.mutation(internal.collections.upsertOutline, { collectionSlug, volumes });
