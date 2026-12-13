@@ -326,5 +326,5 @@ test("a missing English row can reuse exact cached text without generating or ch
   await f.t.run(ctx => ctx.db.patch(hadithId, { arabicText: "تغيير" }));
   expect(await today()).toMatchObject({ translation: null });
   expect(await read()).toMatchObject({ kind: "unavailable", daily: { hasExactText: false } });
-  expect(await f.t.run(ctx => ctx.db.query("aiGenerationJobs").collect())).toEqual([]);
+  expect(await f.t.run(ctx => ctx.db.query("aiGenerationJobs").first())).toBeNull();
 });
