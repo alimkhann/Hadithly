@@ -1,10 +1,15 @@
 package com.hadithly.app
 
+import com.hadithly.app.core.offline.AuthorizedLayer
 import com.hadithly.app.core.offline.LayeredAccess
 import com.hadithly.app.core.offline.LayeredArtifact
 import com.hadithly.app.core.offline.LayeredContent
 import com.hadithly.app.core.offline.LayeredIndexEntry
 import com.hadithly.app.core.offline.LayeredManifest
+import com.hadithly.app.core.offline.OfflineStore
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,8 +82,7 @@ class LayeredContentTest {
         }
     }
 
-    @Test
-    fun sourceOrderArabicManifestRetainsPublisherOrderDeclaration() {
+    private fun arabicManifest(): LayeredManifest {
         val digest = "a".repeat(64)
         val artifact = """{"sha256":"$digest","byteSize":1}"""
         val payload = """
@@ -97,11 +101,65 @@ class LayeredContentTest {
                 "index":$artifact,"pack":$artifact}]}
         """.trimIndent()
 
-        val manifest = LayeredContent.json.decodeFromString<LayeredManifest>(payload)
+        return LayeredContent.json.decodeFromString<LayeredManifest>(payload)
+    }
+
+    @Test
+    fun sourceOrderArabicManifestRetainsPublisherOrderDeclaration() {
+        val manifest = arabicManifest()
         manifest.validate("source-order", "0.1.0")
         assertTrue(
             LayeredContent.json.encodeToString(manifest).contains("\"passageOrder\":\"source\"")
         )
+    }
+
+    @Test
+    fun libraryAndSettingsFollowTheRequestedLanguageAcrossStatusRefreshes() = runBlocking {
+        val root = Files.createTempDirectory("library-coverage").toFile()
+        try {
+            val api = "http://127.0.0.1:65534"
+            val directory = File(root, "layered/" + LayeredContent.digest(api.encodeToByteArray()))
+            directory.mkdirs()
+            val base = arabicManifest()
+            val slug = base.collectionId
+            val digest = "b".repeat(64)
+            val access = LayeredAccess("c".repeat(64), System.currentTimeMillis() + 60000.0)
+            val arabic = LayeredContent.json.encodeToString(AuthorizedLayer(base, access))
+            val shard = base.shards.single()
+            val english = base.copy(
+                kind = "pack",
+                locale = "en",
+                passageCount = 2,
+                arabicContentSHA256 = digest,
+                outline = null,
+                passageOrder = null,
+                shards = listOf(
+                    shard.copy(count = 2, firstPosition = null, arabicIndexSHA256 = shard.index.sha256)
+                )
+            )
+            val pack = AuthorizedLayer(english, access.copy(manifestSHA256 = "d".repeat(64)))
+            val translated = LayeredContent.json.encodeToString(pack)
+            File(directory, "$slug.json").writeText(
+                """{"active":{"arabic":$arabic,"arabicContentSHA256":"$digest",""" +
+                    """"translations":{"en":$translated}}}"""
+            )
+            val store = OfflineStore(root, layeredLocalApi = api)
+            store.updateLayeredInstallStatus(slug, "en")
+            fun coverage(locale: String, preferred: String? = null) =
+                checkNotNull(store.layeredLibraryAvailability(slug, locale, preferred))
+
+            assertTrue(coverage("ar").availableOffline)
+            assertEquals(null, coverage("ru").translatedCount)
+            assertFalse(coverage("ru").availableOffline)
+            assertFalse(coverage("ru", pack.access.manifestSHA256).availableOffline)
+            assertFalse(coverage("en", "e".repeat(64)).availableOffline)
+            store.updateLayeredInstallStatus(slug, "ru")
+            assertTrue(store.hasLayeredTranslation(slug, "en"))
+            assertEquals(2, coverage("en").translatedCount)
+            assertTrue(coverage("en", pack.access.manifestSHA256).availableOffline)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 
     @Test
