@@ -335,6 +335,8 @@
 		FE6ADA1899894C4DF9FDC158 /* ReaderEntryUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E63D0D3ED72939E581D145D /* ReaderEntryUITests.swift */; };
 		FF706B01F34F59F6F985920F /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F2AA30B31E205C794286C8D4 /* Localizable.xcstrings */; };
 		FFB2F112EA29D31BB4666173 /* HadithlyWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FCDE53C088EC07B8DFBD81 /* HadithlyWidgets.swift */; };
+		89C8188D5980E9C540045731 /* DebugSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 281085FBFCA1F9ADCE36DD00 /* DebugSettingsView.swift */; };
+		CE4FC142F54F721D01D6ABD4 /* DebugSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 281085FBFCA1F9ADCE36DD00 /* DebugSettingsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -589,6 +591,7 @@
 		FBD00493F3B0CA46FF1DDAB8 /* Amiri-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Amiri-OFL.txt"; sourceTree = "<group>"; };
 		FEE2EDCE1837EFE09808E544 /* PurchaseQ2LiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseQ2LiveTests.swift; sourceTree = "<group>"; };
 		FFA2FD4D05F733D974EA4AE7 /* EvidenceProcessingLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvidenceProcessingLiveTests.swift; sourceTree = "<group>"; };
+		281085FBFCA1F9ADCE36DD00 /* DebugSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugSettingsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -808,6 +811,7 @@
 				01B131FB5B3245740C32B95A /* ReaderPreferenceViews.swift */,
 				C705AD6099E3680AB54BB1E3 /* SettingsDestinations.swift */,
 				D9698DBFEEF75EF755AB2029 /* SettingsS1.swift */,
+				281085FBFCA1F9ADCE36DD00 /* DebugSettingsView.swift */,
 				ECD148F26EBD08C42E9BC852 /* SettingsView.swift */,
 			);
 			path = Settings;
@@ -1665,6 +1669,7 @@
 				8BCAC55CFDC55C1BDABAA3B9 /* SentryHintCompatibility.m in Sources */,
 				60F0C7B333A544A8D53F47DC /* SettingsDestinations.swift in Sources */,
 				95D0D97D5D09F0A7B90F5CEB /* SettingsS1.swift in Sources */,
+				89C8188D5980E9C540045731 /* DebugSettingsView.swift in Sources */,
 				5CA00AD4D24970185202412F /* SettingsView.swift in Sources */,
 				5AC9D6E7A454C5B5DB441088 /* SignInView.swift in Sources */,
 				6CDB6D53D800C6E2C13C33C8 /* Theme.swift in Sources */,
@@ -1784,6 +1789,7 @@
 				6E9BFE98ECC5A22054A79410 /* SentryHintCompatibility.m in Sources */,
 				AA1B1ADD86915F8B02D1300B /* SettingsDestinations.swift in Sources */,
 				DC374BDBDBCAE322DDEEFF51 /* SettingsS1.swift in Sources */,
+				CE4FC142F54F721D01D6ABD4 /* DebugSettingsView.swift in Sources */,
 				AFCECC47E3D23A1CF5936D8C /* SettingsView.swift in Sources */,
 				D0FE2283986AE9DAF0E59084 /* SignInView.swift in Sources */,
 				B236280844C68C0CCDEE5ED5 /* Theme.swift in Sources */,

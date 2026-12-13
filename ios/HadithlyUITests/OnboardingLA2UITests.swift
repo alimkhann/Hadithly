@@ -47,7 +47,7 @@ final class OnboardingLA2UITests: XCTestCase {
         XCTAssertEqual(next.frame.minY, welcomeCTA, accuracy: 1)
         let languageCTA = next.frame.minY
         next.tap()
-        XCTAssertTrue(app.segmentedControls["onboarding.appearance.mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["onboarding.theme.original"].waitForExistence(timeout: 5))
         next.tap()
         XCTAssertTrue(waitForOnboardingDailyResult(app))
         XCTAssertEqual(next.frame.minY, languageCTA, accuracy: 1)

@@ -385,20 +385,20 @@ final class ReaderR5UITests: XCTestCase {
             if !menu.isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
             menu.tap()
             app.buttons["reader.menu.settings"].tap()
-            let appearance = app.buttons["reader.appearance"]
+            let appearance = app.buttons["reader.quickTheme.\(name)"]
             XCTAssertTrue(appearance.waitForExistence(timeout: 5))
             appearance.tap()
-            app.buttons[name].tap()
+            XCTAssertTrue(appearance.isSelected)
             app.buttons["reader.settings.close"].tap()
         }
         edgeLocation(app, "2:1")
-        chooseAppearance("Dark")
+        chooseAppearance("original")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         edgeLocation(app, "3:0")
-        chooseAppearance("Light")
+        chooseAppearance("serene")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
         edgeLocation(app, "2:1")
-        chooseAppearance("Match Device")
+        chooseAppearance("quiet")
     }
 
     func testSelectedCurlRequestsUnpreparedPage() {

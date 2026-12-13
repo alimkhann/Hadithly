@@ -18,7 +18,6 @@ struct LibraryView: View {
 
     @State private var presentation: Presentation = .grid
     @State private var model = LibraryModel()
-    @State private var priorLayout: Presentation = .grid
     @State private var shelfFocus = 3
     @State private var wideGrid = false
     @State private var editionPicker: EditionPicker?
@@ -75,7 +74,7 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: TabHeading.contentGap) {
                 TabHeading("Library")
-                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 108)
+                    .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 0 : 60)
                 #if FAWAZ_PREVIEW
                 if let catalog = preview.catalog {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -122,22 +121,19 @@ struct LibraryView: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .contentMargins(.top, TabHeading.topInset, for: .scrollContent)
-        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 108 : 0)
+        .padding(.trailing, dynamicTypeSize.isAccessibilitySize ? 60 : 0)
         .onGeometryChange(for: Bool.self) {
             $0.size.width >= 700
         } action: {
             wideGrid = $0
         }
         .animation(reducedMotion ? nil : .easeInOut(duration: InterfaceMotion.step), value: presentation)
-        .background { DashboardBackdrop(library: true) }
+        .scenicHeader(library: true)
         .appTabTitle("Library")
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: Theme.Spacing.sm) {
-                if !AppMode.isPrivatePreview && !groups.isEmpty { shelfToggle }
-                layoutToggle
-            }
-            .padding(.top, TabHeading.topInset)
-            .padding(.trailing, Theme.Spacing.lg)
+            layoutToggle(allowsShelf: !AppMode.isPrivatePreview && !groups.isEmpty)
+                .padding(.top, TabHeading.topInset)
+                .padding(.trailing, Theme.Spacing.lg)
         }
         .sheet(item: $editionPicker, onDismiss: openQueuedEdition) { picker in
             editionSheet(for: picker.id)
@@ -182,32 +178,6 @@ struct LibraryView: View {
                     if let cursor { await environment.offline.loadMoreLayeredCollections(after: cursor) }
                 }
         }
-    }
-
-    private var shelfToggle: some View {
-        Button {
-            if presentation == .shelf {
-                presentation = priorLayout
-            } else {
-                priorLayout = presentation
-                presentation = .shelf
-            }
-        } label: {
-            Image(systemName: presentation == .shelf ? "books.vertical.fill" : "books.vertical")
-                .font(Theme.Typography.actionSymbol)
-                .dynamicTypeSize(.large)
-                .frame(width: 44, height: 44)
-                .readerControlSurface(in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            presentation == .shelf
-                ? (priorLayout == .list ? Text("Show Library list") : Text("Show Library grid"))
-                : Text("Show 3D shelf")
-        )
-        .accessibilityAddTraits(presentation == .shelf ? .isSelected : [])
-        .accessibilityIdentifier("library.shelfToggle")
     }
 
     @ViewBuilder
@@ -288,19 +258,37 @@ struct LibraryView: View {
         .accessibilityIdentifier(forward ? "library.shelf.next" : "library.shelf.previous")
     }
 
-    private var layoutToggle: some View {
-        Button {
-            presentation = presentation == .list ? .grid : .list
+    private func layoutToggle(allowsShelf: Bool) -> some View {
+        let next: Presentation =
+            switch presentation {
+            case .grid: .list
+            case .list: allowsShelf ? .shelf : .grid
+            case .shelf: .grid
+            }
+        let icon =
+            switch next {
+            case .grid: "square.grid.2x2"
+            case .list: "list.bullet"
+            case .shelf: "books.vertical"
+            }
+        let label: LocalizedStringKey =
+            switch next {
+            case .grid: "Show Library grid"
+            case .list: "Show Library list"
+            case .shelf: "Show 3D shelf"
+            }
+        return Button {
+            presentation = next
         } label: {
-            Image(systemName: presentation == .list ? "square.grid.2x2" : "list.bullet")
+            Image(systemName: icon)
                 .font(Theme.Typography.actionSymbol)
                 .dynamicTypeSize(.large)
                 .frame(width: 44, height: 44)
                 .readerControlSurface(in: Circle())
-                .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(presentation == .list ? "Show Library grid" : "Show Library list")))
+        .accessibilityLabel(Text(label))
         .accessibilityIdentifier("library.layoutToggle")
     }
 
@@ -838,6 +826,10 @@ private struct LibraryShelfScene: View {
             camera.components.set(lens)
             camera.look(at: .zero, from: [0, Float(ShelfRotor.elevation), Float(ShelfRotor.distance)], relativeTo: nil)
             content.add(camera)
+            content.add(
+                Self.light(from: [-2.8, 4.0, 3.2], color: Theme.ShelfLighting.sun, intensity: 1_200))
+            content.add(
+                Self.light(from: [3.0, 1.6, -2.0], color: Theme.ShelfLighting.sky, intensity: 480))
             do {
                 let shelf = Entity()
                 var models: [Entity] = []
@@ -859,6 +851,13 @@ private struct LibraryShelfScene: View {
             CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
                 .padding(.vertical, Theme.Spacing.lg)
         }
+    }
+
+    private static func light(from position: SIMD3<Float>, color: UIColor, intensity: Float) -> Entity {
+        let entity = Entity()
+        entity.components.set(DirectionalLightComponent(color: color, intensity: intensity))
+        entity.look(at: .zero, from: position, relativeTo: nil)
+        return entity
     }
 
     private static func book(_ binding: ShelfBook) async throws -> Entity {
@@ -903,8 +902,8 @@ private enum ShelfBinding {
             let context = canvas.cgContext
             base.setFill()
             canvas.fill(CGRect(origin: .zero, size: size))
-            let edge = UIColor.black.withAlphaComponent(0.50)
-            let gleam = UIColor.white.withAlphaComponent(0.12)
+            let edge = UIColor.black.withAlphaComponent(0.32)
+            let gleam = UIColor.white.withAlphaComponent(0.07)
             let shades = [edge.cgColor, gleam.cgColor, UIColor.clear.cgColor, edge.cgColor] as CFArray
             if let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shades,
@@ -912,9 +911,10 @@ private enum ShelfBinding {
             {
                 context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
             }
-            ink.withAlphaComponent(0.60).setFill()
-            for top in [48, 59, 786, 797] {
-                canvas.fill(CGRect(x: 0, y: top, width: 144, height: 3))
+            for thread in 0..<Int(size.width) {
+                let sheen = CGFloat((thread * 17) % 11) * 0.003
+                ink.withAlphaComponent(sheen).setFill()
+                canvas.fill(CGRect(x: CGFloat(thread), y: 0, width: 1, height: size.height))
             }
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.rotate(by: .pi / 2)

@@ -579,24 +579,19 @@ final class ReaderSettingsUITests: XCTestCase {
     func testSelectingPaperChangesRenderedSheetBackground() {
         let app = launch(context: "reader")
         app.buttons["reader.quickTheme.paper"].tap()
-        app.buttons["reader.appearance"].tap()
-        app.buttons["Light"].tap()
+        XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
+        XCTAssertFalse(app.buttons["reader.appearance"].exists)
         assertPaperBackground(app)
         screenshot("reader-paper-selected")
     }
 
     func testPaperAdaptsAndPresetsApplyFontPairs() {
         let app = launch(context: "reader")
+        let original = app.screenshot().pngRepresentation
         app.buttons["reader.quickTheme.paper"].tap()
-        app.buttons["reader.appearance"].tap()
-        app.buttons["Light"].tap()
-        let light = app.screenshot().pngRepresentation
-        app.buttons["reader.appearance"].tap()
-        XCTAssertFalse(app.buttons["Match Surroundings unavailable on iOS"].exists)
-        app.buttons["Dark"].tap()
         XCTAssertTrue(app.buttons["reader.quickTheme.paper"].isSelected)
-        XCTAssertEqual(app.buttons["reader.appearance"].value as? String, "Dark")
-        XCTAssertNotEqual(light, app.screenshot().pngRepresentation)
+        XCTAssertFalse(app.buttons["Light"].exists)
+        XCTAssertNotEqual(original, app.screenshot().pngRepresentation)
         screenshot("reader-paper-dark")
         revealReaderSettings(app)
         XCTAssertTrue(app.staticTexts["Amiri · 26 pt"].exists)
@@ -684,8 +679,8 @@ final class ReaderSettingsUITests: XCTestCase {
             tap(app.buttons["settings.settings.translation"])
         }
 
-        XCTAssertTrue(app.tabBars.buttons.element(boundBy: 3).waitForExistence(timeout: 10))
-        app.tabBars.buttons.element(boundBy: 3).tap()
+        XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 10))
+        app.buttons["today.settings"].tap()
         setInterface("en")
         openTranslation()
         let fonts = app.buttons["settings.translationFonts"]
@@ -712,7 +707,7 @@ final class ReaderSettingsUITests: XCTestCase {
 
         app.terminate()
         app.launch()
-        let settings = app.tabBars.buttons["الإعدادات"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         openTranslation()
@@ -779,12 +774,10 @@ final class ReaderSettingsUITests: XCTestCase {
         let app = launch(context: "reader", theme: "paper")
         revealReaderSettings(app)
         app.buttons["reader.settings.arabic"].tap()
-        for theme in ["light", "dark"] {
+        for theme in ["original", "serene"] {
             app.navigationBars["Arabic type"].buttons.element(boundBy: 0).tap()
             for _ in 0..<5 where !app.buttons["reader.quickTheme.original"].isHittable { app.swipeDown() }
-            app.buttons["reader.quickTheme.original"].tap()
-            app.buttons["reader.appearance"].tap()
-            app.buttons[theme.capitalized].tap()
+            app.buttons["reader.quickTheme.\(theme)"].tap()
             revealReaderSettings(app)
             app.buttons["reader.settings.arabic"].tap()
             expandPicker("reader.fonts", in: app)
@@ -841,7 +834,7 @@ final class ReaderSettingsUITests: XCTestCase {
                                 bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        XCTAssertGreaterThan(rgba[0], 155, "The light Erg Chebbi preview must remain readable over the dunes.")
+        XCTAssertLessThan(rgba[0], 155, "Erg Chebbi must use the shaded preview with light text.")
         XCTAssertGreaterThan(Int(rgba[0]) - Int(rgba[2]), 10, "Erg Chebbi must retain its warm tint.")
     }
 

@@ -426,7 +426,7 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertEqual(shelf.value as? String, last)
         capture("review-shelf-loop", app)
 
-        let toggle = app.buttons["library.shelfToggle"]
+        let toggle = app.buttons["library.layoutToggle"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         toggle.tap()
         XCTAssertFalse(shelf.waitForExistence(timeout: 2))
@@ -499,23 +499,26 @@ final class NativeFinishingUITests: XCTestCase {
         XCTAssertTrue(element("finishing.complete", app).waitForExistence(timeout: 5))
     }
 
-    func testSettingsSignInUsesNativeNavigationAndCancelRestoresTheTab() {
+    func testAvatarOpensSettingsAndSignInCancelRestoresSettings() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         app.buttons["settings.signin"].tap()
         assertSocialChoices(in: app)
         capture("settings-inline-sign-in", app)
         app.buttons["signin.close"].tap()
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        XCTAssertTrue(settings.isSelected)
+        XCTAssertTrue(app.buttons["settings.signin"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.signin"].isHittable)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.buttons["Settings"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Today"].isSelected)
     }
 
     func testLegacyAccountRecoveryCanCloseWithoutSubmitting() {
         let app = launch("settings-auth", theme: "light")
-        let settings = app.tabBars.buttons["Settings"]
+        let settings = app.buttons["today.settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         let help = app.buttons["settings.row.helpAndSupport"]
