@@ -841,6 +841,7 @@ private struct LibraryShelfScene: View {
     @Binding var focus: Int
     let direction: CGFloat
     @Binding var failed: Bool
+    @Environment(\.readerPalette) private var palette
 
     var body: some View {
         RealityView { content in
@@ -853,10 +854,12 @@ private struct LibraryShelfScene: View {
             camera.components.set(lens)
             camera.look(at: .zero, from: [0, Float(ShelfRotor.elevation), Float(ShelfRotor.distance)], relativeTo: nil)
             content.add(camera)
-            content.add(
-                Self.light(from: [-2.8, 4.0, 3.2], color: Theme.ShelfLighting.sun, intensity: 1_200))
-            content.add(
-                Self.light(from: [3.0, 1.6, -2.0], color: Theme.ShelfLighting.sky, intensity: 480))
+            let lights = Entity()
+            lights.name = ShelfLights.name
+            lights.addChild(ShelfLights.emitter(from: [-1.55, 2.2, 2.3], toward: [0.18, -0.12, 0.08]))
+            lights.addChild(ShelfLights.emitter(from: [0.2, 1.35, 3.4], toward: .zero))
+            ShelfLights.apply(to: lights, dark: palette.isDark)
+            content.add(lights)
             do {
                 let shelf = Entity()
                 var models: [Entity] = []
@@ -874,17 +877,23 @@ private struct LibraryShelfScene: View {
             } catch {
                 if !Task.isCancelled { failed = true }
             }
+        } update: { content in
+            if let lights = content.entities.first(where: { $0.name == ShelfLights.name }) {
+                ShelfLights.apply(to: lights, dark: palette.isDark)
+            }
         } placeholder: {
             CollectionCover(position: books[ShelfBook.wrapped(focus, count: books.count)].position)
                 .padding(.vertical, Theme.Spacing.lg)
         }
     }
 
-    private static func light(from position: SIMD3<Float>, color: UIColor, intensity: Float) -> Entity {
-        let entity = Entity()
-        entity.components.set(DirectionalLightComponent(color: color, intensity: intensity))
-        entity.look(at: .zero, from: position, relativeTo: nil)
-        return entity
+    private static let jacketCache = NSCache<NSURL, Entity>()
+
+    private static func jacket(at url: URL) async throws -> Entity {
+        if let model = jacketCache.object(forKey: url as NSURL) { return model.clone(recursive: true) }
+        let model = try await Entity(contentsOf: url)
+        jacketCache.setObject(model, forKey: url as NSURL)
+        return model.clone(recursive: true)
     }
 
     private static func book(_ binding: ShelfBook) async throws -> Entity {
@@ -894,13 +903,15 @@ private struct LibraryShelfScene: View {
                 withExtension: "usdz", subdirectory: "WadiBooks")
         else { throw CocoaError(.fileNoSuchFile) }
         let book = Entity()
-        let jacket = try await WelcomeBookModels.entity(at: url)
+        let jacket = try await Self.jacket(at: url)
         jacket.scale *= 1.0 / 3.0
         book.addChild(jacket)
         guard let image = ShelfBinding.texture(for: binding) else { throw CocoaError(.fileReadCorruptFile) }
         let texture = try await TextureResource(image: image, options: .init(semantic: .color))
-        var cloth = UnlitMaterial()
-        cloth.color = .init(texture: .init(texture))
+        var cloth = PhysicallyBasedMaterial()
+        cloth.baseColor = .init(texture: .init(texture))
+        cloth.roughness = .init(floatLiteral: 0.9)
+        cloth.metallic = .init(floatLiteral: 0)
         let strip = ModelEntity(
             mesh: .generatePlane(width: 0.170, height: 1, cornerRadius: 0.004),
             materials: [cloth])
@@ -908,6 +919,34 @@ private struct LibraryShelfScene: View {
         strip.position.x = -0.342
         book.addChild(strip)
         return book
+    }
+}
+
+@MainActor
+@available(iOS 18.0, *)
+private enum ShelfLights {
+    static let name = "Library shelf lights"
+
+    static func emitter(from position: SIMD3<Float>, toward target: SIMD3<Float>) -> Entity {
+        let emitter = Entity()
+        emitter.look(at: target, from: position, relativeTo: nil)
+        return emitter
+    }
+
+    static func apply(to rig: Entity, dark: Bool) {
+        let keyColor = dark ? Theme.ShelfLighting.sun : UIColor.white
+        let keyIntensity: Float = dark ? 1_250 : 1_100
+        let fillColor = dark ? Theme.ShelfLighting.sky : UIColor.white
+        let fillIntensity: Float = dark ? 430 : 700
+
+        if let key = rig.children.first, key.components[SpotLightComponent.self]?.intensity != keyIntensity {
+            key.components.set(SpotLightComponent(
+                color: keyColor, intensity: keyIntensity, innerAngleInDegrees: 10,
+                outerAngleInDegrees: 37, attenuationRadius: 8))
+        }
+        if let fill = rig.children.dropFirst().first, fill.components[DirectionalLightComponent.self]?.intensity != fillIntensity {
+            fill.components.set(DirectionalLightComponent(color: fillColor, intensity: fillIntensity))
+        }
     }
 }
 
@@ -929,12 +968,11 @@ private enum ShelfBinding {
             let context = canvas.cgContext
             base.setFill()
             canvas.fill(CGRect(origin: .zero, size: size))
-            let edge = UIColor.black.withAlphaComponent(0.32)
-            let gleam = UIColor.white.withAlphaComponent(0.07)
-            let shades = [edge.cgColor, gleam.cgColor, UIColor.clear.cgColor, edge.cgColor] as CFArray
+            let edge = UIColor.black.withAlphaComponent(0.18)
+            let shades = [edge.cgColor, UIColor.clear.cgColor, UIColor.clear.cgColor, edge.cgColor] as CFArray
             if let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: shades,
-                locations: [0, 0.18, 0.55, 1])
+                locations: [0, 0.14, 0.86, 1])
             {
                 context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: 0), options: [])
             }
